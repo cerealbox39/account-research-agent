@@ -13,6 +13,8 @@ const label = value => capitalize(String(value ?? '').replaceAll('_', ' ').repla
 const tag = (text, color = '') => `<span class="tag ${escape(color)}">${escape(text)}</span>`;
 const icon =
   '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 3.5h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-6l-4.5 3v-3H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1Z"/></svg>';
+const searchIcon =
+  '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13.2 13.2 3.3 3.3"/></svg>';
 const state = {
   view: null,
   settings: {},
@@ -33,6 +35,14 @@ const state = {
   query: '',
   searchVersion: 0,
   searchController: null,
+  headerQuery: '',
+  headerCandidates: [],
+  headerSearchOpen: false,
+  headerDropdownOpen: false,
+  headerSearchStatus: '',
+  headerSearchError: '',
+  headerSearchVersion: 0,
+  headerSearchController: null,
   busy: new Set(),
   panelOrder: [],
   feedbackTags: new Set(),
@@ -40,6 +50,7 @@ const state = {
 };
 let noticeTimer;
 let searchTimer;
+let headerSearchTimer;
 let lastHash = '';
 let selectionAnchor = null;
 
@@ -146,6 +157,18 @@ async function work(key, callback, button) {
     updateSendGate();
   }
 }
+function resetHeaderSearch() {
+  if (typeof clearTimeout === 'function') clearTimeout(headerSearchTimer);
+  state.headerSearchController?.abort();
+  state.headerSearchController = null;
+  state.headerSearchVersion += 1;
+  state.headerQuery = '';
+  state.headerCandidates = [];
+  state.headerSearchOpen = false;
+  state.headerDropdownOpen = false;
+  state.headerSearchStatus = '';
+  state.headerSearchError = '';
+}
 function resetRunState() {
   state.approval = {};
   state.checks = null;
@@ -160,6 +183,7 @@ function resetRunState() {
   state.report = 'summary';
   state.notesDraft = null;
   state.sendMode = 'dry_run';
+  resetHeaderSearch();
 }
 async function loadRun(id = runID()) {
   if (id !== runID()) resetRunState();
@@ -224,10 +248,108 @@ function accountDetailsHTML() {
   }).join('')}</dl>`;
 }
 
+function renderHeaderSearchResults() {
+  if (state.headerSearchStatus === 'loading') {
+    return '<div class="header-search-status progress">Finding accounts…</div>';
+  }
+  if (state.headerSearchStatus === 'error') {
+    return `<div class="header-search-status">${escape(state.headerSearchError || 'Search failed.')}</div>`;
+  }
+  if (state.headerSearchStatus === 'empty') {
+    return '<div class="header-search-status">No cached match. Try a domain or a more specific name.</div>';
+  }
+  return state.headerCandidates.map((candidate, index) =>
+    `<button type="button" class="header-search-item" data-action="header-start-run" data-index="${index}"><span><strong>${escape(candidate.name)}</strong><span class="sub">${escape(candidate.domain)}</span></span><span class="chevron" aria-hidden="true">↗</span></button>`
+  ).join('');
+}
+
+function headerSearchDropdownVisible() {
+  return Boolean(state.headerDropdownOpen && (state.headerCandidates.length || state.headerSearchStatus));
+}
+
+function renderHeaderSearch() {
+  if (!state.view || state.screen === 'start') return '';
+  const visible = headerSearchDropdownVisible();
+  const classes = ['header-search'];
+  if (state.headerSearchOpen) classes.push('mobile-expanded');
+  if (visible) classes.push('has-results');
+  return `<form id="header-search-form" class="${classes.join(' ')}" role="search">${searchIcon.replace('<svg ', '<svg class="header-search-icon" ')}<input id="header-company-search" name="query" type="search" aria-label="Search another company" autocomplete="off" maxlength="300" placeholder="Search another company…" value="${escape(state.headerQuery)}"><button type="button" class="header-search-close" data-action="close-header-search" aria-label="Close search">×</button><div id="header-search-results" class="header-search-dropdown" aria-live="polite" ${visible ? '' : 'hidden'}>${renderHeaderSearchResults()}</div></form>`;
+}
+
+function updateHeaderSearchUI() {
+  const form = $('#header-search-form');
+  const results = $('#header-search-results');
+  if (!form || !results) return;
+  const visible = headerSearchDropdownVisible();
+  results.innerHTML = renderHeaderSearchResults();
+  results.hidden = !visible;
+  form.classList.toggle('has-results', visible);
+}
+
+async function searchHeaderCompanies() {
+  const query = state.headerQuery.trim();
+  const version = ++state.headerSearchVersion;
+  state.headerSearchController?.abort();
+  if (!query) {
+    state.headerCandidates = [];
+    state.headerSearchStatus = '';
+    state.headerSearchError = '';
+    state.headerDropdownOpen = false;
+    updateHeaderSearchUI();
+    return;
+  }
+  state.headerSearchController = new AbortController();
+  state.headerSearchStatus = 'loading';
+  state.headerSearchError = '';
+  state.headerDropdownOpen = true;
+  updateHeaderSearchUI();
+  try {
+    const results = await api('/api/companies', {
+      method: 'POST',
+      data: {q: query},
+      signal: state.headerSearchController.signal
+    });
+    if (version !== state.headerSearchVersion || !state.view || state.screen === 'start') return;
+    state.headerCandidates = results;
+    state.headerSearchStatus = results.length ? '' : 'empty';
+    state.headerDropdownOpen = true;
+    updateHeaderSearchUI();
+  } catch (error) {
+    if (error.name !== 'AbortError' && version === state.headerSearchVersion) {
+      state.headerCandidates = [];
+      state.headerSearchStatus = 'error';
+      state.headerSearchError = error.message;
+      state.headerDropdownOpen = true;
+      updateHeaderSearchUI();
+    }
+  }
+}
+
+async function startCandidateRun(candidate) {
+  if (!candidate) return;
+  $$('.candidate, .header-search-item').forEach(button => button.disabled = true);
+  notice('Researching the account…', 'info', true);
+  const view = await api('/api/runs', {
+    method: 'POST',
+    data: {
+      company: candidate.name,
+      domain: candidate.domain,
+      view: 'ae'
+    }
+  });
+  resetRunState();
+  state.view = view;
+  state.contact = orderedContacts()[0]?.id;
+  $('#notice').hidden = true;
+  navigate('research');
+}
+
 function renderChrome() {
   const active = ['sequence', 'approve', 'feedback'].includes(state.screen) ? 'outreach' : state.screen;
+  const showHeaderSearch = Boolean(state.view && state.screen !== 'start');
   $('#header').innerHTML =
-    `<button class="brand" data-action="new-search" aria-label="Account Cracker, new search"><img class="logo" src="/static/cracker.svg" alt="" width="29" height="29">Account Cracker <span class="local">LOCAL</span></button>${state.view ? `<nav class="nav" aria-label="Main navigation">${['research','contacts','outreach'].map(screen => `<button data-action="navigate" data-screen="${screen}" class="${active === screen ? 'active' : ''}" ${active === screen ? 'aria-current="page"' : ''}>${label(screen)[0].toUpperCase() + label(screen).slice(1)}</button>`).join('')}</nav>` : ''}<div class="spacer"></div><div class="tools">${state.view ? '<button data-action="bug-feedback">Bug feedback</button><button class="hide-mobile" data-action="navigate" data-screen="sources">Sources</button>' : ''}<button data-action="navigate" data-screen="settings">Settings</button></div>`;
+    `<button class="brand" data-action="new-search" aria-label="Account Cracker, new search"><img class="logo" src="/static/cracker.svg" alt="" width="29" height="29">Account Cracker <span class="local">LOCAL</span></button>${state.view ? `<nav class="nav" aria-label="Main navigation">${['research','contacts','outreach'].map(screen => `<button data-action="navigate" data-screen="${screen}" class="${active === screen ? 'active' : ''}" ${active === screen ? 'aria-current="page"' : ''}>${label(screen)[0].toUpperCase() + label(screen).slice(1)}</button>`).join('')}</nav>` : ''}<div class="spacer"></div>${renderHeaderSearch()}<div class="tools">${showHeaderSearch ? `<button type="button" class="mobile-search-toggle${state.headerSearchOpen ? ' active' : ''}" data-action="toggle-header-search" aria-label="Search another company" aria-expanded="${state.headerSearchOpen ? 'true' : 'false'}">${searchIcon}</button>` : ''}${state.view ? '<button data-action="bug-feedback">Bug feedback</button><button class="hide-mobile" data-action="navigate" data-screen="sources">Sources</button>' : ''}<button data-action="navigate" data-screen="settings">Settings</button></div>`;
+  if (typeof window !== 'undefined') $('#header').classList.toggle('scrolled', window.scrollY > 4);
   $('#footer').innerHTML = state.view && state.screen !== 'start' ?
     `<span>${escape(trace().input?.name)}${trace().input?.domain?.endsWith('.example') ? ' · Fictional demo' : ''}</span><span>Routing thresholds are placeholders.</span><span>${escape(trace().mode || '')} research · $${Number(trace().totals?.cost_usd || 0).toFixed(4)} actual cost</span>` :
     '<span>Account Cracker · Local</span><span>No login. No enrichment.</span>';
@@ -970,26 +1092,22 @@ document.addEventListener('click', async event => {
       case 'view-contacts':
         navigate('contacts');
         break;
-      case 'start-run': {
-        const candidate = state.candidates[Number(control.dataset.index)];
-        if (!candidate) return;
-        $$('.candidate').forEach(button => button.disabled = true);
-        notice('Researching the account…', 'info', true);
-        const view = await api('/api/runs', {
-          method: 'POST',
-          data: {
-            company: candidate.name,
-            domain: candidate.domain,
-            view: 'ae'
-          }
-        });
-        resetRunState();
-        state.view = view;
-        state.contact = orderedContacts()[0]?.id;
-        $('#notice').hidden = true;
-        navigate('research');
+      case 'start-run':
+        await startCandidateRun(state.candidates[Number(control.dataset.index)]);
         break;
-      }
+      case 'header-start-run':
+        await startCandidateRun(state.headerCandidates[Number(control.dataset.index)]);
+        break;
+      case 'toggle-header-search':
+        state.headerSearchOpen = !state.headerSearchOpen;
+        if (!state.headerSearchOpen) resetHeaderSearch();
+        renderChrome();
+        if (state.headerSearchOpen) $('#header-company-search')?.focus();
+        break;
+      case 'close-header-search':
+        resetHeaderSearch();
+        renderChrome();
+        break;
       case 'report-section':
         state.report = control.dataset.section;
         render();
@@ -1294,6 +1412,11 @@ document.addEventListener('submit', async event => {
         state.query = data.get('query');
         await searchCompanies();
         break;
+      case 'header-search-form':
+        clearTimeout(headerSearchTimer);
+        state.headerQuery = data.get('query');
+        await searchHeaderCompanies();
+        break;
       case 'notes-form':
       case 'mobile-notes-form':
         await action('comment', {
@@ -1451,6 +1574,11 @@ document.addEventListener('input', event => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(searchCompanies, 350);
   }
+  if (event.target.id === 'header-company-search') {
+    state.headerQuery = event.target.value;
+    clearTimeout(headerSearchTimer);
+    headerSearchTimer = setTimeout(searchHeaderCompanies, 300);
+  }
   if (event.target.dataset.recipient) {
     const id = event.target.dataset.recipient;
     const value = event.target.value.trim();
@@ -1489,11 +1617,30 @@ document.addEventListener('selectionchange', () => {
   // iOS/Android adjust native selection handles without a mouseup.
   if (!$('#dialog').open && !window.getSelection()?.isCollapsed) captureSelection();
 });
+document.addEventListener('focusin', event => {
+  if (event.target.id === 'header-company-search' && (state.headerCandidates.length || state.headerSearchStatus)) {
+    state.headerDropdownOpen = true;
+    updateHeaderSearchUI();
+  }
+});
+document.addEventListener('mousedown', event => {
+  if (state.headerDropdownOpen && !event.target.closest('.header-search')) {
+    state.headerDropdownOpen = false;
+    updateHeaderSearchUI();
+  }
+});
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') {
     $('#selection-tools').hidden = true;
     state.commentsOpen = false;
     renderComments();
+    if (state.headerDropdownOpen) {
+      state.headerDropdownOpen = false;
+      updateHeaderSearchUI();
+    } else if (state.headerSearchOpen) {
+      resetHeaderSearch();
+      renderChrome();
+    }
   }
   if (['Enter', ' '].includes(event.key) && event.target.matches('article[data-action="select-person"]')) {
     event.preventDefault();
@@ -1502,6 +1649,7 @@ document.addEventListener('keydown', event => {
 });
 window.addEventListener('scroll', () => {
   $('#selection-tools').hidden = true;
+  $('#header')?.classList.toggle('scrolled', window.scrollY > 4);
 }, {
   passive: true
 });

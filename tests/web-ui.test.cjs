@@ -322,3 +322,37 @@ test('source-date selections retain quote offsets across rendered whitespace', (
   assert.equal(run("quoteRange(element,'Banking2026-10-121')"),null);
   assert.equal(run("quoteRange(element,'Insurance 2026-10-12')"),null);
 });
+
+test('persistent header search renders only on loaded account screens and resets on run switch', () => {
+  const run = browser({clearTimeout() {}});
+  assert.equal(run('renderHeaderSearch()'), '');
+  run("state.view={trace:{run_id:'r1',input:{name:'Meridian Bank'}}}; state.screen='start'");
+  assert.equal(run('renderHeaderSearch()'), '');
+  run("state.screen='research'");
+  const resting = run('renderHeaderSearch()');
+  assert.match(resting, /id="header-search-form"/);
+  assert.match(resting, /id="header-company-search"/);
+  assert.match(resting, /Search another company…/);
+  assert.match(resting, /id="header-search-results"[^>]*hidden/);
+  run("state.headerQuery='uob'; state.headerDropdownOpen=true; state.headerCandidates=[{name:'UOB',domain:'uobgroup.com'}]");
+  const withResults = run('renderHeaderSearch()');
+  assert.match(withResults, /data-action="header-start-run"/);
+  assert.match(withResults, /UOB/);
+  assert.match(withResults, /uobgroup\.com/);
+  assert.doesNotMatch(withResults, /id="header-search-results"[^>]*hidden/);
+  run('resetRunState()');
+  assert.equal(run('state.headerQuery'), '');
+  assert.equal(run('state.headerCandidates.length'), 0);
+  assert.equal(run('state.headerSearchOpen'), false);
+  assert.equal(run('state.headerDropdownOpen'), false);
+});
+
+test('header search results reflect loading, empty, and error states cleanly', () => {
+  const run = browser();
+  run("state.headerSearchStatus='loading'");
+  assert.match(run('renderHeaderSearchResults()'), /Finding accounts…/);
+  run("state.headerSearchStatus='empty'");
+  assert.match(run('renderHeaderSearchResults()'), /No cached match/);
+  run("state.headerSearchStatus='error'; state.headerSearchError='Offline cache miss'");
+  assert.match(run('renderHeaderSearchResults()'), /Offline cache miss/);
+});

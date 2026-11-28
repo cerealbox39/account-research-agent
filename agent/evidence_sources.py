@@ -7,7 +7,7 @@ from urllib.parse import quote, urlsplit
 from xml.etree import ElementTree
 
 from .contact_research import add_source
-from .sources import host, json_request, public_url, scope
+from .sources import MissingSnapshot, host, json_request, public_url, scope, source_result
 
 ATS = {
     "boards.greenhouse.io": ("greenhouse", "https://boards-api.greenhouse.io/v1/boards/{}/jobs?content=true"),
@@ -29,8 +29,25 @@ def iso_day(value):
 
 
 def read_api(trace, snapshots, kind, url):
-    result = snapshots.call(kind, (url,), lambda: json_request(url, headers={"User-Agent": "account-research-agent"}))
+    manifest = kind == "github" and "/contents/" in urlsplit(url).path
+
+    def live():
+        response = json_request(url, headers={"User-Agent": "account-research-agent"})
+        if not manifest or response["status"] != "ok":
+            return response
+        data = response.get("data")
+        try:
+            if not isinstance(data, dict) or data.get("encoding") != "base64" or data.get("type", "file") != "file":
+                raise ValueError
+            decoded = base64.b64decode("".join(data["content"].split()), validate=True).decode("utf-8")
+        except (KeyError, AttributeError, TypeError, ValueError):
+            return source_result("empty", "No readable public manifest")
+        return source_result("ok", "Decoded public manifest", data={"sha": data.get("sha"), "text": decoded})
+
+    result = snapshots.call(kind, (url,), live)
     data = result.get("data")
+    if manifest and isinstance(data, dict) and "content" in data:
+        raise MissingSnapshot(f"Missing redacted manifest snapshot for GitHub: {result['snapshot']}")
     rows = data.get("jobs") if isinstance(data, dict) and "jobs" in data else data
     if result["status"] == "ok" and not rows:
         result.update(status="empty", reason="No public records returned")
@@ -101,12 +118,9 @@ def github_versions(trace, snapshots, links):
             continue
         for filename in MANIFESTS:
             manifest = read_api(trace, snapshots, "github", f"{api}/contents/{filename}?ref={quote(branch, safe='')}")
-            if not isinstance(manifest, dict) or manifest.get("encoding") != "base64":
+            if not isinstance(manifest, dict) or not isinstance(manifest.get("text"), str):
                 continue
-            try:
-                text = base64.b64decode(manifest["content"]).decode()
-            except (KeyError, TypeError, ValueError):
-                continue
+            text = manifest["text"]
             versions = sorted({(system, package, version) for system, package, version in pinned_versions(filename, text)
                                if isinstance(version, str) and re.fullmatch(r"v?\d[\w.+-]*", version)})[:10]
             if not versions:

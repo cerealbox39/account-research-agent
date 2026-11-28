@@ -1,3 +1,4 @@
+import base64
 from datetime import date
 
 import pytest
@@ -5,6 +6,26 @@ import pytest
 from agent import core, evidence, evidence_sources, run, sources
 from agent.config import load_signals_config
 from agent.trace import RULES_SECTIONS
+
+
+def test_manifest_snapshot_stores_redacted_text_not_base64(tmp_path, monkeypatch):
+    url = "https://api.github.com/repos/example/repo/contents/package.json"
+    original = '{"author":"fixture@example.test","dependencies":{"sample":"1.0.0"}}'
+    encoded = base64.b64encode(original.encode()).decode()
+    monkeypatch.setattr(evidence_sources, "json_request", lambda *a, **kw: {
+        "status": "ok", "reason": "JSON", "data": {"encoding": "base64", "sha": "sample", "content": encoded},
+    })
+    trace = {"sources": []}
+    recorded = evidence_sources.read_api(trace, sources.Snapshots(False, tmp_path), "github", url)
+    raw = (tmp_path / trace["sources"][0]["snapshot"]).read_text(encoding="utf-8")
+    assert encoded not in raw and "fixture@example.test" not in raw
+    assert "[redacted]" in recorded["text"]
+    assert list(evidence_sources.pinned_versions("package.json", recorded["text"])) == [("npm", "sample", "1.0.0")]
+    assert evidence_sources.read_api({"sources": []}, sources.Snapshots(True, tmp_path), "github", url) == recorded
+    (tmp_path / trace["sources"][0]["snapshot"]).write_text('{"status":"ok","data":{"encoding":"base64","content":""}}',
+                                                         encoding="utf-8")
+    with pytest.raises(sources.MissingSnapshot, match="Missing redacted manifest"):
+        evidence_sources.read_api({"sources": []}, sources.Snapshots(True, tmp_path), "github", url)
 
 
 def test_meridian_offline_evidence(tmp_path, monkeypatch):

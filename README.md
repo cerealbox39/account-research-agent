@@ -34,6 +34,8 @@ save_trace(trace)
 
 `agent approve <run_id>` shows pre-send checks. Add `--contact c_james --touch 1 --send` to simulate that Meridian touch and repeat `--ack <check_id>` for each warning you accept. Dry runs write Markdown and CSV plus a local sent log; they deliver nothing. LinkedIn is copy/open only. To simulate a reply, use the same contact and touch with `--outcome replied --reply-tag Interested` instead of `--send`.
 
+The unsupported-claim check is intentionally strict: a sentence you add to a draft is treated as a claim, even a sign-off or courtesy line such as “Thanks for reading.” Map it to a dated, sourced fact or remove it. An unsupported claim blocks Send; it is not a warning you can acknowledge.
+
 `agent feedback <run_id>` uses saved draft edits; add `--tag "too long"` or `--text "…"` to submit more context. Review the candidates with `agent rules list --run <run_id>`, approve explicitly with `agent rules approve <candidate_id>`, and then run `agent regenerate <run_id>`. Offline requests need exact snapshots; the Meridian edit-and-regenerate demo is covered in `tests/test_feedback.py`.
 
 The write-up should distinguish hand-set scoring weights from the outcome report (contacts per positive reply, by signal). Fitting weights to those outcomes is a later step; v1 never retunes them.

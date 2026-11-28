@@ -10,15 +10,16 @@ import subprocess
 import sys
 
 from .config import ROOT
-from .core import RunStepError, company_summary, contact_summary, evidence_summary, export_run, get_settings, load_trace, reroute, start_run
+from .core import (
+    RunStepError, approve_positioning, company_summary, contact_summary, evidence_summary, export_run, get_settings,
+    load_trace, refresh_positioning, regenerate, reroute, start_run,
+)
 from .routing import BANNER
 from .sources import ResearchError
 
 PENDING = {
-    "regenerate": "build chunk 08 (feedback) implements this",
     "approve": "build chunk 07 (checks and send) implements this",
     "feedback": "build chunk 08 (feedback) implements this",
-    "refresh-positioning": "build chunk 06 (drafts/positioning) implements this",
     "serve": "build chunk 09 (web UI) implements this",
 }
 
@@ -92,6 +93,7 @@ def cmd_run(args):
     if not evidence["drafts_enabled_by_default"]:
         print("Drafts are off by default.")
     print_route(trace)
+    print_drafts(trace)
 
 
 def print_route(trace):
@@ -122,6 +124,48 @@ def cmd_route(args):
         print(exc, file=sys.stderr)
         return 1
     print_route(load_trace(args.run_id))
+
+
+def print_drafts(trace):
+    versions = trace["versions"]
+    print(f"\nDrafts — rules v{versions['rules']} · positioning v{versions['positioning']}")
+    if not trace["drafts"]:
+        print("No personal drafts generated.")
+    for draft in trace["drafts"]:
+        heading = f"- {draft['contact']} · Day {draft['day']} · {draft['channel']} · ICP {draft['icp_badge']} ({draft['icp_branch']})"
+        if draft["collapsed"]:
+            print(f"{heading} · FALLBACK cold draft (collapsed; use agent show {trace['run_id']} --step drafts)")
+            continue
+        if draft["label"] == "FALLBACK_COLD":
+            heading += " · FALLBACK: cold, no warm path found"
+        print(f"{heading} · focus {draft['focus_signal']}")
+        if draft["subject"]:
+            print("  Subject: " + draft["subject"])
+        print("  " + draft["text"].replace("\n", "\n  "))
+
+
+def cmd_regenerate(args):
+    try:
+        regenerate(args.run_id, contact_id=args.contact, focus_signal=args.focus_signal)
+    except (ResearchError, ValueError, FileNotFoundError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print_drafts(load_trace(args.run_id))
+
+
+def cmd_positioning(args):
+    try:
+        result = approve_positioning(args.approve) if args.approve else refresh_positioning(offline=args.offline)
+    except (ResearchError, ValueError, FileNotFoundError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    if result["status"] == "pending":
+        print(f"Positioning proposal: {result['id']} (pending approval)")
+        print(result["diff"], end="")
+    elif result["status"] == "approved":
+        print(f"Approved positioning v{result['version']}")
+    else:
+        print("No dated positioning changes found")
 
 
 def cmd_show(args):
@@ -213,6 +257,18 @@ def main(argv=None):
     route.add_argument("--band")
     route.add_argument("--reason")
     route.set_defaults(func=cmd_route)
+
+    regen = sub.add_parser("regenerate")
+    regen.add_argument("run_id")
+    regen.add_argument("--contact")
+    regen.add_argument("--focus-signal")
+    regen.set_defaults(func=cmd_regenerate)
+
+    positioning = sub.add_parser("refresh-positioning")
+    positioning_options = positioning.add_mutually_exclusive_group()
+    positioning_options.add_argument("--offline", action="store_true")
+    positioning_options.add_argument("--approve", metavar="PROPOSAL_ID")
+    positioning.set_defaults(func=cmd_positioning)
 
     e = sub.add_parser("export")
     e.add_argument("run_id")

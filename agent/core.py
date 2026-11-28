@@ -5,10 +5,12 @@ from .company import company_summary, normalize_domain, research_company, search
 from .config import load_run_config, load_yaml, positioning_version, rules_version
 from .contact_research import research_contacts
 from .contacts import add_contact, contact_summary, set_included, verify_contact
+from .drafts import edit_saved_draft, read_sequence, research_drafts, settings_for, write_draft_settings, write_sequence
 from .evidence import evidence_summary, research_evidence
 from .exports import render_export
+from .positioning import apply_positioning, propose_positioning
 from .routing import research_route, write_connectors
-from .run import load_trace, normalize_company, save_trace, start_trace
+from .run import load_trace, normalize_company, save_trace, start_trace, trace_path
 from .sources import Exa, ResearchError, Snapshots, Spend
 
 Record = dict[str, Any]
@@ -55,11 +57,11 @@ def start_run(
     trace["pipeline_status"] = {
         "company": "pending", "contacts": "pending",
         "evidence": "pending", "route": "pending",
-        "drafts": "stub — chunk 06", "checks": "stub — chunk 07",
+        "drafts": "pending", "checks": "stub — chunk 07",
         "send": "stub — chunk 07", "feedback": "stub — chunk 08",
     }
     for step, research in (("company", research_company), ("contacts", research_contacts), ("evidence", research_evidence),
-                           ("route", research_route)):
+                           ("route", research_route), ("drafts", research_drafts)):
         try:
             research(trace, config, max_spend)
         except ResearchError as exc:
@@ -68,6 +70,7 @@ def start_run(
             raise RunStepError(run_id, step, exc) from exc
         trace["pipeline_status"][step] = "complete"
     save_trace(trace)
+    write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"])
     return run_id, load_trace(run_id)
 
 
@@ -87,21 +90,32 @@ def edit_draft(
     run_id: str, contact_id: str, channel: str, touch: int, *, text: str,
     subject: str | None = None, facts_used: Iterable[str] | None = None,
 ) -> Record:
-    raise NotImplementedError("Chunk 06 — drafts")
+    trace = load_trace(run_id)
+    row = edit_saved_draft(trace, contact_id, channel, touch, text, subject, facts_used)
+    save_trace(trace)
+    return row
 
 
 def regenerate(
     run_id: str, *, contact_id: str | None = None, focus_signal: str | None = None, use_notes: bool = False,
 ) -> list[Record]:
-    raise NotImplementedError("Chunk 06 — drafts; chunk 08 — approved feedback")
+    if use_notes:
+        raise NotImplementedError("Chunk 08 — My notes")
+    trace = load_trace(run_id)
+    config = load_run_config()
+    drafts = research_drafts(trace, config, contact_id=contact_id, focus_signal=focus_signal)
+    trace["pipeline_status"]["drafts"] = "complete"
+    save_trace(trace)
+    write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"])
+    return drafts
 
 
 def refresh_positioning(*, offline: bool = False) -> Record:
-    raise NotImplementedError("Chunk 06 — positioning")
+    return propose_positioning(offline or load_run_config()["mode"] == "offline")
 
 
 def approve_positioning(proposal_id: str) -> Record:
-    raise NotImplementedError("Chunk 06 — positioning approval")
+    return apply_positioning(proposal_id)
 
 
 def run_checks(
@@ -120,7 +134,8 @@ def send(
 
 
 def load_sequence(run_id: str, *, contact_id: str | None = None) -> list[Record]:
-    raise NotImplementedError("Chunk 06 — sequence state")
+    rows = read_sequence(trace_path(run_id).with_name("sequence.yml"))
+    return [row for row in rows if contact_id is None or row["contact"] == contact_id]
 
 
 def record_outcome(run_id: str, contact_id: str, touch: int, *, status: str, reply_tag: str | None = None) -> Record:
@@ -175,12 +190,14 @@ def approve_research_feedback(run_id: str, item_id: str, *, refresh_source: bool
 def get_settings(section: str | None = None) -> Record:
     files = ("routing", "signals", "partners", "connectors", "rep_prefs")
     if section is None:
-        return {name: get_settings(name) for name in ("run", *files, "versions")}
+        return {name: get_settings(name) for name in ("run", *files, "drafts", "versions")}
     if section == "run":
         config = load_run_config()
         return {key: config.get(key) for key in ("mode", "send_mode", "max_spend", "model")}
     if section in files:
         return load_yaml(f"config/{section}.yml") or {}
+    if section == "drafts":
+        return settings_for()
     if section == "versions":
         return {"rules": rules_version(), "positioning": positioning_version()}
     raise ValueError(f"Unknown settings section: {section}")
@@ -189,6 +206,8 @@ def get_settings(section: str | None = None) -> Record:
 def update_settings(section: str, changes: Record) -> Record:
     if section == "connectors":
         return write_connectors(changes)
+    if section == "drafts":
+        return write_draft_settings(changes)
     raise NotImplementedError("Chunks 06–08 — rep settings")
 
 

@@ -1,0 +1,78 @@
+import pytest
+
+from agent import cli, core, drafts, positioning, run, sources
+
+
+def test_meridian_warm_and_direct_drafts_replay_and_track_sequence(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline drafts used the network"))
+    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    _, repeat = core.start_run("Meridian Bank", offline=True)
+    assert trace["drafts"] == repeat["drafts"]
+    lin = [row for row in trace["drafts"] if row["contact"] == "c_linh" and not row["collapsed"]]
+    james = [row for row in trace["drafts"] if row["contact"] == "c_james"]
+    assert {row["focus_signal"] for row in lin} == {"e_named_migration"}
+    assert {row["focus_signal"] for row in james} == {"e_legacy_stack_hiring"}
+    assert {row["route"] for row in james} == {"direct"}
+    assert all(row["collapsed"] for row in james)
+    assert [(row["day"], row["channel"]) for row in lin] == [(0, "email"), (0, "forwardable"), (3, "linkedin"), (7, "email")]
+    assert lin[0]["recipient"] == "Maya Chen" and "Linh Tran" in lin[0]["text"] and "No pressure" in lin[0]["text"]
+    assert lin[1]["word_count"] < 100
+    assert lin[1]["proof"]["name"] == "Nubank" and lin[1]["proof"]["published_metric"] is None
+    assert "example — verify before use" in lin[1]["text"]
+    assert lin[1]["icp_branch"] == "strong_case_study"
+    assert len({row["facts_used"][0] for row in (lin[0], lin[2], lin[3])}) == 3
+    assert "whatsapp" not in {row["channel"] for row in trace["drafts"]}
+    assert all(row["facts_used"] and row["offer"] and row["model_response_key"].startswith("sha256:") for row in trace["drafts"])
+    assert trace["versions"]["rules"] == trace["versions"]["positioning"] == 1
+    steps = core.load_sequence(run_id, contact_id="c_james")
+    assert [(row["day"], row["status"]) for row in steps] == [(0, "draft"), (3, "scheduled"), (7, "scheduled")]
+    assert (tmp_path / "runs" / run_id / "sequence.yml").is_file()
+
+
+def test_inline_edit_diff_and_focus_regeneration_are_contact_scoped(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    first = next(row for row in trace["drafts"] if row["contact"] == "c_james" and row["touch"] == 1)
+    edited = core.edit_draft(run_id, "c_james", "email", 1, text=first["text"] + "\n\nThanks for reading.")
+    assert "+Thanks for reading." in edited["edit_diff"] and edited["original"] == first["original"]
+    with pytest.raises(ValueError, match="number"):
+        core.edit_draft(run_id, "c_james", "email", 1, text=first["text"] + "\n\nSave 99%.")
+    with pytest.raises(ValueError, match="banned phrase"):
+        core.edit_draft(run_id, "c_james", "email", 1, text=first["text"] + "\n\nJust bumping.")
+    with pytest.raises(ValueError, match="word limit"):
+        core.edit_draft(run_id, "c_james", "email", 1, text=first["text"] + " word" * 91)
+    assert cli.main(["regenerate", run_id, "--contact", "c_linh", "--focus-signal", "e_missing_role"]) == 0
+    assert "rules v1 · positioning v1" in capsys.readouterr().out
+    changed = core.load_trace(run_id)["drafts"]
+    assert all(row["focus_signal"] == "e_missing_role" and row["icp_branch"] == "signal_and_pilot"
+               for row in changed if row["contact"] == "c_linh")
+    assert next(row for row in changed if row["id"] == first["id"]) == edited
+
+
+def test_offline_missing_new_settings_snapshot_does_not_overwrite_text(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    settings = drafts.settings_for()
+    monkeypatch.setattr(drafts, "settings_for", lambda: {**settings, "tone": "different tone"})
+    with pytest.raises(sources.MissingSnapshot, match="Missing offline snapshot for model"):
+        core.regenerate(run_id, contact_id="c_linh")
+    assert core.load_trace(run_id)["drafts"] == trace["drafts"]
+
+
+def test_positioning_proposal_requires_explicit_approval(tmp_path, monkeypatch):
+    (tmp_path / "knowledge").mkdir()
+    path = tmp_path / "knowledge" / "positioning.md"
+    active = "# Positioning (version 1)\n\nApproved copy.\n"
+    path.write_text(active, encoding="utf-8")
+    fixture = "2026-11-14 — The release notes describe a new migration workflow."
+    monkeypatch.setattr(positioning.CompanySite, "fetch", lambda self, url, domain: {
+        "status": "ok", "url": url, "text": fixture if domain == "docs.devin.ai" else "",
+    })
+    review = positioning.propose_positioning(offline=True, root=tmp_path)
+    assert review["status"] == "pending" and fixture in review["diff"]
+    assert path.read_text(encoding="utf-8") == active
+    assert positioning.apply_positioning(review["id"], root=tmp_path) == {"version": 2, "status": "approved"}
+    assert fixture in path.read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="no longer pending"):
+        positioning.apply_positioning(review["id"], root=tmp_path)

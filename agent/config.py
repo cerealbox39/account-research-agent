@@ -1,9 +1,16 @@
 """Config loading. All config is YAML/Markdown under config/, knowledge/, rules/."""
+import re
 from pathlib import Path
 
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
+VERSION = re.compile(r"(?im)^(?:# .*?\bversion\s+|version:\s*)(\d+)\b")
+
+
+def document_version(text):
+    match = VERSION.search(text)
+    return int(match[1]) if match else 0
 
 
 def load_yaml(relpath):
@@ -34,22 +41,8 @@ def load_signals_config():
 
 def rules_version():
     """Version of rules/rep-rules.md: count of approved rules; bump on each approval."""
-    text = (ROOT / "rules/rep-rules.md").read_text()
-    for line in text.splitlines():
-        if line.lower().startswith("version:"):
-            try:
-                return int(line.split(":", 1)[1].strip())
-            except ValueError:
-                pass
-    return 0
+    return document_version((ROOT / "rules/rep-rules.md").read_text(encoding="utf-8"))
 
 
 def positioning_version():
-    text = (ROOT / "knowledge/positioning.md").read_text()
-    for line in text.splitlines():
-        if line.lower().startswith("version:"):
-            try:
-                return int(line.split(":", 1)[1].strip())
-            except ValueError:
-                pass
-    return 0
+    return document_version((ROOT / "knowledge/positioning.md").read_text(encoding="utf-8"))

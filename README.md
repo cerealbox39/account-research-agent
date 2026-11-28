@@ -37,6 +37,16 @@ Meridian Bank is fictional. `agent loop "Meridian Bank" --offline` runs the full
 
 Live research requires `EXA_API_KEY` for search and indexed content and `OPENAI_API_KEY` for fact extraction (default model: `gpt-4o-mini`). A domain can be supplied with `--domain` if the name does not resolve uniquely. SEC requests use the contact configured in `config/run.yml`; override it with `SEC_USER_AGENT` to use your own name or organisation and contact email. Install Poppler's `pdftotext` for direct PDF extraction; it is not needed for replay. Outbound email defaults to dry run.
 
+### Smaller-account offline demo
+
+Run `agent run "Ternwheel Logistics" --offline` or search for **Ternwheel Logistics** in the offline web UI. This is the fictional Loom account, not a replay of a real company. Its `.example` sources provide two known sizing inputs: 86 employees and 18 engineers. Those score 0 points under the placeholder thresholds (0–2 is **small**), so the normal router picks **direct** email and LinkedIn for Mara Ellis without a band override.
+
+To replay the feedback loop, start from the shipped settings, rules and positioning in a disposable clone. Edit Mara's first email by moving the entire **Could we scope a pilot?** paragraph immediately after the greeting; leave all other text and the subject unchanged. Submit the following exact feedback for Mara without tags:
+
+> Put the pilot question before the supporting detail in direct first emails.
+
+Approve the pending soft rule and regenerate. The pilot question moves up without changing the sourced hook. Run the same offline command twice with the rule still approved and use `agent diff-runs <first_run_id> <second_run_id>` to compare the matching drafts, route and RULES hash. From the approval screen, review the checks and use **Dry run** on the first email to write local output without delivering anything.
+
 ## Buying centres
 
 Use `agent show <run_id> --step contacts` for the ranked contacts. Role confirmation is separate from reporting lines, which are predicted from `config/contact_hierarchy.yml`. Exa people-search hits use only the result title and URL; the agent never opens LinkedIn.

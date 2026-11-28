@@ -28,6 +28,20 @@ def test_private_notes_and_uob_lookalike(tmp_path, monkeypatch):
     assert "demo-private-note" not in core.export_run(run_id)
 
 
+@pytest.mark.parametrize("broken", ["accounts: [private-note", "accounts: [private-note]",
+                                    "accounts: {test.example: private-note}"])
+def test_invalid_private_notes_do_not_block_company_summary(tmp_path, monkeypatch, caplog, broken):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    _, trace = core.start_run("UOB", offline=True)
+    trace["input"]["domain"] = "test.example"
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data/crm.local.yml").write_text(broken, encoding="utf-8")
+    monkeypatch.setattr(crm, "ROOT", tmp_path)
+    assert core.company_summary(trace)["proprietary_info"] is None
+    assert "Ignoring data/crm.local.yml" in caplog.text
+    assert "private-note" not in caplog.text
+
+
 def test_customer_fixture_is_sourced_and_sector_is_not_a_relationship():
     public = load_yaml("data/crm.yml")["customers"]
     names = {row["name"] for row in public}

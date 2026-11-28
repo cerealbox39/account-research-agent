@@ -1,4 +1,5 @@
 """Local CRM notes and deterministic comparison to confirmed public customers."""
+import logging
 import re
 from urllib.parse import urlsplit
 
@@ -9,6 +10,7 @@ from .evidence_sources import iso_day
 from .sources import host, public_url, scope
 
 CASE_LABEL = "example — verify before use"
+LOG = logging.getLogger(__name__)
 OFFICIAL_HOSTS = {"devin.ai", "cognition.com", "www.citigroup.com", "news.cognizant.com"}
 WORK = {
     "named_migration": "bounded_migration",
@@ -33,7 +35,13 @@ def _domain(trace):
 
 
 def _account(fixture, trace):
-    return (fixture.get("accounts") or {}).get(_domain(trace), {})
+    accounts = fixture.get("accounts", {})
+    if not isinstance(accounts, dict):
+        raise ValueError("Expected a CRM accounts mapping")
+    account = accounts.get(_domain(trace), {})
+    if not isinstance(account, dict):
+        raise ValueError("Expected an account mapping")
+    return account
 
 
 def _read_fixture(name):
@@ -49,7 +57,11 @@ def _read_fixture(name):
 
 
 def proprietary_info(trace):
-    account = _account(_read_fixture("crm.local.yml"), trace)
+    try:
+        account = _account(_read_fixture("crm.local.yml"), trace)
+    except (OSError, ValueError):
+        LOG.warning("Ignoring data/crm.local.yml: check that it is readable and contains an accounts mapping.")
+        account = {}
     if "proprietary_info" not in account:
         account = _account(_read_fixture("crm.yml"), trace)
     value = account.get("proprietary_info")

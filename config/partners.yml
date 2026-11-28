@@ -25,5 +25,10 @@ partners:
     url: https://www.mongodb.com/company/newsroom/press-releases/cognition-and-mongodb-partner-to-modernize-enterprise-infrastructure-in-months-not-years
     related: https://devin.ai/blog/devin-for-mongodb-modernizations
     notes: "Only relevant if the account is publicly on MongoDB. Do not cite the early-test time-saving figure as fact."
+  - id: mission-plus
+    name: Mission+
+    announced: 2026-11-19
+    kind: si
+    url: https://www.mission.plus/blog/mission-plus-partners-with-cognition
 partner_accounts: []   # fill only with public evidence that a partner serves a named account
 # Accenture is not a verified Cognition partner. Do not add it.

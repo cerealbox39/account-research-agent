@@ -45,6 +45,10 @@ HQ_LOCATION = re.compile(
     r"(?:\s+(?:is|are)\s+(?:located\s+)?(?:in|at)\s+|\s*:\s*)", re.I,
 )
 COUNT = r"\d+(?:[, \u00a0\u202f]\d{3})*"
+AS_OF_DATE = (
+    r"as of\s+(?:\d{4}-\d{2}-\d{2}|[a-z]+\.?\s+\d{1,2},?\s+\d{4}"
+    r"|\d{1,2}\s+[a-z]+\.?\s+\d{4}),\s+"
+)
 
 
 def normalize_domain(value):
@@ -192,17 +196,17 @@ def evidence_date(value, text):
     return value == event.isoformat() and bool(re.search(rf"\b(?:{iso}|{written})", text, re.I))
 
 
-def company_subject(account_name):
+def company_subject(account_name, *, prefix=""):
     names = [r"we", r"(?:the|our)\s+(?:company|group)"]
     if account_name:
         names.append(re.escape(account_name))
-    return r"(?:^|[.!?]\s+)(?:" + "|".join(names) + ")"
+    return r"(?:^|[.!?]\s+)" + prefix + "(?:" + "|".join(names) + ")"
 
 
 def company_headcounts(quote, account_name):
     pattern = (
-        rf"{company_subject(account_name)}\s+(?:currently\s+)?"
-        rf"(?:(?:has|have)\s+({COUNT})\s+(?:employees|staff)"
+        rf"{company_subject(account_name, prefix=rf'(?:{AS_OF_DATE})?')}\s+(?:currently\s+)?"
+        rf"(?:(?:has|have|had)\s+({COUNT})\s+(?:employees|staff)"
         rf"|employs?\s+({COUNT})\s+(?:people|employees|staff))"
         r"(?:\s+(?:worldwide|globally))?\s*(?=$|[.!?](?:\s|$))"
     )

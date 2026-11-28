@@ -283,6 +283,16 @@ def test_company_headcount_accepts_company_wide_employ_statements(quote, expecte
     assert company.account_detail_value("employees", 8500, quote) == expected
 
 
+@pytest.mark.parametrize(("quote", "expected"), [
+    ("As of December 31, 2025, we had 1,200 employees.", 1200),
+    ("As of 2025-12-31, ExampleCo had 1,200 employees worldwide.", 1200),
+    ("As of 31 December 2025, our retail division had 1,200 employees.", None),
+    ("As of December 31, 2025, we had 1,200 employees in London.", None),
+])
+def test_company_headcount_accepts_dated_company_totals(quote, expected):
+    assert company.account_detail_value("employees", 1200, quote, account_name="ExampleCo") == expected
+
+
 def test_html_and_feeds_skip_malformed_absolute_links():
     base = "https://company.example/"
     parser = sources.PageParser(base)

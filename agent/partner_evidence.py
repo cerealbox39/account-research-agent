@@ -1,7 +1,6 @@
 """Account-specific evidence for the configured partner list."""
 import re
 from typing import Literal, TypedDict
-from urllib.parse import urlsplit
 
 from .contact_research import DATES, event_date
 from .evidence_sources import iso_day
@@ -72,8 +71,7 @@ def detect_partner_evidence(account, pages, facts, config) -> list[PartnerEviden
         url = public_url(source.get("url"))
         if url and source.get("status") == "ok":
             statements.extend((url, sentence) for sentence in SENTENCE.split(" ".join(text.split())) if sentence)
-            if (domain_input and host(url).removeprefix("www.") == domain and urlsplit(url).path in {"", "/"}
-                    and (site_name := source.get("site_name"))):
+            if domain_input and host(url).removeprefix("www.") == domain and (site_name := source.get("site_name")):
                 site_names.add(site_name)
     names = {name, domain}
     if len(site_names) == 1:

@@ -73,7 +73,8 @@ def test_extracted_clause_cannot_confirm_when_full_source_sentence_denies_it():
     assert evidence([], [(SOURCE, EVENT, clause)])["infosys"]["status"] == "none"
 
 
-def test_domain_only_case_study_uses_name_from_official_homepage(tmp_path, monkeypatch):
+@pytest.mark.parametrize("redirect", [False, True])
+def test_domain_only_case_study_uses_name_from_official_homepage(tmp_path, monkeypatch, redirect):
     account = {**ACCOUNT, "name": ACCOUNT["domain"]}
     case = (SOURCE, "Infosys served Example Bank on 2026-05-12.")
     assert evidence([case], account=account)["infosys"]["status"] == "none"
@@ -87,13 +88,17 @@ def test_domain_only_case_study_uses_name_from_official_homepage(tmp_path, monke
     def get(url):
         if url.endswith("/robots.txt"):
             return 200, {}, b"User-agent: *"
+        if redirect and url == homepage:
+            return 301, {"Location": "/index.html"}, b""
         return 200, {"Content-Type": "text/html"}, b'<meta property="og:site_name" content="Example Bank"><p>Welcome.</p>'
 
     monkeypatch.setattr(site, "_get", get)
     source = site.fetch(homepage, account["domain"])
     source["type"] = "company_site"
+    final_url = homepage + "index.html" if redirect else homepage
+    assert source["url"] == final_url
     cached = digest_pages([source], sources.Snapshots(True, tmp_path), include_site_name=True)
-    assert evidence([cached[homepage], case], account=account)["infosys"]["status"] == "confirmed-with-source"
+    assert evidence([cached[final_url], case], account=account)["infosys"]["status"] == "confirmed-with-source"
 
 
 def test_older_traces_have_no_partner_evidence():

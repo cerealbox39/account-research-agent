@@ -156,7 +156,8 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
         if intro:
             body, blurb = intro
             blurb_mapped = [mapped_line(line, quotes) for line in blurb]
-            blurb_allowed = set(fixed_subjects)
+            congrats_lines = {variant["congrats"] for variant in [fixed, *translated] if "congrats" in variant}
+            blurb_allowed = set(fixed_subjects) | congrats_lines
             blurb_sourced = any(blurb_mapped)
             for line, sourced in zip(blurb, blurb_mapped):
                 if not sourced and line not in blurb_allowed:

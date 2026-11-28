@@ -418,3 +418,41 @@ def test_regenerate_preserves_pre_upgrade_drafts_without_signal_strength_fields(
         and step["outreach_angle"] == "pilot"
         for step in james_steps
     )
+
+
+def test_congratulatory_warm_intro_passes_approval_checks(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    base_source = next(s for s in trace["sources"] if s.get("url") and "meridianbank.example" in s["url"])
+    funding_fact = {
+        "id": "f_funding_warm",
+        "claim": "Meridian Bank closed a Series B funding round.",
+        "quote": "Meridian Bank closed a Series B funding round.",
+        "source": base_source["id"],
+        "event_date": "2026-11-12",
+        "extracted_by": "rules",
+    }
+    trace["facts"].append(funding_fact)
+    trace["evidence"] = [{
+        "id": "e_funding", "signal": "funding", "facts": [funding_fact["id"]],
+        "independent_sources": 2, "score": 15, "tier": "top", "contacts": ["c_linh"],
+        "why_it_matters": "Recent funding.", "suggested_pilot": "Introduce Devin.",
+    }]
+    core.save_trace(trace)
+    monkeypatch.setattr(
+        drafts, "model_json",
+        lambda _snaps, _spend, _model, _prompt, inputs: {
+            "drafts": {
+                slot["id"]: {
+                    "text": f"Intro for {inputs['target']['name']} ({inputs['target']['title']}).\n\n{{{{fact}}}}\n\n{{{{offer}}}}",
+                    "subject": "",
+                }
+                for slot in inputs["slots"]
+            },
+        },
+    )
+    warm = core.regenerate(run_id, contact_id="c_linh")
+    intro = next(row for row in warm if row["kind"] == "intro_note")
+    assert "Congratulations on the recent funding." in intro["text"]
+    checks = {c["id"]: c["result"] for c in core.run_checks(run_id, contact_ids=["c_linh"], touch=intro["touch"])}
+    assert checks["sourced_claims"] == "pass"

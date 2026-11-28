@@ -242,3 +242,13 @@ def test_sourced_name_accepts_initials_and_combining_marks(meridian, name):
     for touch in (1, 2):
         checks = core.run_checks(meridian, contact_ids=["c_linh"], touch=touch)
         assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "pass"
+
+
+def test_crlf_copy_has_the_same_exact_boilerplate_as_lf(meridian):
+    trace = core.load_trace(meridian)
+    draft = next(row for row in trace["drafts"] if row["id"] == "d_c_james_01")
+    scope = {"contact_ids": ["c_james"], "touch": 1}
+    core.edit_draft(meridian, "c_james", "email", 1, text=draft["text"].replace("\n", "\r\n"))
+    checks = core.run_checks(meridian, **scope)
+    assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "pass"
+    assert core.send(meridian, **scope, acknowledged_warnings=warnings(checks))["exports"]

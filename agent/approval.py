@@ -117,7 +117,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
         quotes = supported_text(row, facts)
         text, subject = row["text"], row["subject"]
         fixed = outreach_lines(trace, row)
-        body = [line for line in text.split("\n") if line.strip()]
+        body = [line for line in text.replace("\r\n", "\n").split("\n") if line.strip()]
         mapped = [mapped_line(line, quotes) for line in body]
         allowed = set(fixed.values())
         greeting, signoff = fixed.get("greeting"), fixed["signoff"]

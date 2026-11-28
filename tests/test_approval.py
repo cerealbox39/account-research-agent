@@ -58,6 +58,36 @@ def test_open_legacy_blurb_is_not_selected_after_the_connector_email_is_sent(leg
         core.record_outcome(run_id, "c_linh", 2, status="sent")
 
 
+def test_regenerate_keeps_a_delivered_legacy_blurb_and_does_not_reuse_its_touch(legacy_meridian, monkeypatch):
+    run_id = legacy_meridian
+    trace = core.load_trace(run_id)
+    steps = core.load_sequence(run_id)
+    step = next(row for row in steps if row["kind"] == "forwardable")
+    step["status"] = "sent"
+    outcome = approval.outcome_entry(step, "sent", "dry_run")
+    trace["outcomes"].append(outcome)
+    core.save_trace(trace)
+    approval.save_sequence(run.trace_path(run_id).with_name("sequence.yml"), trace, "dry_run", steps)
+    historical = next(row for row in trace["drafts"] if row["id"] == step["id"])
+    monkeypatch.setattr(drafts, "model_json", lambda *args: {"drafts": {
+        row["id"]: {"text": (f"{args[-1]['target']['name']}, {args[-1]['target']['title']}\n\n"
+                            if row["kind"] == "intro_note" else "")
+                    + ("{{proof}}\n\n" if row["proof"] else "") + "{{fact}}\n\n{{offer}}"}
+        for row in args[-1]["slots"]
+    }})
+    regened = core.regenerate(run_id, contact_id="c_linh")
+    assert step["id"] not in {row["id"] for row in regened}
+    after = core.load_trace(run_id)
+    assert historical == next(row for row in after["drafts"] if row["id"] == step["id"])
+    assert outcome in after["outcomes"]
+    assert step in core.load_sequence(run_id)
+    linkedin = next(row for row in regened if row["route"] == "warm_intro" and row["channel"] == "linkedin")
+    assert linkedin["touch"] == 3
+    assert core.record_outcome(run_id, "c_linh", 1, status="sent")["status"] == "sent"
+    checks = core.run_checks(run_id, contact_ids=["c_linh"], touch=linkedin["touch"])
+    assert all(row["result"] != "fail" for row in checks)
+
+
 def test_unscoped_approval_does_not_start_a_contacts_collapsed_backup(meridian):
     trace = core.load_trace(meridian)
     core.set_included(trace, "c_james", True)

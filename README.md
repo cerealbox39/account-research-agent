@@ -16,6 +16,8 @@ Outreach includes per-contact sequences, editable drafts, deterministic checks, 
 
 Use a disposable clone (including `.git`) for exploratory rule/settings tests: approving a rule makes a local Git commit, and settings update tracked files. If reusing an editable install, confirm `python -c 'import agent.core; print(agent.core.__file__)'` points to that clone before changing anything.
 
+To run the test suite, install both extras: `serve` runs the web app, while `dev` adds pytest and its test dependencies.
+
 ```sh
 python -m pip install -e '.[dev,serve]'
 python -m pytest -q

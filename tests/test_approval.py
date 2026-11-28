@@ -208,6 +208,33 @@ def test_warm_dry_run_logs_both_email_and_copy_ready_blurb(meridian):
     assert [(row["channel"], row["status"]) for row in log] == [("email", "sent"), ("forwardable", "copy_ready")]
 
 
+@pytest.mark.parametrize(("touch", "intro_gate", "expected"), [
+    (1, True, "pass"),
+    (1, False, "fail"),
+    (5, True, "fail"),
+], ids=["warm-with-path", "warm-without-path", "cold-with-path"])
+def test_whatsapp_requires_a_warm_intro_and_an_eligible_connector(meridian, touch, intro_gate, expected):
+    trace = core.load_trace(meridian)
+    draft = next(row for row in trace["drafts"] if row["contact"] == "c_linh" and row["touch"] == touch)
+    assert (draft["route"] == "warm_intro") == (touch == 1)
+    connector, = [row for row in trace["paths"]["connectors"] if row["intro_gate"]]
+    assert connector["target_id"] == draft["contact"]
+    connector["intro_gate"] = intro_gate
+    draft["channel"] = "whatsapp"
+    core.save_trace(trace)
+    drafts.write_sequence(run.trace_path(meridian).with_name("sequence.yml"), trace, "dry_run")
+
+    scope = {"contact_ids": [draft["contact"]], "touch": touch}
+    checks = core.run_checks(meridian, **scope)
+    assert next(row["result"] for row in checks if row["id"] == "whatsapp_warm") == expected
+    result = core.send(meridian, **scope, approved=True, acknowledged_warnings=warnings(checks))
+    if expected == "pass":
+        assert result["exports"]
+        assert [(row["channel"], row["status"]) for row in result["outcomes"]] == [("whatsapp", "copy_ready")]
+    else:
+        assert not result["exports"] and not result["outcomes"]
+
+
 def test_later_warm_steps_require_a_sent_intro(meridian):
     contact = {"contact_ids": ["c_linh"]}
     ack = ["swap_the_name", "role_status"]

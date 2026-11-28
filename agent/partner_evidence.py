@@ -49,17 +49,24 @@ def relationship_pattern(partner, account, kind):
                       rf"{DATE_SUFFIX}[.!]?", re.I)
 
 
-def detect_partner_evidence(account, claims, config) -> list[PartnerEvidence]:
+def sentence_key(text):
+    return " ".join(text.split()).rstrip(".!")
+
+
+def detect_partner_evidence(account, pages, facts, config) -> list[PartnerEvidence]:
     domain = account["domain"]
     name = account["name"]
     domain_input = name.removeprefix("https://").removeprefix("http://").removeprefix("www.").rstrip("/") == domain
     rows = []
+    dated_sentences = {}
+    for source, day, text in facts:
+        if (url := public_url(source.get("url"))) and source.get("status") == "ok":
+            dated_sentences.setdefault((url, sentence_key(text)), set()).add(day)
     statements = []
-    for source, day, text in claims:
+    for source, text in pages:
         url = public_url(source.get("url"))
         if url and source.get("status") == "ok":
-            sentences = SENTENCE.split(" ".join(text.split()))
-            statements.extend((url, day if len(sentences) == 1 else None, sentence) for sentence in sentences if sentence)
+            statements.extend((url, sentence) for sentence in SENTENCE.split(" ".join(text.split())) if sentence)
 
     for partner in sorted(config["partners"], key=lambda row: row["id"]):
         key, label = partner["id"], partner["name"]
@@ -84,10 +91,12 @@ def detect_partner_evidence(account, claims, config) -> list[PartnerEvidence]:
                and public_url(item.get("source_url")) for item in config.get("partner_accounts", [])):
             row["status"] = "possible-unconfirmed"
 
-        for url, fact_day, sentence in statements:
+        for url, sentence in statements:
             patterns = account_patterns.get(scope(url, domain))
             if not patterns or not patterns[0].search(sentence):
                 continue
+            dates = dated_sentences.get((url, sentence_key(sentence)), ())
+            fact_day = next(iter(dates)) if len(dates) == 1 else None
             if patterns[1].fullmatch(sentence) and (day := fact_day or iso_day(event_date(sentence))):
                 hits.append((day, url, redact(sentence)))
             elif not any(pattern.search(sentence) for pattern in (UNNAMED_CLIENTS, DENIAL, COGNITION_ALLIANCE)):

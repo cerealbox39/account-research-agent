@@ -247,9 +247,7 @@ def research_route(trace, config=None, max_spend=None, *, band=None, reason=None
         facts = list(dated_facts(trace))
         pages = list(digest_pages(trace["sources"], snapshots).values())
         claims = facts + [(source, day, text) for source, text in pages if (day := iso_day(event_date(text)))]
-        trace["partner_evidence"] = detect_partner_evidence(
-            trace["input"], facts + [(source, None, text) for source, text in pages], partner_config,
-        )
+        trace["partner_evidence"] = detect_partner_evidence(trace["input"], pages, facts, partner_config)
         inputs = estimate_inputs(trace, snapshots, claims)
     deal = estimate(inputs, rules, override)
     evidence = evidence_summary(trace)

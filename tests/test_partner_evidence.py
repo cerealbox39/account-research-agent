@@ -12,8 +12,8 @@ SOURCE = {"url": "https://publisher.example/case-study", "status": "ok"}
 EVENT = date(2026, 5, 12)
 
 
-def evidence(claims):
-    return {row["id"]: row for row in detect_partner_evidence(ACCOUNT, claims, load_yaml("config/partners.yml"))}
+def evidence(pages, facts=()):
+    return {row["id"]: row for row in detect_partner_evidence(ACCOUNT, pages, facts, load_yaml("config/partners.yml"))}
 
 
 @pytest.mark.parametrize(("day", "statement"), [
@@ -22,7 +22,8 @@ def evidence(claims):
     (None, "Example Bank was served by Infosys on 12 May 2026."),
 ])
 def test_partner_evidence_confirms_only_an_explicit_dated_relationship(day, statement):
-    assert evidence([(SOURCE, day, statement)])["infosys"] == {
+    facts = [(SOURCE, day, statement)] if day else []
+    assert evidence([(SOURCE, statement)], facts)["infosys"] == {
         "id": "infosys", "partner": "Infosys", "status": "confirmed-with-source",
         "source_url": SOURCE["url"], "event_date": EVENT.isoformat(), "summary": statement,
     }
@@ -35,7 +36,7 @@ def test_partner_evidence_confirms_only_an_explicit_dated_relationship(day, stat
     "Infosys served Other Bank and met with Example Bank.",
 ])
 def test_partner_evidence_keeps_account_specific_leads_unconfirmed(statement):
-    assert evidence([(SOURCE, None, statement)])["infosys"] == {
+    assert evidence([(SOURCE, statement)])["infosys"] == {
         "id": "infosys", "partner": "Infosys", "status": "possible-unconfirmed",
         "source_url": None, "event_date": None, "summary": None,
     }
@@ -50,15 +51,23 @@ def test_partner_evidence_keeps_account_specific_leads_unconfirmed(statement):
     "Infosys is deploying Devin at undisclosed clients, while Example Bank publishes its earnings.",
 ])
 def test_partner_evidence_ignores_unrelated_or_unnamed_client_announcements(statement):
-    rows = evidence([(SOURCE, EVENT, statement)])
+    rows = evidence([(SOURCE, statement)], [(SOURCE, EVENT, statement)])
     assert list(rows) == sorted(row["id"] for row in load_yaml("config/partners.yml")["partners"])
     assert {row["status"] for row in rows.values()} == {"none"}
 
 
 def test_partner_evidence_requires_a_public_source():
     source = {**SOURCE, "url": "https://www.linkedin.com/company/infosys/"}
-    rows = evidence([(source, EVENT, "Infosys served Example Bank.")])
+    rows = evidence([(source, "Infosys served Example Bank.")], [(source, EVENT, "Infosys served Example Bank.")])
     assert rows["infosys"]["status"] == "none"
+
+
+def test_extracted_clause_cannot_confirm_when_full_source_sentence_denies_it():
+    clause = "Infosys served Example Bank."
+    statement = "2026-05-12 — It is not true that " + clause
+    rows = evidence([(SOURCE, statement)], [(SOURCE, EVENT, clause)])
+    assert rows["infosys"]["status"] != "confirmed-with-source"
+    assert evidence([], [(SOURCE, EVENT, clause)])["infosys"]["status"] == "none"
 
 
 def test_older_traces_have_no_partner_evidence():

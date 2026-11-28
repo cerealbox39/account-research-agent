@@ -229,11 +229,15 @@ def send(
     result["exports"] = write_dry_run(path.parents[2] / "outbox" / run_id / event, drafts,
                                       {row["id"]: row for row in trace["contacts"]})
     copies = {row["id"] for row in drafts if row["channel"] != "email"}
+    prior_outcome_ids = {row["id"] for row in trace["outcomes"]}
     copied = []
     for step in steps:
         if step["id"] in copies:
             step["status"] = "copy_ready"
-            copied.append(outcome_entry(step, "copy_ready", send_mode))
+            record = outcome_entry(step, "copy_ready", send_mode)
+            if record["id"] in prior_outcome_ids:
+                record = outcome_entry(step, "copy_ready", send_mode, approval_event=event)
+            copied.append(record)
     for draft in drafts:
         if draft["channel"] == "email":
             result["outcomes"].append(outcome(trace, steps, draft["contact"], draft["touch"], "sent", None, send_mode))

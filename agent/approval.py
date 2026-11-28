@@ -242,8 +242,9 @@ def append_outcomes(path, outcomes):
     path.write_text(yaml.safe_dump(log + outcomes, sort_keys=False, allow_unicode=True), encoding="utf-8")
 
 
-def outcome_entry(step, status, send_mode):
-    return {"id": "o_" + stable_key(step["id"], status)[:12], "contact": step["contact"], "touch": step["touch"],
+def outcome_entry(step, status, send_mode, *, approval_event=None):
+    key = (step["id"], status) if approval_event is None else (step["id"], status, approval_event)
+    return {"id": "o_" + stable_key(*key)[:12], "contact": step["contact"], "touch": step["touch"],
             "channel": step["channel"], "focus_signal": step["focus_signal"], "status": status, "send_mode": send_mode}
 
 

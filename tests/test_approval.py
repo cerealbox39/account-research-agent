@@ -324,6 +324,12 @@ def test_regenerated_whatsapp_copy_requires_approval_when_the_text_changes(merid
 
     refreshed = core.send(meridian, **scope, approved=True, acknowledged_warnings=warnings(core.run_checks(meridian, **scope)))
     assert [row["status"] for row in refreshed["outcomes"]] == ["copy_ready"]
+    first_id = approved["outcomes"][0]["id"]
+    refreshed_id = refreshed["outcomes"][0]["id"]
+    assert first_id == "o_" + sources.stable_key(draft["id"], "copy_ready")[:12]
+    assert refreshed_id != first_id
+    assert refreshed_id == "o_" + sources.stable_key(draft["id"], "copy_ready", "send-002")[:12]
+    assert {row["id"] for row in core.load_trace(meridian)["outcomes"]} == {first_id, refreshed_id}
     assert refreshed["exports"]["csv"] != approved["exports"]["csv"]
     with Path(refreshed["exports"]["csv"]).open() as export:
         copied, = csv.DictReader(export)

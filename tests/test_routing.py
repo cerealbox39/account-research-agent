@@ -72,3 +72,15 @@ def test_partner_needs_an_account_specific_record():
     assert routing.partner_paths(trace, [], config)[0][0]["status"] == "possible, unconfirmed"
     config["partner_accounts"][0]["account_domain"] = "acme.example"
     assert routing.partner_paths(trace, [], config)[0][0]["status"] == "confirmed"
+
+
+@pytest.mark.parametrize("wording, expected", [
+    ("Acme is not regulated by the MAS.", False),
+    ("Acme is no longer directly licensed by the MAS.", False),
+    ("Acme is regulated by the MAS.", True),
+])
+def test_only_positive_licence_language_counts(wording, expected):
+    trace = {"input": {"name": "Acme", "domain": "acme.example"}}
+    claims = [({"url": "https://acme.example/about", "id": "s1", "type": "company_site"}, date(2026, 11, 20), wording)]
+    observed = routing.estimate_inputs(trace, sources.Snapshots(False), claims)
+    assert ("regulated" in observed) is expected

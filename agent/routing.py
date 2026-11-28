@@ -198,7 +198,10 @@ def connector_paths(trace, rep, partners, reference, root, target, worthy, sourc
         cooldown = last is not None and (reference - last).days < route_config["cooldown_days"]
         cap = rep["open_ask_cap"]["customer" if relation == "customer" else "default"]
         eligible = LEVELS.index(level) >= LEVELS.index(route_config["warm_min_level"])
-        passed = eligible and not ambiguous and not cooldown and record.get("open_asks", 0) < cap and worthy and bool(target and sourced)
+        same_person = target and (contact.get("id") == target["id"] or
+                                  target.get("name") and name_key(target["name"]) == key)
+        passed = (eligible and not same_person and not ambiguous and not cooldown
+                  and record.get("open_asks", 0) < cap and worthy and bool(target and sourced))
         results.append({
             "id": contact.get("id") or "connector_" + stable_key(key)[:12], "name": contact["name"], "title": title,
             "profile_url": profile_url(contact.get("profile_url")), "target_id": target["id"] if target else None,

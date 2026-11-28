@@ -59,6 +59,9 @@ def test_connection_only_cannot_pass_and_dated_ask_cooldown(tmp_path, monkeypatc
     assert paths()[0]["level"] == "Likely" and paths()[0]["cooldown"] and not paths()[0]["intro_gate"]
     rep["connectors"][0]["last_ask"] = "2026-08-10"
     assert paths()[0]["intro_gate"]
+    own = routing.connector_paths(trace, rep, [], day, tmp_path, {"id": "c1", "name": "A Test"}, True, True,
+                                  load_routing_config()["routing"])[0][0]
+    assert own["level"] == "Likely" and not own["intro_gate"]
 
 
 def test_partner_needs_an_account_specific_record():

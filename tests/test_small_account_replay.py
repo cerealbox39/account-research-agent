@@ -1,6 +1,6 @@
 import pytest
 
-from agent import approval, cli, core, drafts, run, sources
+from agent import approval, cli, core, drafts, positioning, run, sources
 
 ACCOUNT = "Ternwheel Logistics"
 DOMAIN = "ternwheel.example"
@@ -84,11 +84,22 @@ def test_small_account_offline_feedback_replay(tmp_path, monkeypatch, capsys, st
     outcome, = core.list_rules(run_id=run_id)["outcomes"]
     assert outcome["example"] is True
 
+    assert_meridian_replays(start_from_search, approved["version"], initial["versions"]["positioning"])
+
+    (tmp_path / "snapshots").symlink_to(sources.ROOT / "snapshots", target_is_directory=True)
+    proposal = positioning.propose_positioning(offline=True, root=tmp_path)
+    applied = positioning.apply_positioning(proposal["id"], root=tmp_path)
+    assert applied["version"] == initial["versions"]["positioning"] + 1
+    assert_meridian_replays(start_from_search, approved["version"], applied["version"])
+
+
+def assert_meridian_replays(start_from_search, rules_version, positioning_version):
     meridian, = core.search_accounts("Meridian Bank", offline=True)
     meridian_options = {"domain": meridian["domain"] if start_from_search else None, "offline": True}
     meridian_id, meridian_trace = core.start_run(meridian["name"], **meridian_options)
     _, meridian_replay = core.start_run(meridian["name"], **meridian_options)
-    assert meridian_trace["versions"]["rules"] == approved["version"]
+    assert meridian_trace["versions"]["rules"] == rules_version
+    assert meridian_trace["versions"]["positioning"] == positioning_version
     assert meridian_trace["route"]["name"] == "partner_or_warm_intro"
     assert meridian_trace["drafts"] == meridian_replay["drafts"]
     assert meridian_trace["rules_hash"] == meridian_replay["rules_hash"]

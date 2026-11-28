@@ -293,6 +293,17 @@ def test_company_headcount_accepts_dated_company_totals(quote, expected):
     assert company.account_detail_value("employees", 1200, quote, account_name="ExampleCo") == expected
 
 
+@pytest.mark.parametrize(("quote", "expected"), [
+    ("ExampleCo's headquarters are in London", "London"),
+    ("ExampleCo’s global headquarters are located in London.", "London"),
+    ("ExampleCo's retail division's headquarters are in London.", None),
+    ("ExampleCo's regional headquarters are in London.", None),
+    ("OtherCo's headquarters are in London.", None),
+])
+def test_company_hq_accepts_the_named_accounts_possessive(quote, expected):
+    assert company.account_detail_value("hq", "London", quote, account_name="ExampleCo") == expected
+
+
 def test_html_and_feeds_skip_malformed_absolute_links():
     base = "https://company.example/"
     parser = sources.PageParser(base)

@@ -39,10 +39,11 @@ EXTRACT_PROMPT = (
 DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", re.I)
 FIRST_PARTY = re.compile(r"news|investor|annual.report|financial.results|press|engineering|about|careers", re.I)
 FEED = re.compile(r"(?:sitemap|rss|feed)[^/]*$", re.I)
-HQ_LOCATION = re.compile(
-    r"(?:^|[.!?]\s+)(?:(?:the|our|its)\s+)?(?:global\s+)?"
+SENTENCE_START = r"(?:^|[.!?]\s+)"
+HQ_LOCATION = (
+    r"(?:global\s+)?"
     r"(?:headquarters?|head office|principal executive offices?|hq)"
-    r"(?:\s+(?:is|are)\s+(?:located\s+)?(?:in|at)\s+|\s*:\s*)", re.I,
+    r"(?:\s+(?:is|are)\s+(?:located\s+)?(?:in|at)\s+|\s*:\s*)"
 )
 COUNT = r"\d+(?:[, \u00a0\u202f]\d{3})*"
 AS_OF_DATE = (
@@ -200,7 +201,7 @@ def company_subject(account_name, *, prefix=""):
     names = [r"we", r"(?:the|our)\s+(?:company|group)"]
     if account_name:
         names.append(re.escape(account_name))
-    return r"(?:^|[.!?]\s+)" + prefix + "(?:" + "|".join(names) + ")"
+    return SENTENCE_START + prefix + "(?:" + "|".join(names) + ")"
 
 
 def company_headcounts(quote, account_name):
@@ -223,8 +224,12 @@ def account_detail_value(section, value, quote, *, account_name=None):
         return None
     if section == "hq":
         location = rf"{re.escape(value)}(?!\w)"
+        possessors = [r"the|our|its"]
+        if account_name:
+            possessors.append(rf"{re.escape(account_name)}['’]s")
+        hq_location = rf"{SENTENCE_START}(?:(?:{'|'.join(possessors)})\s+)?{HQ_LOCATION}"
         company_hq = rf"{company_subject(account_name)}(?:\s+[^.!?;:]+?\s+and)?\s+(?:is|are)\s+headquartered\s+in\s+"
-        if re.search(rf"(?:{HQ_LOCATION.pattern}|{company_hq}){location}", quote, re.I):
+        if re.search(rf"(?:{hq_location}|{company_hq}){location}", quote, re.I):
             return value
         return None
     if re.search(rf"(?<!\w){re.escape(value)}(?!\w)", quote, re.I):

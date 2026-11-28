@@ -9,15 +9,17 @@ from agent import core, drafts, run, sources
 from agent.config import load_yaml
 
 
-def test_live_account_uses_publication_dates_and_replays_exact_model_cache(tmp_path, monkeypatch):
+@pytest.mark.parametrize("unrelated_date", [False, True])
+def test_live_account_uses_publication_dates_and_replays_exact_model_cache(tmp_path, monkeypatch, unrelated_date):
     domain = "acme.example"
     base = f"https://{domain}"
     release, undated, stale = (f"{base}/newsroom/{slug}" for slug in ("billing", "rewrite", "ledger"))
     leader = f"{base}/leadership"
     recent_day = (date.today() - timedelta(days=7)).isoformat()
     stale_day = (date.today() - timedelta(days=400)).isoformat()
+    release_quote = "Acme announced a migration of its billing platform."
     documents = {
-        release: "Acme announced a migration of its billing platform.",
+        release: release_quote + (f" Acme opened its first office on {stale_day}." if unrelated_date else ""),
         undated: "Acme announced a rewrite of its settlement pipeline.",
         stale: "Acme announced a migration of its ledger platform.",
         leader: f"{recent_day} — Alice Test, Chief Technology Officer.",
@@ -60,7 +62,8 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(tmp_p
             assert pages[stale]["published_date"] == stale_day
             assert "published_date" not in pages[undated]
             result = {"facts": [
-                {"section": "pressure", "source_url": page, "event_date": day, "quote": documents[page]}
+                {"section": "pressure", "source_url": page, "event_date": day,
+                 "quote": release_quote if page == release else documents[page]}
                 for page, day in ((release, recent_day), (undated, recent_day), (stale, stale_day))
             ]}
         elif schema == "contacts_response":
@@ -74,7 +77,8 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(tmp_p
         else:
             assert schema == "outreach_drafts"
             result = {"drafts": {
-                slot["id"]: {"text": "{{fact}}\n\n{{offer}}", "subject": ""} for slot in inputs["slots"]
+                slot["id"]: {"text": "{{fact}}\n\n{{offer}}" if slot["fact"] else "{{offer}}", "subject": ""}
+                for slot in inputs["slots"]
             }}
         return reply({"choices": [{"message": {"content": json.dumps(result)}}],
                       "usage": {"prompt_tokens": 25, "completion_tokens": 10}})
@@ -84,11 +88,12 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(tmp_p
     assert live["mode"] == "live"
     assert live["versions"]["model"] == gemini
     assert {fact["claim"]: fact["event_date"] for fact in live["facts"] if fact["extracted_by"] == "llm"} == {
-        documents[release]: recent_day, documents[stale]: stale_day,
+        release_quote: recent_day, documents[stale]: stale_day,
     }
     assert [card["signal"] for card in live["evidence"]] == ["named_migration"]
     inactive = {(row["url"], row["recency"]) for row in live["inactive_evidence"]}
     assert inactive >= {(undated, "undated"), (stale, "stale")}
+    assert not any(row["url"] == release and release_quote in row["claim"] for row in live["inactive_evidence"])
     assert live["drafts"] and all(draft["facts_used"] for draft in live["drafts"])
     assert {row["id"]: row["result"] for row in core.run_checks(live_id)}["domain_match"] == "pass"
 

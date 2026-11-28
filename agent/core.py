@@ -7,7 +7,10 @@ from .company import company_summary, normalize_domain, research_company, search
 from .config import ROOT, load_run_config, load_yaml, positioning_version, rules_version
 from .contact_research import research_contacts
 from .contacts import add_contact, contact_summary, set_included, verify_contact
-from .drafts import DELIVERED_STATES, edit_saved_draft, read_sequence, research_drafts, settings_for, write_draft_settings, write_sequence
+from .drafts import (
+    DELIVERED_STATES, edit_saved_draft, keep_sequence_identities, read_sequence, research_drafts, settings_for,
+    write_draft_settings, write_sequence,
+)
 from .evidence import evidence_summary, research_evidence
 from .exports import render_export
 from .feedback import PANEL_ORDER, approve_research, comment, outcome_metrics, propose_rules, queue_research, research_items, write_panel_order
@@ -114,6 +117,7 @@ def regenerate(
     drafts = research_drafts(trace, config, contact_id=contact_id, focus_signal=focus_signal, notes=notes,
                             blocked_steps=blocked_steps)
     if history:
+        keep_sequence_identities([*drafts, *blocked_steps], steps)
         trace["drafts"] = [row for row in trace["drafts"] if row["id"] not in history] + list(history.values())
         drafts = [row for row in drafts if row["id"] not in history]
         blocked_steps = [row for row in blocked_steps if row["id"] not in history]

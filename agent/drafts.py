@@ -333,6 +333,33 @@ def read_sequence(path):
     return yaml.safe_load(path.read_text(encoding="utf-8"))["steps"]
 
 
+def keep_sequence_identities(planned, previous):
+    def identity(row):
+        return tuple(row[field] for field in ("contact", "route", "kind", "channel", "recipient"))
+
+    prior = {identity(row): row for row in previous}
+    reserved = {row["id"] for row in previous if row["status"] in DELIVERED_STATES}
+    next_touch = {}
+    for row in [*previous, *planned]:
+        contact = row["contact"]
+        next_touch[contact] = max(next_touch.get(contact, 1), row["touch"] + 1)
+    unmatched = []
+    for row in planned:
+        match = prior.get(identity(row))
+        if match:
+            row.update(id=match["id"], touch=match["touch"])
+            reserved.add(row["id"])
+        else:
+            unmatched.append(row)
+    for row in unmatched:
+        if row["id"] in reserved:
+            contact = row["contact"]
+            touch = next_touch[contact]
+            row.update(id=f"d_{contact}_{touch:02}", touch=touch)
+            next_touch[contact] += 1
+        reserved.add(row["id"])
+
+
 def write_sequence(path, trace, send_mode, *, blocked_steps=()):
     existing = {row["id"]: row for row in read_sequence(path)}
     pauses = {}

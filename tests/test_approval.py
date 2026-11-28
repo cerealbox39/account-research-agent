@@ -177,6 +177,57 @@ def test_later_warm_steps_require_a_sent_intro(meridian):
         assert [row["status"] for row in result["outcomes"]] == [status]
 
 
+def test_regenerate_replaces_connector_without_reusing_sent_intro_touch(meridian, monkeypatch):
+    contact = {"contact_ids": ["c_linh"]}
+    ack = ["swap_the_name", "role_status"]
+    sent = core.send(meridian, **contact, touch=1, acknowledged_warnings=ack)["outcomes"]
+    assert [row["status"] for row in sent] == ["sent"]
+    original = next(row for row in core.load_sequence(meridian, contact_id="c_linh") if row["touch"] == 1)
+    original_draft = next(row for row in core.load_trace(meridian)["drafts"] if row["id"] == original["id"])
+    load_yaml = routing.load_yaml
+    replay = drafts.model_json
+
+    def with_replacement(path):
+        data = load_yaml(path)
+        if path == "config/connectors.yml":
+            return {**data, "connectors": [{
+                **data["connectors"][0], "name": "Nina Lim", "source_url": "https://meridianbank.example/team",
+                "event_date": "2026-10-01",
+            }]}
+        return data
+
+    def model_json(snapshots, spend, model, prompt, inputs):
+        slots = [{**row, "recipient": "Maya Chen"} if row["recipient"] == "Nina Lim" else row
+                 for row in inputs["slots"]]
+        return replay(snapshots, spend, model, prompt, {**inputs, "slots": slots})
+
+    monkeypatch.setattr(routing, "load_yaml", with_replacement)
+    monkeypatch.setattr(drafts, "model_json", model_json)
+    assert "Nina Lim" in core.reroute(meridian)["reason"]
+
+    regenerated = core.regenerate(meridian, contact_id="c_linh")
+    replacement = next((row for row in regenerated if row["kind"] == "intro_note"), None)
+    assert replacement is not None
+    assert replacement["recipient"] == "Nina Lim"
+    assert replacement["touch"] != original["touch"]
+    assert replacement == next(row for row in core.regenerate(meridian, contact_id="c_linh")
+                               if row["kind"] == "intro_note")
+    follow_up = next(row for row in regenerated if row["kind"] == "follow_up" and row["route"] == "warm_intro")
+    assert not core.send(meridian, **contact, touch=follow_up["touch"], acknowledged_warnings=ack)["outcomes"]
+    assert [row["status"] for row in core.send(meridian, **contact, touch=replacement["touch"],
+                                               acknowledged_warnings=ack)["outcomes"]] == ["sent"]
+    assert [row["status"] for row in core.send(meridian, **contact, touch=follow_up["touch"],
+                                               acknowledged_warnings=ack)["outcomes"]] == ["sent"]
+    core.regenerate(meridian, contact_id="c_linh")
+    steps = core.load_sequence(meridian, contact_id="c_linh")
+    assert original in steps
+    assert len({row["touch"] for row in steps}) == len(steps)
+    assert {row["recipient"]: row["status"] for row in steps if row["kind"] == "intro_note"} == {
+        "Maya Chen": "sent", "Nina Lim": "sent",
+    }
+    assert original_draft in core.load_trace(meridian)["drafts"]
+
+
 @pytest.mark.parametrize("rule", ['Banned phrase: "would a short scope be useful?"', "Keep first emails under 25 words."])
 def test_approved_hard_rules_block_saved_drafts_even_with_acknowledgement(meridian, rule, tmp_path, monkeypatch):
     (tmp_path / "rules").mkdir()

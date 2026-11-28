@@ -13,6 +13,8 @@ RATES = {
     "openai/gpt-4o-mini": GPT_4O_MINI_RATES,
     "gemini-3.1-flash-lite": (0.25 / 1_000_000, 1.50 / 1_000_000),
 }
+INVALID_OPENAI_BASE_URL = "OPENAI_BASE_URL must be an absolute HTTPS URL without credentials or a fragment"
+INVALID_OPENAI_MODEL = "OPENAI_MODEL must be one of: " + ", ".join(RATES)
 MAX_COMPLETION_TOKENS = 2400
 
 
@@ -25,23 +27,38 @@ def _openai_connection():
 
 def configured_model(config_model, *, offline):
     if not offline and (override := _openai_connection()["OPENAI_MODEL"]):
-        if override not in RATES:
-            raise ResearchError("No spend rates configured for the selected OPENAI_MODEL")
+        try:
+            _validate_openai_model(override)
+        except ValueError as exc:
+            raise ResearchError(str(exc)) from None
         return override
     return config_model or DEFAULT_MODEL
 
 
-def _completions_url(base_url):
-    base_url = base_url or DEFAULT_BASE_URL
-    error = "OPENAI_BASE_URL must be an absolute HTTPS URL without credentials or a fragment"
+def _validate_openai_model(model):
+    if not isinstance(model, str) or model not in RATES:
+        raise ValueError(INVALID_OPENAI_MODEL)
+
+
+def _parse_openai_base_url(base_url):
     try:
+        if not isinstance(base_url, str):
+            raise ValueError
         parts = urlsplit(base_url)
         if (parts.scheme != "https" or not parts.hostname or parts.port == 0
                 or parts.username is not None or parts.fragment or "\\" in base_url
                 or any(c.isspace() or ord(c) < 32 for c in base_url)):
             raise ValueError
     except ValueError:
-        raise ResearchError(error) from None
+        raise ValueError(INVALID_OPENAI_BASE_URL) from None
+    return parts
+
+
+def _completions_url(base_url):
+    try:
+        parts = _parse_openai_base_url(base_url or DEFAULT_BASE_URL)
+    except ValueError as exc:
+        raise ResearchError(str(exc)) from None
     return urlunsplit(parts._replace(path=f"{parts.path.rstrip('/')}/chat/completions"))
 
 
@@ -185,8 +202,10 @@ def model_json(snapshots, spend, model, prompt, inputs, *, schema=None):
         connection = _openai_connection()
         _check_required_live_keys(connection, "OPENAI_API_KEY")
         key = connection["OPENAI_API_KEY"]
-        if model not in RATES:
-            raise ResearchError("No spend rates configured for the selected OpenAI model")
+        try:
+            _validate_openai_model(model)
+        except ValueError as exc:
+            raise ResearchError(str(exc)) from None
         input_rate, output_rate = RATES[model]
         data = json.dumps(inputs, ensure_ascii=False, sort_keys=True)
         max_input = len((prompt + data).encode("utf-8")) + 64

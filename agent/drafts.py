@@ -354,6 +354,10 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
     return new
 
 
+def copy_contents(draft):
+    return draft["text"], draft["subject"], draft["facts_used"]
+
+
 def edit_saved_draft(trace, contact_id, channel, touch, text, subject=None, facts_used=None):
     draft = next((row for row in trace["drafts"] if (row["contact"], row["channel"], row["touch"]) ==
                   (contact_id, channel, touch)), None)
@@ -371,8 +375,9 @@ def edit_saved_draft(trace, contact_id, channel, touch, text, subject=None, fact
                           allowed_number_text="\n".join([draft["offer"], *(facts[key]["claim"] for key in keys)]))
     original = draft["original"]
     updated = diff(original["subject"] + "\n\n" + original["text"] + "\n", current_subject + "\n\n" + text + "\n")
+    changed = copy_contents(draft) != (text, current_subject, keys)
     draft.update(text=text, subject=current_subject, facts_used=keys, edit_diff=updated, word_count=count)
-    return draft
+    return draft, changed
 
 
 def use_whatsapp_copy(draft):

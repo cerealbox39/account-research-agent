@@ -11,7 +11,7 @@ from .config import ROOT, load_run_config, load_yaml, positioning_version, rules
 from .contact_research import research_contacts
 from .contacts import add_contact, contact_summary, set_included, verify_contact
 from .drafts import (
-    DELIVERED_STATES, edit_saved_draft, read_sequence, research_drafts, settings_for, use_whatsapp_copy,
+    DELIVERED_STATES, copy_contents, edit_saved_draft, read_sequence, research_drafts, settings_for, use_whatsapp_copy,
     write_draft_settings, write_sequence,
 )
 from .evidence import evidence_summary, research_evidence
@@ -140,10 +140,15 @@ def edit_draft(
     subject: str | None = None, facts_used: Iterable[str] | None = None,
 ) -> Record:
     trace = load_trace(run_id)
+    steps = load_sequence(run_id)
     if any((row["contact"], row["channel"], row["touch"]) == (contact_id, channel, touch)
-           and row["status"] in DELIVERED_STATES for row in load_sequence(run_id)):
+           and row["status"] in DELIVERED_STATES for row in steps):
         raise ValueError("Cannot edit a delivered sequence step; choose an unsent step")
-    row = edit_saved_draft(trace, contact_id, channel, touch, text, subject, facts_used)
+    row, changed = edit_saved_draft(trace, contact_id, channel, touch, text, subject, facts_used)
+    if changed and channel == "whatsapp" and any(step["id"] == row["id"] and step["status"] == "copy_ready" for step in steps):
+        blocked_steps = [step for step in steps if step["status"] == "blocked"]
+        write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, load_run_config()["send_mode"],
+                       blocked_steps=blocked_steps, changed_copy_ids={row["id"]})
     save_trace(trace)
     return row
 
@@ -166,8 +171,7 @@ def regenerate(
     for row in drafts:
         if (row["id"], row["recipient"]) in whatsapp_steps and row["route"] == "warm_intro" and row["kind"] == "intro_note":
             use_whatsapp_copy(row)
-            if (prior := whatsapp_before.get(row["id"])) and any(
-                    row[key] != prior[key] for key in ("text", "subject", "facts_used")):
+            if (prior := whatsapp_before.get(row["id"])) and copy_contents(row) != copy_contents(prior):
                 changed_copy_ids.add(row["id"])
     if history:
         trace["drafts"] = [row for row in trace["drafts"] if row["id"] not in history] + list(history.values())

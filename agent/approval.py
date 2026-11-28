@@ -180,6 +180,11 @@ def append_outcomes(path, outcomes):
     path.write_text(yaml.safe_dump(log + outcomes, sort_keys=False, allow_unicode=True), encoding="utf-8")
 
 
+def outcome_entry(step, status, send_mode):
+    return {"id": "o_" + stable_key(step["id"], status)[:12], "contact": step["contact"], "touch": step["touch"],
+            "channel": step["channel"], "focus_signal": step["focus_signal"], "status": status, "send_mode": send_mode}
+
+
 def outcome(trace, steps, contact, touch, status, reply_tag, send_mode):
     step = next((row for row in steps if (row["contact"], row["touch"]) == (contact, touch)), None)
     status = status.strip().casefold()
@@ -190,8 +195,7 @@ def outcome(trace, steps, contact, touch, status, reply_tag, send_mode):
     if step["status"] not in allowed:
         raise ValueError("That sequence step cannot transition to the requested outcome")
     step["status"] = status
-    record = {"id": "o_" + stable_key(step["id"], status)[:12], "contact": contact, "touch": touch,
-              "channel": step["channel"], "focus_signal": step["focus_signal"], "status": status, "send_mode": send_mode}
+    record = outcome_entry(step, status, send_mode)
     if tag:
         step["reply_tag"] = record["reply_tag"] = tag
         for other in steps:

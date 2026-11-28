@@ -1,7 +1,7 @@
 """Shared application API for the CLI and local UI."""
 from typing import Any, Iterable
 
-from .approval import append_outcomes, canonical_domain, check_plan, outcome, save_sequence, write_dry_run
+from .approval import append_outcomes, canonical_domain, check_plan, outcome, outcome_entry, save_sequence, write_dry_run
 from .company import company_summary, normalize_domain, research_company, search_company_candidates
 from .config import ROOT, load_run_config, load_yaml, positioning_version, rules_version
 from .contact_research import research_contacts
@@ -166,20 +166,22 @@ def send(
     result["exports"] = write_dry_run(path.parents[2] / "outbox" / run_id / event, drafts,
                                       {row["id"]: row for row in trace["contacts"]})
     copies = {row["id"] for row in drafts if row["channel"] != "email"}
+    copied = []
     for step in steps:
         if step["id"] in copies:
             step["status"] = "copy_ready"
+            copied.append(outcome_entry(step, "copy_ready", send_mode))
     for draft in drafts:
         if draft["channel"] == "email":
             result["outcomes"].append(outcome(trace, steps, draft["contact"], draft["touch"], "sent", None, send_mode))
+    result["outcomes"].extend(copied)
     trace["outcomes"].extend(result["outcomes"])
     trace["exports"].append({"id": event, "send_mode": send_mode, "formats": result["exports"]})
     trace["approvals"].append({"id": event, "drafts": [row["id"] for row in drafts], "send_mode": send_mode,
                                "acknowledged_warnings": sorted(acknowledged & {row["id"] for row in checks if row["result"] == "warn"})})
     trace["pipeline_status"]["send"] = "complete"
     save_sequence(path.with_name("sequence.yml"), trace, send_mode, steps)
-    append_outcomes(path.with_name("sent-log.yml"), result["outcomes"] or [
-        {"id": event, "status": "copy_ready", "send_mode": send_mode, "drafts": sorted(copies)}])
+    append_outcomes(path.with_name("sent-log.yml"), result["outcomes"])
     save_trace(trace)
     return result
 

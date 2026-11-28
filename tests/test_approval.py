@@ -75,7 +75,7 @@ def test_linkedin_is_copy_only_and_unsubscribe_stops_remaining_steps(meridian):
     scope = {"contact_ids": ["c_james"], "touch": 2}
     checks = core.run_checks(meridian, **scope)
     copies = core.send(meridian, **scope, acknowledged_warnings=warnings(checks))
-    assert copies["exports"] and not copies["outcomes"]
+    assert copies["exports"] and [(row["channel"], row["status"]) for row in copies["outcomes"]] == [("linkedin", "copy_ready")]
     assert core.load_sequence(meridian, contact_id="c_james")[1]["status"] == "copy_ready"
     core.record_outcome(meridian, "c_james", 2, status="sent")
     core.record_outcome(meridian, "c_james", 2, status="replied", reply_tag="Unsubscribe")
@@ -149,3 +149,10 @@ def test_domain_check_normalizes_apex_and_www_in_trace_and_emails(meridian, monk
                              ("meridian-alias.example", "pass"), ("www.meridian-alias.example.other.test", "fail")):
         checks = core.run_checks(meridian, contact_ids=["c_james"], touch=1, recipient_emails={"c_james": f"rep@{domain}"})
         assert next(row for row in checks if row["id"] == "domain_match")["result"] == expected
+
+
+def test_warm_dry_run_logs_both_email_and_copy_ready_blurb(meridian):
+    result = core.send(meridian, acknowledged_warnings=warnings(core.run_checks(meridian)))
+    log = yaml.safe_load(run.trace_path(meridian).with_name("sent-log.yml").read_text())
+    assert log == result["outcomes"]
+    assert [(row["channel"], row["status"]) for row in log] == [("email", "sent"), ("forwardable", "copy_ready")]

@@ -155,20 +155,26 @@ def regenerate(
     delivered = {row["id"] for row in steps if row["status"] in DELIVERED_STATES}
     blocked_steps = [row for row in steps if row["status"] == "blocked" and contact_id and row["contact"] != contact_id]
     history = {row["id"]: row for row in trace["drafts"] if row["id"] in delivered}
+    whatsapp_before = {row["id"]: row for row in trace["drafts"] if row["channel"] == "whatsapp"}
     notes = [{key: row[key] for key in ("section", "quote", "text")} for row in research_items(trace, "research_note")] if use_notes else ()
     drafts = research_drafts(trace, config, contact_id=contact_id, focus_signal=focus_signal, notes=notes,
                             blocked_steps=blocked_steps, previous_steps=steps if history else ())
     whatsapp_steps = {(row["id"], row["recipient"]) for row in steps if row["channel"] == "whatsapp"}
+    changed_copy_ids = set()
     for row in drafts:
         if (row["id"], row["recipient"]) in whatsapp_steps and row["route"] == "warm_intro" and row["kind"] == "intro_note":
             use_whatsapp_copy(row)
+            if (prior := whatsapp_before.get(row["id"])) and any(
+                    row[key] != prior[key] for key in ("text", "subject", "facts_used")):
+                changed_copy_ids.add(row["id"])
     if history:
         trace["drafts"] = [row for row in trace["drafts"] if row["id"] not in history] + list(history.values())
         drafts = [row for row in drafts if row["id"] not in history]
         blocked_steps = [row for row in blocked_steps if row["id"] not in history]
     trace["pipeline_status"]["drafts"] = "complete"
     save_trace(trace)
-    write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"], blocked_steps=blocked_steps)
+    write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"], blocked_steps=blocked_steps,
+                   changed_copy_ids=changed_copy_ids)
     return drafts
 
 

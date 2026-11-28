@@ -289,6 +289,27 @@ def test_whatsapp_disables_cold_contacts_and_rechecks_a_removed_connector(meridi
     assert not result["exports"] and not result["outcomes"]
 
 
+def test_regenerated_whatsapp_copy_requires_approval_when_the_text_changes(meridian):
+    draft = core.prepare_whatsapp_draft(meridian, "c_linh")
+    scope = {"contact_ids": ["c_linh"], "touch": draft["touch"]}
+    approved = core.send(meridian, **scope, approved=True, acknowledged_warnings=warnings(core.run_checks(meridian, **scope)))
+    assert [row["status"] for row in approved["outcomes"]] == ["copy_ready"]
+
+    core.regenerate(meridian, contact_id="c_linh")
+    assert core.load_sequence(meridian, contact_id="c_linh")[0]["status"] == "copy_ready"
+    regenerated = core.regenerate(meridian, contact_id="c_linh", focus_signal="e_missing_role")
+    intro = next(row for row in regenerated if row["id"] == draft["id"])
+    assert intro["text"] != draft["text"]
+    assert core.load_sequence(meridian, contact_id="c_linh")[0]["status"] == "draft"
+
+    refreshed = core.send(meridian, **scope, approved=True, acknowledged_warnings=warnings(core.run_checks(meridian, **scope)))
+    assert [row["status"] for row in refreshed["outcomes"]] == ["copy_ready"]
+    assert refreshed["exports"]["csv"] != approved["exports"]["csv"]
+    with Path(refreshed["exports"]["csv"]).open() as export:
+        copied, = csv.DictReader(export)
+    assert copied["body"] == intro["text"]
+
+
 def test_regenerate_keeps_the_whatsapp_choice_and_does_not_repeat_a_sent_intro(meridian):
     draft = core.prepare_whatsapp_draft(meridian, "c_linh")
     for sent in (False, True):

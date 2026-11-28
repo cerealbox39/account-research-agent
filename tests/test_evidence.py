@@ -70,6 +70,19 @@ def test_long_fact_excerpt_preserves_late_keyword():
     assert len(fact["claim"]) <= 700
 
 
+def test_signals_on_one_page_use_their_nearby_dates(monkeypatch):
+    url = "https://acme.test/careers"
+    source = {"id": "s1", "type": "careers_site", "status": "ok", "url": url}
+    text = "2026-11-10 — Hiring COBOL engineers. 2026-11-08 — Hiring a Staff Platform Engineer."
+    monkeypatch.setattr(evidence, "digest_pages", lambda *a: {url: (source, text)})
+    monkeypatch.setattr(evidence.Exa, "search", lambda *a: {"status": "empty"})
+    trace = {"input": {"domain": "acme.test", "name": "Acme"}, "sources": [source], "facts": []}
+    documents, _ = evidence.collect_documents(trace, sources.Snapshots(False), None)
+    dated = {snippet: day.isoformat() for _, _, day, snippet, _ in documents}
+    assert dated == {"2026-11-10 — Hiring COBOL engineers.": "2026-11-10",
+                     "2026-11-08 — Hiring a Staff Platform Engineer.": "2026-11-08"}
+
+
 def test_meridian_offline_evidence(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline used the network"))

@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 import yaml
 
 from .config import load_signals_config, load_yaml
-from .contact_research import add_source, digest_pages, event_date
+from .contact_research import DATES, add_source, digest_pages, event_date
 from .contacts import contact_summary
 from .evidence_sources import ats_jobs, github_versions, iso_day, lifecycle, linked_boards_and_repos
 from .model import model_json
@@ -74,6 +74,28 @@ def document_kind(url, source):
     return "article"
 
 
+def dated_contexts(text):
+    if day := iso_day(event_date(text)):
+        yield day, text
+        return
+    for clause in re.split(r"(?<=[.!?;])\s+|\n+", text):
+        if day := iso_day(event_date(clause)):
+            yield day, clause
+            continue
+        matches = list(DATES.finditer(clause))
+        if len(matches) < 2:
+            continue
+        start = 0
+        for index, match in enumerate(matches):
+            following = matches[index + 1] if index + 1 < len(matches) else None
+            end = (following.start() if re.match(r"(?:T\d\d:\d\d)?\s*[—–:]", clause[following.end():])
+                   else (match.end() + following.start()) // 2) if following else len(clause)
+            snippet = clause[start:end].strip()
+            if day := iso_day(event_date(snippet)):
+                yield day, snippet
+            start = end
+
+
 def collect_documents(trace, snapshots, spend):
     domain = trace["input"]["domain"]
     account = local_name(trace["input"]["name"] or domain)
@@ -100,9 +122,9 @@ def collect_documents(trace, snapshots, spend):
         if not scope(url, domain) and not re.search(rf"(?<!\w){re.escape(account)}(?!\w)", local_name(text)):
             continue
         kind = document_kind(url, source)
-        day = iso_day(event_date(text))
-        if day:
-            docs.append((url, kind, day, text, source))
+        contexts = list(dated_contexts(text))
+        if contexts:
+            docs.extend((url, kind, day, snippet, source) for day, snippet in contexts)
         else:
             dated = [f for f in trace["facts"] if f["source"] == source["id"] and iso_day(f["event_date"])]
             docs.extend((url, kind, iso_day(f["event_date"]), f["quote"], source) for f in dated)

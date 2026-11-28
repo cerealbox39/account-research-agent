@@ -1,0 +1,1408 @@
+// Local presentation only. Core owns research, routing, persistence and checks.
+const $ = (selector, parent = document) => parent.querySelector(selector);
+const $$ = (selector, parent = document) => [...parent.querySelectorAll(selector)];
+const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;'
+} [character]));
+const label = value => String(value ?? '').replaceAll('_', ' ').replaceAll('-', ' ');
+const tag = (text, color = '') => `<span class="tag ${escape(color)}">${escape(text)}</span>`;
+const icon =
+  '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 3.5h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-6l-4.5 3v-3H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1Z"/></svg>';
+const state = {
+  view: null,
+  settings: {},
+  screen: 'start',
+  report: 'summary',
+  contact: null,
+  touch: null,
+  channel: null,
+  checks: null,
+  approval: {},
+  warnings: new Set(),
+  approved: false,
+  sendMode: 'dry_run',
+  recipients: {},
+  selection: null,
+  notesDraft: null,
+  candidates: [],
+  query: '',
+  searchVersion: 0,
+  searchController: null,
+  busy: new Set(),
+  panelOrder: [],
+  feedbackTags: new Set(),
+  commentsOpen: false,
+};
+let noticeTimer;
+let searchTimer;
+let lastHash = '';
+let selectionAnchor = null;
+
+function safeURL(value) {
+  try {
+    const url = new URL(value);
+    return ['http:', 'https:'].includes(url.protocol) ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function link(value, text, className = '') {
+  const url = safeURL(value);
+  return url ?
+    `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer" class="${escape(className)}">${escape(text)}</a>` :
+    `<span class="${escape(className)}">${escape(text)}</span>`;
+}
+
+function source(value, date) {
+  const url = safeURL(value);
+  return url ? link(url, `${new URL(url).hostname}${date ? ` · ${date}` : ''}`, 'source') : '';
+}
+const trace = () => state.view?.trace || {};
+const runID = () => trace().run_id;
+const contacts = () => trace().contacts || [];
+const selected = () => contacts().filter(contact => contact.include_in_plan && contact.centre !== 'connector');
+const person = id => contacts().find(contact => contact.id === id);
+const contactId = row => row.contact ?? row.contact_id;
+const orderedContacts = () => [...contacts()].sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity));
+const evidence = () => state.view?.evidence?.cards || trace().evidence || [];
+const draftsFor = id => (trace().drafts || []).filter(draft => contactId(draft) === id).sort((a, b) => a.touch - b
+  .touch);
+const sequenceFor = id => (state.view?.sequence || []).filter(step => contactId(step) === id);
+const unavailable = name => state.view?.unavailable?.includes(name);
+const timestamp = value => value && !Number.isNaN(Date.parse(value)) ? new Date(value).toLocaleString([], {
+  dateStyle: 'medium',
+  timeStyle: 'short'
+}) : 'Timestamp unavailable';
+
+async function api(path, {
+  method = 'GET',
+  data,
+  signal,
+  asText = false
+} = {}) {
+  const response = await fetch(path, {
+    method,
+    signal,
+    credentials: 'same-origin',
+    headers: data === undefined ? {} : {
+      'Content-Type': 'application/json'
+    },
+    body: data === undefined ? undefined : JSON.stringify(data),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    const detail = Array.isArray(body.detail) ? body.detail.map(item => item.msg).join('; ') : body.detail;
+    const error = new Error(response.status === 503 ? 'This action is not available in the shared core yet.' :
+      detail || `Request failed (${response.status})`);
+    error.runId = body.run_id;
+    throw error;
+  }
+  return asText ? response.text() : response.json();
+}
+
+function notice(message, kind = 'info', persistent = false) {
+  clearTimeout(noticeTimer);
+  const modalNotice = $('#dialog-notice');
+  if ($('#dialog').open && modalNotice) {
+    $('#notice').hidden = true;
+    modalNotice.textContent = message;
+    modalNotice.hidden = false;
+    modalNotice.dataset.kind = kind;
+    modalNotice.scrollIntoView({
+      block: 'nearest'
+    });
+    return;
+  }
+  const target = $('#notice');
+  target.hidden = false;
+  target.dataset.kind = kind;
+  target.innerHTML =
+    `<span class="message">${escape(message)}</span><button class="icon" data-action="dismiss-notice" aria-label="Dismiss message">×</button>`;
+  if (!persistent) noticeTimer = setTimeout(() => {
+    target.hidden = true;
+  }, 6500);
+}
+async function work(key, callback, button) {
+  if (state.busy.has(key)) return;
+  state.busy.add(key);
+  if (button) button.disabled = true;
+  try {
+    return await callback();
+  } catch (error) {
+    if (error.name === 'AbortError') return;
+    notice(error.message, 'error', true);
+    if (error.runId) {
+      await loadRun(error.runId).then(() => navigate('research')).catch(() => {});
+    }
+  } finally {
+    state.busy.delete(key);
+    if (button?.isConnected) button.disabled = false;
+    updateSendGate();
+  }
+}
+function resetRunState() {
+  state.approval = {};
+  state.checks = null;
+  state.approved = false;
+  state.warnings.clear();
+  state.recipients = {};
+  state.commentsOpen = false;
+  state.contact = null;
+  state.touch = null;
+  state.channel = null;
+  state.selection = null;
+  state.report = 'summary';
+  state.notesDraft = null;
+  state.sendMode = 'dry_run';
+}
+async function loadRun(id = runID()) {
+  if (id !== runID()) resetRunState();
+  state.view = await api(`/api/runs/${encodeURIComponent(id)}`);
+  if (!person(state.contact)) state.contact = orderedContacts()[0]?.id || null;
+}
+async function action(operation, data = {}, refresh = true) {
+  const result = await api(`/api/runs/${encodeURIComponent(runID())}/${operation}`, {
+    method: 'POST',
+    data: {
+      data
+    }
+  });
+  if (refresh) await loadRun();
+  return result;
+}
+async function setting(data) {
+  const result = await api('/api/settings', {
+    method: 'POST',
+    data: {
+      data
+    }
+  });
+  state.settings = await api('/api/settings');
+  return result;
+}
+
+function navigate(screen, contact = state.contact) {
+  if (screen !== 'start' && !state.view && screen !== 'settings') screen = 'start';
+  state.screen = screen;
+  state.contact = contact;
+  state.selection = null;
+  $('#selection-tools').hidden = true;
+  const params = new URLSearchParams({
+    screen
+  });
+  if (runID() && screen !== 'start') params.set('run', runID());
+  if (screen === 'sequence' && contact) params.set('contact', contact);
+  lastHash = `#${params}`;
+  history.pushState(null, '', lastHash);
+  render();
+  window.scrollTo(0, 0);
+  $('#main').focus({
+    preventScroll: true
+  });
+}
+
+function accountHeading(button = '', actionName = '') {
+  const account = trace().input || {};
+  const fictional = account.domain?.endsWith('.example');
+  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}</p></div><div class="spacer"></div>${button ? `<button class="primary" data-action="${escape(actionName)}">${escape(button)}</button>` : ''}</div>`;
+}
+
+function accountDetailsHTML() {
+  const details = state.view?.company?.account_details || {};
+  return `<dl class="account-details" aria-label="Account details">${[
+    ['industry', 'Industry'], ['hq_location', 'HQ'], ['employee_count', 'Employees'], ['funding_stage', 'Funding']
+  ].map(([key, name]) => {
+    const detail = details[key];
+    const value = detail?.value ?? 'Unknown';
+    return `<div><dt>${name}</dt><dd data-commentable data-section="account-details:${key}"><span class="detail-value">${escape(typeof value === 'number' ? value.toLocaleString('en-US') : value)}</span>${detail?.url ? link(detail.url, detail.event_date || 'Source', 'source') : ''}</dd></div>`;
+  }).join('')}</dl>`;
+}
+
+function renderChrome() {
+  const active = ['sequence', 'approve', 'feedback'].includes(state.screen) ? 'outreach' : state.screen;
+  $('#header').innerHTML =
+    `<button class="brand" data-action="new-search" aria-label="Account Cracker, new search"><img class="logo" src="/static/cracker.svg" alt="" width="29" height="29">Account Cracker <span class="local">LOCAL</span></button>${state.view ? `<nav class="nav" aria-label="Main navigation">${['research','contacts','outreach'].map(screen => `<button data-action="navigate" data-screen="${screen}" class="${active === screen ? 'active' : ''}" ${active === screen ? 'aria-current="page"' : ''}>${label(screen)[0].toUpperCase() + label(screen).slice(1)}</button>`).join('')}</nav>` : ''}<div class="spacer"></div><div class="tools">${state.view ? '<button data-action="bug-feedback">Bug feedback</button><button class="hide-mobile" data-action="navigate" data-screen="sources">Sources</button>' : ''}<button data-action="navigate" data-screen="settings">Settings</button></div>`;
+  $('#footer').innerHTML = state.view && state.screen !== 'start' ?
+    `<span>${escape(trace().input?.name)}${trace().input?.domain?.endsWith('.example') ? ' · Fictional demo' : ''}</span><span>Routing thresholds are placeholders.</span><span>${escape(trace().mode || '')} research · $${Number(trace().totals?.cost_usd || 0).toFixed(4)} actual cost</span>` :
+    '<span>Account Cracker · Local</span><span>No login. No enrichment.</span>';
+  $('#mobile-notes-button').hidden = !state.view || state.screen !== 'research';
+}
+
+function render() {
+  renderChrome();
+  const screens = {
+    start: renderStart,
+    research: renderResearch,
+    contacts: renderContacts,
+    outreach: renderOutreach,
+    sequence: renderSequence,
+    approve: renderApprove,
+    feedback: renderFeedback,
+    sources: renderSources,
+    settings: renderSettings,
+    trace: renderTrace
+  };
+  $('#main').innerHTML = (screens[state.screen] || renderStart)();
+  renderComments();
+  if (state.screen === 'research') attachCommentPins();
+  updateSendGate();
+}
+
+function renderStart() {
+  return `<section class="start"><div class="eyebrow">Your next account</div><h1>Find the work.<br>Find the way in.</h1><p class="intro">Research, buying centres and a grounded outreach plan.</p><form id="search-form" class="search-form" role="search"><input id="company-search" name="query" aria-label="Company name or domain" autocomplete="off" maxlength="300" placeholder="Company name or domain" value="${escape(state.query)}" required><button class="primary" type="submit">Search</button></form><div id="search-results" class="search-results" aria-live="polite">${renderCandidates()}</div><p class="search-hint">Try Meridian Bank for the fictional demo.</p></section>`;
+}
+
+function renderCandidates() {
+  return state.candidates.map((candidate, index) =>
+    `<button class="candidate" data-action="start-run" data-index="${index}"><span class="avatar" aria-hidden="true">${escape(candidate.name?.slice(0,2).toUpperCase())}</span><span><strong>${escape(candidate.name)}</strong><span class="small">${escape(candidate.domain)}</span><span class="small">${escape(candidate.industry || 'Industry unknown')} · ${escape(candidate.hq || 'HQ unknown')} · ${escape(candidate.funding_stage || 'Funding unknown')} · ${escape(candidate.employee_count || candidate.employees || 'Employee count unknown')}</span></span><span class="chevron" aria-hidden="true">↗</span></button>`
+    ).join('');
+}
+async function searchCompanies() {
+  const query = state.query.trim();
+  const version = ++state.searchVersion;
+  state.searchController?.abort();
+  if (!query) {
+    state.candidates = [];
+    if ($('#search-results')) $('#search-results').innerHTML = '';
+    return;
+  }
+  state.searchController = new AbortController();
+  if ($('#search-results')) $('#search-results').innerHTML = '<p class="empty progress">Finding accounts…</p>';
+  try {
+    const results = await api('/api/companies', {
+      method: 'POST',
+      data: {q: query},
+      signal: state.searchController.signal
+    });
+    if (version !== state.searchVersion || state.screen !== 'start') return;
+    state.candidates = results;
+    $('#search-results').innerHTML = results.length ? renderCandidates() :
+      '<p class="empty">No cached match. Try a domain or a more specific name.</p>';
+  } catch (error) {
+    if (error.name !== 'AbortError' && version === state.searchVersion && $('#search-results')) {
+      state.candidates = [];
+      $('#search-results').innerHTML = `<p class="empty">${escape(error.message)}</p>`;
+    }
+  }
+}
+
+function sourceForFact(fact) {
+  const record = (trace().sources || []).find(item => item.id === fact.source);
+  return source(record?.url, fact.event_date);
+}
+
+function claimHTML(fact, section, className = '') {
+  return `<div class="claim ${className}" data-commentable data-fact-id="${escape(fact.id)}" data-section="${escape(section)}"><p>${escape(fact.claim)}</p><div>${sourceForFact(fact)}</div></div>`;
+}
+
+function railHTML() {
+  const notes = state.view.notes || [];
+  const sources = trace().sources || [];
+  const panels = {
+    section_nav: `<section class="rail-section"><div class="rail-head"><span class="eyebrow">In this report</span><button class="icon" data-action="panel-order" aria-label="Reorder panels">≡</button></div><nav class="rail-nav" aria-label="Research sections">${[['summary','Summary'],['detail','Detailed report'],['evidence','Evidence'],['sources','Source health']].map(([id,text])=>`<button data-action="report-section" data-section="${id}" class="${state.report === id ? 'selected' : ''}">${text}</button>`).join('')}</nav></section>`,
+    my_notes: `<section class="rail-section my-notes-panel"><div class="rail-head"><h3>My notes</h3><button class="icon" data-action="focus-notes" aria-label="Edit my notes">✎</button></div>${notepadHTML()}<button class="wide" data-action="view-comments">View comments${notes.length ? ` · ${notes.length}` : ''}</button>${unavailable('list_research_notes') ? '<p class="note-hint">Notes are awaiting the shared core.</p>' : ''}</section>`,
+    source_health: `<section class="rail-section"><div class="eyebrow">Source health</div><div class="source-status"><span>Public sources</span><span class="green">${sources.filter(item => item.status === 'ok').length} available</span></div><div class="source-status"><span>Blocked / skipped</span><span>${sources.filter(item => item.status !== 'ok').length}</span></div><button class="wide" data-action="navigate" data-screen="sources">View sources</button></section>`,
+  };
+  return `<aside class="rail">${(state.view.panel_order || ['section_nav','my_notes','source_health']).map(id => panels[id] || '').join('')}</aside>`;
+}
+
+function renderEvidence() {
+  return `<section class="panel" id="evidence"><div class="panel-head"><h2>Evidence to act on</h2><span class="small muted">Ranked by the core</span></div>${evidence().length ? evidence().map((card,index) => `<article class="row evidence-row"><span class="num">${String(index+1).padStart(2,'0')}</span><div class="row-body"><h3>${escape(label(card.signal))}</h3><p data-commentable data-section="evidence:${escape(card.id)}">${escape(card.why_it_matters)}</p>${(card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean).map(fact => sourceForFact(fact)).join('')}<details><summary>Suggested pilot · People · Supporting claims</summary><div class="detail-body"><p data-commentable data-section="evidence:${escape(card.id)}">${escape(card.suggested_pilot)}</p><p>${escape((card.contacts || []).map(id => person(id)?.name || id).join(' · '))}</p>${(card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean).map(fact => claimHTML(fact, `evidence:${card.id}`)).join('')}</div></details></div>${tag(`${label(card.tier)}${card.independent_sources ? ` · ${card.independent_sources} sources` : ''}`,card.tier === 'top' ? 'green' : '')}</article>`).join('') : '<p class="empty">No strong, sourced evidence found.</p>'}<details><summary>Dropped evidence</summary><ul class="plain-list detail-body">${(state.view.evidence?.dropped || trace().dropped_evidence || []).map(item => `<li><strong>${escape(label(item.signal))}</strong><br>${escape(item.reason)}</li>`).join('') || '<li>Nothing dropped.</li>'}</ul></details></section>`;
+}
+
+function summaryClaimHTML(row, section) {
+  const fact = (trace().facts || []).find(item => item.claim === row.claim);
+  return fact ? claimHTML(fact, section) : `<p class="claim" data-commentable data-section="${escape(section)}">${escape(row.claim)}${source(row.url,row.event_date)}</p>`;
+}
+
+function renderResearch() {
+  const company = state.view.company;
+  const summary = state.view.evidence || {};
+  const sections = company.sections || {};
+  const hookSection = Object.entries(sections).find(([name]) => /hook/i.test(name));
+  const hook = hookSection?.[1]?.[0];
+  const hookFact = hook && (trace().facts || []).find(fact => fact.claim === hook.claim);
+  const firstCard = evidence()[0];
+  const band = trace().deal_size || {};
+  const strong = evidence().filter(card => card.tier === 'top').length;
+  let content;
+  if (state.report === 'detail') {
+    content = Object.entries(sections).map(([name, rows]) => `<section class="panel report-section"><div class="panel-head"><h2>${escape(name)}</h2></div>${rows.length ? rows.map(row => summaryClaimHTML(row, 'detail')).join('') : '<p class="empty">No dated source found.</p>'}</section>`).join('');
+  } else if (state.report === 'evidence') content = renderEvidence();
+  else if (state.report === 'sources') content = sourcesTable();
+  else content =
+    `<div class="metrics"><div class="metric"><div class="eyebrow">Deal band</div><strong>${escape(band.band || 'Unknown')}</strong><div class="small">${escape(band.known_inputs ?? 0)} inputs known · placeholder model</div></div><div class="metric"><div class="eyebrow">Buying signals</div><strong>${strong ? 'Strong' : evidence().length ? 'Some' : 'Unknown'}</strong><div class="small">${strong} top signals · ${evidence().length - strong} supporting</div></div><div class="metric"><div class="eyebrow">Research</div><strong>${(trace().facts || []).length}</strong><div class="small">Sourced facts · no enrichment</div></div></div><article class="panel"><div class="panel-head"><span class="eyebrow">The way in</span>${tag(label(trace().route?.name || 'Not routed'), trace().route?.name === 'unrouted' ? '' : 'green')}</div><div class="hook" data-commentable data-section="summary" ${hookFact ? `data-fact-id="${escape(hookFact.id)}"` : ''}>${escape(hook?.claim || summary.verdict || 'Review the evidence before choosing a route.')}</div>${hook ? source(hook.url,hook.event_date) : ''}<p class="summary-verdict" data-commentable data-section="verdict" style="margin-top:13px">${escape(summary.verdict || '')}</p>${firstCard ? `<div class="separate"><div class="eyebrow">Suggested play</div><p class="claim" data-commentable data-section="suggested-play" style="margin-top:10px">${escape(firstCard.suggested_pilot)}</p></div>` : ''}</article>${renderEvidence()}<section class="panel"><h2>What we don’t know</h2><ul class="plain-list" style="margin-top:12px">${(company.what_we_dont_know || []).map(gap => `<li data-commentable data-section="unknowns">${escape(gap)}</li>`).join('')}</ul><details><summary>Company overview · Tech stack · ICP context</summary><div class="detail-body">${Object.entries(sections).map(([name,rows]) => `<h3>${escape(name)}</h3>${rows.map(row=>summaryClaimHTML(row, 'overview')).join('') || '<p>No dated source found.</p>'}`).join('')}<h3>Tech lifecycle</h3>${(summary.tech_stack || []).map(row=>summaryClaimHTML(row, 'tech-stack')).join('') || '<p>No confirmed lifecycle data.</p>'}<h3>AI footprint</h3><p data-commentable data-section="ai-footprint">${escape(summary.ai_footprint?.angle || 'Not enough to say')}</p></div></details></section>`;
+  return `${accountHeading('View contacts','view-contacts')}${accountDetailsHTML()}<div class="layout">${railHTML()}<section id="research-content">${content}<p class="report-help">Highlight information to add a note or send feedback.</p></section></div>`;
+}
+
+function renderContacts() {
+  const current = person(state.contact);
+  const groups = state.view.contacts?.buying_centres || {};
+  return `${accountHeading('Build outreach plan','build-plan')}<div class="contacts-layout"><aside class="rail"><div class="eyebrow">Buying centres</div><nav class="rail-nav" style="margin-top:15px">${Object.entries(groups).map(([name, rows], index) => `<button data-action="scroll-group" data-group="group-${index}" ${rows.length ? '' : 'disabled'}>${escape(name)} <span>${rows.length || 'No contacts'}</span></button>`).join('')}</nav><div class="rail-section"><h3>Missing roles</h3>${(state.view.contacts.missing_roles || []).map(role => `<p class="missing">${escape(role)}</p>`).join('') || '<p class="missing">No unfilled roles identified.</p>'}<button data-action="add-contact">Add contact</button></div></aside><section>${Object.entries(groups).map(([name, rows], index) => rows.length ? `<section class="contact-group" id="group-${index}"><div class="eyebrow">${escape(name)}</div><div class="panel">${rows.map(contact => `<article class="row contact-row ${contact.id === state.contact ? 'selected' : ''}" data-action="select-person" data-id="${escape(contact.id)}" tabindex="0" aria-label="View ${escape(contact.name)}">${contact.centre === 'connector' ? '<span class="contact-marker" aria-hidden="true"></span>' : `<input type="checkbox" data-action="include-contact" data-id="${escape(contact.id)}" ${contact.include_in_plan ? 'checked' : ''} aria-label="Include ${escape(contact.name)} in outreach">`}<span class="avatar">${escape(contact.name.split(' ').map(part=>part[0]).slice(0,2).join(''))}</span><div class="row-body"><h3>${escape(contact.name)}</h3><p>${escape(contact.title)}</p><div class="tags">${tag(label(contact.role_status), contact.role_status === 'predicted' ? 'amber' : '')}${contact.centre === 'connector' ? tag('Connector','blue') : ''}</div></div><span class="muted" aria-hidden="true">›</span></article>`).join('')}</div></section>` : '').join('')}<p class="small muted">${selected().length} selected · No email or phone enrichment.</p></section><aside class="contact-detail">${current ? `<div class="eyebrow">Why this person</div><h2>${escape(current.name)}</h2><p>${escape(current.title)}</p><div class="tags">${tag(label(current.role_status), current.role_status === 'predicted' ? 'amber' : '')}</div><h3>Evidence</h3><p>${escape(current.reason)}</p>${current.profile_url ? link(current.profile_url,'Open public source ↗','source') : ''}<h3>Reporting line</h3><p>${current.reports_to ? `Reports to ${escape(person(current.reports_to)?.name || current.reports_to)} (predicted).` : 'No reporting line confirmed.'}</p><details><summary>Predicted direct reports · Related signals</summary><div class="detail-body">${(state.view.contacts.direct_reports?.[current.id] || []).map(id=>`<p>${escape(person(id)?.name || id)} · Predicted</p>`).join('') || '<p>No named direct reports.</p>'}${evidence().filter(card=>card.contacts?.includes(current.id)).map(card=>`<p>${escape(label(card.signal))}</p>`).join('')}</div></details><div class="actions">${current.role_status === 'predicted' ? `<button data-action="verify-person" data-id="${escape(current.id)}">I verified this role</button>` : ''}<button data-action="open-contact" data-id="${escape(current.id)}">Open sequence</button></div>` : '<p class="empty">Select a contact.</p>'}</aside></div>`;
+}
+
+function routeBanner() {
+  const route = trace().route || {};
+  return `<div class="route"><strong>${escape(label(route.name || 'Not routed'))}</strong><span>${escape(route.reason || '')}</span><span class="muted">Placeholder thresholds</span></div>`;
+}
+
+function nextStep(id) {
+  const steps = sequenceFor(id);
+  return steps.find(step => step.id === state.view.next_steps?.[id]) || steps.find(step => !step.collapsed) || steps[0];
+}
+
+function renderOutreach() {
+  return `${accountHeading('Review & approve','approve-all')}${routeBanner()}<section class="compact plan-list">${selected().length ? selected().map(contact => {
+    const step = nextStep(contact.id);
+    const drafts = draftsFor(contact.id);
+    return `<article class="panel"><div class="row"><span class="avatar">${escape(contact.name.split(' ').map(part=>part[0]).slice(0,2).join(''))}</span><div class="row-body"><h2>${escape(contact.name)}</h2><p>${escape(contact.title)}</p><div class="tags">${tag(label(drafts[0]?.route || trace().route?.name || 'Not routed'))}${tag(step?.status || (drafts.length ? 'Draft' : 'No draft'), step?.status === 'paused' ? 'amber' : '')}</div></div><div class="next-step">Next step<strong>${step ? `Day ${escape(step.day)} · ${escape(label(step.channel))}` : drafts.length ? `${drafts.length} drafts ready` : 'Generate a draft'}</strong></div><button data-action="open-contact" data-id="${escape(contact.id)}">Open ↗</button></div></article>`;
+  }).join('') : '<p class="empty">Select at least one contact to build a plan.</p>'}<div class="actions"><button data-action="regenerate-all">Generate / refresh drafts</button><button data-action="navigate" data-screen="contacts">Change contacts</button><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div><details><summary>Sequence settings · Proof · Rules · Talk tracks · Focus signal</summary><div class="detail-body"><p>Choose a contact to edit its draft, focus signal and use of notes.</p>${state.view.evidence?.lookalike ? `<p>${escape(state.view.evidence.lookalike.name)} · ${escape(state.view.evidence.lookalike.label)}${source(state.view.evidence.lookalike.url)}</p>` : '<p>No verified customer proof selected.</p>'}<p>Active rules version: ${escape(state.view.rules?.version || trace().versions?.rules || 'Unknown')}</p><p>Talk tracks are grounded in each contact’s saved evidence.</p><pre>${escape(JSON.stringify(state.view.sequence || [],null,2))}</pre></div></details></section>`;
+}
+
+function activeDraft() {
+  const drafts = draftsFor(state.contact);
+  return drafts.find(draft => Number(draft.touch) === Number(state.touch) && (!state.channel || draft.channel === state
+    .channel)) || drafts.find(draft => !draft.collapsed) || drafts[0];
+}
+
+function renderTimeline(steps, draft) {
+  return `<div class="timeline" aria-label="Sequence timeline">${steps.map(item =>
+    `<button class="step ${Number(item.touch) === Number(draft?.touch) && item.channel === draft?.channel ? 'active' : ''}"
+      data-action="select-step" data-touch="${escape(item.touch)}" data-channel="${escape(item.channel)}">
+      <strong>Day ${escape(item.day)}</strong>${escape(label(item.channel))}<br>${tag(label(item.status))}
+    </button>`).join('')}</div>`;
+}
+
+function renderSequence() {
+  const contact = person(state.contact);
+  if (!contact) return '<p class="empty">Select a contact from the outreach plan.</p>';
+  const steps = sequenceFor(contact.id);
+  const draft = activeDraft();
+  const step = steps.find(item => Number(item.touch) === Number(draft?.touch) && item.channel === draft?.channel) ||
+    nextStep(contact.id);
+  const paused = ['paused', 'stopped', 'replied', 'bounced'].includes(step?.status);
+  const outcomes = (trace().outcomes || []).filter(item => contactId(item) === contact.id);
+  const reply = [...outcomes].reverse().find(item => item.reply_tag || item.status === 'replied');
+  return `<div class="heading"><div><button data-action="navigate" data-screen="outreach">‹ Outreach plan</button><h1 style="margin-top:17px">${escape(contact.name)}</h1><p class="subtitle">${escape(contact.title)}</p><div class="tags">${tag(label(draft?.route || trace().route?.name || 'Not routed'))}${tag(label(contact.role_status))}${paused ? tag('Auto-paused','amber') : ''}</div></div><div class="spacer"></div><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div><section class="compact">${renderTimeline(steps.filter(item => !item.collapsed), draft)}${steps.some(item => item.collapsed) ? `<details class="cold-backup"><summary>Cold backup · fallback only</summary>${renderTimeline(steps.filter(item => item.collapsed), draft)}</details>` : ''}<article class="panel"><div class="panel-head"><h2>${draft ? `Step ${escape(draft.touch)} · ${escape(label(draft.channel))}` : 'Next-step draft'}</h2>${draft ? `<button class="icon" data-action="edit-draft" aria-label="Edit draft" ${['sent','opened','replied','bounced'].includes(step?.status) ? 'disabled title="Delivered drafts are read-only"' : ''}>✎</button>` : ''}</div>${draft ? `${draft.subject ? `<div class="subject">Subject: ${escape(draft.subject)}</div>` : ''}<div class="draft">${escape(draft.text || draft.body || '')}</div>` : `<p class="empty">${unavailable('load_sequence') ? 'Drafting and sequences are awaiting the shared core.' : 'No draft for this contact yet.'}</p>`}<div class="actions"><button class="primary" data-action="approve-contact" ${!draft || paused || ['sent','opened','copy_ready'].includes(step?.status) ? 'disabled' : ''}>Send step ${escape(draft?.touch || 1)} (dry run)</button><button data-action="regenerate-contact">Regenerate</button>${draft ? '<button data-action="copy-draft">Copy</button>' : ''}${draft?.channel === 'linkedin' && contact.profile_url ? link(contact.profile_url,'Open profile ↗','secondary-link') : ''}</div>${paused ? '<p class="note-hint">Later steps stay paused after a reply. Nothing will be sent.</p>' : ''}<details><summary>Focus signal · My notes · Proof · Rules · Sequence details</summary><form id="regenerate-form" class="detail-body"><label class="field">Focus signal<select name="focus_signal"><option value="">Use current focus</option>${evidence().map(card=>`<option value="${escape(card.id)}">${escape(label(card.signal))}</option>`).join('')}</select></label><label class="check-label" style="margin-top:15px"><input type="checkbox" name="use_notes">Use My notes when regenerating</label><div class="form-actions"><button type="submit">Regenerate with choices</button></div></form><div class="detail-body"><p>Rules version ${escape(state.view.rules?.version || trace().versions?.rules || 'Unknown')}</p><pre>${escape(JSON.stringify(draft?.facts_used || [],null,2))}</pre></div></details></article><article class="panel reply"><div class="panel-head"><h2>Latest reply</h2>${reply ? tag(label(reply.reply_tag || reply.status),'amber') : ''}</div>${reply ? `<p>${escape(reply.text || reply.reply || label(reply.reply_tag))}</p><p class="small muted" style="margin-top:13px">${escape(reply.next_action || 'Remaining steps are paused after a reply.')}</p>${reply.suggested_referral ? `<button style="margin-top:14px" data-action="open-contact" data-id="${escape(reply.suggested_referral)}">View ${escape(person(reply.suggested_referral)?.name || 'suggested referral')} ↗</button>` : ''}` : '<p class="empty">No reply recorded.</p>'}<details><summary>Record an outcome · Simulate a reply</summary><form id="outcome-form" class="detail-body"><div class="form-row"><label class="field">Outcome<select name="status"><option value="replied">Replied</option><option value="sent">Sent</option><option value="bounced">Bounced</option></select></label><label class="field">Reply tag<select name="reply_tag"><option value="Interested">Interested</option><option value="Not now">Not now</option><option value="Wrong person">Wrong person</option><option value="Unsubscribe">Unsubscribe</option></select></label></div><p class="note-hint">Manual entry for the demo. No inbox is connected.</p><div class="form-actions"><button type="submit" ${!draft ? 'disabled' : ''}>Save outcome</button></div></form></details></article></section>`;
+}
+
+const checkNames = {
+  sourced_claims: 'Every claim has a source',
+  verified_numbers: 'Numbers verified',
+  domain_match: 'Company and recipient match',
+  role_status: 'Contact roles verified',
+  whatsapp_warm: 'WhatsApp has a warm introduction',
+  warm_path_checked: 'Warm paths checked',
+  swap_the_name: 'Account-specific sentences',
+  length: 'Draft length',
+  sequence: 'Sequence step is open',
+  route_current: 'Introduction path is current',
+};
+const checkName = check => checkNames[check.id] || label(check.id);
+function checkDetail(check) {
+  let detail = check.detail || '';
+  for (const draft of trace().drafts || []) {
+    detail = detail.replaceAll(draft.id, `${person(contactId(draft))?.name || 'Contact'}, step ${draft.touch}`);
+  }
+  return check.id === 'sourced_claims' && check.result === 'fail'
+    ? 'Substantive claims need a source; safe boilerplate is exempt. ' + detail : detail;
+}
+function blockingChecksHTML() {
+  const failed = (state.checks || []).filter(check => check.result === 'fail');
+  return failed.length ? `<ul class="blocking-checks" aria-label="Sending blocked">${failed.map(check =>
+    `<li><strong>${escape(checkName(check))}.</strong> ${escape(checkDetail(check))}</li>`).join('')}</ul>` : '';
+}
+
+function checkSummary() {
+  if (!state.checks) return 'Run pre-send checks before sending.';
+  const counts = {
+    pass: 0,
+    warn: 0,
+    fail: 0
+  };
+  state.checks.forEach(check => {
+    if (check.result in counts) counts[check.result]++;
+  });
+  return `${counts.pass} passed · ${counts.warn} warnings · ${counts.fail} failed`;
+}
+
+function canSend(ignorePending = false) {
+  const ids = state.approval.contact_ids || selected().map(contact => contact.id);
+  return state.sendMode === 'dry_run' && ids.length > 0 && state.checks?.length >= 6 &&
+    state.checks.every(check => check.result === 'pass' || check.result === 'warn' && state.warnings.has(check.id)) &&
+    state.approved && (ignorePending || !state.busy.has('send'));
+}
+
+function updateSendGate() {
+  const button = $('#send-button');
+  if (button) button.disabled = !canSend();
+  const summary = $('#check-summary');
+  if (summary) {
+    summary.textContent = checkSummary();
+    summary.className =
+      `check-summary ${state.checks?.some(check => check.result === 'fail') ? 'red' : state.checks ? 'green' : 'muted'}`;
+  }
+}
+async function runChecks() {
+  state.checks = null;
+  state.approved = false;
+  state.warnings.clear();
+  render();
+  const result = await action('checks', {
+    ...state.approval,
+    ...(Object.keys(state.recipients).length ? {
+      recipient_emails: state.recipients
+    } : {})
+  });
+  state.checks = Array.isArray(result) ? result : result.checks;
+  render();
+}
+async function enterApproval(contactOnly = false) {
+  state.approval = contactOnly ? {
+    contact_ids: [state.contact],
+    touch: activeDraft()?.touch || 1
+  } : {
+    contact_ids: selected().map(contact => contact.id)
+  };
+  state.checks = null;
+  state.approved = false;
+  state.warnings.clear();
+  state.sendMode = 'dry_run';
+  state.recipients = {};
+  navigate('approve');
+  await runChecks();
+}
+
+function renderApprove() {
+  const ids = state.approval.contact_ids || selected().map(contact => contact.id);
+  const scope = contacts().filter(contact => ids.includes(contact.id));
+  const warnings = state.checks?.filter(check => check.result === 'warn') || [];
+  return `${accountHeading()}<section class="narrow"><div class="heading"><div><h1>Review & approve</h1><p class="subtitle">${state.approval.touch ? `Step ${escape(state.approval.touch)}` : 'Selected outreach'} · ${scope.length} contacts</p></div></div><article class="panel">${scope.map(contact=>`<div class="row"><div class="row-body"><h3>${escape(contact.name)}</h3><p>${escape(contact.title)}</p></div>${tag(label(contact.role_status), contact.role_status === 'predicted' ? 'amber' : '')}</div>`).join('') || '<p class="empty">No contacts selected.</p>'}<p id="check-summary" class="check-summary">${escape(checkSummary())}</p>${blockingChecksHTML()}<div class="approval-options">${warnings.map(check=>`<label class="check-label warning-row"><input type="checkbox" data-action="acknowledge-warning" data-id="${escape(check.id)}" ${state.warnings.has(check.id) ? 'checked' : ''}><span>${escape(checkDetail(check))}</span></label>`).join('')}<label class="check-label"><input id="human-approval" type="checkbox" data-action="human-approval" ${state.approved ? 'checked' : ''}>I reviewed the selected drafts.</label></div><details><summary>Pre-send checks · Recipient details</summary><div class="detail-body">${state.checks?.map(check=>`<div class="row"><div class="row-body"><h3>${escape(checkName(check))}</h3><p>${escape(checkDetail(check))}</p></div>${tag(check.result, check.result === 'pass' ? 'green' : check.result === 'fail' ? 'red' : 'amber')}</div>`).join('') || '<p>Checks have not completed.</p>'}${scope.map(contact=>`<label class="field" style="margin-top:15px">${escape(contact.name)} · recipient email (optional, supplied by you)<input type="email" data-recipient="${escape(contact.id)}" value="${escape(state.recipients[contact.id] || '')}" autocomplete="off" placeholder="No email lookup"></label>`).join('')}<p class="note-hint">Changing a recipient clears the checks. Recheck before sending.</p></div></details><div class="sendbar"><div class="segmented" aria-label="Send mode"><button data-action="send-mode" data-mode="dry_run" class="${state.sendMode === 'dry_run' ? 'active' : ''}" aria-pressed="${state.sendMode === 'dry_run'}">Dry run</button><button data-action="send-mode" data-mode="live" disabled title="Not available in this local demo">Live unavailable</button></div><button id="send-button" class="primary" data-action="send" disabled>${state.sendMode === 'dry_run' ? 'Send (dry run)' : 'Send live email'}</button></div><p class="note-hint">${state.sendMode === 'dry_run' ? 'Writes Markdown, CSV and a log. Nothing is delivered.' : 'Live delivery is not available in this local demo. LinkedIn remains copy-only.'}</p><div class="actions" style="margin-top:18px"><button data-action="recheck">Recheck</button><button data-action="download-export" data-format="md">Export Markdown</button><button data-action="download-export" data-format="csv">CSV</button><button data-action="copy-export">Copy</button></div></article>${renderSendLog()}<div class="actions"><button data-action="navigate" data-screen="outreach">Back to plan</button><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div></section>`;
+}
+
+function renderSendLog() {
+  const outcomes = (trace().outcomes || []).map(row => ({...row, contact_id:contactId(row)}));
+  return `<article class="panel"><h2>After-send log</h2>${outcomes.length ? outcomes.map(outcome=>`<div class="row"><div class="row-body"><h3>${escape(person(contactId(outcome))?.name || contactId(outcome))}</h3><p>${escape(label(outcome.channel || ''))}${outcome.touch ? ` · Step ${escape(outcome.touch)}` : ''} · ${escape(label(outcome.send_mode || outcome.mode || ''))}</p><p>${escape(outcome.detail || outcome.reason || '')}</p></div>${tag(label(outcome.reply_tag || outcome.status))}</div>`).join('') : '<p class="empty">Nothing sent by this run yet.</p>'}</article>`;
+}
+
+function renderFeedback() {
+  const rules = state.view.rules || {};
+  const tags = ['Too long', 'Wrong person', 'Weak evidence', 'Wrong angle', 'Don’t lead with security'];
+  return `${accountHeading()}<section class="compact"><div class="heading"><div><h1>Feedback & rules</h1><p class="subtitle">Candidates need your approval before they affect drafts.</p></div><div class="spacer"></div>${tag(`Version ${rules.version || trace().versions?.rules || 'Unknown'}`)}</div><section class="panel"><h2>What should change?</h2><form id="feedback-form"><div class="feedback-tags">${tags.map((text,index)=>`<label><input type="checkbox" name="tags" value="${escape(text)}" id="feedback-tag-${index}">${escape(text)}</label>`).join('')}</div><label class="field">Your feedback<textarea name="text" maxlength="10000" placeholder="What would you change?"></textarea></label><div class="form-actions"><button class="primary" type="submit">Propose rules</button></div></form><details><summary>Saved draft edits</summary><div class="detail-body">${(trace().drafts || []).filter(draft=>draft.diff || draft.edit_diff).map(draft=>`<h3>${escape(person(contactId(draft))?.name || contactId(draft))}</h3><pre>${escape(typeof (draft.diff || draft.edit_diff) === 'string' ? draft.diff || draft.edit_diff : JSON.stringify(draft.diff || draft.edit_diff,null,2))}</pre>`).join('') || '<p>No saved draft edits.</p>'}</div></details></section><section class="panel"><div class="panel-head"><h2>Candidate rules</h2>${tag('Not applied')}</div>${(rules.candidates || trace().rule_candidates || []).map(rule=>`<article class="row rule-row"><div class="row-body"><p style="color:var(--ink)">${escape(rule.text)}</p><div class="meta">${escape(label(rule.kind))} · ${escape(typeof rule.origin === 'string' ? rule.origin : JSON.stringify(rule.origin))} · ${escape(rule.status)}</div>${rule.status === 'pending' ? `<div class="actions"><button class="primary" data-action="approve-rule" data-id="${escape(rule.id)}">Approve rule</button><button class="icon" data-action="edit-rule" data-id="${escape(rule.id)}" aria-label="Edit candidate rule">✎</button><button class="danger" data-action="delete-rule" data-id="${escape(rule.id)}">Reject</button></div>` : ''}</div></article>`).join('') || '<p class="empty">No candidates yet.</p>'}</section><section class="panel"><div class="panel-head"><h2>Active rules</h2><button data-action="regenerate-all">Regenerate drafts</button></div>${(rules.rules || []).map(rule=>`<article class="row rule-row"><div class="row-body"><p style="color:var(--ink)">${escape(rule.text)}</p><div class="meta">${escape(label(rule.kind))} · ${escape(typeof rule.origin === 'string' ? rule.origin : JSON.stringify(rule.origin))}</div><div class="actions"><label class="check-label"><input type="checkbox" data-action="toggle-rule" data-id="${escape(rule.id)}" ${rule.enabled !== false ? 'checked' : ''}>Enabled</label><button class="icon" data-action="edit-rule" data-id="${escape(rule.id)}" aria-label="Edit rule">✎</button></div></div></article>`).join('') || '<p class="empty">Rules are awaiting the shared core.</p>'}</section><section class="panel"><h2>Research & app feedback queue</h2>${(state.view.research_feedback || []).map(item=>`<article class="row"><div class="row-body"><h3>${escape(item.section)} · ${escape(item.kind)}</h3><p>${escape(item.text || item.quote)}</p><div class="meta">${escape(item.status)}</div>${item.status !== 'approved' && item.section !== 'Application bug' ? `<div class="actions" style="margin-top:10px"><button data-action="approve-research-feedback" data-id="${escape(item.id)}">Approve review</button>${item.source_url ? `<button data-action="refresh-research-source" data-id="${escape(item.id)}">Approve & refresh source</button>` : ''}</div>` : ''}</div></article>`).join('') || '<p class="empty">No queued reviews.</p>'}<p class="note-hint">App bug reports stay in this local queue. The demo does not contact an engineer.</p></section></section>`;
+}
+
+function sourcesTable() {
+  return `<section class="panel"><div class="panel-head"><h2>Source health</h2>${tag(`${(trace().sources || []).length} sources`)}</div>
+    <div class="table-wrap" role="region" aria-label="Source health">
+      <table class="source-table" role="table">
+        <thead><tr role="row"><th scope="col">Source</th><th scope="col">Status</th><th scope="col">Notes</th><th scope="col">Fetched</th></tr></thead>
+        <tbody>${(trace().sources || []).map(item=>`<tr role="row">
+          <td role="cell"><strong>${escape(label(item.type))}</strong><br>${source(item.url)}</td>
+          <td role="cell">${tag(label(item.status), item.status === 'ok' ? 'green' : item.status === 'blocked' ? 'amber' : '')}</td>
+          <td role="cell">${escape(item.reason)}</td>
+          <td role="cell"><span class="mobile-label" aria-hidden="true">Fetched </span>${escape(timestamp(item.fetched_at))}</td>
+        </tr>`).join('')}</tbody>
+      </table>
+    </div>
+  </section>`;
+}
+
+function renderSources() {
+  return `${accountHeading()}${sourcesTable()}`;
+}
+
+function connectorFields() {
+  const form = $('#connectors-form');
+  return (state.settings.connectors?.connectors || []).map((row, index) => {
+    const data = form ? new FormData(form) : null;
+    return data ? {...row, ...Object.fromEntries(
+      ['name','title','account_domain','path_type','relationship'].map(key => [key, String(data.get(`${key}-${index}`) || '').trim()])
+    )} : row;
+  });
+}
+
+function renderSettings() {
+  const settings = state.settings;
+  const config = settings.run || {};
+  const drafts = settings.drafts || {};
+  const connectorRows = (settings.connectors?.connectors || []).map(row => ({...row,
+    path_type: row.path_type === 'current_colleague' ? 'colleague' : row.path_type}));
+  const pathTypes = {former_teammate:'Former teammate', customer:'Customer', investor:'Investor',
+    partner:'Partner', colleague:'Current colleague', moved_champion:'Moved champion',
+    alumni:'Alumni', connection:'Connection'};
+  return `<section class="compact">
+    <div class="heading"><div><h1>Settings</h1><p class="subtitle">Local preferences. Routing and signal thresholds are placeholders.</p></div></div>
+    <article class="panel"><h2>Draft preferences</h2>
+      <form id="settings-form" class="detail-body">
+        <div class="form-row">
+          <label class="field">Tone<input name="tone" required value="${escape(drafts.tone || 'conversational')}"></label>
+          <label class="field">Length<select name="length">${['short','standard'].map(value=>`<option value="${value}" ${drafts.length === value ? 'selected' : ''}>${label(value)}</option>`).join('')}</select></label>
+        </div>
+        <div class="form-row">
+          <label class="field">Language<select name="language">${Object.entries({en:'English',id:'Indonesian',vi:'Vietnamese'}).map(([value,text])=>`<option value="${value}" ${drafts.language === value ? 'selected' : ''}>${text}</option>`).join('')}</select></label>
+          <label class="field">Subject lines<select name="subject_mode"><option value="ai" ${drafts.subject_mode === 'ai' ? 'selected' : ''}>Generate</option><option value="templated" ${drafts.subject_mode === 'templated' ? 'selected' : ''}>Use template</option></select></label>
+        </div>
+        <label class="field">Sequence days<input name="days" required value="${escape((drafts.days || [0,3,7]).join(', '))}" placeholder="0, 3, 7"></label>
+        <details><summary>Per-step instructions</summary><div class="detail-body">
+          ${[1,2,3].map(touch=>`<label class="field">Step ${touch}<textarea name="instruction-${touch}" maxlength="5000">${escape(drafts.instructions?.[String(touch)] || '')}</textarea></label>`).join('')}
+        </div></details>
+        <p class="note-hint">Saved preferences apply when you regenerate drafts.</p>
+        <div class="form-actions"><button class="primary" type="submit">Save preferences</button></div>
+      </form>
+    </article>
+    <article class="panel"><h2>Your connectors</h2>
+      <form id="connectors-form" class="detail-body">
+        ${connectorRows.map((row,index)=>`<fieldset class="connector-fields"><legend>Connector ${index+1}</legend>
+          <div class="form-row">
+            <label class="field">Name<input name="name-${index}" required value="${escape(row.name)}"></label>
+            <label class="field">Role<input name="title-${index}" value="${escape(row.title)}"></label>
+          </div>
+          <div class="form-row">
+            <label class="field">Account domain<input name="account_domain-${index}" required value="${escape(row.account_domain)}"></label>
+            <label class="field">Connection<select name="path_type-${index}">${Object.entries({...pathTypes,...(!pathTypes[row.path_type] && row.path_type ? {[row.path_type]:label(row.path_type)} : {})}).map(([key,text])=>`<option value="${escape(key)}" ${row.path_type === key ? 'selected' : ''}>${escape(text)}</option>`).join('')}</select></label>
+          </div>
+          <label class="field">Relationship<input name="relationship-${index}" value="${escape(row.relationship)}"></label>
+          <div class="actions"><button class="danger" type="button" data-action="remove-connector" data-index="${index}">Remove connector</button></div>
+        </fieldset>`).join('') || '<p class="empty">No rep-supplied connectors.</p>'}
+        <p class="note-hint">Saving connectors refreshes this account’s route, not its drafts.</p>
+        <div class="form-actions"><button type="button" data-action="add-connector">Add connector</button><button class="primary" type="submit">Save connectors</button></div>
+      </form>
+    </article>
+    <article class="panel"><div class="panel-head"><h2>Research sidebar</h2><button data-action="panel-order">Arrange panels</button></div><p class="small muted">Shared with your CLI preferences.</p></article>
+    <article class="panel"><div class="panel-head"><h2>Positioning</h2>${tag(settings.versions?.positioning || 'Unknown')}</div><p class="small muted">Propose an update first. Active positioning changes only after approval.</p><div class="actions" style="margin-top:16px"><button data-action="refresh-positioning">Check for update</button></div></article>
+    <article class="panel"><h2>Configuration & trace</h2>
+      ${['run','routing','signals','partners','versions'].map(name=>`<details><summary>${escape(name === 'run' ? 'Research defaults' : label(name))} · Read only</summary><pre>${escape(JSON.stringify(settings[name] || {},null,2))}</pre></details>`).join('')}
+      ${state.view ? '<div class="actions" style="margin-top:20px"><button data-action="navigate" data-screen="trace">View trace</button><button data-action="navigate" data-screen="feedback">Rules & feedback</button></div>' : ''}
+    </article>
+  </section>`;
+}
+
+function renderTrace() {
+  return `${accountHeading()}<section class="panel"><div class="panel-head"><h2>Saved trace</h2><a href="/api/runs/${encodeURIComponent(runID())}/trace" download>Download JSON ↗</a></div><pre>${escape(JSON.stringify(trace(),null,2))}</pre></section>`;
+}
+
+function openDialog(title, body, wide = false, selection = false) {
+  const dialog = $('#dialog');
+  if (dialog.open) dialog.close();
+  dialog.className = selection ? 'selection-dialog' : wide ? 'wide-dialog' : '';
+  dialog.innerHTML =
+    `<div class="panel-head"><h2 id="dialog-title">${escape(title)}</h2><button class="icon" data-action="close-dialog" aria-label="Close dialog">×</button></div><p id="dialog-notice" role="alert" hidden></p>${body}`;
+  dialog.showModal();
+  if (selection) positionSelectionDialog();
+}
+
+function closeDialog() {
+  $('#dialog').close();
+}
+
+function positionSelectionDialog() {
+  const dialog = $('#dialog');
+  if (!dialog.open || !dialog.classList.contains('selection-dialog')) return;
+  const viewport = window.visualViewport;
+  const height = viewport?.height || innerHeight;
+  const top = viewport?.offsetTop || 0;
+  dialog.style.setProperty('--selection-max-height', `${Math.max(180, height - 32)}px`);
+  dialog.style.setProperty('--sheet-bottom', `${Math.max(16, innerHeight - height - top + 16)}px`);
+  if (innerWidth <= 760) return;
+  const rect = selectionAnchor || {left: 16, bottom: 16};
+  dialog.style.setProperty('--selection-left', `${Math.max(16, Math.min(rect.left, innerWidth - dialog.offsetWidth - 16))}px`);
+  dialog.style.setProperty('--selection-top', `${Math.max(16, Math.min(rect.bottom + 10, innerHeight - dialog.offsetHeight - 16))}px`);
+}
+
+function commentDialog() {
+  if (!state.selection?.quote) return;
+  openDialog('Add note',
+    `<blockquote>“${escape(state.selection.quote)}”</blockquote><form id="comment-form"><label class="field">Your note<textarea name="text" required maxlength="10000" placeholder="Add context for your outreach"></textarea></label><div class="form-actions"><button type="button" data-action="close-dialog">Cancel</button><button class="primary" type="submit">Save note</button></div></form>`, false, true);
+  $('#selection-tools').hidden = true;
+  $('#comment-form textarea').focus({preventScroll: true});
+}
+
+function notepadHTML(mobile = false) {
+  const latest = [...(state.view?.notes || [])].reverse().find(note => ['account', 'my_notes'].includes(note.section));
+  return `<form id="${mobile ? 'mobile-notes-form' : 'notes-form'}"><label class="field">Notepad<textarea name="text" aria-label="My notes" maxlength="10000" placeholder="What should we know?">${escape(state.notesDraft ?? latest?.text ?? '')}</textarea></label>${mobile ? '<div class="form-actions"><button class="primary" type="submit">Save note</button></div>' : '<button class="wide" type="submit">Save note</button>'}</form>`;
+}
+
+function mobileNotesDialog(comments = false) {
+  const count = state.view?.notes?.length || 0;
+  openDialog(comments ? 'Comments' : 'My notes', comments ?
+    `<button data-action="mobile-notes">‹ My notes</button>${commentsHTML()}` :
+    `${notepadHTML(true)}<button class="wide" data-action="view-comments">View comments${count ? ` · ${count}` : ''}</button>`, false, true);
+  $('#dialog').classList.add('notes-dialog');
+}
+
+function researchFeedbackDialog() {
+  if (!state.selection?.quote) return;
+  openDialog('Research feedback',
+    `<blockquote>“${escape(state.selection.quote)}”</blockquote><form id="research-feedback-form"><fieldset class="type-chips" aria-label="Feedback type">${['outdated', 'wrong', 'missing', 'suggestion'].map(kind => `<label><input type="radio" name="kind" value="${kind}" ${kind === 'outdated' ? 'checked' : ''}><span>${escape(label(kind))}</span></label>`).join('')}</fieldset><label class="field">Correction · optional<textarea name="text" maxlength="10000" placeholder="What should change?"></textarea></label><label class="field">Source URL · optional<input name="source_url" type="url" placeholder="https://"></label><div class="form-actions"><button type="button" data-action="close-dialog">Cancel</button><button class="primary" type="submit">Queue feedback</button></div></form>`, false, true);
+  $('#selection-tools').hidden = true;
+}
+
+function commentsHTML() {
+  const notes = state.view?.notes || [];
+  return `${notes.map(note=>`<button class="comment-item" data-action="jump-comment" data-id="${escape(note.id)}"><time datetime="${escape(note.timestamp)}">${escape(timestamp(note.timestamp))}</time><p>${escape(note.text)}</p>${note.quote ? `<blockquote>“${escape(note.quote)}”</blockquote>` : tag('My notes')}<span class="small" style="color:var(--blue)">${note.quote ? 'Jump to comment ↗' : 'View note ↗'}</span></button>`).join('') || '<p class="empty">No comments yet. Highlight information on the report to add one.</p>'}`;
+}
+
+function renderComments() {
+  const sidebar = $('#comments');
+  sidebar.hidden = !state.commentsOpen;
+  document.body.classList.toggle('comments-open', state.commentsOpen);
+  const notes = state.view?.notes || [];
+  sidebar.innerHTML =
+    `<div class="panel-head"><h2>Comments <span class="muted small">${notes.length}</span></h2><button class="icon" data-action="close-comments" aria-label="Close comments">×</button></div>${commentsHTML()}`;
+}
+
+function quoteRange(element, quote) {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
+    acceptNode: node => node.parentElement.closest('button') ? NodeFilter.FILTER_REJECT : NodeFilter
+      .FILTER_ACCEPT,
+  });
+  const positions = [];
+  let fullText = '';
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    // Selection text includes layout line breaks absent from DOM text nodes.
+    // Preserve the saved quote, but match its characters back to real offsets.
+    for (let offset = 0; offset < node.length; offset++) {
+      if (/\s/.test(node.textContent[offset])) continue;
+      fullText += node.textContent[offset];
+      positions.push({node, offset});
+    }
+  }
+  const needle = quote.replace(/\s/g, '');
+  if (!needle) return null;
+  const start = fullText.indexOf(needle);
+  if (start < 0) return null;
+  const first = positions[start];
+  const last = positions[start + needle.length - 1];
+  if (!first || !last) return null;
+  const range = document.createRange();
+  range.setStart(first.node, first.offset);
+  range.setEnd(last.node, last.offset + 1);
+  return range;
+}
+
+function anchorFor(note) {
+  const targets = $$('[data-commentable]');
+  return targets.find(target => note.fact_id && target.dataset.factId === note.fact_id && quoteRange(target, note
+      .quote)) ||
+    targets.find(target => target.dataset.section === note.section && quoteRange(target, note.quote));
+}
+
+function attachCommentPins() {
+  for (const note of state.view?.notes || []) {
+    if (!note.quote) continue;
+    const target = anchorFor(note);
+    const range = target && quoteRange(target, note.quote);
+    if (!range) continue;
+    const pin = document.createElement('button');
+    pin.className = 'note-pin';
+    pin.dataset.action = 'open-comment';
+    pin.dataset.id = note.id;
+    pin.setAttribute('aria-label', `View comment: ${note.text}`);
+    pin.innerHTML = icon;
+    range.collapse(false);
+    range.insertNode(pin);
+  }
+}
+
+function captureSelection(event) {
+  if (state.screen !== 'research' || $('#dialog').open || event?.target.closest(
+      '#selection-tools,.comment-sidebar,button,input,textarea,select')) return;
+  const selection = window.getSelection();
+  if (!selection?.rangeCount || selection.isCollapsed || !selection.toString().trim()) {
+    $('#selection-tools').hidden = true;
+    return;
+  }
+  const range = selection.getRangeAt(0);
+  const start = (range.startContainer.nodeType === Node.ELEMENT_NODE ? range.startContainer : range.startContainer
+    .parentElement).closest('[data-commentable]');
+  const end = (range.endContainer.nodeType === Node.ELEMENT_NODE ? range.endContainer : range.endContainer
+    .parentElement).closest('[data-commentable]');
+  if (!start || start !== end || !$('#main').contains(start)) {
+    $('#selection-tools').hidden = true;
+    state.selection = null;
+    return;
+  }
+  state.selection = {
+    quote: selection.toString().trim(),
+    section: start.dataset.section || 'summary',
+    fact_id: start.dataset.factId || null
+  };
+  const rects = range.getClientRects();
+  const rect = rects[rects.length - 1] || range.getBoundingClientRect();
+  selectionAnchor = range.getBoundingClientRect();
+  const toolbar = $('#selection-tools');
+  toolbar.hidden = false;
+  toolbar.style.left = `${Math.max(10,Math.min(rect.left,innerWidth-toolbar.offsetWidth-10))}px`;
+  // Above the selection keeps phone selection handles free.
+  toolbar.style.top = `${Math.max(8,Math.min(rect.top-toolbar.offsetHeight-8,innerHeight-toolbar.offsetHeight-10))}px`;
+}
+
+function jumpToComment(id) {
+  const note = state.view.notes.find(item => item.id === id);
+  if (!note) return;
+  if ($('#dialog').open && $('#dialog').classList.contains('notes-dialog')) closeDialog();
+  if (!note.quote) {
+    state.screen = 'research';
+    state.commentsOpen = false;
+    render();
+    if (innerWidth <= 760) return mobileNotesDialog();
+    $('#notes-form textarea')?.scrollIntoView({
+      block: 'center',
+      behavior: 'smooth'
+    });
+    $('#notes-form textarea')?.focus({
+      preventScroll: true
+    });
+    return;
+  }
+  state.screen = 'research';
+  state.commentsOpen = innerWidth > 760;
+  // Try the original section before the full report, where every sourced fact
+  // can be located. Never attach a comment to an unrelated, changed passage.
+  state.report = note.section === 'detail' ? 'detail' : note.section?.startsWith('evidence:') ? 'evidence' : 'summary';
+  render();
+  let pin = $(`.note-pin[data-id="${CSS.escape(id)}"]`);
+  if (!pin && note.fact_id) {
+    state.report = 'detail';
+    render();
+    pin = $(`.note-pin[data-id="${CSS.escape(id)}"]`);
+  }
+  if (!pin) {
+    notice('This passage has changed. Its original quote is saved in Comments.');
+    state.commentsOpen = true;
+    renderComments();
+    return;
+  }
+  for (let parent = pin.parentElement; parent; parent = parent.parentElement)
+    if (parent.tagName === 'DETAILS') parent.open = true;
+  pin.scrollIntoView({
+    behavior: 'smooth',
+    block: 'center'
+  });
+  const target = pin.closest('[data-commentable]');
+  target.classList.remove('comment-flash');
+  requestAnimationFrame(() => target.classList.add('comment-flash'));
+  pin.focus({
+    preventScroll: true
+  });
+}
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    notice('Copied.');
+  } catch {
+    openDialog('Copy text',
+      `<p class="intro">Clipboard access is unavailable. Select and copy the text below.</p><textarea id="copy-fallback" readonly aria-label="Text to copy">${escape(text)}</textarea><div class="form-actions"><button data-action="close-dialog">Done</button></div>`,
+      true);
+    $('#copy-fallback').select();
+  }
+}
+async function downloadExport(format) {
+  const content = await api(`/api/runs/${encodeURIComponent(runID())}/export?format=${encodeURIComponent(format)}`, {
+    asText: true
+  });
+  const url = URL.createObjectURL(new Blob([content], {
+    type: format === 'csv' ? 'text/csv;charset=utf-8' : 'text/markdown;charset=utf-8'
+  }));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `${runID()}.${format}`;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function showPanelOrder() {
+  state.panelOrder = [...(state.view?.panel_order || state.settings.rep_prefs?.panel_order || ['section_nav',
+    'my_notes', 'source_health'
+  ])];
+  renderPanelOrder();
+}
+
+function renderPanelOrder() {
+  const names = {
+    section_nav: 'Report navigation',
+    my_notes: 'My notes',
+    source_health: 'Source health'
+  };
+  openDialog('Arrange research panels',
+    `<div class="panel-order">${state.panelOrder.map((id,index)=>`<div class="row"><span class="row-body">${escape(names[id] || label(id))}</span><button class="icon" data-action="move-panel" data-index="${index}" data-direction="-1" ${index===0 ? 'disabled' : ''} aria-label="Move ${escape(names[id])} up">↑</button><button class="icon" data-action="move-panel" data-index="${index}" data-direction="1" ${index===state.panelOrder.length-1 ? 'disabled' : ''} aria-label="Move ${escape(names[id])} down">↓</button></div>`).join('')}</div><div class="form-actions"><button data-action="reset-panels">Reset</button><button class="primary" data-action="save-panels">Save order</button></div>`
+    );
+}
+
+document.addEventListener('click', async event => {
+  const control = event.target.closest('[data-action]');
+  if (!control || control.disabled) return;
+  const name = control.dataset.action;
+  await work(name, async () => {
+    switch (name) {
+      case 'dismiss-notice':
+        $('#notice').hidden = true;
+        break;
+      case 'close-dialog':
+        closeDialog();
+        break;
+      case 'new-search':
+        resetRunState();
+        state.view = null;
+        state.query = '';
+        state.candidates = [];
+        navigate('start');
+        $('#company-search').focus();
+        break;
+      case 'navigate':
+        navigate(control.dataset.screen);
+        break;
+      case 'view-contacts':
+        navigate('contacts');
+        break;
+      case 'start-run': {
+        const candidate = state.candidates[Number(control.dataset.index)];
+        if (!candidate) return;
+        $$('.candidate').forEach(button => button.disabled = true);
+        notice('Researching the account…', 'info', true);
+        const view = await api('/api/runs', {
+          method: 'POST',
+          data: {
+            company: candidate.name,
+            domain: candidate.domain,
+            view: 'ae'
+          }
+        });
+        resetRunState();
+        state.view = view;
+        state.contact = orderedContacts()[0]?.id;
+        $('#notice').hidden = true;
+        navigate('research');
+        break;
+      }
+      case 'report-section':
+        state.report = control.dataset.section;
+        render();
+        if (innerWidth <= 760) $('#research-content').scrollIntoView({
+          block: 'start'
+        });
+        break;
+      case 'focus-notes':
+        if (innerWidth <= 760) {
+          mobileNotesDialog();
+          break;
+        }
+        $('#notes-form textarea')?.focus();
+        break;
+      case 'mobile-notes':
+        mobileNotesDialog();
+        break;
+      case 'view-comments':
+        if (innerWidth <= 760) {
+          mobileNotesDialog(true);
+          break;
+        }
+        state.commentsOpen = true;
+        renderComments();
+        $('#comments button')?.focus();
+        break;
+      case 'close-comments':
+        state.commentsOpen = false;
+        renderComments();
+        break;
+      case 'open-comment':
+        state.commentsOpen = true;
+        renderComments();
+        $(`.comment-item[data-id="${CSS.escape(control.dataset.id)}"]`)?.focus();
+        break;
+      case 'jump-comment':
+        jumpToComment(control.dataset.id);
+        break;
+      case 'comment-selection':
+        commentDialog();
+        break;
+      case 'bug-feedback':
+        openDialog('Bug feedback',
+          `<p class="intro">Queue a bug report for the GTM engineer. In this demo it stays local; no message is sent.</p><form id="bug-form"><label class="field">What happened?<textarea name="text" required maxlength="10000" placeholder="What did you expect? What happened instead?"></textarea></label><div class="form-actions"><button type="button" data-action="close-dialog">Cancel</button><button class="primary" type="submit">Queue feedback</button></div></form>`
+          );
+        break;
+      case 'research-feedback':
+        researchFeedbackDialog();
+        break;
+      case 'panel-order':
+        showPanelOrder();
+        break;
+      case 'move-panel': {
+        const from = Number(control.dataset.index),
+          to = from + Number(control.dataset.direction);
+        [state.panelOrder[from], state.panelOrder[to]] = [state.panelOrder[to], state.panelOrder[from]];
+        renderPanelOrder();
+        break;
+      }
+      case 'save-panels':
+        await setting({
+          operation: 'panel-order',
+          panel_order: state.panelOrder
+        });
+        if (runID()) await loadRun();
+        closeDialog();
+        render();
+        notice('Panel order saved.');
+        break;
+      case 'reset-panels':
+        await setting({
+          operation: 'reset-panels'
+        });
+        if (runID()) await loadRun();
+        closeDialog();
+        render();
+        notice('Default order restored.');
+        break;
+      case 'select-person':
+        state.contact = control.dataset.id;
+        render();
+        if (innerWidth <= 1100) $('.contact-detail').scrollIntoView({
+          block: 'start'
+        });
+        break;
+      case 'include-contact':
+        await action('select-contact', {
+          contact_id: control.dataset.id,
+          included: control.checked
+        });
+        state.checks = null;
+        render();
+        break;
+      case 'verify-person':
+        await action('verify-contact', {
+          contact_id: control.dataset.id
+        });
+        render();
+        notice('Role marked rep-confirmed.');
+        break;
+      case 'scroll-group':
+        $(`#${CSS.escape(control.dataset.group)}`)?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'start'
+        });
+        break;
+      case 'add-contact':
+        openDialog('Add a contact',
+          `<form id="add-contact-form"><label class="field">Name<input name="name" required maxlength="200"></label><label class="field">Role / title<input name="title" required maxlength="300"></label><label class="field">Public profile URL (optional)<input name="url" type="url" placeholder="https://"></label><label class="check-label" style="margin-top:16px"><input type="checkbox" name="connector">A connector I know</label><p class="note-hint">Starts as predicted until you verify the role. No email or phone lookup.</p><div class="form-actions"><button class="primary" type="submit">Add contact</button></div></form>`
+          );
+        break;
+      case 'build-plan':
+        navigate('outreach');
+        await action('reroute');
+        if (!(trace().drafts || []).length) await action('regenerate');
+        render();
+        break;
+      case 'regenerate-all':
+        await action('regenerate');
+        render();
+        notice('Drafts regenerated with current rules.');
+        break;
+      case 'regenerate-contact':
+        await action('regenerate', {
+          contact_id: state.contact
+        });
+        render();
+        notice('Draft regenerated.');
+        break;
+      case 'open-contact': {
+        const step = nextStep(control.dataset.id);
+        state.touch = step?.touch || null;
+        state.channel = step?.channel || null;
+        navigate('sequence', control.dataset.id);
+        break;
+      }
+      case 'select-step':
+        state.touch = Number(control.dataset.touch);
+        state.channel = control.dataset.channel;
+        render();
+        break;
+      case 'edit-draft': {
+        const draft = activeDraft();
+        if (!draft) return;
+        openDialog('Edit draft',
+          `<form id="edit-draft-form"><label class="field">Subject<input name="subject" maxlength="500" value="${escape(draft.subject || '')}"></label><label class="field">Draft<textarea name="text" required maxlength="30000" style="min-height:280px">${escape(draft.text || draft.body || '')}</textarea></label><p class="note-hint">The core saves the edit diff for feedback.</p><div class="form-actions"><button type="button" data-action="close-dialog">Cancel</button><button class="primary" type="submit">Save draft</button></div></form>`,
+          true);
+        break;
+      }
+      case 'copy-draft':
+        await copyText(activeDraft()?.text || activeDraft()?.body || '');
+        break;
+      case 'approve-all':
+        await enterApproval();
+        break;
+      case 'approve-contact':
+        await enterApproval(true);
+        break;
+      case 'recheck':
+        await runChecks();
+        break;
+      case 'acknowledge-warning':
+        control.checked ? state.warnings.add(control.dataset.id) : state.warnings.delete(control.dataset
+        .id);
+        updateSendGate();
+        break;
+      case 'human-approval':
+        state.approved = control.checked;
+        updateSendGate();
+        break;
+      case 'send-mode':
+        state.sendMode = control.dataset.mode;
+        state.approved = false;
+        render();
+        break;
+      case 'send': {
+        if (!canSend(true)) return;
+        const result = await action('send', {
+          ...state.approval,
+          send_mode: state.sendMode,
+          approved: state.approved,
+          acknowledged_warnings: [...state.warnings],
+          ...(Object.keys(state.recipients).length ? {
+            recipient_emails: state.recipients
+          } : {})
+        });
+        state.approved = false;
+        state.checks = result.checks || null;
+        state.warnings.clear();
+        render();
+        if (Object.keys(result.exports || {}).length) {
+          notice('Dry run saved. Nothing was delivered.');
+        } else {
+          notice('Send blocked. Review the failed checks and warnings.', 'error', true);
+        }
+        break;
+      }
+      case 'download-export':
+        await downloadExport(control.dataset.format);
+        break;
+      case 'copy-export':
+        await copyText(await api(`/api/runs/${encodeURIComponent(runID())}/export?format=md`, {
+          asText: true
+        }));
+        break;
+      case 'approve-rule':
+        await action('approve-rule', {
+          candidate_id: control.dataset.id
+        });
+        render();
+        notice('Rule approved. Regenerate to use it.');
+        break;
+      case 'toggle-rule':
+        await action('edit-rule', {
+          rule_id: control.dataset.id,
+          enabled: control.checked
+        });
+        render();
+        break;
+      case 'edit-rule': {
+        const rule = [...state.view.rules.rules, ...(state.view.rules.candidates || [])].find(item => item.id === control.dataset.id);
+        openDialog('Edit rule',
+          `<form id="edit-rule-form" data-rule-id="${escape(rule.id)}"><label class="field">Rule<textarea name="text" required maxlength="10000">${escape(rule.text)}</textarea></label><div class="form-actions"><button class="danger" type="button" data-action="delete-rule" data-id="${escape(rule.id)}">Delete rule</button><button class="primary" type="submit">Save rule</button></div></form>`
+          );
+        break;
+      }
+      case 'delete-rule':
+        await action('edit-rule', {
+          rule_id: control.dataset.id,
+          delete: true
+        });
+        closeDialog();
+        render();
+        break;
+      case 'approve-research-feedback':
+      case 'refresh-research-source':
+        await action('approve-research-feedback', {
+          item_id: control.dataset.id,
+          refresh_source: name === 'refresh-research-source'
+        });
+        render();
+        notice('Review approved.');
+        break;
+      case 'add-connector': {
+        state.settings.connectors.connectors = [...connectorFields(), {
+          name:'', title:'', account_domain:trace().input?.domain || '',
+          path_type:'former_teammate', relationship:'',
+        }];
+        render();
+        const fields = $$('.connector-fields').at(-1);
+        fields?.scrollIntoView({block:'center'});
+        fields?.querySelector('input')?.focus({preventScroll:true});
+        break;
+      }
+      case 'remove-connector':
+        state.settings.connectors.connectors = connectorFields().filter((_,index)=>index !== Number(control.dataset.index));
+        render();
+        break;
+      case 'refresh-positioning': {
+        const proposal = await setting({
+          operation: 'refresh-positioning'
+        });
+        if (proposal.status === 'no_changes') {
+          notice('Positioning is already up to date.');
+          break;
+        }
+        openDialog('Proposed positioning update',
+          `<p class="intro">Review this diff. Active positioning has not changed.</p><pre>${escape(typeof proposal.diff === 'string' ? proposal.diff : JSON.stringify(proposal.diff,null,2))}</pre><div class="form-actions"><button data-action="close-dialog">Cancel</button><button class="primary" data-action="approve-positioning" data-id="${escape(proposal.id)}">Approve update</button></div>`,
+          true);
+        break;
+      }
+      case 'approve-positioning':
+        await setting({
+          operation: 'approve-positioning',
+          proposal_id: control.dataset.id
+        });
+        closeDialog();
+        render();
+        notice('Positioning version approved.');
+        break;
+    }
+  }, control.tagName === 'BUTTON' ? control : null);
+});
+
+document.addEventListener('submit', async event => {
+  const form = event.target;
+  event.preventDefault();
+  const data = new FormData(form);
+  await work(form.id, async () => {
+    switch (form.id) {
+      case 'search-form':
+        clearTimeout(searchTimer);
+        state.query = data.get('query');
+        await searchCompanies();
+        break;
+      case 'notes-form':
+      case 'mobile-notes-form':
+        await action('comment', {
+          quote: trace().input?.name || trace().input?.domain,
+          section: 'account',
+          author: 'Rep',
+          text: data.get('text')
+        });
+        state.notesDraft = null;
+        render();
+        if (form.id === 'mobile-notes-form') mobileNotesDialog();
+        notice('Note saved in this run.');
+        break;
+      case 'comment-form':
+        await action('comment', {
+          ...state.selection,
+          author: 'Rep',
+          text: data.get('text')
+        });
+        closeDialog();
+        state.selection = null;
+        window.getSelection()?.removeAllRanges();
+        render();
+        notice('Comment pinned.');
+        break;
+      case 'bug-form':
+        await action('bug-feedback', {
+          text: data.get('text')
+        });
+        closeDialog();
+        render();
+        notice('Queued locally for the GTM engineer. No message sent.');
+        break;
+      case 'research-feedback-form':
+        if (!state.selection?.quote) throw new Error('Highlight the information to review first.');
+        await action('research-feedback', {
+          ...state.selection,
+          kind: data.get('kind'),
+          text: data.get('text'),
+          ...(data.get('source_url') ? {
+            source_url: data.get('source_url')
+          } : {})
+        });
+        closeDialog();
+        state.selection = null;
+        window.getSelection()?.removeAllRanges();
+        render();
+        notice('Research review queued.');
+        break;
+      case 'add-contact-form':
+        await action('add-contact', {
+          name: data.get('name'),
+          title: data.get('title'),
+          url: data.get('url') || null,
+          connector: data.has('connector')
+        });
+        closeDialog();
+        render();
+        notice('Predicted contact added.');
+        break;
+      case 'edit-draft-form': {
+        const draft = activeDraft();
+        await action('edit-draft', {
+          contact_id: state.contact,
+          channel: draft.channel,
+          touch: draft.touch,
+          text: data.get('text'),
+          subject: data.get('subject')
+        });
+        closeDialog();
+        state.checks = null;
+        render();
+        notice('Draft and edit diff saved.');
+        break;
+      }
+      case 'regenerate-form':
+        await action('regenerate', {
+          contact_id: state.contact,
+          focus_signal: data.get('focus_signal') || null,
+          use_notes: data.has('use_notes')
+        });
+        render();
+        notice('Draft regenerated.');
+        break;
+      case 'outcome-form':
+        await action('outcome', {
+          contact_id: state.contact,
+          touch: activeDraft()?.touch || 1,
+          status: data.get('status'),
+          reply_tag: data.get('status') === 'replied' ? data.get('reply_tag') : null
+        });
+        render();
+        notice('Outcome saved.');
+        break;
+      case 'feedback-form':
+        await action('feedback', {
+          contact_id: state.contact,
+          tags: data.getAll('tags'),
+          text: data.get('text')
+        });
+        render();
+        notice('Candidate rules saved for your review.');
+        break;
+      case 'edit-rule-form':
+        await action('edit-rule', {
+          rule_id: form.dataset.ruleId,
+          text: data.get('text')
+        });
+        closeDialog();
+        render();
+        notice('Rule version saved.');
+        break;
+      case 'settings-form': {
+        const instructions = {...(state.settings.drafts?.instructions || {})};
+        for (const touch of [1,2,3]) {
+          const value = String(data.get(`instruction-${touch}`) || '').trim();
+          if (value) instructions[String(touch)] = value;
+          else delete instructions[String(touch)];
+        }
+        await setting({section:'drafts',changes:{
+          tone:data.get('tone'), length:data.get('length'), language:data.get('language'),
+          subject_mode:data.get('subject_mode'),
+          days:String(data.get('days')).split(',').map(day=>Number(day.trim())),
+          instructions,
+        }});
+        render();
+        notice('Draft preferences saved. Regenerate to apply them.');
+        break;
+      }
+      case 'connectors-form':
+        await setting({section:'connectors',changes:{connectors:connectorFields()}});
+        if (runID()) await action('reroute');
+        state.checks = null;
+        render();
+        notice('Connectors saved. Regenerate drafts to use the updated route.');
+        break;
+    }
+  }, $('button[type="submit"]', form));
+});
+document.addEventListener('input', event => {
+  if (event.target.matches('#notes-form textarea, #mobile-notes-form textarea')) state.notesDraft = event.target.value;
+  if (event.target.id === 'company-search') {
+    state.query = event.target.value;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(searchCompanies, 350);
+  }
+  if (event.target.dataset.recipient) {
+    const id = event.target.dataset.recipient;
+    const value = event.target.value.trim();
+    if (value) state.recipients[id] = value;
+    else delete state.recipients[id];
+    state.checks = null;
+    state.approved = false;
+    state.warnings.clear();
+    if ($('#human-approval')) $('#human-approval').checked = false;
+    updateSendGate();
+  }
+});
+// Keep the chosen excerpt when pressing a selection action with a mouse.
+$('#selection-tools').addEventListener('mousedown', event => event.preventDefault());
+$('#dialog').addEventListener('click', event => {
+  const dialog = $('#dialog');
+  if (event.target !== dialog || !dialog.classList.contains('selection-dialog')) return;
+  const rect = dialog.getBoundingClientRect();
+  if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom)
+    closeDialog();
+});
+$('#dialog').addEventListener('close', () => {
+  if ($('#dialog').open || !$('#dialog').classList.contains('selection-dialog')) return;
+  state.selection = null;
+  selectionAnchor = null;
+  window.getSelection()?.removeAllRanges();
+  $('#selection-tools').hidden = true;
+});
+window.visualViewport?.addEventListener('resize', positionSelectionDialog);
+window.visualViewport?.addEventListener('scroll', positionSelectionDialog);
+document.addEventListener('mouseup', captureSelection);
+document.addEventListener('touchend', event => setTimeout(() => captureSelection(event), 150), {
+  passive: true
+});
+document.addEventListener('selectionchange', () => {
+  // iOS/Android adjust native selection handles without a mouseup.
+  if (!$('#dialog').open && !window.getSelection()?.isCollapsed) captureSelection();
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    $('#selection-tools').hidden = true;
+    state.commentsOpen = false;
+    renderComments();
+  }
+  if (['Enter', ' '].includes(event.key) && event.target.matches('article[data-action="select-person"]')) {
+    event.preventDefault();
+    event.target.click();
+  }
+});
+window.addEventListener('scroll', () => {
+  $('#selection-tools').hidden = true;
+}, {
+  passive: true
+});
+window.addEventListener('resize', () => {
+  $('#selection-tools').hidden = true;
+  positionSelectionDialog();
+});
+async function readRoute() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const id = params.get('run');
+  state.screen = params.get('screen') || 'start';
+  const contact = params.get('contact');
+  if (id && id !== runID()) {
+    try { await loadRun(id); } catch (error) {
+      state.view = null;
+      state.screen = 'start';
+      render();
+      throw error;
+    }
+  }
+  if (contact && person(contact)) state.contact = contact;
+  if (!state.view && !['start', 'settings'].includes(state.screen)) state.screen = 'start';
+  render();
+}
+window.addEventListener('popstate', () => work('navigation', readRoute));
+new ResizeObserver(() => {
+  document.documentElement.style.setProperty('--header-height', `${$('#header').offsetHeight}px`);
+}).observe($('#header'));
+await work('open', async () => {
+  state.settings = await api('/api/settings');
+  await readRoute();
+});

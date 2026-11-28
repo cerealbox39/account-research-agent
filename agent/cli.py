@@ -18,11 +18,6 @@ from .core import (
 from .routing import BANNER
 from .sources import ResearchError
 
-PENDING = {
-    "serve": "build chunk 09 (web UI) implements this",
-}
-
-
 def cmd_run(args):
     try:
         run_id, trace = start_run(
@@ -279,11 +274,16 @@ def cmd_approve(args):
         return 1
 
 
-def cmd_stub(name):
-    def inner(args):
-        print(f"`agent {name}` is a stub: {PENDING[name]}")
+def cmd_serve(args):
+    try:
+        from .web import serve
+    except ImportError:
+        print('Web dependencies missing. Run: pip install ".[serve]"', file=sys.stderr)
         return 2
-    return inner
+    if not 1 <= args.port <= 65535:
+        print("Port must be between 1 and 65535", file=sys.stderr)
+        return 2
+    serve(host=args.host, port=args.port, offline=args.offline)
 
 
 def main(argv=None):
@@ -363,10 +363,11 @@ def main(argv=None):
     feedback.add_argument("--text", default="")
     feedback.set_defaults(func=cmd_feedback)
 
-    for name in PENDING:
-        sp = sub.add_parser(name)
-        sp.add_argument("args", nargs="*")
-        sp.set_defaults(func=cmd_stub(name))
+    web = sub.add_parser("serve", help="Open the local research interface")
+    web.add_argument("--host", default="127.0.0.1", help="127.0.0.1 or localhost only")
+    web.add_argument("--port", type=int, default=8000)
+    web.add_argument("--offline", action="store_true", help="Replay local snapshots without API keys")
+    web.set_defaults(func=cmd_serve)
 
     loop = sub.add_parser("loop")
     loop.add_argument("company")

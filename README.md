@@ -1,6 +1,28 @@
 # account-research-agent
 Local account research agent for Cognition AEs — research, buying centres, evidence, drafts, dry-run send, feedback loop
 
+## Account Cracker — local web interface
+
+```sh
+python -m pip install -e '.[serve]'
+agent serve --offline
+```
+
+Open **http://127.0.0.1:8000** and search for **Meridian Bank**, the fictional offline demo. The same light-only, responsive interface works on desktop and phone widths. No login, database, cloud service, frontend build or API keys are needed for offline replay. The server binds only to `127.0.0.1` or `localhost`. Use `--port 8173` to choose another local port.
+
+The UI and CLI call `agent.core` and share the saved trace. The research header shows sourced industry, HQ, employee count and funding details; missing values stay **Unknown**. Research includes linked sources, buying centres and contact verification. Highlight a passage, then choose **Add note** for a pinned comment or **Send feedback** to flag outdated, wrong or missing information, or suggest a change. Corrections and source URLs are optional. **View comments** opens the timestamped list and jumps back to each passage. On phones, the round notebook button opens **My notes** in a bottom sheet; desktop keeps the sidebar. Account-level notes, research feedback and top-bar **Bug feedback** persist through Core; bug reports stay in a local review queue and do not message anyone.
+
+Outreach includes per-contact sequences, editable drafts, deterministic checks, human approval, Markdown/CSV downloads, manual outcomes and versioned rule approval. **Dry run** writes local files and a log; nothing is delivered. Live delivery is unavailable. Offline regeneration and rule proposals require an exact recorded snapshot; unavailable inputs produce an error rather than invented results.
+
+Use a disposable clone (including `.git`) for exploratory rule/settings tests: approving a rule makes a local Git commit, and settings update tracked files. If reusing an editable install, confirm `python -c 'import agent.core; print(agent.core.__file__)'` points to that clone before changing anything.
+
+```sh
+python -m pip install -e '.[dev,serve]'
+python -m pytest -q
+```
+
+Optional presentation regression checks (Node 18+, no packages or build): `node --test tests/web-ui.test.cjs`.
+
 ## Company research
 
 ```sh

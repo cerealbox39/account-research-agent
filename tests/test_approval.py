@@ -21,6 +21,55 @@ def warnings(checks):
     return [row["id"] for row in checks if row["result"] == "warn"]
 
 
+def test_unscoped_approval_does_not_start_a_contacts_collapsed_backup(meridian):
+    trace = core.load_trace(meridian)
+    core.set_included(trace, "c_james", True)
+    core.save_trace(trace)
+    checks = core.run_checks(meridian)
+    result = core.send(meridian, approved=True, acknowledged_warnings=warnings(checks))
+    assert result["outcomes"]
+    assert all(row["contact"] != "c_james" for row in result["outcomes"])
+    assert all(row["status"] in {"draft", "scheduled"}
+               for row in core.load_sequence(meridian, contact_id="c_james"))
+    assert core.next_steps(meridian)["c_james"] == "d_c_james_01"  # Individual review still offers it.
+
+
+@pytest.mark.parametrize("bounced", [False, True])
+def test_next_steps_respect_warm_success_bounce_and_completion(meridian, bounced):
+    scope = {"contact_ids": ["c_linh"]}
+    for touch in (1, 2):
+        checks = core.run_checks(meridian, **scope, touch=touch)
+        assert core.send(meridian, **scope, touch=touch, approved=True,
+                         acknowledged_warnings=warnings(checks))["exports"]
+    if bounced:
+        core.record_outcome(meridian, "c_linh", 1, status="bounced")
+    checks = core.run_checks(meridian, **scope)
+    assert next(row for row in checks if row["id"] == "sequence")["result"] == "pass"
+    assert core.next_steps(meridian)["c_linh"] == ("d_c_linh_05" if bounced else "d_c_linh_03")
+    if not bounced:
+        for touch in (3, 4):
+            checks = core.run_checks(meridian, **scope, touch=touch)
+            assert core.send(meridian, **scope, touch=touch, approved=True,
+                             acknowledged_warnings=warnings(checks))["exports"]
+        assert "c_linh" not in core.next_steps(meridian)  # Do not start a cold backup after warm completion.
+
+
+@pytest.mark.parametrize("outcome", [None, "replied", "bounced"])
+def test_delivered_draft_cannot_rewrite_approval_history(meridian, outcome):
+    scope = {"contact_ids": ["c_james"], "touch": 1}
+    checks = core.run_checks(meridian, **scope)
+    assert core.send(meridian, **scope, approved=True, acknowledged_warnings=warnings(checks))["exports"]
+    if outcome:
+        core.record_outcome(meridian, "c_james", 1, status=outcome,
+                            reply_tag="Interested" if outcome == "replied" else None)
+    path = core.trace_path(meridian)
+    before = path.read_bytes()
+    draft = next(row for row in core.load_trace(meridian)["drafts"] if row["id"] == "d_c_james_01")
+    with pytest.raises(ValueError, match="delivered"):
+        core.edit_draft(meridian, "c_james", "email", 1, text=draft["text"].rsplit("\n\n", 1)[0])
+    assert path.read_bytes() == before
+
+
 def test_predicted_role_blocks_then_reply_pauses_james_and_suggests_linh(meridian, tmp_path, capsys):
     scope = {"contact_ids": ["c_james"], "touch": 1}
     checks = core.run_checks(meridian, **scope)

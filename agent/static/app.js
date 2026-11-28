@@ -478,7 +478,7 @@ function findSummaryFact(row) {
 
 function summaryClaimHTML(row, section) {
   const fact = findSummaryFact(row);
-  return fact ? claimHTML(fact, section, '', row.recency) : `<div class="claim" data-commentable data-section="${escape(section)}"><p>${escape(row.claim)}</p>${source(row.url, row.event_date, row.recency)}</div>`;
+  return fact ? claimHTML(fact, section, '', row.recency) : `<div class="claim" data-commentable data-section="${escape(section)}"><p>${escape(row.claim)}</p><div>${source(row.url, row.event_date, row.recency)}</div></div>`;
 }
 
 function renderResearch() {

@@ -307,14 +307,14 @@ class CompanySite:
                 return source_result("blocked", f"HTTP {code}" if code else "Request failed or timed out", url=url)
             if len(body) > MAX_BYTES:
                 return source_result("skipped", "Response exceeds the source size limit", url=url)
-            content_type = headers.get("Content-Type", "").lower()
+            content_type = headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
             links = []
             if body.startswith(b"%PDF") or "application/pdf" in content_type:
                 try:
                     text = pdf_text(body)
                 except ResearchError as exc:
                     return source_result("skipped", str(exc), url=url)
-            elif "xml" in content_type or urlsplit(url).path.endswith(".xml"):
+            elif content_type != "application/xhtml+xml" and ("xml" in content_type or urlsplit(url).path.endswith(".xml")):
                 links = feed_links(body, url)
                 text = ""
             elif "json" in content_type or content_type.startswith("text/plain"):

@@ -216,3 +216,16 @@ def test_bad_model_response_still_records_billed_usage(tmp_path, monkeypatch, co
         model.model_json(snapshots, spend, model.DEFAULT_MODEL, "test prompt", {})
     assert (spend.tokens_in, spend.tokens_out, spend.cost) == (500, 100, pytest.approx(0.000135))
     assert not (tmp_path / "snapshots" / "model").exists()
+
+
+def test_xhtml_is_parsed_as_html_not_feed(tmp_path, monkeypatch):
+    site = sources.CompanySite(sources.Snapshots(False, tmp_path))
+    monkeypatch.setattr(site, "_get", lambda url: (
+        (404, {}, b"") if url.endswith("robots.txt") else
+        (200, {"Content-Type": "application/xhtml+xml; charset=utf-8"},
+         b'<html xmlns="http://www.w3.org/1999/xhtml"><p>Company update</p><a href="/news">News</a></html>')
+    ))
+    result = site.fetch("https://company.example/index.xml", "company.example")
+    assert result["status"] == "ok"
+    assert result["text"] == "Company update News"
+    assert result["links"] == ["https://company.example/news"]

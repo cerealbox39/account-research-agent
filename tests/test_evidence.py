@@ -41,6 +41,22 @@ def test_offline_evidence_reference_matches_the_recorded_run():
     ]}, rules, True) == date(2026, 10, 9)
 
 
+@pytest.mark.parametrize(("text", "expected"), [
+    ("Acme announced a new office. In 2021 it migrated its billing platform. The work took a year.",
+     [(date(2026, 11, 20), "Acme announced a new office."),
+      (date(2021, 1, 1), "In 2021 it migrated its billing platform. The work took a year.")]),
+    ("Acme announced a new office. On November 5, 2026 it launched a project. It will migrate the billing platform.",
+     [(date(2026, 11, 20), "Acme announced a new office."),
+      (date(2026, 11, 5), "On November 5, 2026 it launched a project. It will migrate the billing platform.")]),
+    ("In Nov. 2021 Acme opened an office. It also hired engineers.\n\nAcme announced a new office.",
+     [(date(2021, 11, 1), "In Nov. 2021 Acme opened an office. It also hired engineers."),
+      (date(2026, 11, 20), "Acme announced a new office.")]),
+])
+def test_publication_contexts_inherit_only_the_nearest_date_in_the_paragraph(text, expected):
+    published = [{"event_date": "2026-11-20", "quote": "Acme announced a new office."}]
+    assert list(evidence.publication_contexts(text, published)) == expected
+
+
 def test_only_account_owned_github_org_repos_are_read(monkeypatch):
     calls = []
     def response(trace, snapshots, kind, url):
@@ -74,7 +90,7 @@ def test_signals_on_one_page_use_their_nearby_dates(monkeypatch):
     url = "https://acme.test/careers"
     source = {"id": "s1", "type": "careers_site", "status": "ok", "url": url}
     text = "2026-11-10 — Hiring COBOL engineers. 2026-11-08 — Hiring a Staff Platform Engineer."
-    monkeypatch.setattr(evidence, "digest_pages", lambda *a: {url: (source, text)})
+    monkeypatch.setattr(evidence, "digest_pages", lambda *a, **kw: {url: (source, text)})
     monkeypatch.setattr(evidence.Exa, "search", lambda *a: {"status": "empty"})
     trace = {"input": {"domain": "acme.test", "name": "Acme"}, "sources": [source], "facts": []}
     documents, _ = evidence.collect_documents(trace, sources.Snapshots(False), None)

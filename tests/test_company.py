@@ -353,6 +353,7 @@ def test_unsourced_or_misquoted_facts_are_dropped(monkeypatch):
     ("Acme finished its migration.", "Jun. 8, 2024 — Acme finished its migration.", ["2024-06-08"]),
     ("Acme migrated between 2024-04-05 and 2024-06-08.",
      "Acme migrated between 2024-04-05 and 2024-06-08.", []),
+    ("In 2021 Acme finished its migration.", "In 2021 Acme finished its migration.", []),
 ])
 def test_publication_date_cannot_override_explicit_event_dates(monkeypatch, quote, text, expected):
     url = "https://acme.example/ir"
@@ -590,7 +591,7 @@ def test_xhtml_is_parsed_as_html_not_feed(tmp_path, monkeypatch):
     ))
     result = site.fetch("https://company.example/index.xml", "company.example")
     assert result["status"] == "ok"
-    assert result["text"] == "Company update News"
+    assert result["text"] == "Company update\n\nNews"
     assert result["links"] == ["https://company.example/news"]
 
 

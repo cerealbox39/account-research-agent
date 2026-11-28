@@ -9,9 +9,11 @@ from agent import core, drafts, run, sources
 from agent.config import load_yaml
 
 
-@pytest.mark.parametrize(("unrelated_date", "split_migration"), [(False, False), (True, False), (True, True)])
+@pytest.mark.parametrize(("unrelated_date", "split_migration", "paragraph_break"), [
+    (False, False, False), (True, False, False), (True, True, False), (True, True, True),
+])
 def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
-    tmp_path, monkeypatch, unrelated_date, split_migration,
+    tmp_path, monkeypatch, unrelated_date, split_migration, paragraph_break,
 ):
     domain = "acme.example"
     base = f"https://{domain}"
@@ -44,6 +46,9 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
         return 200, {}, json.dumps(data).encode()
 
     def request(url, *, headers=None, payload=None, public_only=False):
+        if url == release and paragraph_break:
+            html = f"<p>Acme opened its first office on {stale_day}.</p><p>{release_context}</p>"
+            return 200, {"Content-Type": "text/html"}, html.encode()
         if url in documents:
             return 200, {"Content-Type": "text/plain"}, documents[url].encode()
         if url.startswith(base):

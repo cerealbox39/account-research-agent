@@ -3,7 +3,6 @@ import re
 from collections import defaultdict
 from datetime import date
 from html.parser import HTMLParser
-from itertools import groupby
 from urllib.parse import urlsplit
 
 import yaml
@@ -102,17 +101,21 @@ def dated_contexts(text):
 
 
 def publication_contexts(text, published):
-    for explicitly_dated, clauses in groupby(source_date_clauses(text), key=lambda row: bool(row[1])):
-        if explicitly_dated:
-            for clause, days in clauses:
-                if len(days) == 1:
-                    yield iso_day(next(iter(days))), clause.strip()
-                else:
-                    yield from dated_contexts(clause)
-        else:
-            passage = "".join(clause for clause, _ in clauses).strip()
-            days = {fact["event_date"] for fact in published if fact["quote"] in passage}
-            yield iso_day(next(iter(days))) if len(days) == 1 else None, passage
+    publication_days = {fact["event_date"] for fact in published}
+    publication_day = iso_day(next(iter(publication_days))) if len(publication_days) == 1 else None
+    for paragraph in re.split(r"\r?\n(?:[^\S\n]*\n)+", text):
+        day, passage = publication_day, []
+        for clause, dates in source_date_clauses(" ".join(paragraph.split())):
+            if dates:
+                if passage:
+                    yield day, "".join(passage).strip()
+                # Use the start of a year or month so partial dates cannot make evidence newer.
+                explicit = min(dates)
+                day = date.fromisoformat(explicit + {4: "-01-01", 7: "-01"}.get(len(explicit), ""))
+                passage = []
+            passage.append(clause)
+        if passage:
+            yield day, "".join(passage).strip()
 
 
 def collect_documents(trace, snapshots, spend):
@@ -137,13 +140,14 @@ def collect_documents(trace, snapshots, spend):
             else:
                 add_source(trace, "exa_contents", url, exa.contents(url))
     docs = []
-    for url, (source, text) in digest_pages(trace["sources"], snapshots).items():
+    for url, (source, raw_text) in digest_pages(trace["sources"], snapshots, preserve_paragraphs=True).items():
+        text = " ".join(raw_text.split())
         if not scope(url, domain) and not re.search(rf"(?<!\w){re.escape(account)}(?!\w)", local_name(text)):
             continue
         kind = document_kind(url, source)
         dated = [f for f in trace["facts"] if f["source"] == source["id"] and iso_day(f["event_date"])]
         published = [f for f in dated if f["quote"] in text and not evidence_date(f["event_date"], text)]
-        contexts = list(publication_contexts(text, published) if published else dated_contexts(text))
+        contexts = list(publication_contexts(raw_text, published) if published else dated_contexts(text))
         if contexts:
             docs.extend((url, kind, day, snippet, source) for day, snippet in contexts)
         elif dated:

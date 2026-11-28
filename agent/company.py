@@ -69,7 +69,8 @@ MONTH_PATTERN = rf"(?:{'|'.join(MONTH_NUMBERS)})\.?"
 DAY_PATTERN = rf"\d{{1,2}}{ORDINAL}?"
 DATE_OR_CLAUSE_BREAK = re.compile(
     rf"(?P<date>\b(?:\d{{4}}-\d{{2}}-\d{{2}}(?:\b|(?=T\d{{2}}:\d{{2}}))"
-    rf"|(?:{MONTH_PATTERN} {DAY_PATTERN},? \d{{4}}|{DAY_PATTERN} {MONTH_PATTERN} \d{{4}})\b))"
+    rf"|(?:{MONTH_PATTERN} {DAY_PATTERN},? \d{{4}}|{DAY_PATTERN} {MONTH_PATTERN} \d{{4}}"
+    rf"|{MONTH_PATTERN} [12]\d{{3}}|[12]\d{{3}}(?:-\d{{2}})?)\b))"
     r"|[.!?;]\s+", re.I,
 )
 AS_OF_DATE = (
@@ -262,8 +263,15 @@ def parse_source_date(value):
     normalized = re.sub(rf"(?<=\d){ORDINAL}\b|[.,]", "", value, flags=re.I)
     try:
         if "-" in normalized:
+            if len(normalized) == 7:
+                return date.fromisoformat(normalized + "-01").isoformat()[:7]
             return date.fromisoformat(normalized).isoformat()
-        first, second, year = normalized.split()
+        if normalized.isdecimal():
+            return normalized
+        if len(parts := normalized.split()) == 2:
+            month, year = parts
+            return date(int(year), MONTH_NUMBERS[month.casefold()], 1).isoformat()[:7]
+        first, second, year = parts
         day, month = (first, second) if first.isdecimal() else (second, first)
         return date(int(year), MONTH_NUMBERS[month.casefold()], int(day)).isoformat()
     except (KeyError, ValueError):
@@ -368,10 +376,9 @@ def extract_company_facts(domain, pages, snapshots, spend, model, *, account_nam
                     continue
         if event and event == publication_dates.get(url):
             explicit = quote_event_dates(quote, text)
-            if len(explicit) > 1:
-                continue
             if explicit:
-                event = next(iter(explicit))
+                if len(explicit) != 1 or not iso_day(event := next(iter(explicit))):
+                    continue
         elif not evidence_date(event, text):
             continue
         fact_id = f"f_{section}_" + stable_key(quote, url, event)[:12]

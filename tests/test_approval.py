@@ -226,3 +226,19 @@ def test_placeholder_without_source_blocks_send(meridian, contact):
     checks = core.run_checks(meridian, **scope)
     assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "fail"
     assert not core.send(meridian, **scope, acknowledged_warnings=warnings(checks))["exports"]
+
+
+@pytest.mark.parametrize("name", ["J. P. Tan", "Jose\u0301 Tan"])
+def test_sourced_name_accepts_initials_and_combining_marks(meridian, name):
+    trace = core.load_trace(meridian)
+    contact = next(row for row in trace["contacts"] if row["id"] == "c_linh")
+    contact["name"] = name
+    intro = next(row for row in trace["drafts"] if row["id"] == "d_c_linh_01")
+    intro["text"] = intro["text"].replace("Linh Tran?", f"{name}?")
+    blurb = next(row for row in trace["drafts"] if row["id"] == "d_c_linh_02")
+    blurb["recipient"] = name
+    blurb["text"] = blurb["text"].replace("Hi Linh,", f"Hi {name.split()[0]},")
+    core.save_trace(trace)
+    for touch in (1, 2):
+        checks = core.run_checks(meridian, contact_ids=["c_linh"], touch=touch)
+        assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "pass"

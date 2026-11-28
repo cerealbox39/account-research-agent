@@ -1,5 +1,6 @@
 """Fixed non-claim text shared by draft rendering and send checks."""
 import re
+from unicodedata import category
 
 from .evidence_sources import iso_day
 from .sources import profile_url, public_url
@@ -14,7 +15,13 @@ BOILERPLATE = {
     "forward_ask": "Feel free to forward the separate blurb.",
     "easy_out": "No pressure if the timing isn't right.",
 }
-PERSON = re.compile(r"[^\W\d_]+(?:[ ’'\-][^\W\d_]+)*")
+NAME_FORM = re.compile(r"(?:L\.|L+)(?:[ ’'\-](?:L\.|L+))*")
+
+
+def person_name(value):
+    normalized = "".join("L" if category(char).startswith("L") else char
+                         for char in value if not category(char).startswith("M"))
+    return NAME_FORM.fullmatch(normalized) is not None
 
 
 def outreach_lines(trace, draft):
@@ -29,7 +36,7 @@ def outreach_lines(trace, draft):
         return public_url(row.get("source")) and iso_day(row.get("event_date"))
 
     target_name = target.get("name", "")
-    target_sourced = PERSON.fullmatch(target_name) and profile_url(target.get("profile_url"))
+    target_sourced = person_name(target_name) and profile_url(target.get("profile_url"))
     if direct:
         recipient_sourced = target_sourced and recipient == target_name
     elif warm:
@@ -45,7 +52,7 @@ def outreach_lines(trace, draft):
         recipient_sourced = any(row["name"] == recipient and row["status"] == "confirmed" and dated_path(row)
                                 for row in trace["paths"]["partners"])
     lines = {key: BOILERPLATE[key] for key in ("signoff", "offer", "cta", "short_cta")}
-    if recipient_sourced and PERSON.fullmatch(recipient):
+    if recipient_sourced and person_name(recipient):
         lines["greeting"] = BOILERPLATE["greeting"].format(first_name=recipient.split()[0])
     if is_intro and not direct and recipient_sourced and target_sourced:
         lines["intro_ask"] = BOILERPLATE["intro_ask"].format(intro_person=target_name)

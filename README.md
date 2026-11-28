@@ -29,6 +29,8 @@ Optional presentation regression checks (Node 18+, no packages or build): `node 
 
 ## Company research
 
+Run `agent doctor` to check Python, local replay fixtures, optional web dependencies and where provider settings come from. It works without network access and exits successfully when the offline CLI is ready. For shell-based live setup, use `.env.example` as a reference for the gitignored `.env`; export its variables before starting the agent.
+
 **Signals must be within 12 months of the research date** to affect scoring, ranking, or outreach drafts. Older, undated, or future-dated evidence is context only. Offline replays use the recorded research date, not today's date.
 
 ```sh
@@ -52,6 +54,18 @@ To set up live research, use **Settings** in the local web UI to save your API k
 Keep your OpenAI settings together: an environment `OPENAI_API_KEY` uses only environment URL and model overrides; a saved key uses only saved overrides. Missing overrides fall back to the defaults above, not to the other source.
 
 Offline runs do not require keys and ignore both environment and local provider settings. Snapshots still match on model ID, prompt, and inputs, not the provider URL.
+
+### Local CRM notes and lookalikes
+
+To add private account notes, create the gitignored `data/crm.local.yml`:
+
+```yaml
+accounts:
+  your-account.example:
+    proprietary_info: "Ask which team owns the pilot."
+```
+
+Notes are matched by exact account domain and shown only in the local company summary. They are not passed to the model, saved in run traces, or used as outreach evidence. The separate checked-in `data/crm.yml` contains confirmed public Devin customers and their official sources. The lookalike label is a similarity heuristic, not a claim about the researched account.
 
 A domain can be supplied with `--domain` if the name does not resolve uniquely. Install Poppler's `pdftotext` for direct PDF extraction; it is not needed for replay. Outbound email defaults to dry run.
 

@@ -115,6 +115,62 @@ BLURB_START = "--- Forwardable blurb ---"
 BLURB_END = "--- End forwardable blurb ---"
 BLURB_WORD_LIMIT = 100
 
+# Only these exact, non-claim lines may be added by the template renderer.
+TEMPLATE_LINES = {
+    "T01_email1_offer_signal": {"cta": "Would a short look at that slice be useful?"},
+    "T02_email2_new_angle": {"offer": "Could we try a smaller slice of that work?"},
+    "T03_email3_better_offer": {"offer": "Would a short task list be more useful?"},
+    "T04_email1_poke_the_bear": {"cta": "How are you handling that work today?"},
+    "T05_email1_offer_test": {"offer": "Could we try a pilot on one piece of that work?"},
+    "T06_last_touch_referral": {"offer": "Is there someone else who owns that work?"},
+    "T07_email1_pvp": {"cta": "I can share the sources and a pilot scope without a call."},
+    "T08_linkedin_pvp": {"cta": "Happy to share the source and a pilot scope."},
+    "T09_email_give_first": {"offer": "I can share the public sources and a starter task list.", "cta": "No call needed."},
+    "T10_warm_intro_ask": {"easy_out": "No pressure if you would rather check with them first."},
+    "T11_champion_moved": {"cta": "If someone else owns this work, a pointer would help."},
+    "T12_linkedin_connect_signal": {"cta": "Open to comparing notes?"},
+}
+LIGHT_TOUCH_FOLLOW_UP_LINES = {
+    "T02_email2_new_angle": {"offer": "Could I share a few questions to help scope that work?"},
+    "T09_email_give_first": {"offer": "I can send the public sources I found.", "cta": "No call needed."},
+}
+NEW_THREAD_TEMPLATES = {"T03_email3_better_offer", "T06_last_touch_referral"}
+PILOT_TASKS = {
+    "named_migration": "one part of the migration",
+    "legacy_stack_hiring": "one legacy upgrade",
+    "dependency_maintenance": "one dependency update",
+}
+PILOT_TEMPLATES = {"T01_email1_offer_signal", "T04_email1_poke_the_bear", "T05_email1_offer_test",
+                   "T07_email1_pvp", "T10_warm_intro_ask"}
+
+
+def pick_template(slot, *, stage, icp, matched_proof=False, pvp=False, champion=False, referral=False, smaller_deal=False):
+    if slot["kind"] == "intro_note":
+        return "T10_warm_intro_ask"
+    if slot["channel"] == "linkedin":
+        return "T08_linkedin_pvp" if pvp else "T12_linkedin_connect_signal"
+    if referral and slot["route"] == "direct":
+        return "T06_last_touch_referral"
+    if stage == 2:
+        return "T03_email3_better_offer"
+    if stage == 1:
+        return "T09_email_give_first" if pvp else "T02_email2_new_angle"
+    if champion:
+        return "T11_champion_moved"
+    if icp == "strong" and matched_proof:
+        return "T05_email1_offer_test" if smaller_deal and pvp else "T01_email1_offer_signal"
+    if pvp:
+        return "T07_email1_pvp"
+    if icp != "strong" and slot["kind"] == "first_email" and slot.get("fact") and smaller_deal:
+        return "T04_email1_poke_the_bear"
+    return "T01_email1_offer_signal"
+
+
+def email_word_limit(draft):
+    if draft.get("template_id") == "T06_last_touch_referral":
+        return 80
+    return 99 if draft.get("template_id") else None
+
 
 def split_intro(text):
     lines = [line for line in text.replace("\r\n", "\n").split("\n") if line.strip()]
@@ -152,6 +208,21 @@ def outreach_lines(trace, draft, *, language="en"):
     if angle in ANGLE_BOILERPLATE:
         templates.update(ANGLE_BOILERPLATE[angle])
         templates.update(ANGLE_LOCALIZED_LINES.get(language, {}).get(angle, {}))
+    template_id = draft.get("template_id")
+    if language == "en":
+        if angle == "pilot" or template_id in NEW_THREAD_TEMPLATES | {
+            "T10_warm_intro_ask", "T11_champion_moved", "T12_linkedin_connect_signal"
+        }:
+            templates.update(TEMPLATE_LINES.get(template_id, {}))
+        else:
+            templates.update(LIGHT_TOUCH_FOLLOW_UP_LINES.get(template_id, {}))
+    if language == "en" and angle == "pilot" and template_id in PILOT_TEMPLATES:
+        cited = set(draft.get("facts_used", ()))
+        task = next((PILOT_TASKS[card["signal"]] for card in trace.get("evidence", ())
+                     if card["id"] == draft.get("focus_signal") and card["signal"] in PILOT_TASKS
+                     and cited.intersection(card["facts"])), None)
+        if task:
+            templates["offer"] = f"Could we scope a pilot for {task}?"
     contacts = {row["id"]: row for row in trace["contacts"]}
     target = contacts.get(draft["contact"], {})
     recipient = draft["recipient"]

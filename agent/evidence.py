@@ -10,6 +10,7 @@ import yaml
 from .config import load_signals_config, load_yaml
 from .contact_research import DATES, add_source, digest_pages, event_date
 from .contacts import contact_summary
+from .crm import lookalike_summary, match_customer
 from .evidence_sources import (
     ats_jobs, github_versions, iso_day, lifecycle, linked_boards_and_repos, recorded_research_date, signal_recency,
 )
@@ -461,10 +462,12 @@ def evidence_summary(trace):
         verdict = "Evidence supports outreach."
     else:
         verdict = "Not enough evidence to justify outreach now. A dated, specific migration or maintenance need would help."
+    match = match_customer(trace, cards)
     return {
         "cards": cards, "dropped": trace["dropped_evidence"], "inactive_evidence": inactive, "signal_score": score,
         "drafts_enabled_by_default": score >= cutoff,
         "verdict": verdict,
-        "lookalike": public_lookalike(cards), "tech_stack": tech_stack, "regulatory_context": regulation,
+        "lookalike": lookalike_summary(match), "icp_strength": match["strength"] if match else "weak",
+        "tech_stack": tech_stack, "regulatory_context": regulation,
         "ai_footprint": {"angle": angle, "sources": tools}, "source_health": trace["sources"],
     }

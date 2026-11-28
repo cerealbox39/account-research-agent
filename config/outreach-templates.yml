@@ -1,0 +1,39 @@
+# Adapted from Brie's sourced Account Cracker outreach templates (28 Nov 2026).
+# These are drafting instructions, not account evidence or approved claims.
+templates:
+  T01_email1_offer_signal:
+    guidance: Open with the account signal and make one scoped pilot offer. Lead with verified proof when supplied.
+    source: https://thekiln.com/blogs/cold-email-copywriting-a-quick-guide
+  T02_email2_new_angle:
+    guidance: Use one new fact and offer a different, smaller slice. Do not just bump the first email.
+    source: https://thekiln.com/blogs/cold-email-copywriting-a-quick-guide
+  T03_email3_better_offer:
+    guidance: Start a new thread with a lower-friction offer. No guilt or breakup copy.
+    source: https://thekiln.com/blogs/cold-email-copywriting-a-quick-guide
+  T04_email1_poke_the_bear:
+    guidance: Use the fact to pose a plain question about the named work and make a soft pilot offer.
+    source: https://www.linkedin.com/posts/outboundphd_7-cold-email-tips-from-a-guy-that-sends-over-activity-7128010776023306242-OR6H
+  T05_email1_offer_test:
+    guidance: Keep a single modular pilot offer. Lead with the verified customer proof, then show why this work is relevant.
+    source: https://www.linkedin.com/posts/outboundphd_heres-a-cold-email-template-that-i-think-activity-7191087381414916098-W8nr
+  T06_last_touch_referral:
+    guidance: Start a new thread and ask who owns the work. Do not invent or name an alternate contact.
+    source: https://www.linkedin.com/posts/outboundphd_when-targeting-enterprise-companies-with-activity-7392214260241829890-AGbM
+  T07_email1_pvp:
+    guidance: Put the specific public fact first. Offer the public sources and a small scope without asking for a meeting.
+    source: https://blueprintgtm.com/faq/what-is-a-permissionless-value-prop
+  T08_linkedin_pvp:
+    guidance: Write one short, specific fact and a no-call offer to share the source.
+    source: https://blueprintgtm.com/faq/what-is-a-permissionless-value-prop
+  T09_email_give_first:
+    guidance: Offer existing research and a task list with no commitment. Never claim an attachment or work not done.
+    source: https://www.linkedin.com/posts/eliasstravik_most-cold-outreach-looks-like-this-heres-how-we-activity-7314995438124711936--ANH
+  T10_warm_intro_ask:
+    guidance: Ask the verified connector to introduce one named target, give an easy out, and include the sourced blurb.
+    source: https://www.growthunhinged.com/p/automated-gtm-plays
+  T11_champion_moved:
+    guidance: Congratulate the person on the move, citing the public evidence of their previous employer and new role.
+    source: https://www.growthunhinged.com/p/automated-gtm-plays
+  T12_linkedin_connect_signal:
+    guidance: Use one relevant signal and a short offer. Do not reference a post the run did not capture.
+    source: https://www.growthunhinged.com/p/automated-gtm-plays

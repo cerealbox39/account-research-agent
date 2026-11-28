@@ -3,6 +3,7 @@ import re
 from datetime import date
 from urllib.parse import urlsplit
 
+from .crm import proprietary_info
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .model import configured_model, model_json
 from .run import normalize_company
@@ -360,4 +361,5 @@ def company_summary(trace):
     return {
         "account_details": details, "deal_band": trace["deal_size"]["band"], "sections": sections,
         "what_we_dont_know": gaps, "source_health": trace["sources"],
+        "proprietary_info": proprietary_info(trace),
     }

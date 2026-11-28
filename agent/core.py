@@ -23,7 +23,7 @@ from .partner_evidence import PartnerEvidence
 from .positioning import apply_positioning, propose_positioning
 from .rep_rules import apply_candidate, clean_rule_text, enforceable, read_rulebook, update_rule
 from .routing import research_route, write_connectors
-from .run import load_trace, normalize_company, save_trace, start_trace, trace_path
+from .run import list_runs, load_trace, normalize_company, save_trace, start_trace, trace_path
 from .sources import Exa, ResearchError, Snapshots, Spend
 
 Record = dict[str, Any]
@@ -36,7 +36,7 @@ class KeyStatus(TypedDict):
 
 
 __all__ = [
-    "RunStepError", "search_accounts", "start_run", "load_trace", "save_trace", "company_summary",
+    "RunStepError", "search_accounts", "start_run", "list_runs", "load_trace", "save_trace", "company_summary",
     "PartnerEvidence", "contact_summary", "add_contact", "set_included", "verify_contact", "evidence_summary", "export_run",
     "reroute", "whatsapp_eligibility", "prepare_whatsapp_draft", "edit_draft", "regenerate",
     "refresh_positioning", "approve_positioning",

@@ -89,6 +89,7 @@ def contact_summary(trace):
     return {
         "buying_centres": groups, "missing_roles": missing,
         "direct_reports": {row["id"]: [child["id"] for child in rows if child["reports_to"] == row["id"]] for row in rows},
+        "partner_evidence": trace.get("partner_evidence", []),
     }
 
 

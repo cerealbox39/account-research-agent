@@ -19,6 +19,7 @@ from .evidence import evidence_summary, research_evidence
 from .exports import render_export
 from .feedback import PANEL_ORDER, approve_research, comment, outcome_metrics, propose_rules, queue_research, research_items, write_panel_order
 from .model import _parse_openai_base_url, _validate_openai_model
+from .partner_evidence import PartnerEvidence
 from .positioning import apply_positioning, propose_positioning
 from .rep_rules import apply_candidate, clean_rule_text, enforceable, read_rulebook, update_rule
 from .routing import research_route, write_connectors
@@ -36,7 +37,7 @@ class KeyStatus(TypedDict):
 
 __all__ = [
     "RunStepError", "search_accounts", "start_run", "load_trace", "save_trace", "company_summary",
-    "contact_summary", "add_contact", "set_included", "verify_contact", "evidence_summary", "export_run",
+    "PartnerEvidence", "contact_summary", "add_contact", "set_included", "verify_contact", "evidence_summary", "export_run",
     "reroute", "whatsapp_eligibility", "prepare_whatsapp_draft", "edit_draft", "regenerate",
     "refresh_positioning", "approve_positioning",
     "run_checks", "send", "load_sequence", "next_steps", "record_outcome",

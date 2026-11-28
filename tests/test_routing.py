@@ -19,6 +19,10 @@ def test_meridian_routes_and_reuses_saved_research(tmp_path, monkeypatch, capsys
     assert [row["name"] for row in trace["paths"]["partner_to_recruit"]] == ["Northstar Digital"]
     mission_plus, = [row for row in trace["paths"]["partners"] if row["id"] == "mission-plus"]
     assert mission_plus == {"id": "mission-plus", "name": "Mission+", "status": "possible, unconfirmed"}
+    assert core.contact_summary(trace)["partner_evidence"] == trace["partner_evidence"]
+    assert {row["id"]: row["status"] for row in trace["partner_evidence"]} == {
+        row["id"]: "none" for row in load_yaml("config/partners.yml")["partners"]
+    }
     assert trace["route"]["name"] == "partner_or_warm_intro"
     assert trace["route"]["cold_fallback"] and "cold_backup_collapsed" in trace["route"]["actions"]
     monkeypatch.setattr(routing, "digest_pages", lambda *a, **kw: pytest.fail("Reroute opened replaced source snapshots"))
@@ -31,6 +35,7 @@ def test_meridian_routes_and_reuses_saved_research(tmp_path, monkeypatch, capsys
     assert after["route"]["name"] == "direct"
     assert after["paths"]["partner_to_recruit"] == trace["paths"]["partner_to_recruit"]
     assert all(after[key] == trace[key] for key in ("sources", "facts", "evidence", "contacts", "drafts"))
+    assert after["partner_evidence"] == trace["partner_evidence"]
 
 
 def test_small_and_large_without_path_and_low_evidence():
@@ -111,6 +116,18 @@ def test_partner_needs_an_account_specific_record():
     assert routing.partner_paths(trace, [], config)[0][0]["status"] == "possible, unconfirmed"
     config["partner_accounts"][0]["account_domain"] = "acme.example"
     assert routing.partner_paths(trace, [], config)[0][0]["status"] == "confirmed"
+
+
+def test_seeded_partner_alias_is_not_a_recruit():
+    trace = {"input": {"domain": "acme.example"}}
+    source = {"id": "s_demo", "url": "https://acme.example/programme"}
+    claims = [(source, date(2026, 5, 12), "LTIMindtree is a delivery partner for Acme.")]
+    config = load_yaml("config/partners.yml")
+    _, recruits = routing.partner_paths(trace, claims, config)
+    assert recruits == []
+    config["partners"] = [row for row in config["partners"] if row["id"] != "ltm"]
+    _, recruits = routing.partner_paths(trace, claims, config)
+    assert [row["name"] for row in recruits] == ["LTIMindtree"]
 
 
 @pytest.mark.parametrize("wording, expected", [

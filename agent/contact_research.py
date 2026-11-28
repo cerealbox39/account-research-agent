@@ -45,7 +45,7 @@ def employer_key(value):
     return "".join(ch for ch in value.casefold() if ch.isalnum())
 
 
-def digest_pages(source_rows, snapshots):
+def digest_pages(source_rows, snapshots, *, include_site_name=False):
     pages = {}
     for row in source_rows:
         url = row.get("url")
@@ -56,6 +56,8 @@ def digest_pages(source_rows, snapshots):
         data = snapshots.read_source(row["snapshot"])
         if isinstance(data.get("results"), list):
             data = next((hit for hit in data["results"] if public_url(hit.get("url")) == url), {})
+        if include_site_name and (site_name := clean_text(data.get("homepage_site_name"))):
+            row = {**row, "homepage_site_name": site_name}
         if data.get("text"):
             pages.setdefault(url, (row, " ".join(data["text"].split())))
     return pages

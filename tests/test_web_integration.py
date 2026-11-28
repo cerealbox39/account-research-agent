@@ -43,6 +43,7 @@ def test_real_comments_and_bug_reports_survive_a_reload(workspace):
     assert reloaded["research_feedback"] == [bug]
     assert bug["section"] == "Application bug" and bug["status"] == "pending"
     assert reloaded["rules"]["candidates"] == []
+    assert reloaded["contacts"]["partner_evidence"] == reloaded["trace"]["partner_evidence"]
     assert client.get(f"/api/runs/{run_id}/trace").json() == reloaded["trace"]
 
 

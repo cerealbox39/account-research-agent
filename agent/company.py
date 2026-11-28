@@ -38,14 +38,10 @@ def name_key(name):
     return " ".join(re.findall(r"\w+", name.casefold()))
 
 
-def account_domain(trace, exa):
-    account = trace["input"]
-    if account["domain"]:
-        account["domain"] = normalize_domain(account["domain"])
-        return account["domain"], None
-    search = exa.search(account["name"], category="company", count=5)
+def search_company_candidates(name, exa):
+    search = exa.search(name, category="company", count=5)
     candidates = {}
-    target = name_key(account["name"])
+    target = name_key(name)
     for result in search.get("results", []):
         url = public_url(result.get("url"))
         name = result.get("title")
@@ -59,10 +55,19 @@ def account_domain(trace, exa):
         if domain not in candidates or key < candidates[domain][0]:
             candidates[domain] = (key, row)
     ranked = sorted(candidates.values(), key=lambda candidate: candidate[0])
-    account["candidates"] = [row for _, row in ranked]
-    exact = [row for key, row in ranked if not key[0]]
+    return [row for _, row in ranked], search
+
+
+def account_domain(trace, exa):
+    account = trace["input"]
+    if account["domain"]:
+        account["domain"] = normalize_domain(account["domain"])
+        return account["domain"], None
+    ranked, search = search_company_candidates(account["name"], exa)
+    account["candidates"] = ranked
+    exact = [row for row in ranked if name_key(row["name"]) == name_key(account["name"])]
     if len(exact) != 1:
-        domains = ", ".join(row["domain"] for _, row in ranked)
+        domains = ", ".join(row["domain"] for row in ranked)
         detail = f" Candidates: {domains}." if domains else f" {search['reason']}."
         raise ResearchError(f"Could not resolve a unique domain; rerun with --domain.{detail}")
     account["domain"] = exact[0]["domain"]

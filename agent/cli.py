@@ -7,12 +7,8 @@ import argparse
 import json
 import sys
 
-from .company import company_summary, research_company
-from .config import ROOT, load_run_config
-from .contact_research import research_contacts
-from .contacts import contact_summary
-from .run import start_trace, load_trace, save_trace
-from .sources import ResearchError
+from .config import ROOT
+from .core import RunStepError, company_summary, contact_summary, get_settings, load_trace, start_run
 
 PENDING = {
     "route": "build chunk 05 (routing) implements this",
@@ -25,28 +21,15 @@ PENDING = {
 
 
 def cmd_run(args):
-    cfg = load_run_config()
-    max_spend = getattr(args, "max_spend", None)
-    run_id, trace = start_trace(
-        args.company, domain=getattr(args, "domain", None), offline=getattr(args, "offline", False),
-        max_spend=max_spend, view=getattr(args, "view", "ae"),
-    )
-    trace["pipeline_status"] = {
-        "company": "pending", "contacts": "pending",
-        "evidence": "stub — chunk 04", "route": "stub — chunk 05",
-        "drafts": "stub — chunk 06", "checks": "stub — chunk 07",
-        "send": "stub — chunk 07", "feedback": "stub — chunk 08",
-    }
-    for step, research in (("company", research_company), ("contacts", research_contacts)):
-        try:
-            research(trace, cfg, max_spend)
-        except ResearchError as exc:
-            trace["pipeline_status"][step] = str(exc)
-            save_trace(trace)
-            print(f"{step.capitalize()} research failed ({run_id}): {exc}", file=sys.stderr)
-            return 1
-        trace["pipeline_status"][step] = "complete"
-    save_trace(trace)
+    try:
+        run_id, trace = start_run(
+            args.company, domain=getattr(args, "domain", None), offline=getattr(args, "offline", False),
+            max_spend=getattr(args, "max_spend", None), view=getattr(args, "view", "ae"),
+        )
+    except RunStepError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    cfg = get_settings("run")
     print(f"run_id: {run_id}")
     print(f"mode: {trace['mode']}  send_mode: {cfg['send_mode']} (dry run delivers nothing)")
     print(f"trace: runs/{run_id}/trace.json")

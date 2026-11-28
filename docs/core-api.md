@@ -1,0 +1,51 @@
+# Shared core API
+
+Import from `agent.core`. The CLI and UI use the same local functions. `record` means a JSON-compatible dictionary, and `trace` is the existing `runs/<id>/trace.json` record. These functions do not add CLI commands or change the trace schema. Functions marked **Stub** currently raise `NotImplementedError` without side effects; the return shapes below are their contracts.
+
+## Accounts, runs, and contacts
+
+| Signature | Arguments and return | Status |
+|---|---|---|
+| `search_accounts(query, *, offline=False, max_spend=None)` | Company name or domain; returns ranked candidates `[{name, domain, url}]`. Additional start-screen metadata is not populated yet: display unknown rather than guessing. An exact domain can be picked directly. Offline name searches require a cached result. | **Implemented** · 02 |
+| `start_run(company, *, domain=None, offline=False, max_spend=None, view="ae")` | Optional picked domain, research USD cap, and `ae`, `sdr`, or `abm` view. Returns `(run_id, trace)` after saving. `RunStepError` exposes `run_id` and `step` for a failed, saved run. Company and contacts run now; subsequent steps join this entry point in their chunks. | **Implemented** · 02–03; extended 04–08 |
+| `load_trace(run_id)`, `save_trace(trace)` | Read the named run's trace; save by `trace["run_id"]` and return `None`. | **Implemented** · 01 |
+| `company_summary(trace)` | Returns `{deal_band, sections, what_we_dont_know, source_health}`. The sections map headings to lists of `{claim, url, event_date}`. | **Implemented** · 02 |
+| `contact_summary(trace)` | Returns `{buying_centres, missing_roles, direct_reports}`: grouped contact records, missing role labels, and predicted child IDs keyed by manager ID. | **Implemented** · 03 |
+| `add_contact(trace, name, title, url=None, *, connector=False)` | Adds a rep-supplied role, initially predicted; returns the contact. No email or phone. | **Implemented** · 03 |
+| `set_included(trace, contact_id, included)`, `verify_contact(trace, contact_id)` | Change plan selection (boolean) or mark a known role rep-confirmed; return the updated contact. These and `add_contact` mutate the passed trace; call `save_trace` to persist. | **Implemented** · 03 |
+| `reroute(run_id, *, band=None, reason=None)` | Reuse saved research, optionally applying an explicit band override with a required reason; return the route record. | **Stub** · 05 |
+
+## Drafts, checks, and sequence
+
+| Signature | Arguments and return | Status |
+|---|---|---|
+| `edit_draft(run_id, contact_id, channel, touch, *, text, subject=None, facts_used=None)` | Identify a draft by contact, channel, and one-based touch. Save edits and their diff against the original; return the updated draft record. Omitted optional fields are unchanged. | **Stub** · 06 |
+| `regenerate(run_id, *, contact_id=None, focus_signal=None, use_notes=False)` | Regenerate all drafts or one contact. `focus_signal` is an evidence ID for that contact; `use_notes` opts into My notes. Returns the regenerated draft records, using the current positioning and rules. | **Stub** · 06; incorporates approved rules/notes in 08 |
+| `refresh_positioning(*, offline=False)`, `approve_positioning(proposal_id)` | Propose a positioning update, returning `{id, diff, status}`; explicitly approve a proposal and return `{version, status}`. Proposing does not change active positioning. | **Stub** · 06 |
+| `run_checks(run_id, *, contact_ids=None, touch=None, recipient_emails=None)` | Check selected contacts/touch, or all included contacts if unspecified. Optional rep-pasted email map is keyed by contact ID and is used for domain checks, not enrichment. Returns check rows `{id, result, detail}` with `result` of `pass`, `warn`, or `fail`. | **Stub** · 07 |
+| `send(run_id, *, contact_ids=None, touch=None, send_mode="dry_run", acknowledged_warnings=(), approved=False, recipient_emails=None)` | Recheck the selected scope. Warning acknowledgements use check IDs; failures block. Defaults to no delivery; live requires explicit choice and approval. Returns `{send_mode, checks, outcomes, exports}`. LinkedIn is copy/open only. | **Stub** · 07 |
+| `load_sequence(run_id, *, contact_id=None)` | Read saved `sequence.yml`; return step records with contact, day, channel, status, and optional send and reply fields. | **Stub** · 06 |
+| `record_outcome(run_id, contact_id, touch, *, status, reply_tag=None)` | Record a sent, replied, or bounced outcome on the selected touch. Applies the reply pause/stop rules; returns the updated outcome record, including any suggested referral. | **Stub** · 07 |
+
+## Feedback, rules, and research notes
+
+| Signature | Arguments and return | Status |
+|---|---|---|
+| `submit_feedback(run_id, *, contact_id=None, tags=(), text="")` | Submit tags/free text; use saved edit diffs when relevant. Return candidate rule records `{id, text, origin, kind, status}`. Candidates do not apply on submission. | **Stub** · 08 |
+| `list_rules(*, run_id=None)` | Return `{version, rules, candidates}`; the optional run scopes candidate rules. | **Stub** · 08 |
+| `approve_rule(candidate_id, *, run_id=None)` | Approve one candidate, optionally scoped to its run; return the resulting rule record and new version. | **Stub** · 08 |
+| `edit_rule(rule_id, *, text=None, enabled=None, delete=False)` | Edit, toggle, or delete an approved rule; return the resulting rule status and version. | **Stub** · 08 |
+| `list_research_notes(run_id)` | List My notes as records with `id`, `quote`, `section`, `timestamp`, `author`, `text`, and optional `fact_id`. | **Stub** · 08 |
+| `add_research_comment(run_id, *, quote, section, author, text, fact_id=None)` | Save a note on a section or selected fact; return the note record above. | **Stub** · 08 |
+| `list_research_feedback(run_id)` | Return research-review records for the run. | **Stub** · 08 |
+| `submit_research_feedback(run_id, *, kind, section, quote=None, fact_id=None, text="", source_url=None)` | Queue an `outdated`, `wrong`, `missing`, or `suggestion` item; return a record with `id`, `kind`, `section`, `status`, and submitted details. | **Stub** · 08 |
+| `approve_research_feedback(run_id, item_id, *, refresh_source=False)` | Approve a queued item; optionally request source-cache refresh; return the updated review record. | **Stub** · 08 |
+
+## Settings
+
+| Signature | Arguments and return | Status |
+|---|---|---|
+| `get_settings(section=None)` | Return all settings keyed by section, or one section's dictionary. Available sections: `run`, `routing`, `signals`, `partners`, `connectors`, `rep_prefs`, and `versions`. `run.send_mode` defaults to `dry_run`. | **Implemented** · 01 (loads config) |
+| `update_settings(section, changes)` | Apply a dictionary patch to an editable rep setting and return the updated section. Routing and signal configuration are read-only in the UI. Use the narrower panel-order functions for sidebar changes. | **Stub** · 06–08 |
+| `load_panel_order()` | Return the ordered section IDs from `config/rep_prefs.yml`: `section_nav`, `my_notes`, `source_health`. | **Implemented** · 01 (loads config) |
+| `save_panel_order(panel_order)`, `reset_panel_order()` | Save an explicit ordering of all section IDs or restore their default order, returning the persisted order in either case. | **Stub** · 08, shared research preferences |

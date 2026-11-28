@@ -210,6 +210,29 @@ test('evidence-only supporting claims retain the evidence location for notes', (
   assert.match(claim, /data-section="evidence:card"/);
 });
 
+test('evidence headlines and related signals use the same plain sentences', () => {
+  const headlines = {
+    legacy_stack_hiring: 'The company is hiring people to work on older systems.',
+    named_migration: 'A source names a system involved in a migration or upgrade.',
+    missing_role: 'A job posting suggests a need for developer support.',
+    dependency_maintenance: 'A public project lists a software dependency that may need updating.',
+    eng_hiring: 'The company is hiring engineers.',
+    funding: 'A public source reports a funding round.',
+    new_tech_eng_leader: 'The company appointed a new technology leader.',
+    constructor: 'This item describes another possible buying signal.',
+  };
+  const run = browser({signals:Object.keys(headlines)});
+  run(`state.contact = 'james';
+    state.view = {trace:{contacts:[{id:'james',name:'James'}]},contacts:{},
+      evidence:{cards:signals.map(signal=>({id:signal,signal,contacts:['james']}))}};`);
+  const evidence = run('renderEvidence()');
+  const contacts = run('renderContacts()');
+  for (const headline of Object.values(headlines)) {
+    assert.ok(evidence.includes(`<h3>${headline}</h3>`), headline);
+    assert.ok(contacts.includes(`<p>${headline}</p>`), headline);
+  }
+});
+
 test('current colleague option uses the shared routing contract key', () => {
   const run = browser();
   run('state.settings = {connectors:{connectors:[{}]}}');

@@ -17,6 +17,8 @@ def test_meridian_routes_and_reuses_saved_research(tmp_path, monkeypatch, capsys
         "Maya Chen", "Likely", 72, True, "c_linh",
     )
     assert [row["name"] for row in trace["paths"]["partner_to_recruit"]] == ["Northstar Digital"]
+    mission_plus, = [row for row in trace["paths"]["partners"] if row["id"] == "mission-plus"]
+    assert mission_plus == {"id": "mission-plus", "name": "Mission+", "status": "possible, unconfirmed"}
     assert trace["route"]["name"] == "partner_or_warm_intro"
     assert trace["route"]["cold_fallback"] and "cold_backup_collapsed" in trace["route"]["actions"]
     monkeypatch.setattr(routing, "digest_pages", lambda *a, **kw: pytest.fail("Reroute opened replaced source snapshots"))

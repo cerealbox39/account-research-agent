@@ -143,7 +143,22 @@ async function work(key, callback, button) {
     updateSendGate();
   }
 }
+function resetRunState() {
+  state.approval = {};
+  state.checks = null;
+  state.approved = false;
+  state.warnings.clear();
+  state.recipients = {};
+  state.commentsOpen = false;
+  state.contact = null;
+  state.touch = null;
+  state.channel = null;
+  state.selection = null;
+  state.report = 'summary';
+  state.sendMode = 'dry_run';
+}
 async function loadRun(id = runID()) {
+  if (id !== runID()) resetRunState();
   state.view = await api(`/api/runs/${encodeURIComponent(id)}`);
   if (!person(state.contact)) state.contact = orderedContacts()[0]?.id || null;
 }
@@ -270,7 +285,7 @@ function claimHTML(fact, section, className = '') {
 
 function railHTML() {
   const notes = state.view.notes || [];
-  const latest = [...notes].reverse().find(note => note.section === 'my_notes');
+  const latest = [...notes].reverse().find(note => ['account', 'my_notes'].includes(note.section));
   const sources = trace().sources || [];
   const panels = {
     section_nav: `<section class="rail-section"><div class="rail-head"><span class="eyebrow">In this report</span><button class="icon" data-action="panel-order" aria-label="Reorder panels">≡</button></div><nav class="rail-nav" aria-label="Research sections">${[['summary','Summary'],['detail','Detailed report'],['evidence','Evidence'],['sources','Source health']].map(([id,text])=>`<button data-action="report-section" data-section="${id}" class="${state.report === id ? 'selected' : ''}">${text}</button>`).join('')}</nav></section>`,
@@ -752,6 +767,8 @@ document.addEventListener('click', async event => {
         closeDialog();
         break;
       case 'new-search':
+        resetRunState();
+        state.view = null;
         state.query = '';
         state.candidates = [];
         navigate('start');
@@ -768,7 +785,7 @@ document.addEventListener('click', async event => {
         if (!candidate) return;
         $$('.candidate').forEach(button => button.disabled = true);
         notice('Researching the account…', 'info', true);
-        state.view = await api('/api/runs', {
+        const view = await api('/api/runs', {
           method: 'POST',
           data: {
             company: candidate.name,
@@ -776,6 +793,8 @@ document.addEventListener('click', async event => {
             view: 'ae'
           }
         });
+        resetRunState();
+        state.view = view;
         state.contact = orderedContacts()[0]?.id;
         $('#notice').hidden = true;
         navigate('research');

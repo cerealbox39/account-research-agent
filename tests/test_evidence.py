@@ -3,7 +3,7 @@ from datetime import date
 
 import pytest
 
-from agent import core, evidence, evidence_sources, run, sources
+from agent import core, drafts, evidence, evidence_sources, run, sources
 from agent.config import load_signals_config
 from agent.trace import RULES_SECTIONS
 
@@ -145,6 +145,31 @@ def test_stale_saved_card_and_company_hook_cannot_trigger():
     sections = core.company_summary(trace)["sections"]
     assert not sections["Non-obvious hook"]
     assert sections["Historical context"][0]["recency"] == "stale"
+
+
+def test_legacy_score_using_uncited_stale_profile_input_cannot_regenerate(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    run_id, trace = core.start_run("Ternwheel Logistics", offline=True)
+    reference = date.fromisoformat(trace.pop("research_date"))
+    trace.pop("inactive_evidence")
+    source = {"id": "s_jobs", "url": "https://ternwheel.example/jobs", "type": "careers_site"}
+    trace["sources"].append(source)
+    current = (source["url"], "jobs", date(2026, 11, 15), "Hiring a software engineer.", source)
+    stale = ("https://ternwheel.example/news", "article", date(2025, 9, 15),
+             "Ternwheel raised its Series A funding.", {"id": "s_funding"})
+    rules = load_signals_config()
+    groups = {"eng_hiring": [current]}
+    assert evidence.profile_for([current]) == "bounded"
+    assert evidence.profile_for([current, stale]) == "early_startup"
+    trace["evidence"] = evidence.rank_cards(trace, groups, {}, reference, "early_startup", rules)
+    assert trace["evidence"][0]["score"] >= rules["outreach_cutoff"]
+    core.save_trace(trace)
+    monkeypatch.setattr(drafts, "model_json", lambda *a, **kw: pytest.fail("Legacy score reached draft generation"))
+    summary = core.evidence_summary(trace)
+    assert not summary["cards"] and summary["signal_score"] == 0
+    assert "Rerun research" in summary["verdict"]
+    assert summary["inactive_evidence"][0]["recency"] == "current"
+    assert not core.regenerate(run_id)
 
 
 def test_meridian_offline_evidence(tmp_path, monkeypatch):

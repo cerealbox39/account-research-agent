@@ -404,15 +404,16 @@ def evidence_summary(trace):
     facts = evidence_facts(trace)
     reference = recorded_research_date(trace)
     statuses = {key: signal_recency(iso_day(row["event_date"]), reference) for key, row in facts.items()}
+    recency_validated = bool(trace.get("research_date")) and "inactive_evidence" in trace
     cards, inactive = [], list(trace.get("inactive_evidence", []))
     for card in ranked(trace["evidence"]):
         sourced = [key for key in card["facts"] if key in facts]
-        # Old saved cards cannot be rescored without their original matching
-        # inputs. Do not reuse their score or wording if they mix in stale facts.
-        if len(sourced) != len(card["facts"]) or not sourced or any(statuses[key] != "current" for key in sourced):
+        # A legacy score can depend on stale profile inputs not cited by the card.
+        if (not recency_validated or not sourced or len(sourced) != len(card["facts"])
+                or any(statuses[key] != "current" for key in sourced)):
             inactive.extend({"id": f"inactive_{card['id']}_{key}", "signal": card["signal"],
                              **facts[key], "recency": statuses[key]}
-                            for key in sourced if statuses[key] != "current")
+                            for key in sourced)
             continue
         cards.append({**card, "sources": [facts[key] for key in sourced]})
     tech_stack, regulation, tools = (
@@ -431,11 +432,16 @@ def evidence_summary(trace):
             angle = "complement"
     score = max((card["score"] for card in cards if card["signal"] != "missing_role"), default=0)
     cutoff = load_signals_config()["outreach_cutoff"]
+    if not recency_validated and trace["evidence"]:
+        verdict = "Saved scores predate the 12-month rule. Rerun research before drafting."
+    elif score >= cutoff:
+        verdict = "Evidence supports outreach."
+    else:
+        verdict = "Not enough evidence to justify outreach now. A dated, specific migration or maintenance need would help."
     return {
         "cards": cards, "dropped": trace["dropped_evidence"], "inactive_evidence": inactive, "signal_score": score,
         "drafts_enabled_by_default": score >= cutoff,
-        "verdict": ("Evidence supports outreach." if score >= cutoff else
-                    "Not enough evidence to justify outreach now. A dated, specific migration or maintenance need would help."),
+        "verdict": verdict,
         "lookalike": public_lookalike(cards), "tech_stack": tech_stack, "regulatory_context": regulation,
         "ai_footprint": {"angle": angle, "sources": tools}, "source_health": trace["sources"],
     }

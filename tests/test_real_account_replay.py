@@ -1,8 +1,106 @@
 """Offline byte-stable replay tests for the real-account UOB snapshot."""
 import json
+from datetime import date, timedelta
+from functools import partial
 
-from agent import core, run, sources
+import pytest
+
+from agent import core, drafts, run, sources
 from agent.config import load_yaml
+
+
+def test_live_account_uses_publication_dates_and_replays_exact_model_cache(tmp_path, monkeypatch):
+    domain = "acme.example"
+    base = f"https://{domain}"
+    release, undated, stale = (f"{base}/newsroom/{slug}" for slug in ("billing", "rewrite", "ledger"))
+    leader = f"{base}/leadership"
+    recent_day = (date.today() - timedelta(days=7)).isoformat()
+    stale_day = (date.today() - timedelta(days=400)).isoformat()
+    documents = {
+        release: "Acme announced a migration of its billing platform.",
+        undated: "Acme announced a rewrite of its settlement pipeline.",
+        stale: "Acme announced a migration of its ledger platform.",
+        leader: f"{recent_day} — Alice Test, Chief Technology Officer.",
+    }
+    gemini = "gemini-3.1-flash-lite"
+    endpoint = "https://generativelanguage.googleapis.com/v1beta/openai"
+    monkeypatch.setenv("EXA_API_KEY", "test-only")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setenv("OPENAI_BASE_URL", endpoint)
+    monkeypatch.setenv("OPENAI_MODEL", gemini)
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    for stage in ("research_company", "research_contacts", "research_evidence", "research_route"):
+        monkeypatch.setattr(core, stage, partial(getattr(core, stage), root=tmp_path))
+    monkeypatch.setattr(drafts, "Snapshots", partial(sources.Snapshots, root=tmp_path))
+    monkeypatch.setattr(sources.time, "sleep", lambda _: None)
+
+    def reply(data):
+        return 200, {}, json.dumps(data).encode()
+
+    def request(url, *, headers=None, payload=None, public_only=False):
+        if url in documents:
+            return 200, {"Content-Type": "text/plain"}, documents[url].encode()
+        if url.startswith(base):
+            return 404, {}, b""
+        if url == "https://api.exa.ai/search":
+            if "company newsroom" in payload["query"]:
+                return reply({"results": [
+                    {"url": release, "publishedDate": recent_day + "T00:00:00.000Z"},
+                    {"url": undated},
+                    {"url": stale, "publishedDate": stale_day},
+                ]})
+            return reply({"results": []})
+        assert url == f"{endpoint}/chat/completions"
+        assert payload["model"] == gemini and payload["temperature"] == 0
+        inputs = json.loads(payload["messages"][1]["content"])
+        schema = payload["response_format"]["json_schema"]["name"]
+        if schema == "company_facts":
+            pages = {page["url"]: page for page in inputs["pages"]}
+            assert pages[release]["published_date"] == recent_day and recent_day not in pages[release]["text"]
+            assert pages[stale]["published_date"] == stale_day
+            assert "published_date" not in pages[undated]
+            result = {"facts": [
+                {"section": "pressure", "source_url": page, "event_date": day, "quote": documents[page]}
+                for page, day in ((release, recent_day), (undated, recent_day), (stale, stale_day))
+            ]}
+        elif schema == "contacts_response":
+            result = {"contacts": [{"source_url": leader, "name": "Alice Test", "title": "Chief Technology Officer"}]}
+        elif schema == "evidence_wording":
+            result = {"cards": {
+                card["signal"]: {"why_it_matters": "A named project gives the team a starting point.",
+                                 "suggested_pilot": "Review one part of the migration."}
+                for card in inputs["cards"]
+            }}
+        else:
+            assert schema == "outreach_drafts"
+            result = {"drafts": {
+                slot["id"]: {"text": "{{fact}}\n\n{{offer}}", "subject": ""} for slot in inputs["slots"]
+            }}
+        return reply({"choices": [{"message": {"content": json.dumps(result)}}],
+                      "usage": {"prompt_tokens": 25, "completion_tokens": 10}})
+
+    monkeypatch.setattr(sources, "request", request)
+    live_id, live = core.start_run("Acme", domain=domain)
+    assert live["mode"] == "live"
+    assert live["versions"]["model"] == gemini
+    assert {fact["claim"]: fact["event_date"] for fact in live["facts"] if fact["extracted_by"] == "llm"} == {
+        documents[release]: recent_day, documents[stale]: stale_day,
+    }
+    assert [card["signal"] for card in live["evidence"]] == ["named_migration"]
+    inactive = {(row["url"], row["recency"]) for row in live["inactive_evidence"]}
+    assert inactive >= {(undated, "undated"), (stale, "stale")}
+    assert live["drafts"] and all(draft["facts_used"] for draft in live["drafts"])
+    assert {row["id"]: row["result"] for row in core.run_checks(live_id)}["domain_match"] == "pass"
+
+    for var in ("EXA_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr(sources, "request", lambda *args, **kwargs: pytest.fail("Offline replay used the network"))
+    _, replay = core.start_run("Acme", domain=domain, offline=True)
+    assert replay["mode"] == "offline"
+    for field in ("versions", "facts", "evidence", "drafts", "rules_hash"):
+        assert replay[field] == live[field]
+    assert all((tmp_path / "snapshots" / "model" / f"{draft['model_response_key'].removeprefix('sha256:')}.json").is_file()
+               for draft in replay["drafts"])
 
 
 def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):

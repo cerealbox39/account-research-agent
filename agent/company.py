@@ -5,10 +5,10 @@ from urllib.parse import urlsplit
 
 from .crm import proprietary_info
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
-from .model import configured_model, model_json
+from .model import configured_model, model_json, model_snapshot_identity
 from .run import normalize_company
 from .sources import (
-    CompanySite, Edgar, Exa, ResearchError, Snapshots, Spend, _required_live_keys, host, public_url, redact, scope,
+    CompanySite, Edgar, Exa, MissingSnapshot, ResearchError, Snapshots, Spend, _required_live_keys, host, public_url, redact, scope,
     stable_key,
 )
 
@@ -40,6 +40,11 @@ EXTRACT_PROMPT = (
     "in one or two complete verbatim sentences that a reader can understand on the first read. "
     "Use plain, professional language: no fragments, stacked jargon, or headline shorthand. Omit the hook if none qualifies. "
     "Do not include email addresses or phone numbers."
+)
+PUBLICATION_DATE_PROMPT = (
+    " A page's published_date field is source publication metadata. You may use that date for an announcement "
+    "made in that article, even if the text omits the date. Do not use it to date historical events or replace "
+    "an explicit event date."
 )
 DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", re.I)
 FIRST_PARTY = re.compile(r"news|investor|annual.report|financial.results|press|engineering|about|careers", re.I)
@@ -117,7 +122,7 @@ def account_domain(trace, exa):
 def collect_company_sources(domain, snapshots, exa, resolution):
     site = CompanySite(snapshots)
     edgar = Edgar(snapshots)
-    rows, pages = {}, {}
+    rows, pages, publication_dates = {}, {}, {}
     visited = set()
 
     def record(kind, url, result, text=None):
@@ -167,18 +172,29 @@ def collect_company_sources(domain, snapshots, exa, resolution):
     discovery = exa.search(query)
     record("exa_search", "https://api.exa.ai/search", discovery)
     hits = set()
+    reported_dates = {}
     for hit in discovery.get("results", []):
         url = public_url(hit.get("url"))
         if url:
             hits.add(url)
+            if day := iso_day(hit.get("publishedDate")):
+                reported_dates.setdefault(url, set()).add(day.isoformat())
+
+    def record_indexed(url):
+        indexed = exa.contents(url)
+        hit = next((row for row in indexed.get("results", []) if public_url(row.get("url")) == url), {})
+        if indexed["status"] == "ok" and not hit.get("text"):
+            indexed.update(status="empty", reason="No indexed text for the requested URL")
+        record("exa_contents", url, indexed, hit.get("text"))
+        if day := iso_day(hit.get("publishedDate")):
+            reported_dates.setdefault(url, set()).add(day.isoformat())
+
     own = [url for url in hits if scope(url, domain)]
     own.sort(key=lambda url: (not bool(FIRST_PARTY.search(urlsplit(url).path)), url))
     for url in [url for url in own if url not in visited][:6]:
         result = direct(url)
         if result.get("status") == "empty" and result.get("reason") == "No readable content":
-            indexed = exa.contents(url)
-            hit = next((row for row in indexed.get("results", []) if public_url(row.get("url")) == url), {})
-            record("exa_contents", url, indexed, hit.get("text"))
+            record_indexed(url)
 
     sec_urls = sorted(url for url in hits if scope(url, "sec.gov") and "/archives/" in urlsplit(url).path.lower())
     for url in sec_urls[:2]:
@@ -188,13 +204,15 @@ def collect_company_sources(domain, snapshots, exa, resolution):
 
     third_party = sorted(url for url in hits if not scope(url, domain) and not scope(url, "sec.gov"))
     for url in third_party[:4]:
-        indexed = exa.contents(url)
-        hit = next((row for row in indexed.get("results", []) if public_url(row.get("url")) == url), {})
-        if indexed["status"] == "ok" and not hit.get("text"):
-            indexed.update(status="empty", reason="No indexed text for the requested URL")
-        record("exa_contents", url, indexed, hit.get("text"))
+        record_indexed(url)
 
-    return list(rows.values()), pages
+    for url, (_, text) in pages.items():
+        dates = reported_dates.get(url, set())
+        if len(dates) == 1:
+            day = next(iter(dates))
+            if not evidence_date(day, text):
+                publication_dates[url] = day
+    return list(rows.values()), pages, publication_dates
 
 
 def evidence_date(value, text):
@@ -264,11 +282,33 @@ def account_detail_value(section, value, quote, *, account_name=None, aliases=()
         return value
 
 
-def extract_company_facts(domain, pages, snapshots, spend, model, *, account_name=None):
+def extract_company_facts(domain, pages, snapshots, spend, model, *, account_name=None, publication_dates=None,
+                          versions=None):
     if not pages:
         return []
     inputs = {"account": domain, "pages": [{"url": url, "text": text} for url, (_, text) in pages.items()]}
-    extracted = model_json(snapshots, spend, model, EXTRACT_PROMPT, inputs).get("facts")
+    publication_dates = publication_dates or {}
+    prompt = EXTRACT_PROMPT
+    if publication_dates:
+        enriched = {**inputs, "pages": [
+            {**page, "published_date": publication_dates[page["url"]]} if page["url"] in publication_dates else page
+            for page in inputs["pages"]
+        ]}
+        try:
+            response = model_json(snapshots, spend, model, EXTRACT_PROMPT + PUBLICATION_DATE_PROMPT, enriched)
+        except MissingSnapshot:
+            if not snapshots.offline:
+                raise
+            publication_dates = {}
+            response = model_json(snapshots, spend, model, EXTRACT_PROMPT, inputs)
+        else:
+            inputs = enriched
+            prompt += PUBLICATION_DATE_PROMPT
+    else:
+        response = model_json(snapshots, spend, model, EXTRACT_PROMPT, inputs)
+    if versions is not None and snapshots.offline:
+        versions["model"], _ = model_snapshot_identity(snapshots, model, prompt, inputs)
+    extracted = response.get("facts")
     if not isinstance(extracted, list):
         raise ResearchError("Company extraction must return a facts array")
     input_domain = normalize_company(account_name)[1] if account_name else None
@@ -301,7 +341,7 @@ def extract_company_facts(domain, pages, snapshots, spend, model, *, account_nam
                 value = account_detail_value(section, value, quote, account_name=account_name, aliases=aliases)
                 if value is None:
                     continue
-        if not evidence_date(event, text):
+        if not evidence_date(event, text) and (not event or event != publication_dates.get(url)):
             continue
         fact_id = f"f_{section}_" + stable_key(quote, url, event)[:12]
         fact = {
@@ -324,8 +364,11 @@ def research_company(trace, config, max_spend=None, *, root=None):
     try:
         exa = Exa(snapshots, spend)
         domain, resolution = account_domain(trace, exa)
-        trace["sources"], pages = collect_company_sources(domain, snapshots, exa, resolution)
-        trace["facts"] = extract_company_facts(domain, pages, snapshots, spend, model, account_name=trace["input"]["name"])
+        trace["sources"], pages, publication_dates = collect_company_sources(domain, snapshots, exa, resolution)
+        trace["facts"] = extract_company_facts(
+            domain, pages, snapshots, spend, model,
+            account_name=trace["input"]["name"], publication_dates=publication_dates, versions=trace["versions"],
+        )
     finally:
         trace["totals"] = {
             "tokens_in": spend.tokens_in, "tokens_out": spend.tokens_out, "cost_usd": round(spend.cost, 8),

@@ -67,7 +67,9 @@ test('possible partner leads stay explicitly unconfirmed without invented eviden
 });
 
 test('missing metadata and unsafe source URLs never become fabricated links or dates', () => {
-  for (const source_url of [null, 'javascript:alert(1)', 'data:text/html,hello', '//example.com']) {
+  for (const source_url of [null, 'javascript:alert(1)', 'data:text/html,hello', '//example.com',
+    'https://example-user:example-password@example.com/release',
+    'https://example-user@example.com/release', 'https://:example-password@example.com/release']) {
     const html = partnerContacts([
       {id:'example', partner:'<img onerror=alert(1)>', status:'confirmed-with-source',
         source_url, event_date:null, summary:null},

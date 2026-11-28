@@ -326,6 +326,8 @@ def edit_saved_draft(trace, contact_id, channel, touch, text, subject=None, fact
     if not keys or any(key not in facts for key in keys):
         raise ValueError("Map the draft claims to known facts with source URLs and event dates")
     current_subject = draft["subject"] if subject is None else subject
+    if channel == "whatsapp" and current_subject:
+        raise ValueError("WhatsApp drafts do not have a subject")
     rules = active_rules((ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8"))
     count = validate_copy(text, current_subject, draft, hard_limits(rules),
                           allowed_number_text="\n".join([draft["offer"], *(facts[key]["claim"] for key in keys)]))
@@ -333,6 +335,12 @@ def edit_saved_draft(trace, contact_id, channel, touch, text, subject=None, fact
     updated = diff(original["subject"] + "\n\n" + original["text"] + "\n", current_subject + "\n\n" + text + "\n")
     draft.update(text=text, subject=current_subject, facts_used=keys, edit_diff=updated, word_count=count)
     return draft
+
+
+def use_whatsapp_copy(draft):
+    original = {**draft["original"], "subject": ""}
+    edit_diff = diff("\n\n" + original["text"] + "\n", "\n\n" + draft["text"] + "\n")
+    draft.update(channel="whatsapp", subject="", original=original, edit_diff=edit_diff)
 
 
 def read_sequence(path):
@@ -343,7 +351,10 @@ def read_sequence(path):
 
 def keep_sequence_identities(planned, previous):
     def identity(row):
-        return tuple(row[field] for field in ("contact", "route", "kind", "channel", "recipient"))
+        channel = row["channel"]
+        if row["route"] == "warm_intro" and row["kind"] == "intro_note" and channel == "whatsapp":
+            channel = "email"
+        return row["contact"], row["route"], row["kind"], channel, row["recipient"]
 
     prior = {identity(row): row for row in previous}
     reserved = {row["id"] for row in previous if row["status"] in DELIVERED_STATES}
@@ -368,7 +379,7 @@ def keep_sequence_identities(planned, previous):
         reserved.add(row["id"])
 
 
-def write_sequence(path, trace, send_mode, *, blocked_steps=()):
+def write_sequence(path, trace, send_mode, *, blocked_steps=(), changed_copy_ids=()):
     existing = {row["id"]: row for row in read_sequence(path)}
     pauses = {}
     for outcome in trace["outcomes"]:
@@ -380,12 +391,14 @@ def write_sequence(path, trace, send_mode, *, blocked_steps=()):
     for draft in sorted([*trace["drafts"], *blocked_steps], key=lambda row: (row["contact"], row["day"], row["touch"])):
         row = {field: draft[field] for field in SEQUENCE_FIELDS}
         previous = existing.get(row["id"], {})
-        if previous.get("status") in DELIVERED_STATES:
+        status = previous.get("status")
+        if status in DELIVERED_STATES:
             row = previous
         elif draft.get("status") == "blocked":
             row.update(status="blocked", reason=draft["reason"])
-        elif previous.get("status") not in (None, "draft", "scheduled", "blocked") and all(
-                previous.get(key) == row[key] for key in ("channel", "route", "recipient")):
+        elif (status not in (None, "draft", "scheduled", "blocked")
+              and not (status == "copy_ready" and row["id"] in changed_copy_ids)
+              and all(previous.get(key) == row[key] for key in ("channel", "route", "recipient"))):
             row = {**previous, **row}
         else:
             row["status"] = pauses.get(row["contact"], "draft" if not row["day"] else "scheduled")

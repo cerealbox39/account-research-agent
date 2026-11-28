@@ -103,14 +103,18 @@ def matching_domain(trace, facts, emails, contacts, aliases):
                                    and canonical_domain(email[1]) in allowed for key, value in emails.items())
 
 
+def warm_connectors(trace, contact_id):
+    return [row for row in trace["paths"]["connectors"]
+            if row.get("intro_gate") and row["target_id"] == contact_id]
+
+
 def current_route(trace, draft):
     if draft["route"] not in {"warm_intro", "partner"}:
         return True
     if trace["route"]["name"] != "partner_or_warm_intro":
         return False
     if draft["route"] == "warm_intro":
-        names = {row["name"] for row in trace["paths"]["connectors"]
-                 if row.get("intro_gate") and row["target_id"] == draft["contact"]}
+        names = {row["name"] for row in warm_connectors(trace, draft["contact"])}
     else:
         names = {row["name"] for row in trace["paths"]["partners"] if row["status"] == "confirmed"}
     return bool(names) if draft["channel"] == "forwardable" else draft.get("recipient") in names
@@ -173,7 +177,6 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
                 or row["kind"] in {"intro_note", "forwardable"} and len(text.split()) >= 100
                 or row["channel"] == "linkedin" and len(text) > 300):
             long.append(row["id"])
-    warm = {row["target_id"] for row in trace["paths"]["connectors"] if row.get("intro_gate")}
     available = bool(drafts) and all(by_id.get(row["id"], {}).get("status") in OPEN for row in drafts)
     if contact_ids is not None:
         available &= set(contact_ids) == {row["contact"] for row in drafts}
@@ -192,7 +195,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
         result("role_status", "fail" if any(value not in {"confirmed", "rep-confirmed", "predicted"} for value in role)
                else "warn" if "predicted" in role else "pass", "Acknowledge any predicted roles before Send"),
         result("whatsapp_warm", "fail" if any(row["channel"] == "whatsapp"
-               and (row["route"] != "warm_intro" or row["contact"] not in warm) for row in drafts) else "pass",
+               and (row["route"] != "warm_intro" or not warm_connectors(trace, row["contact"])) for row in drafts) else "pass",
                "WhatsApp requires a confirmed warm path"),
         result("warm_path_checked", "pass" if trace["paths"]["warm_path_checked"] in {"found", "none_found", "public_only"} else "fail",
                "Warm-path research must be recorded"),
@@ -239,8 +242,9 @@ def append_outcomes(path, outcomes):
     path.write_text(yaml.safe_dump(log + outcomes, sort_keys=False, allow_unicode=True), encoding="utf-8")
 
 
-def outcome_entry(step, status, send_mode):
-    return {"id": "o_" + stable_key(step["id"], status)[:12], "contact": step["contact"], "touch": step["touch"],
+def outcome_entry(step, status, send_mode, *, approval_event=None):
+    key = (step["id"], status) if approval_event is None else (step["id"], status, approval_event)
+    return {"id": "o_" + stable_key(*key)[:12], "contact": step["contact"], "touch": step["touch"],
             "channel": step["channel"], "focus_signal": step["focus_signal"], "status": status, "send_mode": send_mode}
 
 

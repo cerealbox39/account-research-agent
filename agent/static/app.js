@@ -42,6 +42,10 @@ const state = {
   selection: null,
   notesDraft: null,
   candidates: [],
+  runs: [],
+  historyLoading: false,
+  historyError: '',
+  historyVersion: 0,
   query: '',
   searchVersion: 0,
   searchController: null,
@@ -203,6 +207,29 @@ async function loadRun(id = runID()) {
   state.view = await api(`/api/runs/${encodeURIComponent(id)}`);
   if (!person(state.contact)) state.contact = orderedContacts()[0]?.id || null;
 }
+
+async function loadRunHistory() {
+  const version = ++state.historyVersion;
+  state.historyLoading = true;
+  state.historyError = '';
+  if (state.screen === 'history') render();
+  try {
+    const runs = await api('/api/runs');
+    if (version === state.historyVersion) state.runs = runs;
+  } catch (error) {
+    if (version === state.historyVersion) state.historyError = error.message;
+  } finally {
+    if (version === state.historyVersion) {
+      state.historyLoading = false;
+      if (state.screen === 'history') render();
+    }
+  }
+}
+
+async function openSavedRun(id) {
+  await loadRun(id);
+  navigate('research');
+}
 async function action(operation, data = {}, refresh = true) {
   const result = await api(`/api/runs/${encodeURIComponent(runID())}/${operation}`, {
     method: 'POST',
@@ -225,7 +252,7 @@ async function setting(data) {
 }
 
 function navigate(screen, contact = state.contact) {
-  if (screen !== 'start' && !state.view && screen !== 'settings') screen = 'start';
+  if (!state.view && !['start', 'settings', 'history'].includes(screen)) screen = 'start';
   state.screen = screen;
   state.contact = contact;
   state.selection = null;
@@ -233,11 +260,12 @@ function navigate(screen, contact = state.contact) {
   const params = new URLSearchParams({
     screen
   });
-  if (runID() && screen !== 'start') params.set('run', runID());
+  if (runID() && !['start', 'history'].includes(screen)) params.set('run', runID());
   if (screen === 'sequence' && contact) params.set('contact', contact);
   lastHash = `#${params}`;
   history.pushState(null, '', lastHash);
   render();
+  if (screen === 'history') void loadRunHistory();
   window.scrollTo(0, 0);
   $('#main').focus({
     preventScroll: true
@@ -281,7 +309,7 @@ function headerSearchDropdownVisible() {
 }
 
 function renderHeaderSearch() {
-  if (!state.view || state.screen === 'start') return '';
+  if (!state.view || ['start', 'history'].includes(state.screen)) return '';
   const visible = headerSearchDropdownVisible();
   const classes = ['header-search'];
   if (state.headerSearchOpen) classes.push('mobile-expanded');
@@ -370,11 +398,11 @@ async function startCandidateRun(candidate) {
 
 function renderChrome() {
   const active = ['sequence', 'approve', 'feedback'].includes(state.screen) ? 'outreach' : state.screen;
-  const showHeaderSearch = Boolean(state.view && state.screen !== 'start');
+  const showHeaderSearch = Boolean(state.view && !['start', 'history'].includes(state.screen));
   $('#header').innerHTML =
-    `<button class="brand" data-action="new-search" aria-label="Account Cracker, new search"><img class="logo" src="/static/cracker.svg" alt="" width="29" height="29">Account Cracker <span class="local">LOCAL</span></button>${state.view ? `<nav class="nav" aria-label="Main navigation">${['research','contacts','outreach'].map(screen => `<button data-action="navigate" data-screen="${screen}" class="${active === screen ? 'active' : ''}" ${active === screen ? 'aria-current="page"' : ''}>${label(screen)[0].toUpperCase() + label(screen).slice(1)}</button>`).join('')}</nav>` : ''}<div class="spacer"></div>${renderHeaderSearch()}<div class="tools">${showHeaderSearch ? `<button type="button" class="mobile-search-toggle${state.headerSearchOpen ? ' active' : ''}" data-action="toggle-header-search" aria-label="Search another company" aria-expanded="${state.headerSearchOpen ? 'true' : 'false'}">${searchIcon}</button>` : ''}${state.view ? '<button data-action="bug-feedback">Bug feedback</button><button class="hide-mobile" data-action="navigate" data-screen="sources">Sources</button>' : ''}<button data-action="navigate" data-screen="settings">Settings</button></div>`;
+    `<button class="brand" data-action="new-search" aria-label="Account Cracker, new search"><img class="logo" src="/static/cracker.svg" alt="" width="29" height="29">Account Cracker <span class="local">LOCAL</span></button>${state.view ? `<nav class="nav" aria-label="Main navigation">${['research','contacts','outreach','history'].map(screen => `<button data-action="navigate" data-screen="${screen}" class="${active === screen ? 'active' : ''}" ${active === screen ? 'aria-current="page"' : ''}>${label(screen)[0].toUpperCase() + label(screen).slice(1)}</button>`).join('')}</nav>` : ''}<div class="spacer"></div>${renderHeaderSearch()}<div class="tools">${showHeaderSearch ? `<button type="button" class="mobile-search-toggle${state.headerSearchOpen ? ' active' : ''}" data-action="toggle-header-search" aria-label="Search another company" aria-expanded="${state.headerSearchOpen ? 'true' : 'false'}">${searchIcon}</button>` : ''}${state.view ? '<button data-action="bug-feedback">Bug feedback</button><button class="hide-mobile" data-action="navigate" data-screen="sources">Sources</button>' : ''}<button data-action="navigate" data-screen="settings">Settings</button></div>`;
   if (typeof window !== 'undefined') $('#header').classList.toggle('scrolled', window.scrollY > 4);
-  $('#footer').innerHTML = state.view && state.screen !== 'start' ?
+  $('#footer').innerHTML = state.view && !['start', 'history'].includes(state.screen) ?
     `<span>${escape(trace().input?.name)}${trace().input?.domain?.endsWith('.example') ? ' · Fictional demo' : ''}</span><span>Routing thresholds are placeholders.</span><span>${escape(trace().mode || '')} research · $${Number(trace().totals?.cost_usd || 0).toFixed(4)} actual cost</span>` :
     '<span>Account Cracker · Local</span><span>No login. No enrichment.</span>';
   $('#mobile-notes-button').hidden = !state.view || state.screen !== 'research';
@@ -384,6 +412,7 @@ function render() {
   renderChrome();
   const screens = {
     start: renderStart,
+    history: renderHistory,
     research: renderResearch,
     contacts: renderContacts,
     outreach: renderOutreach,
@@ -402,13 +431,30 @@ function render() {
 
 function renderStart() {
   const needsSetup = ['OPENAI_API_KEY', 'EXA_API_KEY'].some(name => !state.settings.key_status?.[name]?.present);
-  return `<section class="start"><div class="eyebrow">Your next account</div><h1>Find the work.<br>Find the way in.</h1><p class="intro">Research, buying centres and a grounded outreach plan.</p><form id="search-form" class="search-form" role="search"><input id="company-search" name="query" aria-label="Company name or domain" autocomplete="off" maxlength="300" placeholder="Company name or domain" value="${escape(state.query)}" required><button class="primary" type="submit">Search</button></form><div id="search-results" class="search-results" aria-live="polite">${renderCandidates()}</div><p class="search-hint">Try Meridian Bank for the fictional demo.</p>${needsSetup ? `<article class="panel first-run-setup"><h2>Ready to research live accounts?</h2><p>Add your Gemini and Exa keys in Settings. The offline demo doesn’t need keys.</p><button type="button" data-action="navigate" data-screen="settings">Set up live research ↗</button></article>` : ''}</section>`;
+  return `<section class="start"><div class="eyebrow">Your next account</div><h1>Find the work.<br>Find the way in.</h1><p class="intro">Research, buying centres and a grounded outreach plan.</p><form id="search-form" class="search-form" role="search"><input id="company-search" name="query" aria-label="Company name or domain" autocomplete="off" maxlength="300" placeholder="Company name or domain" value="${escape(state.query)}" required><button class="primary" type="submit">Search</button></form><div id="search-results" class="search-results" aria-live="polite">${renderCandidates()}</div><p class="search-hint">Try UOB for an offline replay.</p><button type="button" data-action="navigate" data-screen="history">View history</button>${needsSetup ? `<article class="panel first-run-setup"><h2>Ready to research live accounts?</h2><p>Add your Gemini and Exa keys in Settings. The offline demo doesn’t need keys.</p><button type="button" data-action="navigate" data-screen="settings">Set up live research ↗</button></article>` : ''}</section>`;
 }
 
 function renderCandidates() {
   return state.candidates.map((candidate, index) =>
     `<button class="candidate" data-action="start-run" data-index="${index}"><span class="avatar" aria-hidden="true">${escape(candidate.name?.slice(0,2).toUpperCase())}</span><span><strong>${escape(candidate.name)}</strong><span class="small">${escape(candidate.domain)}</span><span class="small">${escape(candidate.industry || 'Industry unknown')} · ${escape(candidate.hq || 'HQ unknown')} · ${escape(candidate.funding_stage || 'Funding unknown')} · ${escape(candidate.employee_count || candidate.employees || 'Employee count unknown')}</span></span><span class="chevron" aria-hidden="true">↗</span></button>`
     ).join('');
+}
+
+function renderHistory() {
+  let content;
+  if (state.historyLoading) content = '<p class="empty" role="status">Loading saved research…</p>';
+  else if (state.historyError) content = `<p role="alert">${escape(state.historyError)}</p><button data-action="refresh-history">Try again</button>`;
+  else if (!state.runs.length) content = '<p class="empty">No saved research yet. Search for a company to get started.</p>';
+  else content = state.runs.map(row => `<button class="row history-run" data-action="open-run" data-id="${escape(row.run_id)}">
+    <span class="row-body"><strong>${escape(row.company || row.domain || 'Unnamed account')}</strong>
+      <span class="small muted">${escape(row.domain || 'Domain unknown')} · ${escape(label(row.mode))} · ${escape(label(row.view))}</span>
+      <span class="small muted">${escape(row.signal_count)} signals · ${escape(row.contact_count)} contacts · ${escape(row.draft_count)} drafts</span>
+      <span class="small muted">${escape(label(row.deal_band || 'Unknown'))} deal band · ${escape(label(row.route || 'Not routed'))}</span>
+      <time class="small muted" datetime="${escape(row.updated_at)}">${escape(timestamp(row.updated_at))}</time>
+    </span><span aria-hidden="true">↗</span></button>`).join('');
+  return `<section class="compact"><div class="heading"><div><h1>Run history</h1><p class="subtitle">Saved on this computer · newest first</p></div></div>
+    <div class="actions"><button class="primary" data-action="new-search">New research</button><button data-action="refresh-history" ${state.historyLoading ? 'disabled' : ''}>Refresh</button></div>
+    <section class="panel history-list" aria-label="Saved research" aria-busy="${state.historyLoading}">${content}</section></section>`;
 }
 async function searchCompanies() {
   const query = state.query.trim();
@@ -481,6 +527,25 @@ function summaryClaimHTML(row, section) {
   return fact ? claimHTML(fact, section, '', row.recency) : `<div class="claim" data-commentable data-section="${escape(section)}"><p>${escape(row.claim)}</p><div>${source(row.url, row.event_date, row.recency)}</div></div>`;
 }
 
+function renderLookalike() {
+  const match = state.view?.evidence?.lookalike;
+  if (!match) return '<p>No similar customer supplied by research.</p>';
+  return `<section class="customer-similarity"><h3>Similar Devin customer</h3>
+    <p>${link(match.url, match.name)}${match.strength ? ` · ${escape(label(match.strength))} similarity` : ''}</p>
+    <p class="small muted">Similarity heuristic only, not evidence of a relationship with this account.</p>
+    ${match.why ? `<p>${escape(match.why)}</p>` : ''}${match.label ? `<p class="small muted">${escape(match.label)}</p>` : ''}</section>`;
+}
+
+function renderAccountContext() {
+  const notes = state.view?.company?.proprietary_info;
+  const summary = state.view?.evidence || {};
+  if (!notes && !summary.icp_strength && !summary.lookalike) return '';
+  return `<article class="panel account-context"><div class="panel-head"><h2>Account context</h2>
+    ${summary.icp_strength ? tag(`ICP match: ${label(summary.icp_strength)}`) : ''}</div>
+    ${notes ? `<h3>Private CRM notes</h3><p class="crm-notes">${escape(notes)}</p><p class="small muted">Local context only. Not included in outreach or exports.</p>` : ''}
+    ${renderLookalike()}</article>`;
+}
+
 function renderResearch() {
   const company = state.view.company;
   const summary = state.view.evidence || {};
@@ -497,7 +562,7 @@ function renderResearch() {
   } else if (state.report === 'evidence') content = renderEvidence();
   else if (state.report === 'sources') content = sourcesTable();
   else content =
-    `<div class="metrics"><div class="metric"><div class="eyebrow">Deal band</div><strong>${escape(band.band || 'Unknown')}</strong><div class="small">${escape(band.known_inputs ?? 0)} inputs known · placeholder model</div></div><div class="metric"><div class="eyebrow">Buying signals</div><strong>${strong ? 'Strong' : evidence().length ? 'Some' : 'Unknown'}</strong><div class="small">${strong} top signals · ${evidence().length - strong} supporting</div></div><div class="metric"><div class="eyebrow">Research</div><strong>${(trace().facts || []).length}</strong><div class="small">Sourced facts · no enrichment</div></div></div><article class="panel"><div class="panel-head"><span class="eyebrow">The way in</span>${tag(label(trace().route?.name || 'Not routed'), trace().route?.name === 'unrouted' ? '' : 'green')}</div><div class="hook" data-commentable data-section="summary" ${hookFact ? `data-fact-id="${escape(hookFact.id)}"` : ''}>${escape(hook?.claim || summary.verdict || 'Review the evidence before choosing a route.')}</div>${hook ? source(hook.url,hook.event_date) : ''}<p class="summary-verdict" data-commentable data-section="verdict" style="margin-top:13px">${escape(summary.verdict || '')}</p>${firstCard ? `<div class="separate"><div class="eyebrow">Suggested play</div><p class="claim" data-commentable data-section="suggested-play" style="margin-top:10px">${escape(firstCard.suggested_pilot)}</p></div>` : ''}</article>${renderEvidence()}<section class="panel"><h2>What we don’t know</h2><ul class="plain-list" style="margin-top:12px">${(company.what_we_dont_know || []).map(gap => `<li data-commentable data-section="unknowns">${escape(gap)}</li>`).join('')}</ul><details><summary>Company overview · Tech stack · ICP context</summary><div class="detail-body">${Object.entries(sections).map(([name,rows]) => `<h3>${escape(name)}</h3>${rows.map(row=>summaryClaimHTML(row, 'overview')).join('') || '<p>No dated source found.</p>'}`).join('')}<h3>Tech lifecycle</h3>${(summary.tech_stack || []).map(row=>summaryClaimHTML(row, 'tech-stack')).join('') || '<p>No confirmed lifecycle data.</p>'}<h3>AI footprint</h3><p data-commentable data-section="ai-footprint">${escape(summary.ai_footprint?.angle || 'Not enough to say')}</p></div></details></section>`;
+    `<div class="metrics"><div class="metric"><div class="eyebrow">Deal band</div><strong>${escape(band.band || 'Unknown')}</strong><div class="small">${escape(band.known_inputs ?? 0)} inputs known · placeholder model</div></div><div class="metric"><div class="eyebrow">Buying signals</div><strong>${strong ? 'Strong' : evidence().length ? 'Some' : 'Unknown'}</strong><div class="small">${strong} top signals · ${evidence().length - strong} supporting</div></div><div class="metric"><div class="eyebrow">Research</div><strong>${(trace().facts || []).length}</strong><div class="small">Sourced facts · no enrichment</div></div></div><article class="panel"><div class="panel-head"><span class="eyebrow">The way in</span>${tag(label(trace().route?.name || 'Not routed'), trace().route?.name === 'unrouted' ? '' : 'green')}</div><div class="hook" data-commentable data-section="summary" ${hookFact ? `data-fact-id="${escape(hookFact.id)}"` : ''}>${escape(hook?.claim || summary.verdict || 'Review the evidence before choosing a route.')}</div>${hook ? source(hook.url,hook.event_date) : ''}<p class="summary-verdict" data-commentable data-section="verdict" style="margin-top:13px">${escape(summary.verdict || '')}</p>${firstCard ? `<div class="separate"><div class="eyebrow">Suggested play</div><p class="claim" data-commentable data-section="suggested-play" style="margin-top:10px">${escape(firstCard.suggested_pilot)}</p></div>` : ''}</article>${renderEvidence()}${renderAccountContext()}<section class="panel"><h2>What we don’t know</h2><ul class="plain-list" style="margin-top:12px">${(company.what_we_dont_know || []).map(gap => `<li data-commentable data-section="unknowns">${escape(gap)}</li>`).join('')}</ul><details><summary>Company overview · Tech stack · ICP context</summary><div class="detail-body">${Object.entries(sections).map(([name,rows]) => `<h3>${escape(name)}</h3>${rows.map(row=>summaryClaimHTML(row, 'overview')).join('') || '<p>No dated source found.</p>'}`).join('')}<h3>Tech lifecycle</h3>${(summary.tech_stack || []).map(row=>summaryClaimHTML(row, 'tech-stack')).join('') || '<p>No confirmed lifecycle data.</p>'}<h3>AI footprint</h3><p data-commentable data-section="ai-footprint">${escape(summary.ai_footprint?.angle || 'Not enough to say')}</p></div></details></section>`;
   return `${accountHeading('View contacts','view-contacts')}${accountDetailsHTML()}<div class="layout">${railHTML()}<section id="research-content">${content}<p class="report-help">Highlight information to add a note or send feedback.</p></section></div>`;
 }
 
@@ -543,12 +608,19 @@ function nextStep(id) {
   return steps.find(step => step.id === state.view.next_steps?.[id]) || steps.find(step => !step.collapsed) || steps[0];
 }
 
+function signalStrengthTag(draft) {
+  if (!draft) return '';
+  const strength = draft.signal_strength ?? 'strong';
+  return tag(draft.signal_strength_label || (strength === 'strong' ? 'Strong signal' : 'Light-touch opener'),
+    strength === 'strong' ? 'green' : 'amber');
+}
+
 function renderOutreach() {
   return `${accountHeading('Review & approve','approve-all')}${routeBanner()}<section class="compact plan-list">${selected().length ? selected().map(contact => {
     const step = nextStep(contact.id);
     const drafts = draftsFor(contact.id);
-    return `<article class="panel"><div class="row"><span class="avatar">${escape(contact.name.split(' ').map(part=>part[0]).slice(0,2).join(''))}</span><div class="row-body"><h2>${escape(contact.name)}</h2><p>${escape(contact.title)}</p><div class="tags">${tag(label(drafts[0]?.route || trace().route?.name || 'Not routed'))}${tag(step?.status || (drafts.length ? 'Draft' : 'No draft'), step?.status === 'paused' ? 'amber' : '')}</div></div><div class="next-step">Next step<strong>${step ? `Day ${escape(step.day)} · ${escape(channelName(step.channel))}` : drafts.length ? `${drafts.length} drafts ready` : 'Generate a draft'}</strong></div><button data-action="open-contact" data-id="${escape(contact.id)}">Open ↗</button></div></article>`;
-  }).join('') : '<p class="empty">Select at least one contact to build a plan.</p>'}<div class="actions"><button data-action="regenerate-all">Generate / refresh drafts</button><button data-action="navigate" data-screen="contacts">Change contacts</button><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div><details><summary>Sequence settings · Proof · Rules · Talk tracks · Focus signal</summary><div class="detail-body"><p>Choose a contact to edit its draft, focus signal and use of notes.</p>${state.view.evidence?.lookalike ? `<p>${escape(state.view.evidence.lookalike.name)} · ${escape(state.view.evidence.lookalike.label)}${source(state.view.evidence.lookalike.url)}</p>` : '<p>No verified customer proof selected.</p>'}<p>Active rules version: ${escape(state.view.rules?.version || trace().versions?.rules || 'Unknown')}</p><p>Talk tracks are grounded in each contact’s saved evidence.</p><pre>${escape(JSON.stringify(state.view.sequence || [],null,2))}</pre></div></details></section>`;
+    return `<article class="panel"><div class="row"><span class="avatar">${escape(contact.name.split(' ').map(part=>part[0]).slice(0,2).join(''))}</span><div class="row-body"><h2>${escape(contact.name)}</h2><p>${escape(contact.title)}</p><div class="tags">${tag(label(drafts[0]?.route || trace().route?.name || 'Not routed'))}${tag(step?.status || (drafts.length ? 'Draft' : 'No draft'), step?.status === 'paused' ? 'amber' : '')}${signalStrengthTag(drafts.find(draft => draft.id === step?.id) || drafts[0] || step)}</div></div><div class="next-step">Next step<strong>${step ? `Day ${escape(step.day)} · ${escape(channelName(step.channel))}` : drafts.length ? `${drafts.length} drafts ready` : 'Generate a draft'}</strong></div><button data-action="open-contact" data-id="${escape(contact.id)}">Open ↗</button></div></article>`;
+  }).join('') : '<p class="empty">Select at least one contact to build a plan.</p>'}<div class="actions"><button data-action="regenerate-all">Generate / refresh drafts</button><button data-action="navigate" data-screen="contacts">Change contacts</button><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div><details><summary>Sequence settings · Proof · Rules · Talk tracks · Focus signal</summary><div class="detail-body"><p>Choose a contact to edit its draft, focus signal and use of notes.</p>${renderLookalike()}<p>Active rules version: ${escape(state.view.rules?.version || trace().versions?.rules || 'Unknown')}</p><p>Talk tracks are grounded in each contact’s saved evidence.</p><pre>${escape(JSON.stringify(state.view.sequence || [],null,2))}</pre></div></details></section>`;
 }
 
 function activeDraft() {
@@ -618,7 +690,7 @@ function renderSequence() {
   const paused = ['paused', 'stopped', 'replied', 'bounced'].includes(step?.status);
   const outcomes = (trace().outcomes || []).filter(item => contactId(item) === contact.id);
   const reply = [...outcomes].reverse().find(item => item.reply_tag || item.status === 'replied');
-  return `<div class="heading"><div><button data-action="navigate" data-screen="outreach">‹ Outreach plan</button><h1 style="margin-top:17px">${escape(contact.name)}</h1><p class="subtitle">${escape(contact.title)}</p><div class="tags">${tag(label(draft?.route || trace().route?.name || 'Not routed'))}${tag(label(contact.role_status))}${paused ? tag('Auto-paused','amber') : ''}</div></div><div class="spacer"></div><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div><section class="compact">${channelRowHTML(draft)}${renderTimeline(steps.filter(item => !item.collapsed), draft)}${steps.some(item => item.collapsed) ? `<details class="cold-backup"><summary>Cold backup · fallback only</summary>${renderTimeline(steps.filter(item => item.collapsed), draft)}</details>` : ''}<article class="panel"><div class="panel-head"><h2>${draft ? `Step ${escape(draft.touch)} · ${escape(channelName(draft.channel))}` : 'Next-step draft'}</h2>${draft ? `<button class="icon" data-action="edit-draft" aria-label="Edit draft" ${['sent','opened','replied','bounced'].includes(step?.status) ? 'disabled title="Delivered drafts are read-only"' : ''}>✎</button>` : ''}</div>${draft ? `${draft.subject ? `<div class="subject">Subject: ${escape(draft.subject)}</div>` : ''}<div class="draft">${escape(draft.text || draft.body || '')}</div>` : `<p class="empty">${unavailable('load_sequence') ? 'Drafting and sequences are awaiting the shared core.' : 'No draft for this contact yet.'}</p>`}<div class="actions"><button class="primary" data-action="approve-contact" ${!draft || paused || ['sent','opened','copy_ready'].includes(step?.status) ? 'disabled' : ''}>${draft?.channel === 'whatsapp' ? 'Review WhatsApp draft' : `Send step ${escape(draft?.touch || 1)} (dry run)`}</button><button data-action="regenerate-contact">Regenerate</button>${canCopyDraft(draft) ? '<button data-action="copy-draft">Copy</button>' : ''}${draft?.channel === 'linkedin' && contact.profile_url ? link(contact.profile_url,'Open profile ↗','secondary-link') : ''}</div>${paused ? '<p class="note-hint">Later steps stay paused after a reply. Nothing will be sent.</p>' : ''}<details><summary>Focus signal · My notes · Proof · Rules · Sequence details</summary><form id="regenerate-form" class="detail-body"><label class="field">Focus signal<select name="focus_signal"><option value="">Use current focus</option>${evidence().map(card=>`<option value="${escape(card.id)}">${escape(label(card.signal))}</option>`).join('')}</select></label><label class="check-label" style="margin-top:15px"><input type="checkbox" name="use_notes">Use My notes when regenerating</label><div class="form-actions"><button type="submit">Regenerate with choices</button></div></form><div class="detail-body"><p>Rules version ${escape(state.view.rules?.version || trace().versions?.rules || 'Unknown')}</p><pre>${escape(JSON.stringify(draft?.facts_used || [],null,2))}</pre></div></details></article><article class="panel reply"><div class="panel-head"><h2>Latest reply</h2>${reply ? tag(label(reply.reply_tag || reply.status),'amber') : ''}</div>${reply ? `<p>${escape(reply.text || reply.reply || label(reply.reply_tag))}</p><p class="small muted" style="margin-top:13px">${escape(reply.next_action || 'Remaining steps are paused after a reply.')}</p>${reply.suggested_referral ? `<button style="margin-top:14px" data-action="open-contact" data-id="${escape(reply.suggested_referral)}">View ${escape(person(reply.suggested_referral)?.name || 'suggested referral')} ↗</button>` : ''}` : '<p class="empty">No reply recorded.</p>'}<details><summary>Record an outcome · Simulate a reply</summary><form id="outcome-form" class="detail-body"><div class="form-row"><label class="field">Outcome<select name="status"><option value="replied">Replied</option><option value="sent">Sent</option><option value="bounced">Bounced</option></select></label><label class="field">Reply tag<select name="reply_tag"><option value="Interested">Interested</option><option value="Not now">Not now</option><option value="Wrong person">Wrong person</option><option value="Unsubscribe">Unsubscribe</option></select></label></div><p class="note-hint">Manual entry for the demo. No inbox is connected.</p><div class="form-actions"><button type="submit" ${!draft ? 'disabled' : ''}>Save outcome</button></div></form></details></article></section>`;
+  return `<div class="heading"><div><button data-action="navigate" data-screen="outreach">‹ Outreach plan</button><h1 style="margin-top:17px">${escape(contact.name)}</h1><p class="subtitle">${escape(contact.title)}</p><div class="tags">${tag(label(draft?.route || trace().route?.name || 'Not routed'))}${tag(label(contact.role_status))}${paused ? tag('Auto-paused','amber') : ''}</div></div><div class="spacer"></div><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div><section class="compact">${channelRowHTML(draft)}${renderTimeline(steps.filter(item => !item.collapsed), draft)}${steps.some(item => item.collapsed) ? `<details class="cold-backup"><summary>Cold backup · fallback only</summary>${renderTimeline(steps.filter(item => item.collapsed), draft)}</details>` : ''}<article class="panel"><div class="panel-head"><h2>${draft ? `Step ${escape(draft.touch)} · ${escape(channelName(draft.channel))}` : 'Next-step draft'}</h2>${draft ? `<button class="icon" data-action="edit-draft" aria-label="Edit draft" ${['sent','opened','replied','bounced'].includes(step?.status) ? 'disabled title="Delivered drafts are read-only"' : ''}>✎</button>` : ''}</div>${draft ? `<div class="tags">${signalStrengthTag(draft)}</div>${draft.subject ? `<div class="subject">Subject: ${escape(draft.subject)}</div>` : ''}<div class="draft">${escape(draft.text || draft.body || '')}</div>` : `<p class="empty">${unavailable('load_sequence') ? 'Drafting and sequences are awaiting the shared core.' : 'No draft for this contact yet.'}</p>`}<div class="actions"><button class="primary" data-action="approve-contact" ${!draft || paused || ['sent','opened','copy_ready'].includes(step?.status) ? 'disabled' : ''}>${draft?.channel === 'whatsapp' ? 'Review WhatsApp draft' : `Send step ${escape(draft?.touch || 1)} (dry run)`}</button><button data-action="regenerate-contact">Regenerate</button>${canCopyDraft(draft) ? '<button data-action="copy-draft">Copy</button>' : ''}${draft?.channel === 'linkedin' && contact.profile_url ? link(contact.profile_url,'Open profile ↗','secondary-link') : ''}</div>${paused ? '<p class="note-hint">Later steps stay paused after a reply. Nothing will be sent.</p>' : ''}<details><summary>Focus signal · My notes · Proof · Rules · Sequence details</summary><form id="regenerate-form" class="detail-body"><label class="field">Focus signal<select name="focus_signal"><option value="">Use current focus</option>${evidence().map(card=>`<option value="${escape(card.id)}">${escape(label(card.signal))}</option>`).join('')}</select></label><label class="check-label" style="margin-top:15px"><input type="checkbox" name="use_notes">Use My notes when regenerating</label><div class="form-actions"><button type="submit">Regenerate with choices</button></div></form><div class="detail-body"><p>Rules version ${escape(state.view.rules?.version || trace().versions?.rules || 'Unknown')}</p><pre>${escape(JSON.stringify(draft?.facts_used || [],null,2))}</pre></div></details></article><article class="panel reply"><div class="panel-head"><h2>Latest reply</h2>${reply ? tag(label(reply.reply_tag || reply.status),'amber') : ''}</div>${reply ? `<p>${escape(reply.text || reply.reply || label(reply.reply_tag))}</p><p class="small muted" style="margin-top:13px">${escape(reply.next_action || 'Remaining steps are paused after a reply.')}</p>${reply.suggested_referral ? `<button style="margin-top:14px" data-action="open-contact" data-id="${escape(reply.suggested_referral)}">View ${escape(person(reply.suggested_referral)?.name || 'suggested referral')} ↗</button>` : ''}` : '<p class="empty">No reply recorded.</p>'}<details><summary>Record an outcome · Simulate a reply</summary><form id="outcome-form" class="detail-body"><div class="form-row"><label class="field">Outcome<select name="status"><option value="replied">Replied</option><option value="sent">Sent</option><option value="bounced">Bounced</option></select></label><label class="field">Reply tag<select name="reply_tag"><option value="Interested">Interested</option><option value="Not now">Not now</option><option value="Wrong person">Wrong person</option><option value="Unsubscribe">Unsubscribe</option></select></label></div><p class="note-hint">Manual entry for the demo. No inbox is connected.</p><div class="form-actions"><button type="submit" ${!draft ? 'disabled' : ''}>Save outcome</button></div></form></details></article></section>`;
 }
 
 const checkNames = {
@@ -1151,6 +1223,12 @@ document.addEventListener('click', async event => {
         break;
       case 'navigate':
         navigate(control.dataset.screen);
+        break;
+      case 'refresh-history':
+        await loadRunHistory();
+        break;
+      case 'open-run':
+        await openSavedRun(control.dataset.id);
         break;
       case 'view-contacts':
         navigate('contacts');
@@ -1725,7 +1803,7 @@ async function readRoute() {
   const id = params.get('run');
   state.screen = params.get('screen') || 'start';
   const contact = params.get('contact');
-  if (id && id !== runID()) {
+  if (id && state.screen !== 'history' && id !== runID()) {
     try { await loadRun(id); } catch (error) {
       state.view = null;
       state.screen = 'start';
@@ -1734,8 +1812,9 @@ async function readRoute() {
     }
   }
   if (contact && person(contact)) state.contact = contact;
-  if (!state.view && !['start', 'settings'].includes(state.screen)) state.screen = 'start';
+  if (!state.view && !['start', 'settings', 'history'].includes(state.screen)) state.screen = 'start';
   render();
+  if (state.screen === 'history') await loadRunHistory();
 }
 window.addEventListener('popstate', () => work('navigation', readRoute));
 new ResizeObserver(() => {

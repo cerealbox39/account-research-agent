@@ -694,6 +694,42 @@ main {
   margin-top: 18px
 }
 
+.history-list {
+  margin-top: 24px
+}
+
+.history-run {
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  background: transparent;
+  border-radius: 0
+}
+
+.history-run .row-body {
+  display: grid;
+  gap: 6px;
+  overflow-wrap: anywhere
+}
+
+.history-run:hover {
+  background: var(--tint)
+}
+
+.crm-notes {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere
+}
+
+.account-context h3 {
+  margin-top: 20px;
+  margin-bottom: 8px
+}
+
+.account-context p {
+  overflow-wrap: anywhere
+}
+
 .claim p {
   display: inline
 }

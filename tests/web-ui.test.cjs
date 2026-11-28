@@ -14,6 +14,171 @@ function browser(data = {}) {
   return code => vm.runInContext(code, context);
 }
 
+test('the landing screen offers UOB replay and saved history without a run', () => {
+  const run = browser();
+  const html = run('renderStart()');
+  assert.match(html, /Try UOB for an offline replay/);
+  assert.doesNotMatch(html, /Try Meridian/);
+  assert.match(html, /data-action="navigate" data-screen="history">View history/);
+});
+
+test('history loads through GET, keeps Core ordering and escapes saved metadata', async () => {
+  const requests = [];
+  const rows = [
+    {run_id:'new"<',company:'UOB <script>',domain:'uobgroup.com',mode:'offline',view:'ae',
+      updated_at:'2026-11-28T12:00:00Z',deal_band:'large',route:'brief_only',signal_count:0,contact_count:2,draft_count:4},
+    {run_id:'old',company:'Meridian',mode:'offline',updated_at:null},
+  ];
+  let finish;
+  const run = browser({fetch:(path,options) => {
+    requests.push({path,method:options.method});
+    return new Promise(resolve => { finish = () => resolve({ok:true,json:async()=>rows}); });
+  }});
+  run("state.screen='history'; render=()=>{}");
+  const pending = run('loadRunHistory()');
+  assert.match(run('renderHistory()'), /aria-busy="true"/);
+  assert.match(run('renderHistory()'), /Loading saved research/);
+  finish();
+  await pending;
+  const html = run('renderHistory()');
+  assert.deepEqual(requests, [{path:'/api/runs',method:'GET'}]);
+  assert.ok(html.indexOf('UOB &lt;script&gt;') < html.indexOf('Meridian'));
+  assert.match(html, /data-action="open-run" data-id="new&quot;&lt;"/);
+  assert.match(html, /0 signals · 2 contacts · 4 drafts/);
+  assert.match(html, /Large deal band · Brief only/);
+  assert.match(html, /datetime="2026-11-28T12:00:00Z"/);
+  assert.match(html, /Timestamp unavailable/);
+  assert.doesNotMatch(html, /<script>/);
+});
+
+test('history errors offer retry, and an empty result never invents accounts', async () => {
+  let fail = true;
+  const run = browser({fetch:async() => fail ?
+    {ok:false,status:500,json:async()=>({detail:'Cannot read <saved> runs'})} :
+    {ok:true,json:async()=>[]}});
+  run("state.screen='history'; render=()=>{}");
+  await run('loadRunHistory()');
+  assert.match(run('renderHistory()'), /role="alert">Cannot read &lt;saved&gt; runs/);
+  assert.match(run('renderHistory()'), /data-action="refresh-history">Try again/);
+  assert.doesNotMatch(run('renderHistory()'), /No saved research yet/);
+  fail = false;
+  await run('loadRunHistory()');
+  assert.match(run('renderHistory()'), /No saved research yet/);
+  assert.doesNotMatch(run('renderHistory()'), /role="alert"|data-action="open-run"/);
+});
+
+test('older history responses cannot replace a newer refresh or redraw another screen', async () => {
+  const requests = [];
+  const run = browser({fetch:() => new Promise(resolve => requests.push(resolve))});
+  run("state.screen='history'; globalThis.renders=0; render=()=>{renders++}");
+  const old = run('loadRunHistory()');
+  const recent = run('loadRunHistory()');
+  requests[1]({ok:true,json:async()=>[{run_id:'newest'}]});
+  await recent;
+  run("state.screen='research'; renders=0");
+  requests[0]({ok:false,status:500,json:async()=>({detail:'Old failure'})});
+  await old;
+  assert.equal(run('state.runs[0].run_id'), 'newest');
+  assert.equal(run('state.historyError'), '');
+  assert.equal(run('state.historyLoading'), false);
+  assert.equal(run('renders'), 0);
+});
+
+test('history is a standalone route and navigation drops the previous run', async () => {
+  const hashes = [];
+  const requests = [];
+  const run = browser({
+    document:{querySelector:()=>({hidden:false,focus(){}})}, window:{scrollTo(){}},
+    history:{pushState:(_state,_title,hash)=>hashes.push(hash)},
+    location:{hash:'#screen=history&run=not-needed'},
+    fetch:async(path) => {requests.push(path);return {ok:true,json:async()=>[]};},
+  });
+  run('render=()=>{}');
+  await run('readRoute()');
+  assert.equal(run('state.screen'), 'history');
+  assert.equal(run('state.view'), null);
+  assert.deepEqual(requests, ['/api/runs']);
+  run("state.view={trace:{run_id:'previous'}}; loadRunHistory=async()=>{}; navigate('history')");
+  assert.equal(hashes.at(-1), '#screen=history');
+  assert.equal(run('renderHeaderSearch()'), '');
+});
+
+test('opening history loads the selected saved run without starting research', async () => {
+  const requests = [];
+  const hashes = [];
+  const run = browser({
+    document:{querySelector:()=>({hidden:false,focus(){}})}, window:{scrollTo(){}},
+    history:{pushState:(_state,_title,hash)=>hashes.push(hash)},
+    fetch:async(path,options) => {
+      requests.push({path,method:options.method});
+      return {ok:true,json:async()=>({trace:{run_id:'saved',contacts:[{id:'contact'}]}})};
+    },
+  });
+  run("render=()=>{};state.view={trace:{run_id:'previous'}};state.approved=true;state.notesDraft='Previous notes'");
+  await run("openSavedRun('saved')");
+  assert.deepEqual(requests, [{path:'/api/runs/saved',method:'GET'}]);
+  assert.equal(hashes.at(-1), '#screen=research&run=saved');
+  assert.equal(run('state.contact'), 'contact');
+  assert.equal(run('state.approved'), false);
+  assert.equal(run('state.notesDraft'), null);
+});
+
+test('light-touch drafts remain available on brief-only routes without a focus signal', () => {
+  const run = browser();
+  run(`state.contact='contact';state.view={company:{},evidence:{cards:[],drafts_enabled_by_default:false},
+    trace:{route:{name:'brief_only'},contacts:[{id:'contact',name:'Contact',include_in_plan:true}],drafts:[
+      {id:'draft',contact:'contact',touch:1,channel:'email',text:'A light-touch introduction.',
+        signal_strength:'none',signal_strength_label:'Light-touch opener',focus_signal:null,outreach_angle:'generic_opener'}
+    ]},sequence:[]};`);
+  assert.match(run('renderOutreach()'), /Light-touch opener/);
+  assert.match(run('renderSequence()'), /Light-touch opener/);
+  assert.match(run('renderSequence()'), /A light-touch introduction/);
+  run("trace().drafts[0].signal_strength='strong';trace().drafts[0].signal_strength_label='Strong signal'");
+  assert.match(run('renderSequence()'), /Strong signal/);
+  run("delete trace().drafts[0].signal_strength;delete trace().drafts[0].signal_strength_label");
+  assert.match(run('renderSequence()'), /Strong signal/);
+  assert.equal(run('signalStrengthTag(null)'), '');
+});
+
+test('research shows private CRM context separately from drafts and public facts', () => {
+  const run = browser();
+  run(`state.view={company:{sections:{},proprietary_info:'Private <note> & context'},evidence:{icp_strength:'strong'}};`);
+  const html = run('renderResearch()');
+  assert.match(html, /Private CRM notes/);
+  assert.match(html, /Private &lt;note&gt; &amp; context/);
+  assert.match(html, /Not included in outreach or exports/);
+  assert.match(html, /<p class="crm-notes">/);
+  assert.doesNotMatch(html, /<note>/);
+  assert.doesNotMatch(run('renderOutreach()'), /Private &lt;note&gt;/);
+  for (const strength of ['strong','mid','weak']) {
+    run(`state.view.evidence.icp_strength=${JSON.stringify(strength)}`);
+    assert.match(run('renderAccountContext()'), new RegExp(`ICP match: ${strength[0].toUpperCase()+strength.slice(1)}`));
+  }
+  run('state.view.company.proprietary_info=null');
+  assert.doesNotMatch(run('renderAccountContext()'), /Private CRM notes|Private &lt;note&gt;/);
+  run('state.view={company:{},evidence:{}}');
+  assert.equal(run('renderAccountContext()'), '');
+});
+
+test('customer similarity is sourced and never presented as an account relationship', () => {
+  const run = browser();
+  run(`state.view={evidence:{lookalike:{name:'OCBC <bank>',url:'https://cognition.com/blog/singapore',
+    why:'Shared industry & region',label:'Verified Devin customer',strength:'strong'}}};`);
+  for (const html of [run('renderAccountContext()'),run('renderOutreach()')]) {
+    assert.match(html, /Similarity heuristic only, not evidence of a relationship with this account/);
+    assert.match(html, /href="https:\/\/cognition.com\/blog\/singapore"/);
+    assert.match(html, /OCBC &lt;bank&gt;/);
+    assert.match(html, /Shared industry &amp; region/);
+    assert.match(html, /Strong similarity/);
+  }
+  for (const url of ['javascript:alert(1)','https://user:password@example.com','https://user@example.com','//example.com',null]) {
+    run(`state.view.evidence.lookalike.url=${JSON.stringify(url)}`);
+    assert.doesNotMatch(run('renderLookalike()'), /href=/);
+  }
+  run('state.view.evidence.lookalike=null');
+  assert.match(run('renderLookalike()'), /No similar customer supplied/);
+});
+
 test('inactive evidence is labeled and kept out of ranked evidence', () => {
   const run = browser();
   run(`state.view = {evidence: {cards: [], inactive_evidence: [

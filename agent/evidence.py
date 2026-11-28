@@ -3,11 +3,12 @@ import re
 from collections import defaultdict
 from datetime import date
 from html.parser import HTMLParser
+from itertools import groupby
 from urllib.parse import urlsplit
 
 import yaml
 
-from .company import evidence_date
+from .company import evidence_date, source_date_clauses
 from .config import load_signals_config, load_yaml
 from .contact_research import DATES, add_source, digest_pages, event_date
 from .contacts import contact_summary
@@ -100,6 +101,20 @@ def dated_contexts(text):
             start = end
 
 
+def publication_contexts(text, published):
+    for explicitly_dated, clauses in groupby(source_date_clauses(text), key=lambda row: bool(row[1])):
+        if explicitly_dated:
+            for clause, days in clauses:
+                if len(days) == 1:
+                    yield iso_day(next(iter(days))), clause.strip()
+                else:
+                    yield from dated_contexts(clause)
+        else:
+            passage = "".join(clause for clause, _ in clauses).strip()
+            days = {fact["event_date"] for fact in published if fact["quote"] in passage}
+            yield iso_day(next(iter(days))) if len(days) == 1 else None, passage
+
+
 def collect_documents(trace, snapshots, spend):
     domain = trace["input"]["domain"]
     account = local_name(trace["input"]["name"] or domain)
@@ -128,12 +143,9 @@ def collect_documents(trace, snapshots, spend):
         kind = document_kind(url, source)
         dated = [f for f in trace["facts"] if f["source"] == source["id"] and iso_day(f["event_date"])]
         published = [f for f in dated if f["quote"] in text and not evidence_date(f["event_date"], text)]
-        for fact in sorted(published, key=lambda f: -len(f["quote"])):
-            text = text.replace(fact["quote"], " ")
-        contexts = list(dated_contexts(text))
+        contexts = list(publication_contexts(text, published) if published else dated_contexts(text))
         if contexts:
             docs.extend((url, kind, day, snippet, source) for day, snippet in contexts)
-            docs.extend((url, kind, iso_day(f["event_date"]), f["quote"], source) for f in published)
         elif dated:
             docs.extend((url, kind, iso_day(f["event_date"]), f["quote"], source) for f in dated)
         else:

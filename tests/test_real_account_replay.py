@@ -9,17 +9,21 @@ from agent import core, drafts, run, sources
 from agent.config import load_yaml
 
 
-@pytest.mark.parametrize("unrelated_date", [False, True])
-def test_live_account_uses_publication_dates_and_replays_exact_model_cache(tmp_path, monkeypatch, unrelated_date):
+@pytest.mark.parametrize(("unrelated_date", "split_migration"), [(False, False), (True, False), (True, True)])
+def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
+    tmp_path, monkeypatch, unrelated_date, split_migration,
+):
     domain = "acme.example"
     base = f"https://{domain}"
     release, undated, stale = (f"{base}/newsroom/{slug}" for slug in ("billing", "rewrite", "ledger"))
     leader = f"{base}/leadership"
     recent_day = (date.today() - timedelta(days=7)).isoformat()
     stale_day = (date.today() - timedelta(days=400)).isoformat()
-    release_quote = "Acme announced a migration of its billing platform."
+    release_quote = ("Acme announced a migration." if split_migration
+                     else "Acme announced a migration of its billing platform.")
+    release_context = release_quote + (" The work targets its billing platform." if split_migration else "")
     documents = {
-        release: release_quote + (f" Acme opened its first office on {stale_day}." if unrelated_date else ""),
+        release: release_context + (f" Acme opened its first office on {stale_day}." if unrelated_date else ""),
         undated: "Acme announced a rewrite of its settlement pipeline.",
         stale: "Acme announced a migration of its ledger platform.",
         leader: f"{recent_day} — Alice Test, Chief Technology Officer.",
@@ -91,6 +95,10 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(tmp_p
         release_quote: recent_day, documents[stale]: stale_day,
     }
     assert [card["signal"] for card in live["evidence"]] == ["named_migration"]
+    fact_ids = live["evidence"][0]["facts"]
+    assert [(fact["claim"], fact["event_date"]) for fact in live["facts"] if fact["id"] in fact_ids] == [
+        (release_context, recent_day),
+    ]
     inactive = {(row["url"], row["recency"]) for row in live["inactive_evidence"]}
     assert inactive >= {(undated, "undated"), (stale, "stale")}
     assert not any(row["url"] == release and release_quote in row["claim"] for row in live["inactive_evidence"])

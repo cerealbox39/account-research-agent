@@ -270,23 +270,22 @@ def parse_source_date(value):
         return None
 
 
-def quote_event_dates(quote, text):
-    def dates(tokens):
-        return {day for token in tokens if token["date"] and (day := parse_source_date(token["date"]))}
-
-    if explicit := dates(DATE_OR_CLAUSE_BREAK.finditer(quote)):
-        return explicit
-    explicit, tokens, start = set(), [], 0
+def source_date_clauses(text):
+    days, start = set(), 0
     for token in DATE_OR_CLAUSE_BREAK.finditer(text):
         if token["date"]:
-            tokens.append(token)
+            if day := parse_source_date(token["date"]):
+                days.add(day)
         else:
-            if quote in text[start:token.end()]:
-                explicit.update(dates(tokens))
-            tokens, start = [], token.end()
-    if quote in text[start:]:
-        explicit.update(dates(tokens))
-    return explicit
+            yield text[start:token.end()], days
+            days, start = set(), token.end()
+    if start < len(text):
+        yield text[start:], days
+
+
+def quote_event_dates(quote, text):
+    explicit = {day for _, days in source_date_clauses(quote) for day in days}
+    return explicit or {day for clause, days in source_date_clauses(text) if quote in clause for day in days}
 
 
 def account_detail_value(section, value, quote, *, account_name=None, aliases=()):

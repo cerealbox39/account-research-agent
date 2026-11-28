@@ -338,7 +338,8 @@ header.scrolled {
   box-shadow: 0 16px 44px #20252a18, 0 0 0 1px #dfe3e680;
   padding: 4px 0;
   z-index: 40;
-  max-height: 320px;
+  max-height: min(320px, calc(100vh - 140px));
+  max-height: min(320px, calc(100dvh - 140px));
   overflow-y: auto
 }
 
@@ -1884,7 +1885,9 @@ dialog .intro {
   }
 
   .header-search-dropdown {
-    min-width: 0
+    min-width: 0;
+    max-height: min(320px, calc(100vh - 160px));
+    max-height: min(320px, calc(100dvh - 160px))
   }
 
   .tools .hide-mobile {

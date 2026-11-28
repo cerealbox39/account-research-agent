@@ -1,0 +1,156 @@
+"""Thin view-model adapter over the same public core used by the CLI.
+
+No research, ranking, routing, approval, or send decisions live here. Missing
+pipeline chunks stay visibly unavailable; they never become demo successes.
+"""
+from inspect import signature
+from threading import RLock
+
+
+class CoreRequestError(RuntimeError):
+    def __init__(self, error):
+        super().__init__(str(error))
+        self.run_id = getattr(error, "run_id", None)
+        self.step = getattr(error, "step", None)
+
+
+class CoreBackend:
+    # Only these shared functions can be reached through the action endpoint.
+    RUN_ACTIONS = {
+        "reroute": "reroute",
+        "edit-draft": "edit_draft",
+        "regenerate": "regenerate",
+        "checks": "run_checks",
+        "send": "send",
+        "sequence": "load_sequence",
+        "outcome": "record_outcome",
+        "feedback": "submit_feedback",
+        "notes": "list_research_notes",
+        "comment": "add_research_comment",
+        "research-feedback": "submit_research_feedback",
+        "approve-research-feedback": "approve_research_feedback",
+    }
+    CONTACT_ACTIONS = {
+        "add-contact": "add_contact",
+        "select-contact": "set_included",
+        "verify-contact": "verify_contact",
+    }
+    operations = frozenset(RUN_ACTIONS) | frozenset(CONTACT_ACTIONS) | {
+        "rules", "approve-rule", "edit-rule", "bug-feedback",
+    }
+
+    def __init__(self, *, offline=False, core=None):
+        if core is None:
+            from . import core
+        self.core = core
+        self.offline = offline
+        self._lock = RLock()
+
+    def _call(self, function, *args, **kwargs):
+        # Validate only the public call boundary, not errors inside core code.
+        try:
+            signature(function).bind(*args, **kwargs)
+        except TypeError as error:
+            raise ValueError(str(error)) from error
+        try:
+            return function(*args, **kwargs)
+        except getattr(self.core, "ResearchError", ()) as error:
+            raise CoreRequestError(error) from error
+
+    def search(self, query):
+        if not query.strip():
+            return []
+        return self._call(self.core.search_accounts, query.strip(), offline=self.offline)
+
+    def start(self, company, *, domain=None, view="ae"):
+        run_id, _trace = self._call(
+            self.core.start_run, company, domain=domain, view=view, offline=self.offline,
+        )
+        return self.get(run_id)
+
+    def trace(self, run_id):
+        with self._lock:
+            return self.core.load_trace(run_id)
+
+    def get(self, run_id):
+        with self._lock:
+            trace = self.trace(run_id)
+            unavailable = []
+
+            def optional(name, default, **kwargs):
+                try:
+                    return self._call(getattr(self.core, name), **kwargs)
+                except NotImplementedError:
+                    unavailable.append(name)
+                    return default
+
+            return {
+                "trace": trace,
+                "company": self.core.company_summary(trace),
+                "contacts": self.core.contact_summary(trace),
+                "panel_order": self.core.load_panel_order(),
+                "sequence": optional("load_sequence", [], run_id=run_id),
+                "notes": optional("list_research_notes", [], run_id=run_id),
+                "research_feedback": optional("list_research_feedback", [], run_id=run_id),
+                "rules": optional("list_rules", {"rules": [], "candidates": []}, run_id=run_id),
+                "unavailable": unavailable,
+            }
+
+    def action(self, run_id, operation, data):
+        with self._lock:
+            if operation not in self.operations:
+                raise ValueError("Unknown action")
+            if "run_id" in data:
+                raise ValueError("The run is set by the request URL")
+            if operation == "bug-feedback":
+                return self._call(self._bug_feedback, run_id, **data)
+            if operation in self.CONTACT_ACTIONS:
+                trace = self.trace(run_id)
+                result = self._call(getattr(self.core, self.CONTACT_ACTIONS[operation]), trace, **data)
+                self.core.save_trace(trace)
+                return result
+            if operation in self.RUN_ACTIONS:
+                return self._call(getattr(self.core, self.RUN_ACTIONS[operation]), run_id, **data)
+            # Rule edits are global, but a run-specific request must still name
+            # a real run. Never accept a browser-supplied replacement run ID.
+            self.trace(run_id)
+            if operation == "rules":
+                return self._call(self.core.list_rules, run_id=run_id, **data)
+            if operation == "approve-rule":
+                return self._call(self.core.approve_rule, run_id=run_id, **data)
+            return self._call(self.core.edit_rule, **data)
+
+    def _bug_feedback(self, run_id, *, text):
+        # App reports belong in core's review queue, not in draft-learning
+        # feedback (which proposes writing rules). This does not message anyone.
+        return self._call(
+            self.core.submit_research_feedback, run_id,
+            kind="suggestion", section="Application bug", text=text,
+        )
+
+    def settings(self):
+        return self.core.get_settings()
+
+    def save_settings(self, data):
+        with self._lock:
+            data = dict(data)
+            operation = data.pop("operation", "update")
+            if operation == "update":
+                return self._call(self.core.update_settings, **data)
+            if operation == "panel-order":
+                return self._call(self.core.save_panel_order, **data)
+            if operation == "reset-panels":
+                return self._call(self.core.reset_panel_order, **data)
+            if operation == "refresh-positioning":
+                if "offline" in data:
+                    raise ValueError("Research mode is set by the server")
+                return self._call(self.core.refresh_positioning, offline=self.offline, **data)
+            if operation == "approve-positioning":
+                return self._call(self.core.approve_positioning, **data)
+            raise ValueError("Unknown settings action")
+
+    def export(self, run_id, format):
+        formatter = getattr(self.core, "export_run", None)
+        if formatter is None:
+            raise NotImplementedError("Shared Markdown/CSV export is not available yet")
+        return self._call(formatter, run_id, format=format)

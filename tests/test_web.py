@@ -1,0 +1,115 @@
+"""HTTP boundary checks, independent of research keys and external services."""
+import pytest
+from fastapi.testclient import TestClient
+
+from agent.web import create_app
+
+
+class Backend:
+    operations = {"send", "select-contacts"}
+
+    def __init__(self):
+        self.calls = []
+
+    def search(self, query):
+        self.calls.append(("search", query))
+        return [{"name": "Meridian Bank", "domain": "meridianbank.example"}]
+
+    def get(self, run_id):
+        if run_id == "missing":
+            raise FileNotFoundError()
+        return {"run_id": run_id, "checks": [{"id": "claims", "result": "fail"}]}
+
+    def start(self, company, **kwargs):
+        self.calls.append(("start", company, kwargs))
+        return self.get("r_demo")
+
+    trace = get
+
+    def action(self, run_id, operation, data):
+        self.calls.append((operation, run_id, data))
+        if operation == "send":
+            raise ValueError("Claim lacks a source; send blocked")
+        return self.get(run_id)
+
+    def export(self, run_id, format):
+        return "contact,channel\nLinh Tran,email\n" if format == "csv" else "# Meridian Bank\n"
+
+    def settings(self):
+        return {"send_mode": "dry_run"}
+
+
+@pytest.fixture
+def client():
+    return TestClient(create_app(Backend()), base_url="http://localhost")
+
+
+def test_blank_input_does_not_start_a_run(client):
+    assert client.post("/api/runs", json={"company": "  "}).status_code == 400
+    assert not client.app.state.backend.calls
+
+
+def test_search_does_not_start_research(client):
+    response = client.get("/api/companies", params={"q": "Meridian"})
+    assert response.status_code == 200
+    assert client.app.state.backend.calls == [("search", "Meridian")]
+
+
+def test_picking_candidate_preserves_domain_and_view(client):
+    response = client.post("/api/runs", json={
+        "company": " Meridian Bank ", "domain": "meridianbank.example", "view": "sdr",
+    })
+    assert response.json()["run_id"] == "r_demo"
+    assert client.app.state.backend.calls == [
+        ("start", "Meridian Bank", {"domain": "meridianbank.example", "view": "sdr"}),
+    ]
+
+
+def test_core_send_failure_cannot_be_bypassed_with_client_payload(client):
+    response = client.post("/api/runs/r_demo/send", json={"data": {
+        "checks": [{"result": "pass"}], "approved": True,
+    }})
+    assert response.status_code == 400
+    assert "blocked" in response.json()["detail"]
+
+
+def test_unlisted_operations_are_not_dispatched(client):
+    response = client.post("/api/runs/r_demo/delete_everything", json={"data": {}})
+    assert response.status_code == 404
+    assert not client.app.state.backend.calls
+
+
+def test_cross_origin_write_does_not_reach_core(client):
+    response = client.post("/api/runs", json={"company": "Meridian Bank"},
+                           headers={"origin": "https://another-site.example"})
+    assert response.status_code == 403
+    assert not client.app.state.backend.calls
+
+
+def test_same_origin_write_is_accepted(client):
+    assert client.post("/api/runs", json={"company": "Meridian Bank"},
+                       headers={"origin": "http://localhost"}).status_code == 200
+
+
+def test_foreign_hostname_cannot_rebind_to_local_agent(client):
+    response = client.post("/api/runs", json={"company": "Meridian Bank"},
+                           headers={"host": "another-site.example", "origin": "http://another-site.example"})
+    assert response.status_code == 400
+    assert not client.app.state.backend.calls
+
+
+def test_run_ids_cannot_escape_run_directory(client):
+    assert client.get("/api/runs/..%5Csecrets").status_code == 400
+    assert client.get("/api/runs/.hidden").status_code == 400
+    assert client.get("/api/runs/missing").status_code == 404
+
+
+def test_trace_and_exports_are_downloadable_and_not_cached(client):
+    trace = client.get("/api/runs/r_demo/trace")
+    assert trace.headers["cache-control"] == "no-store"
+    assert 'filename="r_demo-trace.json"' in trace.headers["content-disposition"]
+    assert trace.json()["checks"][0]["result"] == "fail"
+    export = client.get("/api/runs/r_demo/export?format=csv")
+    assert export.headers["content-type"].startswith("text/csv")
+    assert "Linh Tran" in export.text
+    assert client.get("/api/runs/r_demo/export?format=exe").status_code == 422

@@ -1,0 +1,151 @@
+"""Local HTTP transport. Business rules belong to the shared core, not here.
+
+The backend is injectable so HTTP tests never need API keys or an inbox. The
+default backend is imported at app creation, keeping the CLI usable without
+the optional web dependencies.
+"""
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from .web_core import CoreRequestError
+
+STATIC = Path(__file__).with_name("static")
+
+
+class StartRun(BaseModel):
+    company: str = Field(min_length=1, max_length=300)
+    domain: str | None = Field(default=None, max_length=253)
+    view: Literal["ae", "sdr", "abm"] = "ae"
+
+
+class Action(BaseModel):
+    """The core validates action-specific fields; the transport limits size."""
+
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+def create_app(backend=None, *, offline=False):
+    if backend is None:
+        from .web_core import CoreBackend
+
+        backend = CoreBackend(offline=offline)
+
+    app = FastAPI(title="Account research", docs_url=None, redoc_url=None)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]"])
+    app.state.backend = backend
+
+    @app.middleware("http")
+    async def local_requests(request: Request, call_next):
+        # No cross-origin writes to a local agent with filesystem access.
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            origin = request.headers.get("origin")
+            if origin and origin.rstrip("/") != str(request.base_url).rstrip("/"):
+                return JSONResponse({"detail": "Cross-origin request denied"}, status_code=403)
+            length = request.headers.get("content-length", "0")
+            if not length.isdigit() or int(length) > 1_000_000:
+                return JSONResponse({"detail": "Request is too large"}, status_code=413)
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.exception_handler(FileNotFoundError)
+    async def missing_file(_request, _error):
+        return JSONResponse({"detail": "Run or resource not found"}, status_code=404)
+
+    @app.exception_handler(ValueError)
+    async def invalid_value(_request, error):
+        return JSONResponse({"detail": str(error)}, status_code=400)
+
+    @app.exception_handler(NotImplementedError)
+    async def unavailable(_request, error):
+        return JSONResponse({"detail": str(error)}, status_code=503)
+
+    @app.exception_handler(CoreRequestError)
+    async def research_error(_request, error):
+        return JSONResponse(
+            {"detail": str(error), "run_id": error.run_id, "step": error.step},
+            status_code=502,
+        )
+
+    @app.get("/api/companies")
+    def companies(q: str = ""):
+        if len(q) > 300:
+            raise HTTPException(400, "Search is too long")
+        return backend.search(q)
+
+    @app.post("/api/runs")
+    def start(body: StartRun):
+        if not body.company.strip():
+            raise HTTPException(400, "Enter a company name or domain")
+        return backend.start(body.company.strip(), domain=body.domain, view=body.view)
+
+    def validate_run_id(run_id):
+        import re
+
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", run_id):
+            raise HTTPException(400, "Invalid run id")
+
+    @app.get("/api/runs/{run_id}")
+    def run(run_id: str):
+        validate_run_id(run_id)
+        return backend.get(run_id)
+
+    @app.get("/api/runs/{run_id}/trace")
+    def trace(run_id: str):
+        validate_run_id(run_id)
+        return JSONResponse(
+            backend.trace(run_id),
+            headers={"Content-Disposition": f'attachment; filename="{run_id}-trace.json"'},
+        )
+
+    @app.post("/api/runs/{run_id}/{operation}")
+    def action(run_id: str, operation: str, body: Action):
+        validate_run_id(run_id)
+        if operation not in backend.operations:
+            raise HTTPException(404, "Unknown action")
+        return backend.action(run_id, operation, body.data)
+
+    @app.get("/api/settings")
+    def settings():
+        return backend.settings()
+
+    @app.post("/api/settings")
+    def save_settings(body: Action):
+        return backend.save_settings(body.data)
+
+    @app.get("/api/runs/{run_id}/export")
+    def export(run_id: str, format: Literal["md", "csv"] = "md"):
+        validate_run_id(run_id)
+        content = backend.export(run_id, format)
+        return Response(
+            content,
+            media_type="text/csv" if format == "csv" else "text/markdown",
+            headers={"Content-Disposition": f'attachment; filename="{run_id}.{format}"'},
+        )
+
+    if STATIC.is_dir():
+        app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+    @app.get("/")
+    def index():
+        path = STATIC / "index.html"
+        if not path.is_file():
+            raise HTTPException(503, "The interface is not installed")
+        return FileResponse(path, headers={"Cache-Control": "no-cache"})
+
+    return app
+
+
+def serve(*, host="127.0.0.1", port=8000, offline=False):
+    import uvicorn
+
+    uvicorn.run(create_app(offline=offline), host=host, port=port)

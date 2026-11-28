@@ -18,6 +18,15 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
     candidates = core.search_accounts("UOB", offline=True)
     assert any(c["domain"] == "uob.com.sg" for c in candidates)
 
+    _, bare = core.start_run("UOB", offline=True)
+    _, bare_repeat = core.start_run("UOB", offline=True)
+    assert json.dumps({**bare, "run_id": "X"}, sort_keys=True) == json.dumps(
+        {**bare_repeat, "run_id": "X"}, sort_keys=True,
+    )
+    assert bare["mode"] == "offline"
+    assert bare["facts"]
+    assert bare["contacts"]
+
     _, first = core.start_run("UOB", domain="uob.com.sg", offline=True)
     _, second = core.start_run("UOB", domain="uob.com.sg", offline=True)
 

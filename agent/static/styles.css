@@ -15,6 +15,7 @@
   --line: #dfe3e6;
   --soft: #e5eaed;
   --blue: #0071e3;
+  --link: #0064c7;
   --tint: #e8f2ff;
   --green: #166747;
   --red: #c40018;
@@ -114,7 +115,7 @@ select:focus-visible {
 }
 
 a {
-  color: var(--blue);
+  color: var(--link);
   text-decoration: none
 }
 
@@ -262,7 +263,7 @@ header {
 
 .nav .active {
   background: var(--tint);
-  color: var(--blue)
+  color: var(--link)
 }
 
 .tools {
@@ -327,7 +328,7 @@ main {
 
 .tag.blue {
   background: var(--tint);
-  color: var(--blue)
+  color: var(--link)
 }
 
 .tag.amber {
@@ -481,7 +482,7 @@ main {
 
 .rail-nav button.selected {
   background: var(--tint);
-  color: var(--blue)
+  color: var(--link)
 }
 
 .rail label {
@@ -1001,7 +1002,7 @@ form .field+.field {
 }
 
 .step.active {
-  color: var(--blue);
+  color: var(--link);
   border-bottom-color: var(--blue)
 }
 

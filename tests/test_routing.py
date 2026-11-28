@@ -19,6 +19,7 @@ def test_meridian_routes_and_reuses_saved_research(tmp_path, monkeypatch, capsys
     assert [row["name"] for row in trace["paths"]["partner_to_recruit"]] == ["Northstar Digital"]
     assert trace["route"]["name"] == "partner_or_warm_intro"
     assert trace["route"]["cold_fallback"] and "cold_backup_collapsed" in trace["route"]["actions"]
+    monkeypatch.setattr(routing, "digest_pages", lambda *a, **kw: pytest.fail("Reroute opened replaced source snapshots"))
     with pytest.raises(ValueError, match="reason"):
         core.reroute(run_id, band="small")
     assert cli.main(["route", run_id, "--reuse-research", "--band", "small", "--reason", "Rep estimate"]) == 0
@@ -26,6 +27,7 @@ def test_meridian_routes_and_reuses_saved_research(tmp_path, monkeypatch, capsys
     after = core.load_trace(run_id)
     assert after["deal_size"]["override"] == {"band": "small", "reason": "Rep estimate", "label": "REP"}
     assert after["route"]["name"] == "direct"
+    assert after["paths"]["partner_to_recruit"] == trace["paths"]["partner_to_recruit"]
     assert all(after[key] == trace[key] for key in ("sources", "facts", "evidence", "contacts", "drafts"))
 
 

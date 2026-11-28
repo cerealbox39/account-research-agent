@@ -239,8 +239,9 @@ def research_route(trace, config=None, max_spend=None, *, band=None, reason=None
     elif reason:
         raise ValueError("A band is required with an override reason")
     snapshots = Snapshots(trace["mode"] == "offline", root=root)
-    claims = list(dated_claims(trace, snapshots))
-    if reuse and trace["pipeline_status"].get("route") == "complete":
+    use_saved = reuse and trace["pipeline_status"].get("route") == "complete"
+    claims = [] if use_saved else list(dated_claims(trace, snapshots))
+    if use_saved:
         inputs = {row["name"]: {key: value for key, value in row.items() if key not in {"name", "pts"}}
                   for row in trace["deal_size"]["inputs"]}
     else:
@@ -249,6 +250,8 @@ def research_route(trace, config=None, max_spend=None, *, band=None, reason=None
     evidence = evidence_summary(trace)
     reference = iso_day(load_signals_config()["offline_reference_date"]) if snapshots.offline else date.today()
     partners, recruits = partner_paths(trace, claims, load_yaml("config/partners.yml"))
+    if use_saved:
+        recruits = trace["paths"]["partner_to_recruit"]
     target = next(iter(sorted((row for row in trace["contacts"] if row["centre"] != "connector" and row["include_in_plan"]),
                               key=lambda row: (row["rank"], row["id"]))), None)
     eligible = any(card["tier"] == "top" and len(card["sources"]) >= 2 for card in evidence["cards"])

@@ -99,3 +99,33 @@ test('account header uses sourced Core values and never guesses missing details'
   run('state.view.company = {}');
   assert.equal((run('accountDetailsHTML()').match(/Unknown/g) || []).length, 4);
 });
+
+test('notepad renders an unsaved draft across comments without leaking it to another run', () => {
+  const run = browser();
+  run("state.view={notes:[{section:'account',text:'Saved baseline'}]}; state.notesDraft='Saved baseline + UNSAVED suffix'");
+  assert.match(run('notepadHTML(true)'), /UNSAVED suffix/);
+  assert.match(run('notepadHTML()'), /UNSAVED suffix/);
+  run('resetRunState()');
+  assert.doesNotMatch(run('notepadHTML(true)'), /UNSAVED suffix/);
+});
+
+test('source-date selections retain quote offsets across rendered whitespace', () => {
+  const makeNode = (textContent, kind='') => ({textContent, length:textContent.length,
+    parentElement:{closest: selector => selector.includes(kind) && kind ? {} : null}});
+  const value=makeNode('Banking'), date=makeNode('2026-10-12','source'), button=makeNode('1','button');
+  const run=browser({NodeFilter:{SHOW_TEXT:4,FILTER_REJECT:2,FILTER_ACCEPT:1},document:{
+    createTreeWalker(element, _, filter) {
+      const rows=element.nodes.filter(node=>filter.acceptNode(node)===1);
+      let index=0; return {nextNode:()=>rows[index++]};
+    },
+    createRange() {return {setStart(node,offset){this.start={node,offset}},setEnd(node,offset){this.end={node,offset}}};}
+  },element:{nodes:[value,date,button]}});
+  const result=run("quoteRange(element,'Banking\\n2026-10-12')");
+  assert.ok(result);
+  assert.equal(result.start.node,value);
+  assert.equal(result.start.offset,0);
+  assert.equal(result.end.node,date);
+  assert.equal(result.end.offset,10);
+  assert.equal(run("quoteRange(element,'Banking2026-10-121')"),null);
+  assert.equal(run("quoteRange(element,'Insurance 2026-10-12')"),null);
+});

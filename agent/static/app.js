@@ -660,27 +660,30 @@ function renderComments() {
 
 function quoteRange(element, quote) {
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
-    acceptNode: node => node.parentElement.closest('button,.source') ? NodeFilter.FILTER_REJECT : NodeFilter
+    acceptNode: node => node.parentElement.closest('button') ? NodeFilter.FILTER_REJECT : NodeFilter
       .FILTER_ACCEPT,
   });
-  const nodes = [];
+  const positions = [];
   let fullText = '';
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    nodes.push({
-      node,
-      offset: fullText.length
-    });
-    fullText += node.textContent;
+    // Selection text includes layout line breaks absent from DOM text nodes.
+    // Preserve the saved quote, but match its characters back to real offsets.
+    for (let offset = 0; offset < node.length; offset++) {
+      if (/\s/.test(node.textContent[offset])) continue;
+      fullText += node.textContent[offset];
+      positions.push({node, offset});
+    }
   }
-  const start = fullText.indexOf(quote);
+  const needle = quote.replace(/\s/g, '');
+  if (!needle) return null;
+  const start = fullText.indexOf(needle);
   if (start < 0) return null;
-  const end = start + quote.length;
-  const first = nodes.find(item => item.offset + item.node.length > start);
-  const last = [...nodes].reverse().find(item => item.offset < end);
+  const first = positions[start];
+  const last = positions[start + needle.length - 1];
   if (!first || !last) return null;
   const range = document.createRange();
-  range.setStart(first.node, start - first.offset);
-  range.setEnd(last.node, end - last.offset);
+  range.setStart(first.node, first.offset);
+  range.setEnd(last.node, last.offset + 1);
   return range;
 }
 

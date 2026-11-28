@@ -36,6 +36,7 @@ const state = {
   searchVersion: 0,
   searchController: null,
   headerQuery: '',
+  headerLastQuery: '',
   headerCandidates: [],
   headerSearchOpen: false,
   headerDropdownOpen: false,
@@ -163,6 +164,7 @@ function resetHeaderSearch() {
   state.headerSearchController = null;
   state.headerSearchVersion += 1;
   state.headerQuery = '';
+  state.headerLastQuery = '';
   state.headerCandidates = [];
   state.headerSearchOpen = false;
   state.headerDropdownOpen = false;
@@ -288,9 +290,10 @@ function updateHeaderSearchUI() {
 
 async function searchHeaderCompanies() {
   const query = state.headerQuery.trim();
-  const version = ++state.headerSearchVersion;
-  state.headerSearchController?.abort();
   if (!query) {
+    state.headerSearchVersion += 1;
+    state.headerSearchController?.abort();
+    state.headerLastQuery = '';
     state.headerCandidates = [];
     state.headerSearchStatus = '';
     state.headerSearchError = '';
@@ -298,7 +301,15 @@ async function searchHeaderCompanies() {
     updateHeaderSearchUI();
     return;
   }
+  if (query === state.headerLastQuery && (state.headerCandidates.length || state.headerSearchStatus === 'empty' || state.headerSearchStatus === 'loading')) {
+    state.headerDropdownOpen = true;
+    updateHeaderSearchUI();
+    return;
+  }
+  const version = ++state.headerSearchVersion;
+  state.headerSearchController?.abort();
   state.headerSearchController = new AbortController();
+  state.headerLastQuery = query;
   state.headerSearchStatus = 'loading';
   state.headerSearchError = '';
   state.headerDropdownOpen = true;
@@ -316,6 +327,7 @@ async function searchHeaderCompanies() {
     updateHeaderSearchUI();
   } catch (error) {
     if (error.name !== 'AbortError' && version === state.headerSearchVersion) {
+      state.headerLastQuery = '';
       state.headerCandidates = [];
       state.headerSearchStatus = 'error';
       state.headerSearchError = error.message;

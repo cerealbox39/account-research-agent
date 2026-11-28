@@ -356,3 +356,21 @@ test('header search results reflect loading, empty, and error states cleanly', (
   run("state.headerSearchStatus='error'; state.headerSearchError='Offline cache miss'");
   assert.match(run('renderHeaderSearchResults()'), /Offline cache miss/);
 });
+
+test('header search skips duplicate API requests when resubmitting an unchanged query', async () => {
+  let calls = 0;
+  const run = browser({
+    AbortController,
+    fetch: async () => {
+      calls += 1;
+      return {ok: true, json: async () => [{name: 'UOB', domain: 'uobgroup.com'}]};
+    },
+  });
+  run("state.view={trace:{run_id:'r1'}}; state.screen='research'; updateHeaderSearchUI=()=>{}; state.headerQuery='UOB'");
+  await run('searchHeaderCompanies()');
+  assert.equal(calls, 1);
+  run('state.headerDropdownOpen = false');
+  await run('searchHeaderCompanies()');
+  assert.equal(calls, 1);
+  assert.equal(run('state.headerDropdownOpen'), true);
+});

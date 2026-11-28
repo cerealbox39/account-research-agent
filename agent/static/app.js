@@ -58,7 +58,7 @@ let selectionAnchor = null;
 function safeURL(value) {
   try {
     const url = new URL(value);
-    return ['http:', 'https:'].includes(url.protocol) ? url.href : null;
+    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password ? url.href : null;
   } catch {
     return null;
   }
@@ -491,10 +491,36 @@ function renderResearch() {
   return `${accountHeading('View contacts','view-contacts')}${accountDetailsHTML()}<div class="layout">${railHTML()}<section id="research-content">${content}<p class="report-help">Highlight information to add a note or send feedback.</p></section></div>`;
 }
 
+function renderPartnerEvidence() {
+  const partners = state.view.contacts?.partner_evidence || [];
+  const findings = partners.filter(row => ['confirmed-with-source', 'possible-unconfirmed'].includes(row.status));
+  const account = trace().input?.name || trace().input?.domain || 'this account';
+  const empty = partners.length ?
+    `No public sources in this research confirm a partner working with ${account}.` :
+    'Partner evidence is not available for this saved research.';
+  return `<article class="panel partner-evidence" aria-labelledby="partner-evidence-title">
+    <h2 id="partner-evidence-title">Partner evidence</h2>
+    ${findings.length ? `<ul class="partner-list">${findings.map(row => {
+      const confirmed = row.status === 'confirmed-with-source';
+      const date = confirmed && row.event_date ? new Date(`${row.event_date}T00:00:00Z`) : null;
+      const eventDate = date && !Number.isNaN(date.valueOf()) ?
+        `<time datetime="${escape(row.event_date)}">${escape(date.toLocaleDateString('en-GB', {
+          day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC'
+        }))}</time>` : '';
+      return `<li class="partner-row">
+        <div class="partner-row-heading"><h3>${escape(row.partner)}</h3>${tag(confirmed ? 'Confirmed with source' : 'Possible, not confirmed', confirmed ? 'blue' : 'amber')}</div>
+        ${confirmed ? `${row.summary ? `<p>${escape(row.summary)}</p>` : ''}
+          <div class="partner-source">${safeURL(row.source_url) ? link(row.source_url, 'View source', 'source') : '<span class="small muted">Source unavailable.</span>'}${eventDate}</div>` :
+          '<p>A possible link was found, but the work is not confirmed by a dated public source.</p>'}
+      </li>`;
+    }).join('')}</ul>` : `<p>${escape(empty)}</p>`}
+  </article>`;
+}
+
 function renderContacts() {
   const current = person(state.contact);
   const groups = state.view.contacts?.buying_centres || {};
-  return `${accountHeading('Build outreach plan','build-plan')}<div class="contacts-layout"><aside class="rail"><div class="eyebrow">Buying centres</div><nav class="rail-nav" style="margin-top:15px">${Object.entries(groups).map(([name, rows], index) => `<button data-action="scroll-group" data-group="group-${index}" ${rows.length ? '' : 'disabled'}>${escape(name)} <span>${rows.length || 'No contacts'}</span></button>`).join('')}</nav><div class="rail-section"><h3>Missing roles</h3>${(state.view.contacts.missing_roles || []).map(role => `<p class="missing">${escape(role)}</p>`).join('') || '<p class="missing">No unfilled roles identified.</p>'}<button data-action="add-contact">Add contact</button></div></aside><section>${Object.entries(groups).map(([name, rows], index) => rows.length ? `<section class="contact-group" id="group-${index}"><div class="eyebrow">${escape(name)}</div><div class="panel">${rows.map(contact => `<article class="row contact-row ${contact.id === state.contact ? 'selected' : ''}" data-action="select-person" data-id="${escape(contact.id)}" tabindex="0" aria-label="View ${escape(contact.name)}">${contact.centre === 'connector' ? '<span class="contact-marker" aria-hidden="true"></span>' : `<input type="checkbox" data-action="include-contact" data-id="${escape(contact.id)}" ${contact.include_in_plan ? 'checked' : ''} aria-label="Include ${escape(contact.name)} in outreach">`}<span class="avatar">${escape(contact.name.split(' ').map(part=>part[0]).slice(0,2).join(''))}</span><div class="row-body"><h3>${escape(contact.name)}</h3><p>${escape(contact.title)}</p><div class="tags">${tag(label(contact.role_status), contact.role_status === 'predicted' ? 'amber' : '')}${contact.centre === 'connector' ? tag('Connector','blue') : ''}</div></div><span class="muted" aria-hidden="true">›</span></article>`).join('')}</div></section>` : '').join('')}<p class="small muted">${selected().length} selected · No email or phone enrichment.</p></section><aside class="contact-detail">${current ? `<div class="eyebrow">Why this person</div><h2>${escape(current.name)}</h2><p>${escape(current.title)}</p><div class="tags">${tag(label(current.role_status), current.role_status === 'predicted' ? 'amber' : '')}</div><h3>Evidence</h3><p>${escape(current.reason)}</p>${current.profile_url ? link(current.profile_url,'Open public source ↗','source') : ''}<h3>Reporting line</h3><p>${current.reports_to ? `Reports to ${escape(person(current.reports_to)?.name || current.reports_to)} (predicted).` : 'No reporting line confirmed.'}</p><details><summary>Predicted direct reports · Related signals</summary><div class="detail-body">${(state.view.contacts.direct_reports?.[current.id] || []).map(id=>`<p>${escape(person(id)?.name || id)} · Predicted</p>`).join('') || '<p>No named direct reports.</p>'}${evidence().filter(card=>card.contacts?.includes(current.id)).map(card=>`<p>${escape(label(card.signal))}</p>`).join('')}</div></details><div class="actions">${current.role_status === 'predicted' ? `<button data-action="verify-person" data-id="${escape(current.id)}">I verified this role</button>` : ''}<button data-action="open-contact" data-id="${escape(current.id)}">Open sequence</button></div>` : '<p class="empty">Select a contact.</p>'}</aside></div>`;
+  return `${accountHeading('Build outreach plan','build-plan')}<div class="contacts-layout"><aside class="rail"><div class="eyebrow">Buying centres</div><nav class="rail-nav" style="margin-top:15px">${Object.entries(groups).map(([name, rows], index) => `<button data-action="scroll-group" data-group="group-${index}" ${rows.length ? '' : 'disabled'}>${escape(name)} <span>${rows.length || 'No contacts'}</span></button>`).join('')}</nav><div class="rail-section"><h3>Missing roles</h3>${(state.view.contacts.missing_roles || []).map(role => `<p class="missing">${escape(role)}</p>`).join('') || '<p class="missing">No unfilled roles identified.</p>'}<button data-action="add-contact">Add contact</button></div></aside><section>${Object.entries(groups).map(([name, rows], index) => rows.length ? `<section class="contact-group" id="group-${index}"><div class="eyebrow">${escape(name)}</div><div class="panel">${rows.map(contact => `<article class="row contact-row ${contact.id === state.contact ? 'selected' : ''}" data-action="select-person" data-id="${escape(contact.id)}" tabindex="0" aria-label="View ${escape(contact.name)}">${contact.centre === 'connector' ? '<span class="contact-marker" aria-hidden="true"></span>' : `<input type="checkbox" data-action="include-contact" data-id="${escape(contact.id)}" ${contact.include_in_plan ? 'checked' : ''} aria-label="Include ${escape(contact.name)} in outreach">`}<span class="avatar">${escape(contact.name.split(' ').map(part=>part[0]).slice(0,2).join(''))}</span><div class="row-body"><h3>${escape(contact.name)}</h3><p>${escape(contact.title)}</p><div class="tags">${tag(label(contact.role_status), contact.role_status === 'predicted' ? 'amber' : '')}${contact.centre === 'connector' ? tag('Connector','blue') : ''}</div></div><span class="muted" aria-hidden="true">›</span></article>`).join('')}</div></section>` : '').join('')}<p class="small muted">${selected().length} selected · No email or phone enrichment.</p>${renderPartnerEvidence()}</section><aside class="contact-detail">${current ? `<div class="eyebrow">Why this person</div><h2>${escape(current.name)}</h2><p>${escape(current.title)}</p><div class="tags">${tag(label(current.role_status), current.role_status === 'predicted' ? 'amber' : '')}</div><h3>Evidence</h3><p>${escape(current.reason)}</p>${current.profile_url ? link(current.profile_url,'Open public source ↗','source') : ''}<h3>Reporting line</h3><p>${current.reports_to ? `Reports to ${escape(person(current.reports_to)?.name || current.reports_to)} (predicted).` : 'No reporting line confirmed.'}</p><details><summary>Predicted direct reports · Related signals</summary><div class="detail-body">${(state.view.contacts.direct_reports?.[current.id] || []).map(id=>`<p>${escape(person(id)?.name || id)} · Predicted</p>`).join('') || '<p>No named direct reports.</p>'}${evidence().filter(card=>card.contacts?.includes(current.id)).map(card=>`<p>${escape(label(card.signal))}</p>`).join('')}</div></details><div class="actions">${current.role_status === 'predicted' ? `<button data-action="verify-person" data-id="${escape(current.id)}">I verified this role</button>` : ''}<button data-action="open-contact" data-id="${escape(current.id)}">Open sequence</button></div>` : '<p class="empty">Select a contact.</p>'}</aside></div>`;
 }
 
 function routeBanner() {

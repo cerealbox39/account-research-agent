@@ -1020,6 +1020,79 @@ form .field+.field {
   z-index: 1
 }
 
+.contact-row.selected {
+  background: #F0F7F4;
+  border: 1px solid #4D8B6F;
+  color: #25523D
+}
+
+.contact-row.selected input {
+  accent-color: #4D8B6F
+}
+
+.contact-row.selected>.muted {
+  color: #25523D
+}
+
+.partner-evidence {
+  padding: 22px 24px;
+  margin-top: 22px
+}
+
+.partner-evidence h2 {
+  font-size: 16px;
+  letter-spacing: -.02em;
+  margin-bottom: 12px
+}
+
+.partner-evidence p {
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--muted);
+  overflow-wrap: anywhere
+}
+
+.partner-list {
+  list-style: none;
+  padding: 0
+}
+
+.partner-row+.partner-row {
+  border-top: 1px solid var(--line);
+  margin-top: 17px;
+  padding-top: 17px
+}
+
+.partner-row-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px
+}
+
+.partner-row h3 {
+  font-size: 13px;
+  overflow-wrap: anywhere
+}
+
+.partner-source {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 20px;
+  flex-wrap: wrap;
+  margin-top: 9px
+}
+
+.partner-source .source {
+  margin: 0
+}
+
+.partner-source time {
+  font-size: 11px;
+  color: var(--muted)
+}
+
 .avatar {
   height: 36px;
   width: 36px;

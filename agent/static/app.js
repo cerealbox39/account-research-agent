@@ -477,7 +477,19 @@ function renderFeedback() {
 }
 
 function sourcesTable() {
-  return `<section class="panel"><div class="panel-head"><h2>Source health</h2>${tag(`${(trace().sources || []).length} sources`)}</div><div class="table-wrap" tabindex="0" role="region" aria-label="Source health table"><table><thead><tr><th>Source</th><th>Status</th><th>Notes</th><th>Fetched</th></tr></thead><tbody>${(trace().sources || []).map(item=>`<tr><td><strong>${escape(label(item.type))}</strong><br>${source(item.url)}</td><td>${tag(label(item.status), item.status === 'ok' ? 'green' : item.status === 'blocked' ? 'amber' : '')}</td><td>${escape(item.reason)}</td><td>${escape(timestamp(item.fetched_at))}</td></tr>`).join('')}</tbody></table></div></section>`;
+  return `<section class="panel"><div class="panel-head"><h2>Source health</h2>${tag(`${(trace().sources || []).length} sources`)}</div>
+    <div class="table-wrap" role="region" aria-label="Source health">
+      <table class="source-table" role="table">
+        <thead><tr role="row"><th scope="col">Source</th><th scope="col">Status</th><th scope="col">Notes</th><th scope="col">Fetched</th></tr></thead>
+        <tbody>${(trace().sources || []).map(item=>`<tr role="row">
+          <td role="cell"><strong>${escape(label(item.type))}</strong><br>${source(item.url)}</td>
+          <td role="cell">${tag(label(item.status), item.status === 'ok' ? 'green' : item.status === 'blocked' ? 'amber' : '')}</td>
+          <td role="cell">${escape(item.reason)}</td>
+          <td role="cell"><span class="mobile-label" aria-hidden="true">Fetched </span>${escape(timestamp(item.fetched_at))}</td>
+        </tr>`).join('')}</tbody>
+      </table>
+    </div>
+  </section>`;
 }
 
 function renderSources() {
@@ -1283,6 +1295,9 @@ async function readRoute() {
   render();
 }
 window.addEventListener('popstate', () => work('navigation', readRoute));
+new ResizeObserver(() => {
+  document.documentElement.style.setProperty('--header-height', `${$('#header').offsetHeight}px`);
+}).observe($('#header'));
 await work('open', async () => {
   state.settings = await api('/api/settings');
   await readRoute();

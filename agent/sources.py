@@ -109,7 +109,7 @@ def profile_url(url):
         parsed = urlsplit(url)
         if parsed.scheme not in ("http", "https") or not host(url) or parsed.username or parsed.password:
             return None
-        if redact(url) != url:
+        if parsed.port == 0 or redact(url) != url:
             return None
         return urlunsplit(parsed._replace(fragment=""))
     except ValueError:
@@ -119,6 +119,16 @@ def profile_url(url):
 def public_url(url):
     url = profile_url(url)
     return url if url and not linkedin(url) else None
+
+
+def join_public_url(base, href):
+    try:
+        parts = urlsplit(href)
+        if parts.scheme and not parts.netloc:
+            return None
+        return public_url(urljoin(base, href))
+    except ValueError:
+        return None
 
 
 def scope(url, domain):
@@ -174,7 +184,7 @@ class PageParser(HTMLParser):
             return
         link = attrs.get("href")
         if tag in ("a", "link") and link:
-            url = public_url(urljoin(self.url, link))
+            url = join_public_url(self.url, link)
             if url:
                 self.links.add(url)
         if tag == "time" and attrs.get("datetime"):
@@ -224,7 +234,7 @@ def feed_links(body, url):
         tag = item.tag.rsplit("}", 1)[-1]
         if tag in ("loc", "link"):
             href = (item.get("href") or item.text or "").strip()
-            if href and (link := public_url(urljoin(url, href))):
+            if href and (link := join_public_url(url, href)):
                 links.add(link)
     return sorted(links)
 

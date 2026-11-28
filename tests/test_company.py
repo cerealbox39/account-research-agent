@@ -160,3 +160,12 @@ def test_unsourced_or_misquoted_facts_are_dropped(monkeypatch):
     )
     assert len(facts) == 1 and facts[0]["source"] == "s1"
     assert facts[0]["claim"] == supported["quote"]
+
+
+def test_html_and_feeds_skip_malformed_absolute_links():
+    base = "https://company.example/"
+    parser = sources.PageParser(base)
+    parser.feed('<a href="https://[broken">Bad</a><a href="https:///missing">Bad</a>'
+                '<a href="https://company.example:notaport/path">Bad</a><a href="/news">News</a>')
+    assert parser.links == {base + "news"}
+    assert sources.feed_links(b"<root><loc>https://[broken</loc><loc>/news</loc></root>", base) == [base + "news"]

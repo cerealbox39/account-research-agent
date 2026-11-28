@@ -134,6 +134,23 @@ def test_sent_touch_does_not_use_the_only_permitted_replacement_claim(meridian, 
     assert_stable(run_id, rows, **options)
 
 
+@pytest.mark.parametrize("contact_id", ["c_linh", "c_james"])
+def test_approved_banned_claim_replays_after_meridian_first_touch_is_sent(meridian, contact_id):
+    run_id, initial = meridian
+    sent = next(row for row in initial["drafts"] if row["contact"] == contact_id and row["touch"] == 1)
+    assert core.record_outcome(run_id, contact_id, sent["touch"], status="sent")["status"] == "sent"
+    phrase = "six-year-old Java batch job"
+    candidate, = core.submit_feedback(run_id, contact_id="c_linh", text=f'Banned phrase: "{phrase}"')
+    core.approve_rule(candidate["id"], run_id=run_id)
+
+    rows = core.regenerate(run_id)
+    assert {row["id"] for row in rows} == {row["id"] for row in initial["drafts"]} - {sent["id"]}
+    assert all(phrase not in row["text"] and phrase not in row["subject"] for row in rows)
+    assert next(row for row in core.load_trace(run_id)["drafts"] if row["id"] == sent["id"]) == sent
+    assert core.load_sequence(run_id, contact_id=contact_id)[0]["status"] == "sent"
+    assert_stable(run_id, rows)
+
+
 @pytest.mark.parametrize("delivered", [False, True])
 def test_regeneration_restores_selected_focus_after_all_unsent_touches_are_blocked(meridian, delivered):
     run_id, _ = meridian

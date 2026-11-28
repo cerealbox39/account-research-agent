@@ -144,18 +144,23 @@ def slot_plan(trace, subject, days, facts):
         }
 
 
-def apply_claim_bans(slots, facts, banned, sent_claims):
+def plan_permitted_claims(slots, facts, banned, sent_claims):
     permitted = [fact for fact in facts if not contains_banned_phrase(fact[1], banned)]
     if len(permitted) == len(facts):
-        return
-    for route in {row["route"] for row in slots}:
-        route_slots = [row for row in slots if row["route"] == route]
-        used = {sent_claims[row["id"]] for row in route_slots if row["id"] in sent_claims}
-        open_slots = [row for row in route_slots if row["id"] not in sent_claims]
+        return slots
+    used_by_route, open_by_route = {}, {}
+    for row in slots:
+        if row["id"] in sent_claims:
+            used_by_route.setdefault(row["route"], set()).add(sent_claims[row["id"]])
+        else:
+            open_by_route.setdefault(row["route"], []).append(row)
+    for route, open_slots in open_by_route.items():
+        used = used_by_route.get(route, ())
         positions = dict.fromkeys(row["fact"][0] for row in open_slots)
         replacements = dict(zip(positions, (fact for fact in permitted if fact[0] not in used)))
-        for row in route_slots:
-            row["fact"] = None if row["id"] in sent_claims else replacements.get(row["fact"][0])
+        for row in open_slots:
+            row["fact"] = replacements.get(row["fact"][0])
+    return [row for row in slots if row["id"] not in sent_claims]
 
 
 def proof_for(trace, focus, cards, snapshots):
@@ -336,7 +341,7 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
             plan = list(slot_plan(trace, subject, settings["days"], ordered))
             if sent_claims:
                 keep_sequence_identities(plan, [row for row in previous_steps if row["contact"] == subject["id"]])
-            apply_claim_bans(plan, ordered, banned, sent_claims)
+            plan = plan_permitted_claims(plan, ordered, banned, sent_claims)
             proof = proof_for(trace, focus, cards, snapshots)
             facts = evidence_facts(trace)
             if proof and (proof_id := proof.get("fact_id")) in facts and contains_banned_phrase(fact_copy(facts[proof_id]["claim"]), banned):

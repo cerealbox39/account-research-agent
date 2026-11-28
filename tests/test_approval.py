@@ -107,3 +107,15 @@ def test_long_linkedin_fact_is_excerpted_and_still_passes_source_check(meridian,
     core.save_trace(trace)
     checks = core.run_checks(meridian, contact_ids=["c_james"], touch=2)
     assert next(row for row in checks if row["id"] == "sourced_claims")["result"] == "pass"
+
+
+def test_regeneration_does_not_rewrite_a_sent_draft_or_step(meridian):
+    scope = {"contact_ids": ["c_james"], "touch": 1}
+    result = core.send(meridian, **scope, acknowledged_warnings=warnings(core.run_checks(meridian, **scope)))
+    assert result["outcomes"][0]["status"] == "sent"
+    sent = core.load_sequence(meridian, contact_id="c_james")[0]
+    original = next(row for row in core.load_trace(meridian)["drafts"] if row["id"] == sent["id"])
+    refreshed = core.regenerate(meridian, contact_id="c_james", focus_signal="e_named_migration")
+    assert refreshed and all(row["focus_signal"] == "e_named_migration" and row["id"] != sent["id"] for row in refreshed)
+    assert core.load_sequence(meridian, contact_id="c_james")[0] == sent
+    assert next(row for row in core.load_trace(meridian)["drafts"] if row["id"] == sent["id"]) == original

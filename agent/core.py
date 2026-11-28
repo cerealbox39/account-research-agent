@@ -6,7 +6,7 @@ from .company import company_summary, normalize_domain, research_company, search
 from .config import ROOT, load_run_config, load_yaml, positioning_version, rules_version
 from .contact_research import research_contacts
 from .contacts import add_contact, contact_summary, set_included, verify_contact
-from .drafts import edit_saved_draft, read_sequence, research_drafts, settings_for, write_draft_settings, write_sequence
+from .drafts import DELIVERED_STATES, edit_saved_draft, read_sequence, research_drafts, settings_for, write_draft_settings, write_sequence
 from .evidence import evidence_summary, research_evidence
 from .exports import render_export
 from .feedback import PANEL_ORDER, approve_research, comment, outcome_metrics, propose_rules, queue_research, research_items, write_panel_order
@@ -104,8 +104,13 @@ def regenerate(
 ) -> list[Record]:
     trace = load_trace(run_id)
     config = load_run_config()
+    delivered = {row["id"] for row in load_sequence(run_id) if row["status"] in DELIVERED_STATES}
+    history = {row["id"]: row for row in trace["drafts"] if row["id"] in delivered}
     notes = [{key: row[key] for key in ("section", "quote", "text")} for row in research_items(trace, "research_note")] if use_notes else ()
     drafts = research_drafts(trace, config, contact_id=contact_id, focus_signal=focus_signal, notes=notes)
+    if history:
+        trace["drafts"] = [row for row in trace["drafts"] if row["id"] not in history] + list(history.values())
+        drafts = [row for row in drafts if row["id"] not in history]
     trace["pipeline_status"]["drafts"] = "complete"
     save_trace(trace)
     write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"])

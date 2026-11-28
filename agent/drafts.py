@@ -18,6 +18,7 @@ NUMBERS = re.compile(r"\d[\d.,%]*")
 SLOTS = re.compile(r"\{\{([a-z_]+)\}\}")
 SECURITY_LEAD = re.compile(r"(?im)^(?:[\w ]*[:,]\s*)?(?:security|regulat(?:ion|ory)|compliance|audit)\b")
 DEFAULT_BANNED = ("just bumping", "replace your engineering team", "replace your harness")
+DELIVERED_STATES = {"sent", "opened", "replied", "bounced"}
 
 
 def settings_for(drafts=None):
@@ -313,7 +314,9 @@ def write_sequence(path, trace, send_mode):
         row = {field: draft[field] for field in ("id", "contact", "channel", "touch", "day", "route",
                                                  "kind", "recipient", "label", "collapsed", "focus_signal", "icp_badge", "icp_branch")}
         previous = existing.get(row["id"], {})
-        if previous.get("status") not in (None, "draft", "scheduled") and all(
+        if previous.get("status") in DELIVERED_STATES:
+            row = previous
+        elif previous.get("status") not in (None, "draft", "scheduled") and all(
                 previous.get(key) == row[key] for key in ("channel", "route", "recipient")):
             row = {**previous, **row}
         else:

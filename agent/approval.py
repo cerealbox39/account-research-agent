@@ -18,6 +18,7 @@ REPLY_TAGS = {"interested": "Interested", "not now": "Not now", "wrong person": 
 DATE_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T\d\d:\d\d)?\s*[—–:-]\s*")
 SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 EMAIL = re.compile(r"[^\s@]+@([a-z0-9.-]+\.[a-z]{2,})", re.I)
+EXCERPT = re.compile(r"“(.+?)…”")
 
 
 def select_steps(trace, steps, contact_ids, touch):
@@ -44,6 +45,9 @@ def select_steps(trace, steps, contact_ids, touch):
 
 def supported_text(draft, facts):
     quotes = [DATE_PREFIX.sub("", facts[key]["claim"]).strip() for key in draft["facts_used"] if key in facts]
+    if draft["channel"] == "linkedin":
+        quotes.extend(match[0] for match in EXCERPT.finditer(draft["text"])
+                      if any(value.startswith(match[1] + " ") for value in quotes))
     allowed = [*quotes, draft.get("offer", "")]
     proof = draft.get("proof") or {}
     if proof.get("name") and proof.get("url") and not proof.get("published_metric"):

@@ -152,6 +152,26 @@ def proof_for(trace, focus, cards, snapshots):
     return proof, copy
 
 
+def linkedin_copy(template, replacements):
+    rendered = SLOTS.sub(lambda match: replacements[match[1]], template).strip()
+    if len(rendered) <= 300:
+        return rendered
+    claim = replacements["fact"]
+    for candidate in (template, "{{fact}} {{offer}}"):
+        overhead = len(SLOTS.sub(lambda match: "" if match[1] == "fact" else replacements[match[1]], candidate))
+        budget = 300 - overhead - 3
+        if budget <= 0:
+            continue
+        if len(claim) <= budget:
+            replacement = claim
+        else:
+            excerpt = claim[:budget + 1].rsplit(" ", 1)[0].rstrip()
+            if not excerpt or len(excerpt) > budget:
+                continue
+            replacement = f"“{excerpt}…”"
+        return SLOTS.sub(lambda match: replacement if match[1] == "fact" else replacements[match[1]], candidate).strip()
+
+
 def generated_drafts(trace, subject, slots, focus, facts, proof, proof_copy, positioning, rules, settings, snapshots, spend, notes=()):
     if not slots:
         return []
@@ -190,7 +210,12 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, proof_copy, pos
             raise ResearchError(f"Draft {slot['id']} must name the intro target and title")
         fact_id, claim = slot["fact"]
         replacements = {"fact": claim, "offer": focus["suggested_pilot"], "proof": proof_copy}
-        text = SLOTS.sub(lambda match: replacements[match[1]], text).strip()
+        if slot["channel"] == "linkedin":
+            text = linkedin_copy(text, replacements)
+            if text is None:
+                continue
+        else:
+            text = SLOTS.sub(lambda match: replacements[match[1]], text).strip()
         if slot["channel"] != "email":
             subject_text = ""
         elif settings["subject_mode"] == "templated":

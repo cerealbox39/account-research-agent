@@ -4,7 +4,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from agent import cli, core, run, sources
+from agent import cli, core, drafts, run, sources
+from agent.evidence import evidence_facts
 
 
 @pytest.fixture
@@ -79,3 +80,30 @@ def test_linkedin_is_copy_only_and_unsubscribe_stops_remaining_steps(meridian):
     core.record_outcome(meridian, "c_james", 2, status="sent")
     core.record_outcome(meridian, "c_james", 2, status="replied", reply_tag="Unsubscribe")
     assert [row["status"] for row in core.load_sequence(meridian, contact_id="c_james")] == ["stopped", "replied", "stopped"]
+
+
+def test_long_linkedin_fact_is_excerpted_and_still_passes_source_check(meridian, monkeypatch):
+    trace = core.load_trace(meridian)
+    subject = next(row for row in trace["contacts"] if row["id"] == "c_james")
+    draft = next(row for row in trace["drafts"] if row["id"] == "d_c_james_02")
+    fact_id = draft["facts_used"][0]
+    fact = next(row for row in trace["facts"] if row["id"] == fact_id)
+    claim = "The company announced a migration project. " + "Public technical details about the scoped migration. " * 8
+    fact["claim"] = claim.strip()
+    slot = {key: draft[key] for key in ("id", "contact", "channel", "touch", "day", "kind", "route", "recipient", "label", "collapsed")}
+    slot["fact"] = (fact_id, fact["claim"])
+    other = {**slot, "id": "sample_email", "channel": "email", "kind": "follow_up"}
+    monkeypatch.setattr(drafts, "model_json", lambda *a: {"drafts": {
+        row["id"]: {"text": "Hi James, {{fact}} {{offer}}"} for row in (slot, other)
+    }})
+    facts = evidence_facts(trace)
+    rows = drafts.generated_drafts(trace, subject, [slot, other],
+                                   {"id": draft["focus_signal"], "signal": "migration", "tier": "top",
+                                    "suggested_pilot": "Propose a test-backed rewrite."},
+                                   facts, None, None, "", {"hard": [], "soft": []}, drafts.settings_for(), None, None)
+    assert len(rows) == 2 and len(rows[0]["text"]) <= 300 and "…”" in rows[0]["text"]
+    assert rows[0]["facts_used"] == [fact_id] and facts[fact_id]["url"] and facts[fact_id]["event_date"]
+    draft.update(rows[0])
+    core.save_trace(trace)
+    checks = core.run_checks(meridian, contact_ids=["c_james"], touch=2)
+    assert next(row for row in checks if row["id"] == "sourced_claims")["result"] == "pass"

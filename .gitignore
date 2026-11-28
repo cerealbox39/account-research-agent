@@ -5,3 +5,5 @@ __pycache__/
 .venv/
 
 *.egg-info/
+/config/local-keys.yml
+/config/.local-keys.yml.*

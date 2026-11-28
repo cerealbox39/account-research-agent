@@ -1,12 +1,14 @@
 """Company research: bounded source discovery and sourced fact extraction."""
-import os
 import re
 from datetime import date
 from urllib.parse import urlsplit
 
-from .model import DEFAULT_MODEL, model_json
+from .model import configured_model, model_json
 from .run import normalize_company
-from .sources import CompanySite, Edgar, Exa, ResearchError, Snapshots, Spend, host, public_url, redact, scope, stable_key
+from .sources import (
+    CompanySite, Edgar, Exa, ResearchError, Snapshots, Spend, _required_live_keys, host, public_url, redact, scope,
+    stable_key,
+)
 
 SECTIONS = {
     "build": "What they build",
@@ -314,10 +316,8 @@ def research_company(trace, config, max_spend=None, *, root=None):
     snapshots = Snapshots(trace["mode"] == "offline", **({"root": root} if root is not None else {}))
     spend = Spend(config["max_spend"] if max_spend is None else max_spend)
     if not snapshots.offline:
-        missing = [key for key in ("EXA_API_KEY", "OPENAI_API_KEY") if not os.environ.get(key)]
-        if missing:
-            raise ResearchError("Live company research requires " + " and ".join(missing))
-    model = config.get("model") or DEFAULT_MODEL
+        _required_live_keys("EXA_API_KEY", "OPENAI_API_KEY")
+    model = configured_model(config.get("model"), offline=snapshots.offline)
     trace["versions"]["model"] = model
     try:
         exa = Exa(snapshots, spend)

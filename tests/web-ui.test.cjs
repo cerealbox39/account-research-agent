@@ -14,11 +14,95 @@ function browser(data = {}) {
   return code => vm.runInContext(code, context);
 }
 
+test('provider setup shows presence and source but never credential values', () => {
+  const run = browser();
+  run(`state.settings = {key_status:{OPENAI_API_KEY:{present:true,source:'env'},EXA_API_KEY:{present:true,source:'local'}}};`);
+  const html = run('renderSettings()');
+  assert.match(html, /Gemini API key/);
+  assert.doesNotMatch(html, /OpenAI API key/);
+  assert.match(html, /Set in environment/);
+  assert.match(html, /Saved on this computer/);
+  assert.match(html, /name="OPENAI_API_KEY" type="password"[^>]+disabled/);
+  assert.match(html, /No replacement is saved here/);
+  assert.doesNotMatch(html, /type="password"[^>]*\bvalue=/);
+  assert.match(html, /Optional provider settings/);
+});
+
+test('unreadable provider settings leave the offline start screen available without fake missing statuses', () => {
+  const run = browser();
+  run(`state.settings = {provider_error:'Saved provider settings could not be read.',offline:true};`);
+  assert.match(run('renderStart()'), /id="search-form"/);
+  const html = run('renderProviderSettings()');
+  assert.match(html, /role="alert"/);
+  assert.match(html, /Saved provider settings could not be read/);
+  assert.match(html, /offline demo/);
+  assert.doesNotMatch(html, /type="password"|Not added/);
+  run('state.settings.offline = false');
+  const liveHTML = run('renderProviderSettings()');
+  assert.match(liveHTML, /restart with agent serve --offline/);
+  assert.doesNotMatch(liveHTML, /You can still use the offline demo/);
+});
+
+test('first-run setup is optional and disappears once both required keys are present', () => {
+  const run = browser();
+  assert.match(run('renderStart()'), /Ready to research live accounts/);
+  assert.match(run('renderStart()'), /offline demo doesn’t need keys/);
+  assert.match(run('renderStart()'), /id="search-form"/);
+  run(`state.settings.key_status = {OPENAI_API_KEY:{present:true,source:'local'},EXA_API_KEY:{present:true,source:'env'}};`);
+  assert.doesNotMatch(run('renderStart()'), /Ready to research live accounts/);
+});
+
+test('provider prefill includes only non-secret local settings and unchanged defaults are not posted', () => {
+  const run = browser();
+  let html = run('renderProviderSettings()');
+  assert.match(html, /name="OPENAI_BASE_URL"[^>]*value="https:\/\/generativelanguage.googleapis.com\/v1beta\/openai\/"/);
+  assert.match(html, /name="OPENAI_MODEL"[^>]*value="gemini-3.1-flash-lite"/);
+  assert.equal(run(`JSON.stringify(providerKeys(new Map([
+    ['OPENAI_API_KEY','dummy-key'],['EXA_API_KEY',''],
+    ['OPENAI_BASE_URL',providerValue('OPENAI_BASE_URL')],['OPENAI_MODEL',providerValue('OPENAI_MODEL')]
+  ])))`), '{"OPENAI_API_KEY":"dummy-key"}');
+  run(`state.settings = {local_key_settings:{OPENAI_BASE_URL:'https://local.example/v1',OPENAI_MODEL:'saved-model'},
+    key_status:{OPENAI_BASE_URL:{present:true,source:'env',local:true}}};`);
+  html = run('renderProviderSettings()');
+  assert.match(html, /name="OPENAI_BASE_URL"[^>]*value="https:\/\/local.example\/v1"/);
+  assert.match(html, /name="OPENAI_MODEL"[^>]*value="saved-model"/);
+  assert.doesNotMatch(html, /name="(?:OPENAI_API_KEY|EXA_API_KEY|SEC_USER_AGENT)"[^>]*\bvalue=/);
+  assert.equal(run(`JSON.stringify(providerKeys(new Map([['OPENAI_MODEL','edited-model'],['OPENAI_BASE_URL','']])))`),
+    '{"OPENAI_MODEL":"edited-model"}');
+});
+
+test('all dynamic choice labels are capitalized without changing stored values', () => {
+  const run = browser();
+  run(`state.settings = {drafts:{tone:'conversational',length:'short'},connectors:{connectors:[{path_type:'custom_connection'}]}};`);
+  const html = run('renderSettings()');
+  for (const option of html.matchAll(/<option[^>]*>([^<]+)<\/option>/g)) {
+    assert.equal(option[1][0], option[1][0].toUpperCase());
+  }
+  assert.match(html, /<option value="short" selected>Short<\/option>/);
+  assert.match(html, /<option value="custom_connection" selected>Custom connection<\/option>/);
+  assert.match(html, /name="tone" required value="Conversational"/);
+  assert.equal(run("storedTone('Conversational')"), 'conversational');
+  assert.equal(run("storedTone('A warmer tone')"), 'A warmer tone');
+  assert.equal(run("label('named_migration')"), 'Named migration');
+  assert.equal(run("label('outdated')"), 'Outdated');
+  assert.equal(run("label('English')"), 'English');
+});
+
+test('focus signal dropdown and feedback radios capitalize their displayed choices only', () => {
+  const run = browser({document:{querySelector:()=>({hidden:false})}});
+  run(`state.contact='james';state.view={rules:{},sequence:[],
+    evidence:{cards:[{id:'signal-id',signal:'named_migration'}]},
+    trace:{contacts:[{id:'james',name:'James'}],drafts:[]}};`);
+  assert.match(run('renderSequence()'), /<option value="signal-id">Named migration<\/option>/);
+  run(`state.selection={quote:'Quoted claim'};openDialog=(title,html)=>{globalThis.dialogHTML=html;};researchFeedbackDialog();`);
+  assert.match(run('dialogHTML'), /name="kind" value="outdated" checked><span>Outdated<\/span>/);
+  assert.match(run('dialogHTML'), /name="kind" value="suggestion" ><span>Suggestion<\/span>/);
+});
+
 test('warm follow-up takes precedence over a collapsed cold backup', () => {
   const run = browser();
   run(`state.view = {next_steps:{linh:'follow-up'},sequence: [
     {id:'intro', contact:'linh', status:'sent', collapsed:false},
-    {id:'forwardable', contact:'linh', status:'copy_ready', collapsed:false},
     {id:'cold', contact:'linh', status:'draft', collapsed:true},
     {id:'follow-up', contact:'linh', status:'scheduled', collapsed:false}
   ]};`);
@@ -97,6 +181,25 @@ test('rejected candidates are read-only while pending ones remain actionable', (
   assert.match(run('renderFeedback()'), /data-action="approve-rule"/);
 });
 
+test('candidate badges reflect whether each approved rule is enabled in the rulebook', () => {
+  const run = browser();
+  run(`state.view = {rules:{
+    rules:[{id:'r_enabled',enabled:true},{id:'r_disabled',enabled:false}],
+    candidates:[
+      {id:'rc_enabled',status:'approved',rule_id:'r_enabled',text:'Enabled rule'},
+      {id:'rc_disabled',status:'approved',rule_id:'r_disabled',text:'Disabled rule'},
+      {id:'rc_removed',status:'approved',rule_id:'r_removed',text:'Removed rule'},
+      {id:'rc_pending',status:'pending',text:'Pending rule'},
+      {id:'rc_rejected',status:'rejected',text:'Rejected rule'}
+    ]
+  }}`);
+  const panel = run('renderFeedback()').split('<h2>Candidate rules</h2>')[1].split('</section>')[0];
+  const [header, ...rows] = panel.split('<article class="row rule-row">');
+  assert.doesNotMatch(header, /class="tag/);
+  assert.deepEqual(rows.map(row => row.match(/<span class="tag[^"]*">([^<]+)<\/span>/)?.[1]),
+    ['Applied', 'Not applied', 'Not applied', 'Not applied', 'Not applied']);
+});
+
 test('delivered steps do not offer editing in the sequence view', () => {
   const run = browser();
   run(`state.contact='james';state.view={rules:{},sequence:[
@@ -106,6 +209,94 @@ test('delivered steps do not offer editing in the sequence view', () => {
   ]}}`);
   const edit = run('renderSequence()').match(/<button[^>]*data-action="edit-draft"[^>]*>/)[0];
   assert.match(edit, /disabled/);
+});
+
+test('WhatsApp is visible but disabled with Core’s reason for cold contacts', async () => {
+  const run = browser();
+  run(`state.contact='james';state.view={rules:{},sequence:[],
+    whatsapp_eligibility:{james:{eligible:false,reason:'A warm introduction is required.'}},
+    trace:{contacts:[{id:'james',name:'James'}],drafts:[]}}`);
+  const html = run('renderSequence()');
+  const button = html.match(/<button[^>]*data-channel="whatsapp"[^>]*>/)?.[0];
+  assert.ok(button, 'WhatsApp channel must be discoverable');
+  assert.match(button, /disabled/);
+  assert.match(button, /aria-describedby="channel-help"/);
+  assert.match(html, /A warm introduction is required\./);
+  run("action = () => { throw new Error('Cold contacts must not request WhatsApp'); }");
+  await run("selectChannel('whatsapp')");
+});
+
+test('warm WhatsApp selects its own draft and keeps the review gate', async () => {
+  const run = browser();
+  run(`state.contact='linh';state.view={rules:{},sequence:[],
+    whatsapp_eligibility:{linh:{eligible:true,reason:null}},trace:{run_id:'demo',
+    contacts:[{id:'linh',name:'Linh'}],drafts:[
+      {id:'email',contact:'linh',touch:1,channel:'email',text:'Email copy.'},
+      {id:'whatsapp',contact:'linh',touch:8,channel:'whatsapp',text:'Warm copy.'}
+    ]}};render=()=>{};
+    action=async()=>trace().drafts.find(draft=>draft.channel==='whatsapp');`);
+  await run("selectChannel('whatsapp')");
+  assert.equal(run('activeDraft().id'), 'whatsapp');
+  const html = run('renderSequence()');
+  assert.match(html, /Review WhatsApp draft/);
+  assert.match(html, /WhatsApp drafts are copy-only\. Nothing is delivered\./);
+  assert.match(html, /data-action="approve-contact"/);
+  await run("selectChannel('email')");
+  assert.equal(run('activeDraft().id'), 'email');
+});
+
+test('WhatsApp fails closed without Core eligibility even on a warm route', () => {
+  const run = browser();
+  run(`state.contact='linh';state.view={rules:{},sequence:[],trace:{
+    route:{name:'partner_or_warm_intro'},paths:{connectors:[{target_id:'linh',intro_gate:true}]},
+    contacts:[{id:'linh',name:'Linh'}],drafts:[]}}`);
+  const html = run('renderSequence()');
+  assert.match(html.match(/<button[^>]*data-channel="whatsapp"[^>]*>/)?.[0] || '', /disabled/);
+});
+
+test('WhatsApp copy stays unavailable until Core approves the draft', () => {
+  const run = browser();
+  run(`state.contact='linh';state.view={rules:{},whatsapp_eligibility:{linh:{eligible:true}},
+    sequence:[{id:'intro',contact:'linh',touch:1,channel:'whatsapp',status:'draft'}],
+    trace:{contacts:[{id:'linh',name:'Linh'}],drafts:[
+      {id:'intro',contact:'linh',touch:1,channel:'whatsapp',text:'Unsupported claim.'}
+    ]}};`);
+  assert.doesNotMatch(run('renderSequence()'), /data-action="copy-draft"/);
+  assert.equal(run('canCopyDraft()'), false);
+  run("state.view.sequence[0].status='copy_ready'");
+  assert.match(run('renderSequence()'), /data-action="copy-draft"/);
+  assert.equal(run('canCopyDraft()'), true);
+});
+
+test('choosing WhatsApp prepares the same Core intro rather than fabricating a draft', async () => {
+  const calls = [];
+  const run = browser({calls});
+  run(`state.contact='linh';state.view={whatsapp_eligibility:{linh:{eligible:true}},
+    trace:{run_id:'demo',contacts:[{id:'linh'}],drafts:[
+      {id:'intro',contact:'linh',touch:1,channel:'email',text:'Sourced intro.'}
+    ]}};render=()=>{};
+    action=async(operation,data)=>{
+      calls.push({operation,...data});
+      const draft=trace().drafts[0];draft.channel='whatsapp';draft.subject='';return draft;
+    };`);
+  await run("selectChannel('whatsapp')");
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{operation:'prepare-whatsapp',contact_id:'linh'}]);
+  assert.equal(run('activeDraft().id'), 'intro');
+  assert.equal(run('state.touch'), 1);
+  assert.equal(run('state.channel'), 'whatsapp');
+});
+
+test('historical WhatsApp cannot hide the current connector’s new intro', async () => {
+  const run = browser();
+  run(`state.contact='linh';state.touch=1;state.view={whatsapp_eligibility:{linh:{eligible:true}},
+    trace:{run_id:'demo',contacts:[{id:'linh'}],drafts:[
+      {id:'old',contact:'linh',touch:1,channel:'whatsapp',recipient:'Maya',text:'Old intro.'},
+      {id:'current',contact:'linh',touch:8,channel:'email',recipient:'New connector',text:'Current intro.'}
+    ]}};render=()=>{};
+    action=async()=>{const current=trace().drafts[1];current.channel='whatsapp';return current;};`);
+  await run("selectChannel('whatsapp')");
+  assert.equal(run('activeDraft().id'), 'current');
+  assert.equal(run('state.touch'), 8);
 });
 
 test('account header uses sourced Core values and never guesses missing details', () => {

@@ -4,11 +4,13 @@ Import from `agent.core`. The CLI and UI use the same local functions. `record` 
 
 ## Accounts, runs, and contacts
 
+The CLI's `agent loop "Meridian Bank" --offline` calls `start_run` to replay the pipeline through drafts using local snapshots. With terminal input it then calls `run_checks` for the selected contact and touch and requires explicit warning acknowledgements and approval before calling `send` in `dry_run` mode. It offers optional `record_outcome` for a simulated send and `submit_feedback` for pending rule proposals. Offline feedback requires a matching snapshot and never falls back to live. With non-terminal input, the loop stops after drafts.
+
 | Signature | Arguments and return | Status |
 |---|---|---|
 | `search_accounts(query, *, offline=False, max_spend=None)` | Company name or domain; returns ranked candidates `[{name, domain, url}]`. Additional start-screen metadata is not populated yet: display unknown rather than guessing. An exact domain can be picked directly. Offline name searches require a cached result. | **Implemented** · 02 |
 | `start_run(company, *, domain=None, offline=False, max_spend=None, view="ae")` | Optional picked domain, research USD cap, and `ae`, `sdr`, or `abm` view. Returns `(run_id, trace)` after saving. `RunStepError` exposes `run_id` and `step` for a failed, saved run. Runs through drafts; ABM and low-evidence runs remain brief-only. | **Implemented** · 02–06; extended 07–08 |
-| `evidence_summary(trace)` | Read the run's ranked `cards` (each with dated `sources`), `dropped`, `signal_score`, `drafts_enabled_by_default`, `verdict`, `lookalike`, public `tech_stack` lifecycle, supporting `regulatory_context`, `ai_footprint` (angle and dated sources), and `source_health` without fetching or changing the trace. | **Implemented** · 04 |
+| `evidence_summary(trace)` | Read the run's ranked `cards` (each with dated `sources`), `dropped`, `signal_score`, `drafts_enabled_by_default`, `verdict`, `lookalike`, public `tech_stack` lifecycle, supporting `regulatory_context`, `ai_footprint` (angle and dated sources), and `source_health` without fetching or changing the trace. A card is `top` when two or more independent sources agree; independent means distinct documents of different types, not distinct publishers, per SPEC.md (a job post plus an annual-report line counts as two). | **Implemented** · 04 |
 | `load_trace(run_id)`, `save_trace(trace)` | Read the named run's trace; save by `trace["run_id"]` and return `None`. | **Implemented** · 01 |
 | `export_run(run_id, *, format="md") -> str` | Render saved trace content as Markdown (`md`) or CSV (`csv`); returns the text without fetching, sending, or writing. Dated facts retain their source URL and event date. The CLI writes this text to `outbox/<id>/export.<format>`; `--format clipboard` additionally copies Markdown, or prints it if the clipboard is unavailable. | **Implemented** · 07 export only |
 | `company_summary(trace)` | Returns `{account_details, deal_band, sections, what_we_dont_know, source_health}`. Use `account_details` for the brief header: `industry`, `hq_location`, `employee_count`, and `funding_stage`. Each is the latest dated `{value, claim, url, event_date}` or `null` (display Unknown or blank, including for older traces without these facts). Employee counts are integers; other values are strings. A funding stage is never inferred from industry or the absence of funding news. Other sections still map headings to lists of `{claim, url, event_date}`. | **Implemented** · 02 |
@@ -21,20 +23,62 @@ Import from `agent.core`. The CLI and UI use the same local functions. `record` 
 
 | Signature | Arguments and return | Status |
 |---|---|---|
-| `edit_draft(run_id, contact_id, channel, touch, *, text, subject=None, facts_used=None)` | Identify a draft by contact, channel, and one-based touch. Save edits and their diff against the original; return the updated draft record. Omitted optional fields are unchanged. | **Implemented** · 06 |
+| `whatsapp_eligibility(run_id, contact_id)` | Read-only `{eligible: bool, reason: str \| null}`. The current plan must have an open (`draft` or `scheduled`) intro note for an eligible connector targeting this outreach contact. | **Implemented** · 06–07 |
+| `prepare_whatsapp_draft(run_id, contact_id)` | After the rep confirms WhatsApp is appropriate for the connector, switch the open intro note to WhatsApp, clearing the email subject. This replaces the email channel on the same step without sending anything. Raises `ValueError(reason)` using the same reason as eligibility. | **Implemented** · 06–07 |
+| `edit_draft(run_id, contact_id, channel, touch, *, text, subject=None, facts_used=None)` | Identify a draft by contact, channel, and one-based touch. Save edits and their diff against the original; return the updated draft record. Omitted optional fields are unchanged. A content change to a `copy_ready` WhatsApp draft reopens it for approval. An unchanged edit leaves approval intact. | **Implemented** · 06 |
 | `regenerate(run_id, *, contact_id=None, focus_signal=None, use_notes=False)` | Regenerate all drafts or one contact. `focus_signal` is a ranked evidence ID for one contact; other drafts are kept. Uses current settings, positioning, and approved rules. `use_notes=True` adds My notes as context, not as evidence; new offline inputs require matching snapshots. | **Implemented** · 06, 08 |
 | `refresh_positioning(*, offline=False)`, `approve_positioning(proposal_id)` | Propose a positioning update, returning `{id, diff, status}` (`pending` or `no_changes`); explicitly approve a pending proposal and return `{version, status}`. Proposing does not change active positioning. A proposal cannot overwrite a changed base. | **Implemented** · 06 |
 | `run_checks(run_id, *, contact_ids=None, touch=None, recipient_emails=None)` | Check an explicit touch or the next open day for each selected contact (included contacts by default). Optional rep-pasted email map is keyed by contact ID, checked against the domain or its `config/run.yml` `domain_aliases` list, and never stored. Returns check rows `{id, result, detail}` with `result` of `pass`, `warn`, or `fail`. | **Implemented** · 07 |
-| `send(run_id, *, contact_ids=None, touch=None, send_mode="dry_run", acknowledged_warnings=(), approved=False, recipient_emails=None)` | Recheck the selected scope. Warning acknowledgements use check IDs; failures block and return empty outcomes and exports. Dry run delivers nothing and returns `{send_mode, checks, outcomes, exports}`, with Markdown/CSV paths in `exports`. LinkedIn and forwardable copy are never sent; they are marked and logged as `copy_ready`. Live is optional and not implemented. | **Implemented** · 07 (dry run) |
+| `send(run_id, *, contact_ids=None, touch=None, send_mode="dry_run", acknowledged_warnings=(), approved=False, recipient_emails=None)` | Recheck the selected scope. Warning acknowledgements use check IDs; failures block and return empty outcomes and exports. Dry run delivers nothing and returns `{send_mode, checks, outcomes, exports}`, with Markdown/CSV paths in `exports`. WhatsApp and LinkedIn are never sent; they are marked and logged as `copy_ready`. Live is optional and not implemented. | **Implemented** · 07 (dry run) |
 | `load_sequence(run_id, *, contact_id=None)` | Read saved `sequence.yml`; return step records with contact, day, channel, status, and optional send and reply fields. Initial status is `draft` on Day 0 and `scheduled` on later days. An intro with no permitted sourced ask appears as `blocked` with a `reason`, without a saved draft. | **Implemented** · 06; outcome updates · 07 |
 | `next_steps(run_id)` | Return `{contact_id: draft_id}` recommendations for all outreach contacts using the same next-day selection as checks/send, regardless of plan inclusion. Prefer the primary sequence; after a bounced intro leaves only blocked warm follow-ups, recommend the open direct backup. Completed or paused contacts have no recommendation. This does not approve or send anything. | **Implemented** · UI integration |
 | `record_outcome(run_id, contact_id, touch, *, status, reply_tag=None)` | Record a sent, replied, or bounced outcome on the selected touch. Reply tags are Interested, Not now, Wrong person, and Unsubscribe. Replies pause remaining steps (Unsubscribe stops them). Returns the outcome including any `suggested_referral` contact ID. | **Implemented** · 07 |
 
-Later warm-path touches cannot be sent or marked sent until the intro to the same connector is recorded as sent, opened, or replied. The day-zero forwardable blurb can still be prepared alongside the intro. If the connector changes, regeneration keeps the sent intro and gives the replacement its own touch. Per-touch instructions are matched to the assigned touch number before drafting.
+The day-zero connector email is one `intro_note` touch. Its `text` contains the ask and the full forwardable passage between exact standalone lines `--- Forwardable blurb ---` and `--- End forwardable blurb ---`. The passage uses the same draft `facts_used` and must have at least one sourced claim and fewer than 100 words, excluding the delimiters. Missing or unsupported passage content fails `sourced_claims`; an overlong passage fails `length`. There is no separate forwardable draft, channel, sequence step, send outcome, or `forwardable_blurb` route action. The trace and draft field shapes are unchanged.
+
+In a fresh warm sequence, the LinkedIn step and follow-up are touches 2 and 3 (when present); the direct backup follows them. Days and recipients are unchanged. Later warm-path touches cannot be sent or marked sent until the intro to the same connector is recorded as sent, opened, or replied. If the connector changes, regeneration keeps the sent intro and gives the replacement its own touch. Per-touch instructions are matched to the assigned touch number before drafting.
+
+For saved runs from before this change, any standalone forwardable step is excluded from next-step recommendations and approval. If the rep manually sent a legacy `copy_ready` blurb, use `record_outcome` to record that delivery before regenerating. Regeneration removes unsent standalone blurbs and preserves delivered drafts, touch IDs, and outcomes as history. If the old connector email is still unsent, regenerate it before approval to include the inline blurb.
+
+### WhatsApp contract
+
+WhatsApp is opt-in for the note to the warm connector, not a message to the buyer or an automatic sequence touch. Call `send` on that contact and touch before offering the text for manual copy. Mark the touch as `sent` with `record_outcome` only after the rep sends it manually. Regeneration retains the WhatsApp choice for the same intro, not for a different connector; changed copy needs approval again.
+
+```text
+whatsapp_eligibility(run_id: str, contact_id: str) -> {eligible: bool, reason: str | null}
+  eligible=true  -> reason=null
+  eligible=false -> reason is one of:
+    "Select a known outreach contact."
+    "WhatsApp requires an eligible warm connector for this contact."
+    "The current outreach plan does not use a warm intro."
+    "No open warm intro draft for the current connector; regenerate if the path changed."
+
+prepare_whatsapp_draft(run_id: str, contact_id: str) -> {
+  id: str, contact: str, channel: "whatsapp", touch: int, day: int,
+  route: "warm_intro", kind: "intro_note", recipient: str, label: str, collapsed: bool,
+  focus_signal: str, icp_badge: "strong" | "mid" | "weak",
+  icp_branch: "strong_case_study" | "signal_and_pilot",
+  text: str, subject: "", facts_used: list[str], offer: str, proof: null,
+  model_response_key: str, word_count: int, edit_diff: str,
+  original: {text: str, subject: "", facts_used: list[str]}
+}
+  Ineligible: raises ValueError(reason).
+  Missing run: both functions raise FileNotFoundError.
+
+send(run_id, contact_ids=[contact_id], touch=draft.touch, approved=True, acknowledged_warnings=...) -> {
+  send_mode: "dry_run",
+  checks: list[{id: str, result: "pass" | "warn" | "fail", detail: str}],
+  outcomes: list[{id: str, contact: str, touch: int, channel: "whatsapp",
+                  focus_signal: str, status: "copy_ready", send_mode: "dry_run"}],
+  exports: {md: str, csv: str} on success, or {} if blocked
+}
+  Failed check or unacknowledged warning: outcomes=[], exports={}.
+  Non-dry-run mode: raises ValueError("Only dry_run is available; no live mailbox is connected").
+```
 
 ### Exact non-claim lines at approval
 
-Draft generation and `run_checks` share the fixed templates in `agent/outreach_copy.py`. Ordinary copy may use `Hi <first name>,` as its greeting, `Best,` as its sign-off, `Could we scope a pilot?` as the offer or subject, and `Would a short scope be useful?` or `Open to a short scope?` as the call to action. An intro note must include either `Would you feel comfortable introducing me to <intro person>?` or `Could you introduce me to <intro person>?`. It may also use `Feel free to forward the separate blurb.` and `No pressure if the timing isn't right.`.
+Draft generation and `run_checks` share the fixed templates in `agent/outreach_copy.py`. Ordinary copy may use `Hi <first name>,` as its greeting, `Best,` as its sign-off, `Could we scope a pilot?` as the offer or subject, and `Would a short scope be useful?` or `Open to a short scope?` as the call to action. An intro note must include either `Would you feel comfortable introducing me to <intro person>?` or `Could you introduce me to <intro person>?`. It may also use `Feel free to forward the blurb below.` and `No pressure if the timing isn't right.`. Only the exact delimiter pair in its expected position is structural rather than a claim.
 
 These exact lines make no claims about the prospect. Fixed Indonesian and Vietnamese versions cover the offer, CTA, and intro lines; sourced facts remain verbatim. Hooks and generated subjects use one or two complete, plain sentences. The research hook must appear verbatim in its dated source. In AI subject mode, the model can select a sourced sentence or an approved offer/CTA sentence; templated mode uses a fixed complete question. Tone and per-touch instructions can guide model choices within that vocabulary, not add arbitrary copy. Standard-length LinkedIn notes can include the offer when it fits.
 
@@ -62,3 +106,13 @@ Only names can fill the placeholders, from the sourced contact or the recorded w
 | `update_settings(section, changes)` | Writable: `connectors` (replace rep rows while preserving weights, then call `reroute`); `drafts` (`days`, `tone`, `length`, `language`, `subject_mode`, `instructions`; apply on regenerate); `rep_prefs` (`panel_order`). Other sections are read-only through this API. Returns updated settings. | **Implemented** · 05, 06, 08 |
 | `load_panel_order()` | Return the ordered section IDs from `config/rep_prefs.yml`: `section_nav`, `my_notes`, `source_health`. | **Implemented** · 01 (loads config) |
 | `save_panel_order(panel_order)`, `reset_panel_order()` | Save an explicit ordering of all section IDs or restore their default order, returning the persisted order in either case. | **Implemented** · 08 |
+| `set_local_keys(**keys: str) -> None` | Save supplied keyword values to `config/local-keys.yml`, leaving omitted entries unchanged. Accepts only `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`, `EXA_API_KEY`, and `SEC_USER_AGENT`. Invalid OpenAI options raise `ValueError` before anything is written. Returns `None`; never returns saved values. | **Implemented** |
+| `key_status() -> dict[str, KeyStatus]` | Returns all five names keyed to `{"present": bool, "source": "env" \| "local" \| "missing", "local": bool}`. Environment values take precedence over local values. `present` is `false` exactly when `source` is `"missing"`. `local` is `true` when the local store holds a nonempty value, even if the environment shadows it. Never returns key values. | **Implemented** |
+| `local_key_settings() -> dict[str, str \| None]` | Returns exactly `{"OPENAI_BASE_URL": str \| None, "OPENAI_MODEL": str \| None}` from the local store only. Missing or empty values are `None`. Never includes API keys or `SEC_USER_AGENT`. | **Implemented** |
+
+Status describes each field independently. For live OpenAI calls, the API key selects the source for the base URL and for the model override on new runs. An environment key uses only environment settings; a local key uses only local settings. If that source omits either option, the normal default applies rather than borrowing from the other source.
+
+`set_local_keys` applies the same validation as live OpenAI calls. Passing `""` clears either optional override; omitting it keeps the saved value. The exact `ValueError` messages for invalid overrides are:
+
+- `OPENAI_BASE_URL must be an absolute HTTPS URL without credentials or a fragment`
+- `OPENAI_MODEL must be one of: gpt-4o-mini, openai/gpt-4o-mini, gemini-3.1-flash-lite`

@@ -20,6 +20,7 @@ class CoreBackend:
         "reroute": "reroute",
         "edit-draft": "edit_draft",
         "regenerate": "regenerate",
+        "prepare-whatsapp": "prepare_whatsapp_draft",
         "checks": "run_checks",
         "send": "send",
         "sequence": "load_sequence",
@@ -92,6 +93,10 @@ class CoreBackend:
                 "panel_order": self.core.load_panel_order(),
                 "sequence": optional("load_sequence", [], run_id=run_id),
                 "next_steps": self.core.next_steps(run_id),
+                "whatsapp_eligibility": {
+                    row["id"]: self._call(self.core.whatsapp_eligibility, run_id, row["id"])
+                    for row in trace["contacts"] if row.get("centre") != "connector"
+                } if hasattr(self.core, "whatsapp_eligibility") else {},
                 "notes": optional("list_research_notes", [], run_id=run_id),
                 "research_feedback": optional("list_research_feedback", [], run_id=run_id),
                 "rules": optional("list_rules", {"rules": [], "candidates": []}, run_id=run_id),
@@ -131,12 +136,47 @@ class CoreBackend:
         )
 
     def settings(self):
-        return self.core.get_settings()
+        settings = {**self.core.get_settings(), "offline": self.offline}
+        try:
+            status = self.core.key_status()
+            local = self.core.local_key_settings()
+        except ValueError:
+            # A bad optional provider file must not prevent keyless replay.
+            # Do not invent missing statuses or echo file contents in errors.
+            return {**settings, "provider_error": "Saved provider settings could not be read."}
+        return {**settings, "key_status": status, "local_key_settings": local}
+
+    def _save_local_keys(self, *, keys):
+        names = {"OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SEC_USER_AGENT"}
+        if not isinstance(keys, dict) or any(name not in names or not isinstance(value, str)
+                                             for name, value in keys.items()):
+            raise ValueError("Supply only supported provider settings as text.")
+        keys = {name: value.strip() for name, value in keys.items() if value.strip()}
+        status = self.core.key_status()
+        # Do not store a replacement for a credential owned by the environment.
+        for name in ("OPENAI_API_KEY", "EXA_API_KEY"):
+            if status[name]["source"] == "env":
+                keys.pop(name, None)
+        if "OPENAI_API_KEY" in keys:
+            defaults = {
+                "OPENAI_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai/",
+                "OPENAI_MODEL": "gemini-3.1-flash-lite",
+            }
+            # Use local presence, including values shadowed by the environment:
+            # Core pairs a local credential only with local connection settings.
+            for name, value in defaults.items():
+                if not status[name]["local"]:
+                    keys.setdefault(name, value)
+        if keys:
+            self._call(self.core.set_local_keys, **keys)
+        return self.core.key_status()
 
     def save_settings(self, data):
         with self._lock:
             data = dict(data)
             operation = data.pop("operation", "update")
+            if operation == "local-keys":
+                return self._call(self._save_local_keys, **data)
             if operation == "update":
                 return self._call(self.core.update_settings, **data)
             if operation == "panel-order":

@@ -4,7 +4,6 @@ import http.client
 import ipaddress
 import json
 import math
-import os
 import re
 import socket
 import subprocess
@@ -17,6 +16,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from urllib.robotparser import RobotFileParser
 from xml.etree import ElementTree
 
+from ._keys import _KeyStoreError, _resolve_keys
 from .config import ROOT, load_run_config
 
 USER_AGENT = "AccountResearchAgent/0.1"
@@ -43,6 +43,28 @@ class MissingSnapshot(ResearchError):
 
 class UnsafeDestination(ResearchError):
     pass
+
+
+def _live_keys(*names):
+    try:
+        return {name: value for name, (value, _) in _resolve_keys(*names).items()}
+    except _KeyStoreError as exc:
+        raise ResearchError(str(exc)) from None
+
+
+def _required_live_keys(*names):
+    keys = _live_keys(*names)
+    _check_required_live_keys(keys, *names)
+    return keys
+
+
+def _check_required_live_keys(keys, *names):
+    missing = [name for name in names if not keys[name]]
+    if missing:
+        raise ResearchError(
+            f"Missing keys for live mode: {', '.join(missing)}. "
+            "Set them in the Settings UI, in config/local-keys.yml, or as environment variables."
+        )
 
 
 def redact(value):
@@ -210,7 +232,7 @@ def request(url, *, headers=None, payload=None, public_only=False):
     body = json.dumps(payload).encode() if payload is not None else None
     req = Request(url, data=body, headers=headers or {})
     try:
-        with build_opener(NoRedirect()).open(req, timeout=15) as reply:
+        with build_opener(NoRedirect()).open(req, timeout=60 if payload is not None else 15) as reply:
             return reply.status, reply.headers, reply.read(MAX_BYTES + 1)
     except HTTPError as exc:
         return exc.code, exc.headers, b""
@@ -402,7 +424,7 @@ class Edgar:
 
     def filing(self, url):
         def fetch():
-            agent = os.environ.get("SEC_USER_AGENT", "").strip()
+            agent = (_live_keys("SEC_USER_AGENT")["SEC_USER_AGENT"] or "").strip()
             if not agent:
                 configured = load_run_config().get("sec_user_agent")
                 agent = configured.strip() if isinstance(configured, str) else ""
@@ -411,7 +433,10 @@ class Edgar:
                 return source_result("off", "Set SEC_USER_AGENT to an organization and contact address for EDGAR")
             if self.site is None or self.site.user_agent != agent:
                 self.site = CompanySite(self.snapshots, agent)
-            return self.site._fetch(url, "sec.gov")
+            try:
+                return self.site._fetch(url, "sec.gov")
+            except ValueError:
+                raise ResearchError("Unable to send the SEC request; check SEC_USER_AGENT.") from None
 
         if not public_url(url) or not scope(url, "sec.gov"):
             return source_result("skipped", "Not an SEC EDGAR URL")
@@ -443,14 +468,15 @@ class Exa:
 
     def _run(self, endpoint, payload, estimate, *, people=False):
         def live():
-            key = os.environ.get("EXA_API_KEY")
-            if not key:
-                raise ResearchError("Live company research requires EXA_API_KEY")
+            key = _required_live_keys("EXA_API_KEY")["EXA_API_KEY"]
             self.spend.check(estimate)
-            reply = json_request(
-                f"https://api.exa.ai/{endpoint}",
-                headers={"x-api-key": key, "Content-Type": "application/json"}, payload=payload,
-            )
+            try:
+                reply = json_request(
+                    f"https://api.exa.ai/{endpoint}",
+                    headers={"x-api-key": key, "Content-Type": "application/json"}, payload=payload,
+                )
+            except ValueError:
+                raise ResearchError("Unable to send the Exa request; check EXA_API_KEY.") from None
             if "data" not in reply:
                 if reply["reason"] in ("HTTP 401", "HTTP 403"):
                     raise ResearchError("Exa rejected EXA_API_KEY")

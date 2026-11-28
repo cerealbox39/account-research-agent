@@ -145,3 +145,91 @@ def test_trace_and_exports_are_downloadable_and_not_cached(client):
     assert export.headers["content-type"].startswith("text/csv")
     assert "Linh Tran" in export.text
     assert client.get("/api/runs/r_demo/export?format=exe").status_code == 422
+
+
+@pytest.mark.parametrize("environment_provider_settings", [False, True])
+def test_provider_setup_uses_local_gemini_connection_and_never_returns_credentials(tmp_path, monkeypatch, environment_provider_settings):
+    from agent import _keys, core, model, sources
+    from agent.web_core import CoreBackend
+
+    for name in ("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SEC_USER_AGENT"):
+        monkeypatch.delenv(name, raising=False)
+    if environment_provider_settings:
+        monkeypatch.setenv("OPENAI_BASE_URL", "https://environment.example/v1")
+        monkeypatch.setenv("OPENAI_MODEL", "gpt-4o-mini")
+    (tmp_path / "config").mkdir()
+    monkeypatch.setattr(_keys, "ROOT", tmp_path)
+    client = TestClient(create_app(CoreBackend(offline=True)), base_url="http://localhost")
+    response = client.post("/api/settings", json={"data": {"operation": "local-keys", "keys": {
+        "OPENAI_API_KEY": "dummy-gemini-key", "EXA_API_KEY": "dummy-exa-key",
+    }}})
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert "dummy-" not in response.text
+    settings = client.get("/api/settings")
+    assert settings.status_code == 200
+    assert "dummy-" not in settings.text
+    assert settings.json()["key_status"]["OPENAI_API_KEY"] == {"present": True, "source": "local", "local": True}
+
+    calls = []
+
+    def request(url, *, headers, payload):
+        calls.append((url, headers["Authorization"], payload["model"]))
+        return {"data": {"choices": [{"message": {"content": "{}"}}],
+                         "usage": {"prompt_tokens": 1, "completion_tokens": 1}}}
+
+    monkeypatch.setattr(model, "json_request", request)
+    snapshots = sources.Snapshots(False, tmp_path)
+    model.model_json(snapshots, sources.Spend(1), model.configured_model(None, offline=False), "prompt", {})
+    assert calls == [("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+                      "Bearer dummy-gemini-key", "gemini-3.1-flash-lite")]
+    blocked = client.post("/api/settings", json={"data": {"operation": "local-keys", "keys": {
+        "OPENAI_API_KEY": "dummy-never-saved",
+    }}}, headers={"origin": "https://foreign.example"})
+    assert blocked.status_code == 403
+    assert "dummy-never-saved" not in (tmp_path / "config" / "local-keys.yml").read_text()
+
+
+def test_corrupt_local_key_file_keeps_offline_bootstrap_and_search_usable(tmp_path, monkeypatch):
+    from agent import _keys
+    from agent.web_core import CoreBackend
+
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "local-keys.yml").write_text("OPENAI_API_KEY: [dummy-private-value")
+    monkeypatch.setattr(_keys, "ROOT", tmp_path)
+    client = TestClient(create_app(CoreBackend(offline=True)), base_url="http://localhost")
+    response = client.get("/api/settings")
+    assert response.status_code == 200
+    assert response.json()["provider_error"] == "Saved provider settings could not be read."
+    assert "key_status" not in response.json()
+    assert "dummy-private-value" not in response.text
+    search = client.post("/api/companies", json={"q": "Meridian Bank"})
+    assert search.status_code == 200
+    assert search.json()[0]["name"] == "Meridian Bank"
+
+
+@pytest.mark.parametrize("options,error", [
+    ({"OPENAI_BASE_URL": "http://user:dummy-url-secret@localhost/v1#fragment"},
+     "OPENAI_BASE_URL must be an absolute HTTPS URL without credentials or a fragment"),
+    ({"OPENAI_MODEL": "unknown-dummy-model"},
+     "OPENAI_MODEL must be one of: gpt-4o-mini, openai/gpt-4o-mini, gemini-3.1-flash-lite"),
+])
+def test_provider_validation_surfaces_core_error_without_partial_save(tmp_path, monkeypatch, options, error):
+    from agent import _keys
+    from agent.web_core import CoreBackend
+
+    for name in ("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SEC_USER_AGENT"):
+        monkeypatch.delenv(name, raising=False)
+    (tmp_path / "config").mkdir()
+    path = tmp_path / "config" / "local-keys.yml"
+    original = "OPENAI_API_KEY: dummy-existing-key\n"
+    path.write_text(original)
+    monkeypatch.setattr(_keys, "ROOT", tmp_path)
+    client = TestClient(create_app(CoreBackend(offline=True)), base_url="http://localhost")
+    response = client.post("/api/settings", json={"data": {"operation": "local-keys", "keys": {
+        "OPENAI_API_KEY": "dummy-rejected-key", **options,
+    }}})
+    assert response.status_code == 400
+    assert response.json()["detail"] == error
+    assert "dummy-" not in response.text
+    assert path.read_text() == original

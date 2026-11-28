@@ -66,7 +66,7 @@ def outcome_metrics(trace):
             sent.setdefault(signal, set()).add(row["contact"])
         if row["status"] == "replied" and row.get("reply_tag") == "Interested":
             positive.setdefault(signal, set()).add(row["contact"])
-    example = trace["input"]["domain"] == "meridianbank.example"
+    example = (trace["input"]["domain"] or "").endswith(".example")
     rows = []
     for signal, contacts in sorted(sent.items()):
         count = len(positive.get(signal, ()))

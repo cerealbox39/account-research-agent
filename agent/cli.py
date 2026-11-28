@@ -9,16 +9,18 @@ import shutil
 import subprocess
 import sys
 
+from .approval import REPLY_TAGS
 from .company import ACCOUNT_DETAILS
 from .config import ROOT
 from .core import (
     RunStepError, approve_positioning, approve_rule, company_summary, contact_summary, edit_rule, evidence_summary, export_run, get_settings,
     list_rules, load_sequence, load_trace, record_outcome, refresh_positioning, regenerate, reroute, run_checks, send, start_run, submit_feedback,
 )
+from .feedback import TAGS
 from .routing import BANNER
 from .sources import ResearchError
 
-def cmd_run(args):
+def start_and_print_run(args, *, send_mode=None):
     try:
         run_id, trace = start_run(
             args.company, domain=getattr(args, "domain", None), offline=getattr(args, "offline", False),
@@ -26,10 +28,11 @@ def cmd_run(args):
         )
     except RunStepError as exc:
         print(exc, file=sys.stderr)
-        return 1
-    cfg = get_settings("run")
+        return
+    if send_mode is None:
+        send_mode = get_settings("run")["send_mode"]
     print(f"run_id: {run_id}")
-    print(f"mode: {trace['mode']}  send_mode: {cfg['send_mode']} (dry run delivers nothing)")
+    print(f"mode: {trace['mode']}  send_mode: {send_mode} (dry run delivers nothing)")
     print(f"trace: runs/{run_id}/trace.json")
     summary = company_summary(trace)
     print("\nKey account details:")
@@ -94,6 +97,86 @@ def cmd_run(args):
         print("Drafts are off by default.")
     print_route(trace)
     print_drafts(trace)
+    return run_id, trace
+
+
+def cmd_run(args):
+    if start_and_print_run(args) is None:
+        return 1
+
+
+def cmd_loop(args):
+    interactive = sys.stdin.isatty()
+    started = start_and_print_run(args, send_mode="dry_run" if interactive else None)
+    if started is None:
+        return 1
+    run_id, trace = started
+    if not interactive or not trace["drafts"]:
+        return
+    try:
+        return review_draft(run_id, trace)
+    except EOFError:
+        return
+    except (ResearchError, ValueError, FileNotFoundError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+
+
+def review_draft(run_id, trace):
+    print("\nDrafts for review:")
+    drafts = {(row["contact"], row["touch"]): row for row in trace["drafts"]}
+    for (contact, touch), row in sorted(drafts.items()):
+        print(f"- {contact} · touch {touch} · Day {row['day']} · {row['channel']}")
+    contact = input("Contact ID (blank to stop): ").strip()
+    if not contact:
+        return
+    touch = input("Touch number (blank to stop): ").strip()
+    if not touch:
+        return
+    touch = int(touch)
+    draft = drafts.get((contact, touch))
+    if draft is None:
+        raise ValueError("Choose a contact and touch from the draft list")
+    if draft["subject"]:
+        print(f"Subject: {draft['subject']}")
+    print(draft["text"])
+
+    scope = {"contact_ids": [contact], "touch": touch}
+    checks = run_checks(run_id, **scope)
+    for row in checks:
+        print(f"{row['result'].upper()} {row['id']}: {row['detail']}")
+    if any(row["result"] == "fail" for row in checks):
+        print("Dry-run send blocked by pre-send checks.", file=sys.stderr)
+        return 1
+    acknowledged = []
+    for row in checks:
+        if row["result"] == "warn":
+            if input(f"Acknowledge {row['id']}? [y/N] ").strip().lower() not in {"y", "yes"}:
+                return
+            acknowledged.append(row["id"])
+    if input("Approve dry-run send? [y/N] ").strip().lower() not in {"y", "yes"}:
+        return
+    result = send(run_id, **scope, send_mode="dry_run", acknowledged_warnings=acknowledged)
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    if not result["exports"]:
+        return 1
+
+    if any(row["status"] == "sent" for row in result["outcomes"]):
+        status = input("Simulated outcome (replied/bounced, blank to skip): ").strip().lower()
+        if status:
+            if status not in {"replied", "bounced"}:
+                raise ValueError("Choose replied or bounced")
+            reply_tag = None
+            if status == "replied":
+                reply_tag = input(f"Reply tag ({', '.join(REPLY_TAGS.values())}): ").strip()
+            outcome = record_outcome(run_id, contact, touch, status=status, reply_tag=reply_tag)
+            print(json.dumps(outcome, indent=2, ensure_ascii=False))
+
+    tags = input(f"Feedback tags ({', '.join(sorted(TAGS))}; comma-separated, blank for none): ").strip()
+    text = input("Feedback text (blank for none): ").strip()
+    if tags or text:
+        candidates = submit_feedback(run_id, contact_id=contact, tags=tags.split(",") if tags else (), text=text)
+        print(json.dumps(candidates, indent=2, ensure_ascii=False))
 
 
 def print_route(trace):
@@ -371,7 +454,8 @@ def main(argv=None):
 
     loop = sub.add_parser("loop")
     loop.add_argument("company")
-    loop.set_defaults(func=cmd_run)
+    loop.add_argument("--offline", action="store_true", help="Replay local snapshots without API keys")
+    loop.set_defaults(func=cmd_loop)
 
     args = p.parse_args(argv)
     return args.func(args) or 0

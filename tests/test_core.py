@@ -1,4 +1,9 @@
+import io
+import sys
+from pathlib import Path
+
 import pytest
+import yaml
 
 from agent import cli, core, run, sources
 
@@ -28,6 +33,122 @@ def test_cli_run_uses_shared_entry_point(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "start_run", start)
     assert cli.main(["run", "Meridian Bank", "--offline", "--view", "sdr"]) == 0
     assert calls == [(("Meridian Bank",), {"offline": True, "view": "sdr", "domain": None, "max_spend": None})]
+
+
+def test_cli_loop_replays_full_pipeline_without_network(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.delenv("EXA_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline contacted the network"))
+    stdin = io.StringIO("c_james\n1\ny\ny\ny\n")
+    monkeypatch.setattr(sys, "stdin", stdin)
+
+    run_ids, traces = [], []
+    for _ in range(2):
+        assert cli.main(["loop", "Meridian Bank", "--offline"]) == 0
+        output = capsys.readouterr().out
+        run_id = output.splitlines()[0].removeprefix("run_id: ")
+        assert "mode: offline  send_mode: dry_run" in output
+        trace = run.load_trace(run_id)
+        assert trace["mode"] == "offline"
+        for step in ("company", "contacts", "evidence", "route", "drafts"):
+            assert trace["pipeline_status"][step] == "complete"
+        assert trace["drafts"] and core.load_sequence(run_id)
+        assert not trace["approvals"] and not trace["outcomes"]
+        run_ids.append(trace.pop("run_id"))
+        traces.append(trace)
+
+    assert run_ids[0] != run_ids[1]
+    assert traces[0] == traces[1]
+    assert stdin.tell() == 0
+
+
+class TerminalInput(io.StringIO):
+    def isatty(self):
+        return True
+
+
+@pytest.fixture
+def offline_loop(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.delenv("EXA_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline loop contacted the network"))
+
+    def invoke(input_text):
+        monkeypatch.setattr(sys, "stdin", TerminalInput(input_text))
+        status = cli.main(["loop", "Meridian Bank", "--offline"])
+        output = capsys.readouterr()
+        run_id = output.out.splitlines()[0].removeprefix("run_id: ")
+        return status, output, run.load_trace(run_id)
+
+    return invoke
+
+
+def test_interactive_offline_loop_dry_run_reply_and_pending_feedback(offline_loop):
+    script = "c_james\n1\ny\ny\ny\nreplied\nInterested\ntoo long\n\n"
+    status, output, trace = offline_loop(script)
+
+    assert status == 0 and not output.err
+    assert "WARN role_status:" in output.out and "WARN swap_the_name:" in output.out
+    approval, = trace["approvals"]
+    assert approval["drafts"] == ["d_c_james_01"]
+    assert approval["acknowledged_warnings"] == ["role_status", "swap_the_name"]
+    assert approval["send_mode"] == "dry_run"
+    assert all(value == "complete" for value in trace["pipeline_status"].values())
+
+    run_id = trace["run_id"]
+    log = yaml.safe_load(run.trace_path(run_id).with_name("sent-log.yml").read_text())
+    assert [row["status"] for row in log] == ["sent", "replied"]
+    assert log[1]["reply_tag"] == "Interested"
+    assert sorted(log, key=lambda row: row["id"]) == trace["outcomes"]
+    assert [row["status"] for row in core.load_sequence(run_id, contact_id="c_james")] == [
+        "replied", "paused", "paused",
+    ]
+    export, = trace["exports"]
+    assert set(export["formats"]) == {"csv", "md"}
+    assert Path(export["formats"]["csv"]).is_file()
+    assert "nothing delivered" in Path(export["formats"]["md"]).read_text()
+    candidate, = trace["rule_candidates"]
+    assert (candidate["status"], candidate["origin"]) == ("pending", "tag")
+    feedback, = trace["feedback"]
+    assert feedback["tags"] == ["too long"]
+    assert core.list_rules(run_id=run_id)["version"] == trace["versions"]["rules"]
+
+    repeat_status, _, repeat = offline_loop(script)
+    assert repeat_status == 0
+    assert repeat["rules_hash"] == trace["rules_hash"]
+    assert repeat["drafts"] == trace["drafts"]
+
+
+@pytest.mark.parametrize("answers", ["n\n", "y\ny\nn\n", "y\ny\n\n", "y\ny\n"],
+                         ids=["decline-warning", "decline-approval", "blank-approval", "eof-at-approval"])
+def test_interactive_loop_never_sends_without_explicit_approval(offline_loop, answers):
+    status, output, trace = offline_loop("c_james\n1\n" + answers)
+
+    assert status == 0 and not output.err
+    assert "Acknowledge role_status?" in output.out
+    assert not trace["approvals"] and not trace["outcomes"] and not trace["exports"]
+    assert not run.trace_path(trace["run_id"]).with_name("sent-log.yml").exists()
+
+
+def test_interactive_loop_hard_check_blocks_send(offline_loop):
+    status, output, trace = offline_loop("c_linh\n3\ny\ny\ny\n")
+
+    assert status == 1
+    assert "FAIL sequence: Send the warm intro before later steps" in output.out
+    assert "Dry-run send blocked by pre-send checks." in output.err
+    assert "Approve dry-run send?" not in output.out
+    assert not trace["approvals"] and not trace["outcomes"] and not trace["exports"]
+
+
+def test_interactive_loop_reports_missing_offline_feedback_snapshot(offline_loop):
+    status, output, trace = offline_loop("c_james\n1\ny\ny\ny\n\n\nUnrecorded feedback input for this CLI test.\n")
+
+    assert status == 1
+    assert "Missing offline snapshot for model:" in output.err
+    assert trace["pipeline_status"]["send"] == "complete"
+    assert not trace["feedback"] and not trace["rule_candidates"]
 
 
 def test_settings_read_shared_config_and_reject_invalid_writes():

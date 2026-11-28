@@ -1,9 +1,9 @@
 """Temperature-zero structured outputs with exact snapshot keys."""
 import json
-import os
 from urllib.parse import urlsplit, urlunsplit
 
-from .sources import MissingSnapshot, ResearchError, json_request, redact, source_result
+from ._keys import _KeyStoreError, _resolve_key_group
+from .sources import MissingSnapshot, ResearchError, _check_required_live_keys, json_request, redact, source_result
 
 DEFAULT_MODEL = "gpt-4o-mini"
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
@@ -16,14 +16,23 @@ RATES = {
 MAX_COMPLETION_TOKENS = 2400
 
 
+def _openai_connection():
+    try:
+        return _resolve_key_group("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL")
+    except _KeyStoreError as exc:
+        raise ResearchError(str(exc)) from None
+
+
 def configured_model(config_model, *, offline):
-    if not offline and (override := os.environ.get("OPENAI_MODEL")):
+    if not offline and (override := _openai_connection()["OPENAI_MODEL"]):
+        if override not in RATES:
+            raise ResearchError("No spend rates configured for the selected OPENAI_MODEL")
         return override
     return config_model or DEFAULT_MODEL
 
 
-def completions_url():
-    base_url = os.environ.get("OPENAI_BASE_URL") or DEFAULT_BASE_URL
+def _completions_url(base_url):
+    base_url = base_url or DEFAULT_BASE_URL
     error = "OPENAI_BASE_URL must be an absolute HTTPS URL without credentials or a fragment"
     try:
         parts = urlsplit(base_url)
@@ -173,24 +182,28 @@ def model_json(snapshots, spend, model, prompt, inputs, *, schema=None):
     response_format = response_format_for(prompt, inputs, schema)
 
     def live():
-        key = os.environ.get("OPENAI_API_KEY")
-        if not key:
-            raise ResearchError("Live extraction requires OPENAI_API_KEY")
+        connection = _openai_connection()
+        _check_required_live_keys(connection, "OPENAI_API_KEY")
+        key = connection["OPENAI_API_KEY"]
         if model not in RATES:
-            raise ResearchError(f"No spend rates configured for OpenAI model {model!r}")
+            raise ResearchError("No spend rates configured for the selected OpenAI model")
         input_rate, output_rate = RATES[model]
         data = json.dumps(inputs, ensure_ascii=False, sort_keys=True)
         max_input = len((prompt + data).encode("utf-8")) + 64
         spend.check(max_input * input_rate + MAX_COMPLETION_TOKENS * output_rate)
-        reply = json_request(
-            completions_url(),
-            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-            payload={
-                "model": model, "temperature": 0, "response_format": response_format,
-                "max_completion_tokens": MAX_COMPLETION_TOKENS,
-                "messages": [{"role": "system", "content": prompt}, {"role": "user", "content": data}],
-            },
-        )
+        url = _completions_url(connection["OPENAI_BASE_URL"])
+        try:
+            reply = json_request(
+                url,
+                headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                payload={
+                    "model": model, "temperature": 0, "response_format": response_format,
+                    "max_completion_tokens": MAX_COMPLETION_TOKENS,
+                    "messages": [{"role": "system", "content": prompt}, {"role": "user", "content": data}],
+                },
+            )
+        except ValueError:
+            raise ResearchError("Unable to send the model request; check OPENAI_BASE_URL and OPENAI_API_KEY.") from None
         if "data" not in reply:
             raise ResearchError(f"OpenAI extraction failed: {reply['reason']}")
         data = reply["data"]

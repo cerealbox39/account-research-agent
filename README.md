@@ -33,34 +33,38 @@ agent loop "Meridian Bank" --offline
 agent show <run_id> --step company
 ```
 
-Meridian Bank is fictional. `agent loop "Meridian Bank" --offline` runs the full research-to-draft pipeline in one command: company research, buying centres, evidence, routing, and drafts. It replays recorded source and model responses without network access or API keys; missing snapshots are errors. Approval, dry-run send, and feedback remain explicit steps. The company brief links each extracted fact to its source and event date and reports unavailable sources separately.
+Meridian Bank is fictional. `agent loop "Meridian Bank" --offline` replays recorded source and model responses without network access or API keys. In a terminal it continues from research and drafts to human approval, dry-run send, outcome logging, and feedback. With non-terminal input it stops after saving drafts, as `agent run` does. The company brief links each extracted fact to its source and event date and reports unavailable sources separately.
 
-Live research requires `EXA_API_KEY` for search and indexed content. For live model calls:
+To set up live research, use **Settings** in the local web UI to save your API keys. Settings stores them in the gitignored `config/local-keys.yml`; keep that file private. For CLI-only setup, you can set the same names as environment variables instead or edit the local YAML file directly. Environment credentials take precedence over saved credentials.
 
+- `EXA_API_KEY` (required): key for search and indexed content.
 - `OPENAI_API_KEY` (required): bearer token for the provider you configure.
 - `OPENAI_BASE_URL` (optional): trusted HTTPS OpenAI-compatible API base, default `https://api.openai.com/v1`. The agent appends `/chat/completions` to the path.
 - `OPENAI_MODEL` (optional): model ID for new live runs, overriding `model` in `config/run.yml` (default `gpt-4o-mini`). The spend cap uses estimated rates for `gpt-4o-mini`, `openai/gpt-4o-mini`, and `gemini-3.1-flash-lite`; other model IDs need a configured rate. Provider charges may differ from the estimate.
+- `SEC_USER_AGENT` (optional): override the contact configured in `config/run.yml` with your own name or organisation and contact email for SEC requests.
 
-Offline runs ignore these environment variables. Snapshots still match on model ID, prompt, and inputs, not the provider URL.
+Keep your OpenAI settings together: an environment `OPENAI_API_KEY` uses only environment URL and model overrides; a saved key uses only saved overrides. Missing overrides fall back to the defaults above, not to the other source.
 
-A domain can be supplied with `--domain` if the name does not resolve uniquely. SEC requests use the contact configured in `config/run.yml`; override it with `SEC_USER_AGENT` to use your own name or organisation and contact email. Install Poppler's `pdftotext` for direct PDF extraction; it is not needed for replay. Outbound email defaults to dry run.
+Offline runs do not require keys and ignore both environment and local provider settings. Snapshots still match on model ID, prompt, and inputs, not the provider URL.
+
+A domain can be supplied with `--domain` if the name does not resolve uniquely. Install Poppler's `pdftotext` for direct PDF extraction; it is not needed for replay. Outbound email defaults to dry run.
 
 ### Free option: Gemini 3.1 Flash-Lite
 
-Create a [Gemini API key in Google AI Studio](https://aistudio.google.com/apikey) and set `OPENAI_API_KEY` to that key. Then set the [OpenAI-compatible base URL](https://ai.google.dev/gemini-api/docs/openai) and the [model ID with free API quota](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite):
+Create a [Gemini API key in Google AI Studio](https://aistudio.google.com/apikey) and save it as `OPENAI_API_KEY` in **Settings**. Set `OPENAI_BASE_URL` to `https://generativelanguage.googleapis.com/v1beta/openai/` and `OPENAI_MODEL` to `gemini-3.1-flash-lite`. Google documents the [OpenAI-compatible base URL](https://ai.google.dev/gemini-api/docs/openai) and the [model ID with free API quota](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite). If you use environment variables instead, set `OPENAI_API_KEY` in your shell environment and use:
 
 ```sh
 export OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
 export OPENAI_MODEL=gemini-3.1-flash-lite
 ```
 
-The agent sends `temperature: 0` and uses `response_format: {"type": "json_schema", ...}` for structured pipeline calls (company facts, contacts, evidence wording, drafts, and feedback), falling back to `{"type": "json_object"}` only for unschematized callers. Live testing against the [Gemini Developer endpoint](https://ai.google.dev/gemini-api/docs/openai#structured-output) confirmed `gemini-3.1-flash-lite` accepts `temperature: 0` without error, while `json_object` alone failed on Gemini (returning a top-level JSON array on contact extraction instead of `{"contacts": [...]}` and failing company fact extraction on Grab); passing an explicit `json_schema` enforces the top-level object. Hosted inference is not guaranteed bit-identical across live calls even at `temperature: 0` (and free-tier capacity can return transient HTTP 503s), so reproducible replays rely on cached snapshots. Google's [newest free-tier Flash](https://ai.google.dev/gemini-api/docs/pricing), `gemini-3.8-flash`, is not supported here because it [drops temperature control](https://ai.google.dev/gemini-api/docs/changelog).
+The agent sends `temperature: 0` and uses `response_format: {"type": "json_schema", ...}` for structured pipeline calls (company facts, contacts, evidence wording, drafts, and feedback), falling back to `{"type": "json_object"}` only for unschematized callers. Live testing against the [Gemini Developer endpoint](https://ai.google.dev/gemini-api/docs/openai#structured-output) confirmed `gemini-3.1-flash-lite` accepts `temperature: 0` without error, while `json_object` alone failed on Gemini (returning a top-level JSON array on contact extraction instead of `{"contacts": [...]}` and failing company fact extraction on large real-account runs); passing an explicit `json_schema` enforces the top-level object. Hosted inference is not guaranteed bit-identical across live calls even at `temperature: 0` (and free-tier capacity can return transient HTTP 503s), so reproducible replays rely on cached snapshots. Google's [newest free-tier Flash](https://ai.google.dev/gemini-api/docs/pricing), `gemini-3.8-flash`, is not supported here because it [drops temperature control](https://ai.google.dev/gemini-api/docs/changelog).
 
 Use only non-sensitive, non-confidential, non-personal data with the free tier; see [Google's data terms](https://ai.google.dev/gemini-api/terms). The agent estimates model spend using the published paid text rates even when inference is free.
 
 ### Real-account offline snapshot
 
-Run `agent run "Grab" --offline` (or search for **Grab** in the offline web UI) to replay a cached live run against a real public company (`grab.com`), recorded once with PII stripped and replayed without API keys or network access.
+Run `agent run "UOB" --domain uob.com.sg --offline` or `agent run "uob.com.sg" --offline` (or select **uob.com.sg** in the offline web UI) to replay a cached live run against a real public bank (`uob.com.sg`), recorded once with PII stripped and replayed without API keys or network access.
 
 ### GitHub Models (retired)
 
@@ -94,6 +98,8 @@ save_trace(trace)
 ```
 
 ## Approval and feedback
+
+In the interactive loop, choose a contact ID and touch number to review the draft and pre-send checks. Failed checks block send. Acknowledge each warning and answer yes to approve the dry run; blank input or EOF never approves. The loop writes local artifacts only. After a simulated send, you can log a reply or bounce and submit optional feedback. For the offline Meridian demo, choose `c_james`, touch `1`, then optionally log an `Interested` reply and submit the `too long` tag with no feedback text. Other offline feedback needs a matching snapshot; a missing snapshot is reported without making a live request. Proposed rules remain pending for separate approval.
 
 `agent approve <run_id>` shows pre-send checks. Add `--contact c_james --touch 1 --send` to simulate that Meridian touch and repeat `--ack <check_id>` for each warning you accept. Dry runs write Markdown and CSV plus a local sent log; they deliver nothing. LinkedIn is copy/open only. To simulate a reply, use the same contact and touch with `--outcome replied --reply-tag Interested` instead of `--send`.
 

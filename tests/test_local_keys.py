@@ -1,0 +1,134 @@
+import json
+import os
+import stat
+
+import pytest
+import yaml
+
+from agent import _keys, company, core, model, run, sources
+
+NAMES = ("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SEC_USER_AGENT")
+
+
+@pytest.fixture
+def local_file(tmp_path, monkeypatch):
+    for name in NAMES:
+        monkeypatch.delenv(name, raising=False)
+    path = tmp_path / "config" / "local-keys.yml"
+    path.parent.mkdir()
+    monkeypatch.setattr(_keys, "ROOT", tmp_path)
+    return path
+
+
+def test_local_keys_save_partial_updates_and_return_status_only(local_file, monkeypatch):
+    assert core.key_status() == {name: {"present": False, "source": "missing"} for name in NAMES}
+    assert not local_file.exists()
+    assert core.set_local_keys(OPENAI_API_KEY="fake-local-openai") is None
+    assert core.set_local_keys(EXA_API_KEY="fake-local-exa", SEC_USER_AGENT="Fake Contact") is None
+    assert yaml.safe_load(local_file.read_text()) == {
+        "OPENAI_API_KEY": "fake-local-openai", "EXA_API_KEY": "fake-local-exa", "SEC_USER_AGENT": "Fake Contact",
+    }
+    if os.name == "posix":
+        assert stat.S_IMODE(local_file.stat().st_mode) == 0o600
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-environment-openai")
+    monkeypatch.setenv("EXA_API_KEY", "")
+    status = core.key_status()
+    assert status == {
+        "OPENAI_API_KEY": {"present": True, "source": "env"},
+        "OPENAI_BASE_URL": {"present": False, "source": "missing"},
+        "OPENAI_MODEL": {"present": False, "source": "missing"},
+        "EXA_API_KEY": {"present": True, "source": "local"},
+        "SEC_USER_AGENT": {"present": True, "source": "local"},
+    }
+    assert "fake-" not in json.dumps(status)
+
+
+def test_live_provider_clients_use_local_settings_with_environment_override(local_file, monkeypatch):
+    core.set_local_keys(
+        OPENAI_API_KEY="fake-local-openai", OPENAI_BASE_URL="https://models.example/v1",
+        OPENAI_MODEL="openai/gpt-4o-mini", EXA_API_KEY="fake-local-exa", SEC_USER_AGENT="Fake Contact",
+    )
+    monkeypatch.setenv("EXA_API_KEY", "fake-environment-exa")
+    snapshots = sources.Snapshots(False, local_file.parent.parent)
+    spend = sources.Spend(1)
+
+    def exa_request(url, *, headers, payload):
+        assert url == "https://api.exa.ai/search"
+        assert headers["x-api-key"] == "fake-environment-exa"
+        return {"data": {"results": []}}
+
+    def model_request(url, *, headers, payload):
+        assert url == "https://models.example/v1/chat/completions"
+        assert headers["Authorization"] == "Bearer fake-local-openai"
+        assert payload["model"] == "openai/gpt-4o-mini"
+        return {"data": {"choices": [{"message": {"content": "{}"}}],
+                         "usage": {"prompt_tokens": 1, "completion_tokens": 1}}}
+
+    def edgar_fetch(site, url, domain):
+        assert site.user_agent == "Fake Contact"
+        assert domain == "sec.gov"
+        return {"status": "ok"}
+
+    monkeypatch.setattr(sources, "json_request", exa_request)
+    monkeypatch.setattr(model, "json_request", model_request)
+    monkeypatch.setattr(sources.CompanySite, "_fetch", edgar_fetch)
+    assert sources.Exa(snapshots, spend).search("Example Company")["status"] == "empty"
+    assert model.model_json(snapshots, spend, model.configured_model(None, offline=False), "prompt", {}) == {}
+    assert sources.Edgar(snapshots).filing("https://www.sec.gov/Archives/filing.htm")["status"] == "ok"
+
+
+@pytest.mark.parametrize("use_env_key", [True, False])
+def test_openai_request_uses_only_settings_from_its_keys_source(local_file, monkeypatch, use_env_key):
+    core.set_local_keys(
+        OPENAI_API_KEY="fake-local-key", OPENAI_BASE_URL="https://local.example/v1",
+        OPENAI_MODEL="openai/gpt-4o-mini",
+    )
+    if use_env_key:
+        monkeypatch.setenv("OPENAI_API_KEY", "fake-env-key")
+        expected = ("https://api.openai.com/v1/chat/completions", "Bearer fake-env-key", "gpt-4o-mini")
+    else:
+        monkeypatch.setenv("OPENAI_BASE_URL", "https://env.example/v1")
+        monkeypatch.setenv("OPENAI_MODEL", "gemini-3.1-flash-lite")
+        expected = ("https://local.example/v1/chat/completions", "Bearer fake-local-key", "openai/gpt-4o-mini")
+
+    def request(url, *, headers, payload):
+        assert (url, headers["Authorization"], payload["model"]) == expected
+        return {"data": {"choices": [{"message": {"content": "{}"}}],
+                         "usage": {"prompt_tokens": 1, "completion_tokens": 1}}}
+
+    monkeypatch.setattr(model, "json_request", request)
+    snapshots = sources.Snapshots(False, local_file.parent.parent)
+    assert model.model_json(snapshots, sources.Spend(1), model.configured_model(None, offline=False), "prompt", {}) == {}
+
+
+@pytest.mark.parametrize("with_bad_store", [False, True])
+def test_offline_replay_never_reads_keys(local_file, monkeypatch, tmp_path, with_bad_store):
+    if with_bad_store:
+        local_file.write_text("OPENAI_API_KEY: [invalid")
+        monkeypatch.setenv("OPENAI_MODEL", "ignored-invalid-model")
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setattr(sources, "request", lambda *args, **kwargs: pytest.fail("Offline made a network request"))
+    _, trace = core.start_run("Meridian Bank", offline=True)
+    assert trace["mode"] == "offline"
+    assert trace["pipeline_status"]["drafts"] == "complete"
+
+
+@pytest.mark.parametrize("keys,missing", [({}, "EXA_API_KEY, OPENAI_API_KEY"),
+                                          ({"EXA_API_KEY": "fake-exa"}, "OPENAI_API_KEY"),
+                                          ({"OPENAI_API_KEY": "fake-openai"}, "EXA_API_KEY")])
+def test_live_research_error_lists_only_missing_required_keys(local_file, keys, missing):
+    core.set_local_keys(**keys)
+    with pytest.raises(sources.ResearchError) as error:
+        company.research_company({"mode": "live"}, {"max_spend": 1})
+    assert str(error.value) == (f"Missing keys for live mode: {missing}. "
+                                "Set them in the Settings UI, in config/local-keys.yml, or as environment variables.")
+
+
+def test_invalid_settings_errors_do_not_echo_contents(local_file):
+    with pytest.raises(ValueError, match="supported local key names") as error:
+        core.set_local_keys(UNKNOWN="fake-unrecognized-value")
+    assert "fake-unrecognized-value" not in str(error.value)
+    local_file.write_text("OPENAI_API_KEY: [fake-malformed-value")
+    with pytest.raises(ValueError, match="Cannot read config/local-keys.yml") as error:
+        core.key_status()
+    assert "fake-malformed-value" not in str(error.value)

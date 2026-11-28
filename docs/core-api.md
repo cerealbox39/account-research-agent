@@ -4,7 +4,7 @@ Import from `agent.core`. The CLI and UI use the same local functions. `record` 
 
 ## Accounts, runs, and contacts
 
-The CLI's `agent loop "Meridian Bank" --offline` calls `start_run` to replay the pipeline through drafts using local snapshots. It does not approve or send drafts.
+The CLI's `agent loop "Meridian Bank" --offline` calls `start_run` to replay the pipeline through drafts using local snapshots. With terminal input it then calls `run_checks` for the selected contact and touch and requires explicit warning acknowledgements and approval before calling `send` in `dry_run` mode. It offers optional `record_outcome` for a simulated send and `submit_feedback` for pending rule proposals. Offline feedback requires a matching snapshot and never falls back to live. With non-terminal input, the loop stops after drafts.
 
 | Signature | Arguments and return | Status |
 |---|---|---|
@@ -106,3 +106,7 @@ Only names can fill the placeholders, from the sourced contact or the recorded w
 | `update_settings(section, changes)` | Writable: `connectors` (replace rep rows while preserving weights, then call `reroute`); `drafts` (`days`, `tone`, `length`, `language`, `subject_mode`, `instructions`; apply on regenerate); `rep_prefs` (`panel_order`). Other sections are read-only through this API. Returns updated settings. | **Implemented** · 05, 06, 08 |
 | `load_panel_order()` | Return the ordered section IDs from `config/rep_prefs.yml`: `section_nav`, `my_notes`, `source_health`. | **Implemented** · 01 (loads config) |
 | `save_panel_order(panel_order)`, `reset_panel_order()` | Save an explicit ordering of all section IDs or restore their default order, returning the persisted order in either case. | **Implemented** · 08 |
+| `set_local_keys(**keys: str) -> None` | Save supplied keyword values to `config/local-keys.yml`, leaving omitted entries unchanged. Accepts only `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`, `EXA_API_KEY`, and `SEC_USER_AGENT`. Returns `None`; never returns saved values. | **Implemented** |
+| `key_status() -> dict[str, KeyStatus]` | Returns all five names keyed to `{"present": bool, "source": "env" \| "local" \| "missing"}`. Environment values take precedence over local values. `present` is `false` exactly when `source` is `"missing"`. Never returns key values. | **Implemented** |
+
+Status describes each field independently. For live OpenAI calls, the API key selects the source for the base URL and for the model override on new runs. An environment key uses only environment settings; a local key uses only local settings. If that source omits either option, the normal default applies rather than borrowing from the other source.

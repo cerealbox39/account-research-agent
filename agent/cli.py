@@ -372,6 +372,11 @@ def cmd_approve(args):
         return 1
 
 
+def cmd_doctor(args):
+    from .doctor import main as doctor
+    return doctor()
+
+
 def cmd_serve(args):
     try:
         from .web import serve
@@ -471,6 +476,9 @@ def main(argv=None):
     loop.add_argument("company")
     loop.add_argument("--offline", action="store_true", help="Replay local snapshots without API keys")
     loop.set_defaults(func=cmd_loop)
+
+    doctor = sub.add_parser("doctor", help="Check the local setup before a demo")
+    doctor.set_defaults(func=cmd_doctor)
 
     args = p.parse_args(argv)
     return args.func(args) or 0

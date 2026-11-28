@@ -23,7 +23,7 @@ from .partner_evidence import PartnerEvidence
 from .positioning import apply_positioning, propose_positioning
 from .rep_rules import apply_candidate, clean_rule_text, enforceable, read_rulebook, update_rule
 from .routing import research_route, write_connectors
-from .run import load_trace, normalize_company, save_trace, start_trace, trace_path
+from .run import load_trace, normalize_company, save_trace, scan_runs, start_trace, trace_path
 from .sources import Exa, ResearchError, Snapshots, Spend
 
 Record = dict[str, Any]
@@ -36,7 +36,7 @@ class KeyStatus(TypedDict):
 
 
 __all__ = [
-    "RunStepError", "search_accounts", "start_run", "load_trace", "save_trace", "company_summary",
+    "RunStepError", "search_accounts", "start_run", "load_trace", "save_trace", "list_runs", "company_summary",
     "PartnerEvidence", "contact_summary", "add_contact", "set_included", "verify_contact", "evidence_summary", "export_run",
     "reroute", "whatsapp_eligibility", "prepare_whatsapp_draft", "edit_draft", "regenerate",
     "refresh_positioning", "approve_positioning",
@@ -44,7 +44,7 @@ __all__ = [
     "submit_feedback", "list_rules", "approve_rule", "edit_rule",
     "list_research_notes", "add_research_comment", "list_research_feedback", "submit_research_feedback",
     "approve_research_feedback", "get_settings", "update_settings", "load_panel_order", "save_panel_order",
-    "reset_panel_order", "set_local_keys", "key_status", "local_key_settings",
+    "reset_panel_order", "set_local_keys", "key_status", "local_key_settings", "crm_context",
 ]
 
 
@@ -94,6 +94,13 @@ def start_run(
     save_trace(trace)
     write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"], blocked_steps=blocked_steps)
     return run_id, load_trace(run_id)
+
+
+def list_runs(*, limit: int | None = None) -> list[Record]:
+    """Newest-first run history rows; `limit` caps how many are returned."""
+    if limit is not None and (type(limit) is not int or limit < 1):
+        raise ValueError("limit must be a positive integer or None")
+    return scan_runs(limit=limit)
 
 
 def reroute(run_id: str, *, band: str | None = None, reason: str | None = None) -> Record:
@@ -399,6 +406,12 @@ def approve_research_feedback(run_id: str, item_id: str, *, refresh_source: bool
     row = approve_research(trace, item_id, refresh_source=refresh_source, root=ROOT)
     save_trace(trace)
     return row
+
+
+def crm_context(trace: Record) -> Record:
+    """Mock CRM context for a run: matched account notes and ranked verified lookalikes."""
+    from .crm import crm_context as context
+    return context(trace)
 
 
 def get_settings(section: str | None = None) -> Record:

@@ -1,0 +1,92 @@
+# Mock CRM export for the local demo — this is NOT real CRM data.
+#
+# Proprietary notes are fictional internal-style account notes written for the
+# demo rep. Customer rows name only publicly verified Devin customers, each
+# linked to the official source that verifies the relationship (a devin.ai
+# customers page or an official Cognition announcement). Never add a customer
+# row without that public source, never invent relationships between accounts,
+# and never put emails, phone numbers, or real contact names in this file.
+#
+# Industry and region feed the ICP/lookalike heuristics in agent/crm.py.
+accounts:
+  - name: Meridian Bank
+    domain: meridianbank.example
+    relationship: prospect
+    industry: banking
+    region: apac
+    notes:
+      - "Fictional demo account. Mock note: rep has no prior touchpoints recorded; treat all outreach as cold unless a warm path is found in the run."
+  - name: UOB
+    domain: uob.com.sg
+    relationship: prospect
+    industry: banking
+    region: apac
+    notes:
+      - "Mock note: target account for the APAC banking motion. No Cognition relationship is recorded; do not imply one in outreach."
+      - "Mock note: interest is in migration and maintenance capacity, not in replacing the engineering team."
+  - name: Nubank
+    domain: nubank.com.br
+    relationship: customer
+    industry: banking
+    region: latam
+    work_type: bounded_migration
+    verified:
+      url: https://devin.ai/customers/nubank
+      checked: 2026-11-29
+    notes:
+      - "Mock note: use as a lookalike for bounded migration work only, and always with the public page as the source."
+  - name: Itaú Unibanco
+    domain: itau.com.br
+    relationship: customer
+    industry: banking
+    region: latam
+    work_type: bounded_migration
+    verified:
+      url: https://devin.ai/customers/itau
+      checked: 2026-11-29
+    notes:
+      - "Mock note: strongest public banking reference for migration plus SDLC-wide adoption; cite the official page, not memory."
+  - name: Citi
+    domain: citi.com
+    relationship: customer
+    industry: banking
+    region: na
+    work_type: tech_debt
+    verified:
+      url: https://devin.ai/customers
+      checked: 2026-11-29
+    notes:
+      - "Mock note: listed on the official customers page; keep any claim to what the linked public story says."
+  - name: OCBC
+    domain: ocbc.com
+    relationship: customer
+    industry: banking
+    region: apac
+    work_type: tech_debt
+    verified:
+      url: https://cognition.com/blog/singapore
+      checked: 2026-11-29
+    notes:
+      - "Mock note: verified through Cognition's Singapore announcement, not the customers page. Closest public APAC banking reference."
+  - name: Santander
+    domain: santander.com
+    relationship: customer
+    industry: banking
+    region: emea
+    work_type: bounded_migration
+    verified:
+      url: https://cognition.com/blog/cognition-london
+      checked: 2026-11-29
+    notes:
+      - "Mock note: verified through the London office announcement; no public case-study page, so no metric claims."
+  - name: Ramp
+    domain: ramp.com
+    relationship: customer
+    industry: fintech
+    region: na
+    work_type: tech_debt
+    verified:
+      url: https://devin.ai/customers
+      checked: 2026-11-27
+    notes:
+      - "Mock note: also a published custom-harness example; do not lead with replace-your-harness."

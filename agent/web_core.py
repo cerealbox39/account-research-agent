@@ -69,6 +69,10 @@ class CoreBackend:
         )
         return self.get(run_id)
 
+    def list_runs(self, *, limit=None):
+        with self._lock:
+            return self._call(self.core.list_runs, limit=limit)
+
     def trace(self, run_id):
         with self._lock:
             return self.core.load_trace(run_id)
@@ -100,6 +104,7 @@ class CoreBackend:
                 "notes": optional("list_research_notes", [], run_id=run_id),
                 "research_feedback": optional("list_research_feedback", [], run_id=run_id),
                 "rules": optional("list_rules", {"rules": [], "candidates": []}, run_id=run_id),
+                "crm": self.core.crm_context(trace) if hasattr(self.core, "crm_context") else None,
                 "unavailable": unavailable,
             }
 

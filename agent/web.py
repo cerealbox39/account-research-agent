@@ -90,6 +90,10 @@ def create_app(backend=None, *, offline=False):
             raise HTTPException(400, "Enter a company name or domain")
         return backend.start(body.company.strip(), domain=body.domain, view=body.view)
 
+    @app.get("/api/runs")
+    def runs(limit: int | None = None):
+        return backend.list_runs(limit=limit)
+
     def validate_run_id(run_id):
         import re
 

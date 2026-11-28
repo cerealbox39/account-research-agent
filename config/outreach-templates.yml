@@ -1,0 +1,121 @@
+# config/outreach-templates.yml
+# Sourced from take-home/outreach-templates.md, 28 Nov 2026 SGT.
+# Do not add customer names or metrics here.
+
+defaults:
+  email_max_words: 100
+  linkedin_connect_max_chars: 300
+  linkedin_message_max_words: 70
+  connector_note_max_words: 100
+  forwardable_blurb_max_words: 100
+  whatsapp_max_words: 60
+  give_first_max_words: 120
+  temperature: 0
+  sequence_days: [0, 3, 7]
+  case_study_label: "example — verify before use"
+
+variables:
+  - first_name
+  - contact_name
+  - contact_role
+  - company
+  - focus_signal
+  - signal_source_url
+  - signal_event_date
+  - pilot_task
+  - case_study
+  - case_study_metric
+  - case_study_url
+  - warm_connector
+  - connector_relationship
+  - partner
+  - alt_contact_1
+  - alt_contact_2
+  - rep_name
+  - why_them
+
+picker:
+  - {id: T10_warm_intro_ask, route: large_path_found, icp: any, channel: [email, linkedin, whatsapp_if_warm], step: day_0}
+  - {id: T11_champion_moved, route: large_path_found, icp: any, channel: [email], step: day_0, if: public_champion_at_account}
+  - {id: T07_email1_pvp, route: [large_no_path, small, mid], icp: any, channel: [email], step: day_0, if: pvp_quality_evidence}
+  - {id: T01_email1_offer_signal, route: [large_no_path, small, mid], icp: [strong, mid, weak], channel: [email], step: day_0}
+  - {id: T04_email1_poke_the_bear, route: [large_no_path, small, mid], icp: [mid, weak], channel: [email], step: day_0}
+  - {id: T05_email1_offer_test, route: [small, mid], icp: strong, channel: [email], step: day_0}
+  - {id: T08_linkedin_pvp, route: any_direct_or_fallback, icp: any, channel: [linkedin], step: [day_0, day_3, day_7], if: pvp_quality_evidence}
+  - {id: T12_linkedin_connect_signal, route: any_direct_or_fallback, icp: any, channel: [linkedin], step: [day_0, day_3, day_7]}
+  - {id: T02_email2_new_angle, route: any_direct_or_fallback, icp: any, channel: [email], step: day_3}
+  - {id: T09_email_give_first, route: any_direct_or_fallback, icp: any, channel: [email], step: day_3}
+  - {id: T03_email3_better_offer, route: any_direct_or_fallback, icp: any, channel: [email], step: day_7}
+  - {id: T06_last_touch_referral, route: any, icp: any, channel: [email], step: [day_7, wrong_person], if: role_predicted_or_no_reply_or_wrong_person}
+
+templates:
+  - id: T01_email1_offer_signal
+    type: email
+    step: day_0
+    kol: Patrick Spychalski
+    max_words: 100
+  - id: T02_email2_new_angle
+    type: follow-up
+    step: day_3
+    kol: Patrick Spychalski
+    max_words: 100
+  - id: T03_email3_better_offer
+    type: follow-up
+    step: day_7
+    kol: Patrick Spychalski
+    also_draws_on: Eric Nowoslawski
+    max_words: 100
+    new_thread: true
+  - id: T04_email1_poke_the_bear
+    type: email
+    step: day_0
+    kol: Eric Nowoslawski
+    max_words: 100
+  - id: T05_email1_offer_test
+    type: email
+    step: day_0
+    kol: Eric Nowoslawski
+    max_words: 100
+  - id: T06_last_touch_referral
+    type: follow-up
+    step: [day_7, wrong_person]
+    kol: Eric Nowoslawski
+    max_words: 80
+    new_thread: true
+  - id: T07_email1_pvp
+    type: email
+    step: day_0
+    kol: Jordan Crawford
+    max_words: 100
+  - id: T08_linkedin_pvp
+    type: linkedin
+    step: [day_0, day_3, day_7]
+    kol: Jordan Crawford
+    max_words: 70
+    connect_max_chars: 300
+  - id: T09_email_give_first
+    type: follow-up
+    step: day_3
+    kol: Elias Stråvik
+    max_words: 120
+  - id: T10_warm_intro_ask
+    type: warm_intro_request
+    step: day_0
+    kol: Kyle Poyar
+    wording: adapted
+    connector_note_max_words: 100
+    blurb_max_words: 100
+  - id: T11_champion_moved
+    type: email
+    step: day_0
+    kol: Kyle Poyar
+    wording: adapted
+    max_words: 100
+  - id: T12_linkedin_connect_signal
+    type: linkedin
+    step: [day_0, day_3, day_7]
+    kol: Kyle Poyar
+    also_draws_on: Patrick Spychalski
+    wording: adapted
+    connect_max_chars: 300
+    max_words: 70

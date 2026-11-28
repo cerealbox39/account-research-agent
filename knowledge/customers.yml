@@ -10,8 +10,33 @@ customers:
     published_metric: null   # insert only from the page; label "example — verify before use" until filled
   - name: Nubank
     source: https://devin.ai/customers/nubank
+    checked: 2026-11-29
     work_type: bounded_migration
-    notes: "Closer to a Q2 / sell-narrowly example than a default Q1 deep-dive analogue."
+    notes: "Multi-million-line ETL monolith split into sub-modules. Closer to a Q2 / sell-narrowly example than a default Q1 deep-dive analogue."
     published_metric: null
-# Add Itaú, Citi and others only when you have opened the official page and recorded the link.
+  - name: Itaú Unibanco
+    source: https://devin.ai/customers/itau
+    checked: 2026-11-29
+    work_type: bounded_migration
+    notes: ".NET to Java and SQL Server migrations plus COBOL-era compliance work at global-finance scale; also documentation and vulnerability remediation across the SDLC."
+    published_metric: null
+  - name: Citi
+    source: https://devin.ai/customers
+    checked: 2026-11-29
+    work_type: tech_debt
+    notes: "Listed on the official customers page; the linked story is the Citi tech-vendor-spend piece. Cognition's London office announcement also names Citi as a partner."
+    published_metric: null
+  - name: OCBC
+    source: https://cognition.com/blog/singapore
+    checked: 2026-11-29
+    work_type: tech_debt
+    notes: "Not on devin.ai/customers as of 29 Nov 2026; verified through Cognition's Singapore APAC headquarters announcement, which names OCBC engineers using the platform for software development workflows."
+    published_metric: null
+  - name: Santander
+    source: https://cognition.com/blog/cognition-london
+    checked: 2026-11-29
+    work_type: bounded_migration
+    notes: "Named as a Cognition partner in the London office announcement and as a bank building with Devin in the São Paulo announcement; not on devin.ai/customers as of 29 Nov 2026."
+    published_metric: null
+# Add further rows only when you have opened the official page and recorded the link.
 # For OCBC, use OCBC's own announcement (see 03-sources/factcheck.md a2), not the customers page.

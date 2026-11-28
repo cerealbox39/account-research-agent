@@ -136,8 +136,15 @@ class CoreBackend:
         )
 
     def settings(self):
-        return {**self.core.get_settings(), "key_status": self.core.key_status(),
-                "local_key_settings": self.core.local_key_settings(), "offline": self.offline}
+        settings = {**self.core.get_settings(), "offline": self.offline}
+        try:
+            status = self.core.key_status()
+            local = self.core.local_key_settings()
+        except ValueError:
+            # A bad optional provider file must not prevent keyless replay.
+            # Do not invent missing statuses or echo file contents in errors.
+            return {**settings, "provider_error": "Saved provider settings could not be read."}
+        return {**settings, "key_status": status, "local_key_settings": local}
 
     def _save_local_keys(self, *, keys):
         names = {"OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SEC_USER_AGENT"}

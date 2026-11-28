@@ -197,6 +197,19 @@ def test_settings_returns_only_key_presence_and_source(backend):
     assert "fake-secret" not in str(result)
 
 
+def test_unreadable_provider_settings_do_not_block_offline_startup(backend, monkeypatch):
+    def unreadable():
+        raise ValueError("Invalid local provider file: dummy-private-content")
+
+    monkeypatch.setattr(backend.core, "key_status", unreadable)
+    result = backend.settings()
+    assert result["drafts"] == {"tone": "conversational"}
+    assert result["offline"] is True
+    assert "provider_error" in result
+    assert "key_status" not in result
+    assert "dummy-private-content" not in str(result)
+
+
 def test_first_gemini_save_includes_connection_defaults_in_one_core_call(backend):
     result = backend.save_settings({"operation": "local-keys", "keys": {"OPENAI_API_KEY": "fake-gemini"}})
     assert backend.core.calls == [

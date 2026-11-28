@@ -28,6 +28,17 @@ test('provider setup shows presence and source but never credential values', () 
   assert.match(html, /Optional provider settings/);
 });
 
+test('unreadable provider settings leave the offline start screen available without fake missing statuses', () => {
+  const run = browser();
+  run(`state.settings = {provider_error:'Saved provider settings could not be read.',offline:true};`);
+  assert.match(run('renderStart()'), /id="search-form"/);
+  const html = run('renderProviderSettings()');
+  assert.match(html, /role="alert"/);
+  assert.match(html, /Saved provider settings could not be read/);
+  assert.match(html, /offline demo/);
+  assert.doesNotMatch(html, /type="password"|Not added/);
+});
+
 test('first-run setup is optional and disappears once both required keys are present', () => {
   const run = browser();
   assert.match(run('renderStart()'), /Ready to research live accounts/);

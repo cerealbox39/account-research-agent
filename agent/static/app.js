@@ -605,6 +605,9 @@ function providerField(name, text, placeholder, type = 'password') {
 }
 
 function renderProviderSettings() {
+  if (state.settings.provider_error) {
+    return `<article class="panel provider-setup"><h2>Research tools</h2><p class="note-hint" role="alert">${escape(state.settings.provider_error)} Check config/local-keys.yml, then reload. You can still use the offline demo.</p></article>`;
+  }
   return `<article class="panel provider-setup"><div class="panel-head"><h2>Research tools</h2></div>
     <p class="small muted">Add your keys for live account research. They’re saved on this computer.</p>
     ${state.settings.offline ? '<p class="note-hint">This session uses the offline demo. Saved keys are used when you start a live session.</p>' : ''}

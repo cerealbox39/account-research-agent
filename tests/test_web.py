@@ -188,3 +188,21 @@ def test_provider_setup_uses_local_gemini_connection_and_never_returns_credentia
     }}}, headers={"origin": "https://foreign.example"})
     assert blocked.status_code == 403
     assert "dummy-never-saved" not in (tmp_path / "config" / "local-keys.yml").read_text()
+
+
+def test_corrupt_local_key_file_keeps_offline_bootstrap_and_search_usable(tmp_path, monkeypatch):
+    from agent import _keys
+    from agent.web_core import CoreBackend
+
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "local-keys.yml").write_text("OPENAI_API_KEY: [dummy-private-value")
+    monkeypatch.setattr(_keys, "ROOT", tmp_path)
+    client = TestClient(create_app(CoreBackend(offline=True)), base_url="http://localhost")
+    response = client.get("/api/settings")
+    assert response.status_code == 200
+    assert response.json()["provider_error"] == "Saved provider settings could not be read."
+    assert "key_status" not in response.json()
+    assert "dummy-private-value" not in response.text
+    search = client.post("/api/companies", json={"q": "Meridian Bank"})
+    assert search.status_code == 200
+    assert search.json()[0]["name"] == "Meridian Bank"

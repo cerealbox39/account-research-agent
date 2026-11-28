@@ -67,10 +67,12 @@ def test_negated_partner_work_is_only_possible_even_with_a_dated_fact(statement)
     "Infosys is deploying Devin at undisclosed clients, while Example Bank publishes its earnings.",
     "LTM is deploying Devin across its clients including the top 5 global banks. Example Bank publishes its earnings.",
     "LTM is deploying Devin at unnamed banks, while Example Bank publishes its earnings.",
+    "LTIMindtree is deploying Devin at unnamed banks, while Example Bank publishes its earnings.",
     "Example Bank looks ahead to the next quarter.",
     "example bank hired ahead to deploy software.",
     "Example Bank reported higher LTM revenue.",
     "Example Bank delivered strong LTM revenue.",
+    "Example Bank reported its LTM partnership earnings.",
 ])
 def test_partner_evidence_ignores_unrelated_or_unnamed_client_announcements(statement):
     rows = evidence([(SOURCE, statement)], [(SOURCE, EVENT, statement)])
@@ -88,10 +90,22 @@ def test_partner_evidence_requires_a_public_source():
     ("ahead", "AHEAD delivered consulting services to Example Bank on 2026-05-12.", "confirmed-with-source"),
     ("ltm", "LTM served Example Bank on 2026-05-12.", "confirmed-with-source"),
     ("ltm", "Example Bank partnered with LTM to explore new systems.", "possible-unconfirmed"),
+    ("ltm", "LTM is a delivery partner for Example Bank.", "possible-unconfirmed"),
+    ("ltm", "LTM did not serve Example Bank.", "possible-unconfirmed"),
     ("ltm", "ltm served Example Bank on 2026-05-12.", "none"),
 ])
 def test_short_partner_names_are_case_sensitive_and_ltm_needs_relationship_context(partner_id, statement, status):
     assert evidence([(SOURCE, statement)])[partner_id]["status"] == status
+
+
+@pytest.mark.parametrize(("statement", "status"), [
+    ("LTIMindtree served Example Bank on 2026-05-12.", "confirmed-with-source"),
+    ("LTM Limited deployed software for Example Bank on 2026-05-12.", "confirmed-with-source"),
+    ("Example Bank invited LTIMindtree Limited to bid.", "possible-unconfirmed"),
+])
+def test_ltm_full_aliases_map_to_the_canonical_partner(statement, status):
+    row = evidence([(SOURCE, statement)])["ltm"]
+    assert (row["partner"], row["status"]) == ("LTM", status)
 
 
 def test_extracted_clause_cannot_confirm_when_full_source_sentence_denies_it():

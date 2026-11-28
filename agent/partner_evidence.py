@@ -32,9 +32,11 @@ COGNITION_ALLIANCE = re.compile(
 DATE_PREFIX = rf"(?:(?P<leading_date>{DATES.pattern})\s*[:–—-]\s*)?"
 DATE_SUFFIX = rf"(?:\s+(?:on|since|as of) (?P<service_date>{DATES.pattern}))?"
 LTM_DELIVERY = re.compile(
-    r"\b(?:(?-i:LTM) (?:to |has |is |was )?(?:serves?|served|deliver\w*|deploy\w*|provid\w*|"
-    r"implement\w*|built|builds?|partner\w*|collaborat\w*)|"
-    r"(?:partner\w*|collaborat\w*) with (?-i:LTM)|(?:served by|services from) (?-i:LTM))\b", re.I,
+    r"\b(?:(?-i:LTM) (?:(?:to|has|is|was|did|does|will|may) )?(?:(?:not|never) )?"
+    r"(?:serve(?:s|d)?|serving|(?:deliver|deploy|implement|partner)(?:s|ed|ing)?|"
+    r"(?:provid|collaborat)(?:e|es|ed|ing)|built|builds?)|"
+    r"(?:partner(?:s|ed|ing)?|collaborat(?:e|es|ed|ing)) with (?-i:LTM)|"
+    r"(?:served by|services from) (?-i:LTM))\b", re.I,
 )
 
 
@@ -99,8 +101,11 @@ def detect_partner_evidence(account, pages, facts, config) -> list[PartnerEviden
         row: PartnerEvidence = {"id": key, "partner": label, "status": "none",
                                 "source_url": None, "event_date": None, "summary": None}
         hits = []
-        partner_pattern = partner_name_pattern(label)
-        pattern = "|".join(name_pattern(value) for value in sorted(names) if value and value.casefold() != label.casefold())
+        aliases = partner.get("aliases", ())
+        partner_names = {value.casefold() for value in (label, *aliases)}
+        partner_pattern = "(?:" + "|".join(partner_name_pattern(value) for value in (*aliases, label)) + ")"
+        alias_pattern = re.compile("|".join(partner_name_pattern(value) for value in aliases), re.I) if aliases else None
+        pattern = "|".join(name_pattern(value) for value in sorted(names) if value and value.casefold() not in partner_names)
         mentions = re.compile(rf"(?:{partner_pattern}.*(?:{pattern})|(?:{pattern}).*{partner_pattern})", re.I)
         relationship = relationship_pattern(partner_pattern, rf"(?:{pattern})", partner.get("kind"))
 
@@ -113,14 +118,17 @@ def detect_partner_evidence(account, pages, facts, config) -> list[PartnerEviden
                 continue
             dates = dated_sentences.get((url, sentence_key(sentence)), ())
             fact_day = next(iter(dates)) if len(dates) == 1 else None
-            if not has_negation(sentence) and (match := relationship.fullmatch(sentence)):
+            match = relationship.fullmatch(sentence)
+            if match and not has_negation(sentence):
                 explicit_date = match["service_date"] or match["leading_date"]
                 day = iso_day(event_date(explicit_date)) if explicit_date else fact_day
                 if day:
                     hits.append((day, url, redact(sentence)))
                     continue
-            if (label != "LTM" or LTM_DELIVERY.search(sentence)) and not any(
-                    pattern.search(sentence) for pattern in (UNNAMED_CLIENTS, COGNITION_ALLIANCE)):
+            has_partner_context = label != "LTM" or match or LTM_DELIVERY.search(sentence) or (
+                alias_pattern and alias_pattern.search(sentence)
+            )
+            if has_partner_context and not any(pattern.search(sentence) for pattern in (UNNAMED_CLIENTS, COGNITION_ALLIANCE)):
                 row["status"] = "possible-unconfirmed"
         if hits:
             day, url, summary = min(hits, key=lambda hit: (-hit[0].toordinal(), hit[1], hit[2]))

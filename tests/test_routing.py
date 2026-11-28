@@ -118,6 +118,18 @@ def test_partner_needs_an_account_specific_record():
     assert routing.partner_paths(trace, [], config)[0][0]["status"] == "confirmed"
 
 
+def test_seeded_partner_alias_is_not_a_recruit():
+    trace = {"input": {"domain": "acme.example"}}
+    source = {"id": "s_demo", "url": "https://acme.example/programme"}
+    claims = [(source, date(2026, 5, 12), "LTIMindtree is a delivery partner for Acme.")]
+    config = load_yaml("config/partners.yml")
+    _, recruits = routing.partner_paths(trace, claims, config)
+    assert recruits == []
+    config["partners"] = [row for row in config["partners"] if row["id"] != "ltm"]
+    _, recruits = routing.partner_paths(trace, claims, config)
+    assert [row["name"] for row in recruits] == ["LTIMindtree"]
+
+
 @pytest.mark.parametrize("wording, expected", [
     ("Acme is not regulated by the MAS.", False),
     ("Acme is not only regulated by the MAS but also by the OJK.", True),

@@ -134,6 +134,7 @@ def match_connection(contact, rows, company):
 def partner_paths(trace, claims, config):
     domain = trace["input"]["domain"]
     seeded = {item["id"]: item for item in config["partners"]}
+    seeded_names = {name_key(name) for item in seeded.values() for name in (item["name"], *item.get("aliases", ()))}
     partners = []
     for key, partner in seeded.items():
         candidate = next((row for row in config.get("partner_accounts", [])
@@ -146,7 +147,7 @@ def partner_paths(trace, claims, config):
     for source, day, text in claims:
         if scope(source["url"], domain) and (match := SI.search(text)):
             name = match[1]
-            if not any(name_key(name) == name_key(row["name"]) for row in seeded.values()):
+            if name_key(name) not in seeded_names:
                 item = {"name": name, "source": source["id"], "event_date": day.isoformat()}
                 if name not in recruits or item["event_date"] > recruits[name]["event_date"]:
                     recruits[name] = item

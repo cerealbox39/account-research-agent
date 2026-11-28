@@ -1,0 +1,8 @@
+{
+  "status": "ok",
+  "reason": "Fictional Meridian Bank fixture",
+  "url": "https://meridianbank.example/engineering/interest-batch",
+  "text": "2026-09-18 — A six-year-old Java interest-posting batch pipeline is still waiting on rewrite capacity.",
+  "links": [],
+  "fetched_at": "2026-11-28T07:00:00+00:00"
+}

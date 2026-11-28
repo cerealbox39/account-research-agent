@@ -7,8 +7,10 @@ import argparse
 import json
 import sys
 
+from .company import company_summary, research_company
 from .config import ROOT, load_run_config
 from .run import start_trace, load_trace, save_trace
+from .sources import ResearchError
 
 PENDING = {
     "route": "build chunk 05 (routing) implements this",
@@ -21,29 +23,49 @@ PENDING = {
 
 
 def cmd_run(args):
+    cfg = load_run_config()
+    max_spend = getattr(args, "max_spend", None)
     run_id, trace = start_trace(
-        args.company, domain=args.domain, offline=args.offline,
-        max_spend=args.max_spend, view=args.view,
+        args.company, domain=getattr(args, "domain", None), offline=getattr(args, "offline", False),
+        max_spend=max_spend, view=getattr(args, "view", "ae"),
     )
-    # Pipeline steps 1–8 are stubs until chunks 02–08 land; the trace shape
-    # is already complete so downstream work can build against it.
     trace["pipeline_status"] = {
-        "company": "stub — chunk 02", "contacts": "stub — chunk 03",
+        "company": "pending", "contacts": "stub — chunk 03",
         "evidence": "stub — chunk 04", "route": "stub — chunk 05",
         "drafts": "stub — chunk 06", "checks": "stub — chunk 07",
         "send": "stub — chunk 07", "feedback": "stub — chunk 08",
     }
+    try:
+        research_company(trace, cfg, max_spend)
+    except ResearchError as exc:
+        trace["pipeline_status"]["company"] = str(exc)
+        save_trace(trace)
+        print(f"Company research failed ({run_id}): {exc}", file=sys.stderr)
+        return 1
+    trace["pipeline_status"]["company"] = "complete"
     save_trace(trace)
-    cfg = load_run_config()
     print(f"run_id: {run_id}")
     print(f"mode: {trace['mode']}  send_mode: {cfg['send_mode']} (dry run delivers nothing)")
     print(f"trace: runs/{run_id}/trace.json")
-    print("pipeline steps are stubs until chunks 02–08 are built")
+    summary = company_summary(trace)
+    print(f"Expected deal band: {summary['deal_band']}")
+    for title, facts in summary["sections"].items():
+        print(f"\n{title}:")
+        for fact in facts:
+            print(f"- {fact['claim']} [{fact['url']} · {fact['event_date']}]")
+    print("\nWhat we don't know:")
+    for gap in summary["what_we_dont_know"]:
+        print(f"- {gap}")
+    print("\nSource health:")
+    for source in summary["source_health"]:
+        print(f"- {source['type']}: {source['status']} — {source['reason']} ({source.get('url', 'no URL')})")
 
 
 def cmd_show(args):
     trace = load_trace(args.run_id)
-    if args.step:
+    if args.step == "company":
+        print(json.dumps(company_summary(trace), indent=2, ensure_ascii=False))
+    elif args.step:
         print(json.dumps(trace.get(args.step, {}), indent=2, ensure_ascii=False))
     else:
         print(json.dumps(trace, indent=2, ensure_ascii=False))

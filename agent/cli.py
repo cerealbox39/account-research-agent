@@ -12,7 +12,7 @@ import sys
 from .config import ROOT
 from .core import (
     RunStepError, approve_positioning, approve_rule, company_summary, contact_summary, edit_rule, evidence_summary, export_run, get_settings,
-    list_rules, load_trace, record_outcome, refresh_positioning, regenerate, reroute, run_checks, send, start_run, submit_feedback,
+    list_rules, load_sequence, load_trace, record_outcome, refresh_positioning, regenerate, reroute, run_checks, send, start_run, submit_feedback,
 )
 from .routing import BANNER
 from .sources import ResearchError
@@ -134,6 +134,9 @@ def print_drafts(trace):
                 print(f"  {row['kind']}: {row['text']}")
     if not trace["drafts"]:
         print("No personal drafts generated.")
+    for step in load_sequence(trace["run_id"]):
+        if step["status"] == "blocked":
+            print(f"- {step['contact']} · Day {step['day']} · {step['channel']} · Blocked: {step['reason']}")
     for draft in trace["drafts"]:
         heading = f"- {draft['contact']} · Day {draft['day']} · {draft['channel']} · ICP {draft['icp_badge']} ({draft['icp_branch']})"
         if draft["collapsed"]:

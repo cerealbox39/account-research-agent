@@ -20,6 +20,8 @@ SLOTS = re.compile(r"\{\{([a-z_]+)\}\}")
 SECURITY_LEAD = re.compile(r"(?im)^(?:[\w ]*[:,]\s*)?(?:security|regulat(?:ion|ory)|compliance|audit)\b")
 DEFAULT_BANNED = ("just bumping", "replace your engineering team", "replace your harness")
 DELIVERED_STATES = {"sent", "opened", "replied", "bounced"}
+SEQUENCE_FIELDS = ("id", "contact", "channel", "touch", "day", "route", "kind", "recipient", "label",
+                   "collapsed", "focus_signal", "icp_badge", "icp_branch")
 
 
 def settings_for(drafts=None):
@@ -171,7 +173,8 @@ def linkedin_copy(greeting, claim, cta, offer):
         return render(f"“{excerpt}…”", "")
 
 
-def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, rules, settings, snapshots, spend, notes=()):
+def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, rules, settings, snapshots, spend, notes=(),
+                     *, blocked_steps=None):
     if not slots:
         return []
     inputs = {
@@ -217,11 +220,11 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
         proof_id = proof.get("fact_id") if spec["proof"] else None
         proof_claim = (facts[proof_id]["claim"] if proof_id in facts else "")
         proof_claim = re.sub(r"^\d{4}-\d{2}-\d{2}(?:T\d\d:\d\d)?\s*[—–:-]\s*", "", proof_claim)
+        row.update(focus_signal=focus["id"], icp_badge="strong" if proof else ("mid" if focus["tier"] == "top" else "weak"),
+                   icp_branch="strong_case_study" if proof else "signal_and_pilot")
         lines = outreach_lines(trace, row, language=settings["language"])
         prefers_short = text.rstrip().endswith((lines["short_cta"], BOILERPLATE["short_cta"]))
         lines.setdefault("greeting", BOILERPLATE["greeting"])
-        if slot["kind"] == "intro_note":
-            lines.setdefault("intro_ask", BOILERPLATE["intro_ask"])
         allowed = {key: value for key, value in lines.items() if not contains_banned_phrase(value, limits[1])}
         greeting, signoff, offer = (allowed.get(key, "") for key in ("greeting", "signoff", "offer"))
         primary, alternate = ("short_cta", "cta") if prefers_short else ("cta", "short_cta")
@@ -233,7 +236,13 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
             if text is None:
                 continue
         elif slot["kind"] == "intro_note":
-            text = "\n\n".join(filter(None, [greeting, allowed.get("intro_ask"),
+            intro_ask = allowed.get("intro_ask") or allowed.get("intro_ask_short")
+            if not intro_ask:
+                if blocked_steps is not None:
+                    blocked_steps.append({**{field: row[field] for field in SEQUENCE_FIELDS}, "status": "blocked",
+                                          "reason": "No permitted sourced intro ask; needs rep copy."})
+                continue
+            text = "\n\n".join(filter(None, [greeting, intro_ask,
                                             allowed.get("forward_ask"), allowed.get("easy_out"), claim, signoff]))
         else:
             text = "\n\n".join(filter(None, [greeting, proof_claim, claim, offer, cta, signoff]))
@@ -245,9 +254,7 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
             else:
                 subject_text = offer or cta
         facts_used = [fact_id] + ([proof_id] if proof_claim else [])
-        row.update(text=text, subject=subject_text, facts_used=facts_used, focus_signal=focus["id"],
-                   icp_badge="strong" if proof else ("mid" if focus["tier"] == "top" else "weak"),
-                   icp_branch="strong_case_study" if proof else "signal_and_pilot",
+        row.update(text=text, subject=subject_text, facts_used=facts_used,
                    offer=focus["suggested_pilot"], proof=proof if spec["proof"] else None, model_response_key=key,
                    original={"text": text, "subject": subject_text, "facts_used": facts_used}, edit_diff="")
         try:
@@ -259,7 +266,7 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
     return output
 
 
-def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_signal=None, notes=()):
+def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_signal=None, notes=(), blocked_steps=None):
     positioning = (ROOT / "knowledge" / "positioning.md").read_text(encoding="utf-8")
     rules_text = (ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8")
     rules, settings = active_rules(rules_text), settings_for()
@@ -291,7 +298,8 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
             facts = evidence_facts(trace)
             plan = list(slot_plan(trace, subject, settings["days"], ordered_facts(cards, focus, facts)))
             proof = proof_for(trace, focus, cards, snapshots)
-            new.extend(generated_drafts(trace, subject, plan, focus, evidence_facts(trace), proof, positioning, rules, settings, snapshots, spend, notes))
+            new.extend(generated_drafts(trace, subject, plan, focus, evidence_facts(trace), proof, positioning, rules,
+                                        settings, snapshots, spend, notes, blocked_steps=blocked_steps))
         trace["drafts"] = [row for row in trace["drafts"] if contact_id and row["contact"] != contact_id] + new
     finally:
         trace["totals"] = {"tokens_in": spend.tokens_in, "tokens_out": spend.tokens_out, "cost_usd": round(spend.cost, 8)}
@@ -323,7 +331,7 @@ def read_sequence(path):
     return yaml.safe_load(path.read_text(encoding="utf-8"))["steps"]
 
 
-def write_sequence(path, trace, send_mode):
+def write_sequence(path, trace, send_mode, *, blocked_steps=()):
     existing = {row["id"]: row for row in read_sequence(path)}
     pauses = {}
     for outcome in trace["outcomes"]:
@@ -332,13 +340,14 @@ def write_sequence(path, trace, send_mode):
             if pauses.get(contact) != "stopped":
                 pauses[contact] = "stopped" if outcome["reply_tag"] == "Unsubscribe" else "paused"
     steps = []
-    for draft in sorted(trace["drafts"], key=lambda row: (row["contact"], row["day"], row["touch"])):
-        row = {field: draft[field] for field in ("id", "contact", "channel", "touch", "day", "route",
-                                                 "kind", "recipient", "label", "collapsed", "focus_signal", "icp_badge", "icp_branch")}
+    for draft in sorted([*trace["drafts"], *blocked_steps], key=lambda row: (row["contact"], row["day"], row["touch"])):
+        row = {field: draft[field] for field in SEQUENCE_FIELDS}
         previous = existing.get(row["id"], {})
         if previous.get("status") in DELIVERED_STATES:
             row = previous
-        elif previous.get("status") not in (None, "draft", "scheduled") and all(
+        elif draft.get("status") == "blocked":
+            row.update(status="blocked", reason=draft["reason"])
+        elif previous.get("status") not in (None, "draft", "scheduled", "blocked") and all(
                 previous.get(key) == row[key] for key in ("channel", "route", "recipient")):
             row = {**previous, **row}
         else:

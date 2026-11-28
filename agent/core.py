@@ -1,4 +1,5 @@
 """Shared application API for the CLI and local UI."""
+from functools import partial
 from typing import Any, Iterable
 
 from .approval import append_outcomes, canonical_domain, check_plan, outcome, outcome_entry, save_sequence, write_dry_run
@@ -63,8 +64,9 @@ def start_run(
         "drafts": "pending", "checks": "pending",
         "send": "pending", "feedback": "pending",
     }
+    blocked_steps = []
     for step, research in (("company", research_company), ("contacts", research_contacts), ("evidence", research_evidence),
-                           ("route", research_route), ("drafts", research_drafts)):
+                           ("route", research_route), ("drafts", partial(research_drafts, blocked_steps=blocked_steps))):
         try:
             research(trace, config, max_spend)
         except ResearchError as exc:
@@ -73,7 +75,7 @@ def start_run(
             raise RunStepError(run_id, step, exc) from exc
         trace["pipeline_status"][step] = "complete"
     save_trace(trace)
-    write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"])
+    write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"], blocked_steps=blocked_steps)
     return run_id, load_trace(run_id)
 
 
@@ -104,16 +106,20 @@ def regenerate(
 ) -> list[Record]:
     trace = load_trace(run_id)
     config = load_run_config()
-    delivered = {row["id"] for row in load_sequence(run_id) if row["status"] in DELIVERED_STATES}
+    steps = load_sequence(run_id)
+    delivered = {row["id"] for row in steps if row["status"] in DELIVERED_STATES}
+    blocked_steps = [row for row in steps if row["status"] == "blocked" and contact_id and row["contact"] != contact_id]
     history = {row["id"]: row for row in trace["drafts"] if row["id"] in delivered}
     notes = [{key: row[key] for key in ("section", "quote", "text")} for row in research_items(trace, "research_note")] if use_notes else ()
-    drafts = research_drafts(trace, config, contact_id=contact_id, focus_signal=focus_signal, notes=notes)
+    drafts = research_drafts(trace, config, contact_id=contact_id, focus_signal=focus_signal, notes=notes,
+                            blocked_steps=blocked_steps)
     if history:
         trace["drafts"] = [row for row in trace["drafts"] if row["id"] not in history] + list(history.values())
         drafts = [row for row in drafts if row["id"] not in history]
+        blocked_steps = [row for row in blocked_steps if row["id"] not in history]
     trace["pipeline_status"]["drafts"] = "complete"
     save_trace(trace)
-    write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"])
+    write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"], blocked_steps=blocked_steps)
     return drafts
 
 

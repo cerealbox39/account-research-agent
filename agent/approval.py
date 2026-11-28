@@ -122,16 +122,20 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
         mapped = [mapped_line(line, quotes) for line in body]
         allowed = {value for variant in [fixed, *translated] for value in variant.values()}
         fixed_subjects = {variant[key] for variant in [fixed, *translated] for key in ("offer", "cta", "short_cta")}
+        intro_asks = {variant[key] for variant in [fixed, *translated]
+                      for key in ("intro_ask", "intro_ask_short") if key in variant}
         greeting, signoff = fixed.get("greeting"), fixed["signoff"]
         signed_off = False
         unsupported = False
+        has_intro_ask = False
         for i, (line, sourced) in enumerate(zip(body, mapped)):
             if not signed_off and line in allowed and (line != greeting or i == 0):
                 allowed.remove(line)
                 signed_off = line == signoff
+                has_intro_ask |= line in intro_asks
             elif not sourced:
                 unsupported = True
-        if ("greeting" not in fixed or row["kind"] == "intro_note" and "intro_ask" not in fixed
+        if ("greeting" not in fixed or row["kind"] == "intro_note" and not has_intro_ask
                 or any(key not in facts for key in row["facts_used"]) or not any(mapped)
                 or redact(text) != text or redact(subject) != subject
                 or unsupported

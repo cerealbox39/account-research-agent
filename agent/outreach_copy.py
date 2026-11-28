@@ -12,6 +12,7 @@ BOILERPLATE = {
     "cta": "Would a short scope be useful?",
     "short_cta": "Open to a short scope?",
     "intro_ask": "Would you feel comfortable introducing me to {intro_person}?",
+    "intro_ask_short": "Could you introduce me to {intro_person}?",
     "forward_ask": "Feel free to forward the separate blurb.",
     "easy_out": "No pressure if the timing isn't right.",
 }
@@ -21,6 +22,7 @@ LOCALIZED_LINES = {
         "cta": "Apakah pembahasan singkat akan membantu?",
         "short_cta": "Mau membahasnya sebentar?",
         "intro_ask": "Apakah Anda bersedia memperkenalkan saya kepada {intro_person}?",
+        "intro_ask_short": "Bisa perkenalkan saya kepada {intro_person}?",
         "forward_ask": "Silakan teruskan pesan terpisah ini.",
         "easy_out": "Tidak apa-apa jika waktunya kurang tepat.",
     },
@@ -29,6 +31,7 @@ LOCALIZED_LINES = {
         "cta": "Một cuộc trao đổi ngắn có hữu ích không?",
         "short_cta": "Bạn muốn trao đổi nhanh không?",
         "intro_ask": "Bạn có thể giới thiệu tôi với {intro_person} không?",
+        "intro_ask_short": "Bạn có sẵn lòng giới thiệu tôi với {intro_person} không?",
         "forward_ask": "Bạn có thể chuyển tiếp lời nhắn riêng.",
         "easy_out": "Nếu chưa tiện thì không sao.",
     },
@@ -75,6 +78,7 @@ def outreach_lines(trace, draft, *, language="en"):
         lines["greeting"] = BOILERPLATE["greeting"].format(first_name=recipient.split()[0])
     if is_intro and not direct and recipient_sourced and target_sourced:
         lines["intro_ask"] = templates["intro_ask"].format(intro_person=target_name)
+        lines["intro_ask_short"] = templates["intro_ask_short"].format(intro_person=target_name)
         lines["forward_ask"] = templates["forward_ask"]
         lines["easy_out"] = templates["easy_out"]
     return lines

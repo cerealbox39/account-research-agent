@@ -186,6 +186,7 @@ def test_only_reviewed_non_claim_lines_can_be_exempt():
         "cta": "Would a short scope be useful?",
         "short_cta": "Open to a short scope?",
         "intro_ask": "Would you feel comfortable introducing me to {intro_person}?",
+        "intro_ask_short": "Could you introduce me to {intro_person}?",
         "forward_ask": "Feel free to forward the separate blurb.",
         "easy_out": "No pressure if the timing isn't right.",
     }
@@ -195,6 +196,7 @@ def test_only_reviewed_non_claim_lines_can_be_exempt():
             "cta": "Apakah pembahasan singkat akan membantu?",
             "short_cta": "Mau membahasnya sebentar?",
             "intro_ask": "Apakah Anda bersedia memperkenalkan saya kepada {intro_person}?",
+            "intro_ask_short": "Bisa perkenalkan saya kepada {intro_person}?",
             "forward_ask": "Silakan teruskan pesan terpisah ini.",
             "easy_out": "Tidak apa-apa jika waktunya kurang tepat.",
         },
@@ -203,6 +205,7 @@ def test_only_reviewed_non_claim_lines_can_be_exempt():
             "cta": "Một cuộc trao đổi ngắn có hữu ích không?",
             "short_cta": "Bạn muốn trao đổi nhanh không?",
             "intro_ask": "Bạn có thể giới thiệu tôi với {intro_person} không?",
+            "intro_ask_short": "Bạn có sẵn lòng giới thiệu tôi với {intro_person} không?",
             "forward_ask": "Bạn có thể chuyển tiếp lời nhắn riêng.",
             "easy_out": "Nếu chưa tiện thì không sao.",
         },
@@ -270,3 +273,21 @@ def test_crlf_copy_has_the_same_exact_boilerplate_as_lf(meridian):
     checks = core.run_checks(meridian, **scope)
     assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "pass"
     assert core.send(meridian, **scope, acknowledged_warnings=warnings(checks))["exports"]
+
+
+@pytest.mark.parametrize("change", ["remove", "wrong_target", "after_signoff"])
+def test_warm_intro_requires_an_actual_ask_naming_the_sourced_target(meridian, change):
+    trace = core.load_trace(meridian)
+    draft = next(row for row in trace["drafts"] if row["id"] == "d_c_linh_01")
+    ask = "Would you feel comfortable introducing me to Linh Tran?"
+    if change == "wrong_target":
+        text = draft["text"].replace(ask, "Could you introduce me to James Whitfield?")
+    else:
+        text = draft["text"].replace(ask + "\n\n", "")
+        if change == "after_signoff":
+            text += "\n\n" + ask
+    core.edit_draft(meridian, "c_linh", "email", 1, text=text)
+    scope = {"contact_ids": ["c_linh"], "touch": 1}
+    checks = core.run_checks(meridian, **scope)
+    assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "fail"
+    assert not core.send(meridian, **scope, acknowledged_warnings=warnings(checks))["exports"]

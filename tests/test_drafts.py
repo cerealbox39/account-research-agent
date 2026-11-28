@@ -141,6 +141,42 @@ def test_regeneration_uses_only_unbanned_boilerplate(tmp_path, monkeypatch, bann
     }
 
 
+def test_warm_intro_falls_back_then_blocks_if_no_ask_is_permitted(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    run_id, _ = core.start_run("Meridian Bank", offline=True)
+    active = drafts.active_rules
+    existing = active((drafts.ROOT / "rules" / "rep-rules.md").read_text())
+    bans = ['Banned phrase: "Would you feel comfortable introducing me"']
+    monkeypatch.setattr(drafts, "active_rules", lambda text: {**existing, "hard": existing["hard"] + bans})
+    replay = drafts.model_json
+
+    def model_json(snapshots, spend, model, prompt, inputs):
+        return replay(snapshots, spend, model, prompt, {**inputs, "rules": existing})
+
+    monkeypatch.setattr(drafts, "model_json", model_json)
+    intro_id = "d_c_linh_01"
+    scope = {"contact_ids": ["c_linh"], "touch": 1}
+    fallback = next(row for row in core.regenerate(run_id, contact_id="c_linh") if row["id"] == intro_id)
+    assert "Could you introduce me to Linh Tran?" in fallback["text"]
+    assert all(row["result"] != "fail" for row in core.run_checks(run_id, **scope))
+
+    bans.append('Banned phrase: "Could you introduce me"')
+    assert cli.main(["regenerate", run_id, "--contact", "c_linh"]) == 0
+    assert "Blocked: No permitted sourced intro ask; needs rep copy." in capsys.readouterr().out
+    assert intro_id not in {row["id"] for row in core.load_trace(run_id)["drafts"]}
+    step = next(row for row in core.load_sequence(run_id) if row["id"] == intro_id)
+    assert step["status"] == "blocked"
+    assert not core.send(run_id, **scope, acknowledged_warnings=["swap_the_name"])["exports"]
+    core.regenerate(run_id, contact_id="c_james")
+    assert step in core.load_sequence(run_id)
+    blocked_run, _ = core.start_run("Meridian Bank", offline=True)
+    assert next(row for row in core.load_sequence(blocked_run) if row["id"] == intro_id)["status"] == "blocked"
+
+    bans.pop()
+    core.regenerate(run_id, contact_id="c_linh")
+    assert next(row for row in core.load_sequence(run_id) if row["id"] == intro_id)["status"] == "draft"
+
+
 def test_positioning_proposal_requires_explicit_approval(tmp_path, monkeypatch):
     (tmp_path / "knowledge").mkdir()
     path = tmp_path / "knowledge" / "positioning.md"

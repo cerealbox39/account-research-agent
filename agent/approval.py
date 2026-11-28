@@ -34,8 +34,9 @@ def select_steps(trace, steps, contact_ids, touch):
     steps_by_id = {row["id"]: row for row in steps}
     drafts = []
     for contact in sorted(selected):
-        relevant = [row for row in trace["drafts"] if row["contact"] == contact
-                    and (touch is None or row["touch"] == touch)]
+        contact_rows = [row for row in trace["drafts"] if row["contact"] == contact]
+        relevant = [row for row in contact_rows
+                    if (row["touch"] == touch if touch is not None else not row["collapsed"] or explicit)]
         if touch is None and relevant:
             primary = [row for row in relevant if not row["collapsed"]] or relevant
             open_rows = [row for row in primary if steps_by_id.get(row["id"], {}).get("status") in OPEN]
@@ -46,7 +47,7 @@ def select_steps(trace, steps, contact_ids, touch):
                         for row in open_rows) for intro in steps
             )
             if open_rows and not eligible and failed_intro:
-                eligible = [row for row in relevant if row["collapsed"]
+                eligible = [row for row in contact_rows if row["collapsed"]
                             and steps_by_id.get(row["id"], {}).get("status") in OPEN
                             and not awaits_warm_intro(row, steps)]
             open_rows = eligible

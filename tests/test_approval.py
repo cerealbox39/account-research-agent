@@ -21,6 +21,19 @@ def warnings(checks):
     return [row["id"] for row in checks if row["result"] == "warn"]
 
 
+def test_unscoped_approval_does_not_start_a_contacts_collapsed_backup(meridian):
+    trace = core.load_trace(meridian)
+    core.set_included(trace, "c_james", True)
+    core.save_trace(trace)
+    checks = core.run_checks(meridian)
+    result = core.send(meridian, approved=True, acknowledged_warnings=warnings(checks))
+    assert result["outcomes"]
+    assert all(row["contact"] != "c_james" for row in result["outcomes"])
+    assert all(row["status"] in {"draft", "scheduled"}
+               for row in core.load_sequence(meridian, contact_id="c_james"))
+    assert core.next_steps(meridian)["c_james"] == "d_c_james_01"  # Individual review still offers it.
+
+
 @pytest.mark.parametrize("bounced", [False, True])
 def test_next_steps_respect_warm_success_bounce_and_completion(meridian, bounced):
     scope = {"contact_ids": ["c_linh"]}

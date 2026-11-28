@@ -271,6 +271,26 @@ def test_prepare_whatsapp_reuses_the_open_intro_and_only_approves_copy(meridian)
     assert next(row["result"] for row in later if row["id"] == "sequence") == "pass"
 
 
+@pytest.mark.parametrize("research_only", [True, False], ids=["research-only", "already-copy-ready"])
+def test_whatsapp_requires_an_open_intro_for_eligibility(meridian, research_only):
+    contact_id = "c_linh"
+    if research_only:
+        meridian, trace = core.start_run("Meridian Bank", offline=True, view="abm")
+        assert trace["route"]["name"] == "partner_or_warm_intro" and not trace["drafts"]
+        assert any(row["intro_gate"] and row["target_id"] == contact_id for row in trace["paths"]["connectors"])
+    else:
+        draft = core.prepare_whatsapp_draft(meridian, contact_id)
+        scope = {"contact_ids": [contact_id], "touch": draft["touch"]}
+        result = core.send(meridian, **scope, approved=True, acknowledged_warnings=warnings(core.run_checks(meridian, **scope)))
+        assert [row["status"] for row in result["outcomes"]] == ["copy_ready"]
+
+    reason = "No open warm intro draft for the current connector; regenerate if the path changed."
+    with pytest.raises(ValueError) as error:
+        core.prepare_whatsapp_draft(meridian, contact_id)
+    assert str(error.value) == reason
+    assert core.whatsapp_eligibility(meridian, contact_id) == {"eligible": False, "reason": reason}
+
+
 def test_whatsapp_disables_cold_contacts_and_rechecks_a_removed_connector(meridian):
     for contact_id, reason in (("c_james", "eligible warm connector"), ("unknown", "known outreach contact")):
         eligibility = core.whatsapp_eligibility(meridian, contact_id)

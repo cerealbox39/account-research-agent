@@ -23,8 +23,8 @@ The CLI's `agent loop "Meridian Bank" --offline` calls `start_run` to replay the
 
 | Signature | Arguments and return | Status |
 |---|---|---|
-| `whatsapp_eligibility(run_id, contact_id)` | Read-only `{eligible: bool, reason: str \| null}` for an outreach contact. The current plan must use a warm intro and have an eligible connector targeting this contact. Use `reason` to explain a disabled option. | **Implemented** · 06–07 |
-| `prepare_whatsapp_draft(run_id, contact_id)` | After the rep confirms WhatsApp is appropriate for the connector, switch the open intro note to WhatsApp, clearing the email subject. Return the saved draft (including `text`, `recipient`, `facts_used`, and the unchanged `touch`). This replaces the email channel on the same step; it does not create a second intro or send anything. Raises `ValueError` when ineligible or there is no open intro for the current connector. | **Implemented** · 06–07 |
+| `whatsapp_eligibility(run_id, contact_id)` | Read-only `{eligible: bool, reason: str \| null}`. The current plan must have an open (`draft` or `scheduled`) intro note for an eligible connector targeting this outreach contact. | **Implemented** · 06–07 |
+| `prepare_whatsapp_draft(run_id, contact_id)` | After the rep confirms WhatsApp is appropriate for the connector, switch the open intro note to WhatsApp, clearing the email subject. This replaces the email channel on the same step without sending anything. Raises `ValueError(reason)` using the same reason as eligibility. | **Implemented** · 06–07 |
 | `edit_draft(run_id, contact_id, channel, touch, *, text, subject=None, facts_used=None)` | Identify a draft by contact, channel, and one-based touch. Save edits and their diff against the original; return the updated draft record. Omitted optional fields are unchanged. | **Implemented** · 06 |
 | `regenerate(run_id, *, contact_id=None, focus_signal=None, use_notes=False)` | Regenerate all drafts or one contact. `focus_signal` is a ranked evidence ID for one contact; other drafts are kept. Uses current settings, positioning, and approved rules. `use_notes=True` adds My notes as context, not as evidence; new offline inputs require matching snapshots. | **Implemented** · 06, 08 |
 | `refresh_positioning(*, offline=False)`, `approve_positioning(proposal_id)` | Propose a positioning update, returning `{id, diff, status}` (`pending` or `no_changes`); explicitly approve a pending proposal and return `{version, status}`. Proposing does not change active positioning. A proposal cannot overwrite a changed base. | **Implemented** · 06 |
@@ -36,7 +36,41 @@ The CLI's `agent loop "Meridian Bank" --offline` calls `start_run` to replay the
 
 Later warm-path touches cannot be sent or marked sent until the intro to the same connector is recorded as sent, opened, or replied. The day-zero forwardable blurb can still be prepared alongside the intro. If the connector changes, regeneration keeps the sent intro and gives the replacement its own touch. Per-touch instructions are matched to the assigned touch number before drafting.
 
-WhatsApp is opt-in for the note to the warm connector, not a message to the buyer or an automatic sequence touch. Use the returned draft for review and call `send` on that contact and touch to run the checks before offering the text for manual copy. Mark the touch as `sent` with `record_outcome` only after the rep sends it manually. Regeneration retains the WhatsApp choice for the same intro, not for a different connector.
+### WhatsApp contract
+
+WhatsApp is opt-in for the note to the warm connector, not a message to the buyer or an automatic sequence touch. Call `send` on that contact and touch before offering the text for manual copy. Mark the touch as `sent` with `record_outcome` only after the rep sends it manually. Regeneration retains the WhatsApp choice for the same intro, not for a different connector; changed copy needs approval again.
+
+```text
+whatsapp_eligibility(run_id: str, contact_id: str) -> {eligible: bool, reason: str | null}
+  eligible=true  -> reason=null
+  eligible=false -> reason is one of:
+    "Select a known outreach contact."
+    "WhatsApp requires an eligible warm connector for this contact."
+    "The current outreach plan does not use a warm intro."
+    "No open warm intro draft for the current connector; regenerate if the path changed."
+
+prepare_whatsapp_draft(run_id: str, contact_id: str) -> {
+  id: str, contact: str, channel: "whatsapp", touch: int, day: int,
+  route: "warm_intro", kind: "intro_note", recipient: str, label: str, collapsed: bool,
+  focus_signal: str, icp_badge: "strong" | "mid" | "weak",
+  icp_branch: "strong_case_study" | "signal_and_pilot",
+  text: str, subject: "", facts_used: list[str], offer: str, proof: null,
+  model_response_key: str, word_count: int, edit_diff: str,
+  original: {text: str, subject: "", facts_used: list[str]}
+}
+  Ineligible: raises ValueError(reason).
+  Missing run: both functions raise FileNotFoundError.
+
+send(run_id, contact_ids=[contact_id], touch=draft.touch, approved=True, acknowledged_warnings=...) -> {
+  send_mode: "dry_run",
+  checks: list[{id: str, result: "pass" | "warn" | "fail", detail: str}],
+  outcomes: list[{id: str, contact: str, touch: int, channel: "whatsapp",
+                  focus_signal: str, status: "copy_ready", send_mode: "dry_run"}],
+  exports: {md: str, csv: str} on success, or {} if blocked
+}
+  Failed check or unacknowledged warning: outcomes=[], exports={}.
+  Non-dry-run mode: raises ValueError("Only dry_run is available; no live mailbox is connected").
+```
 
 ### Exact non-claim lines at approval
 

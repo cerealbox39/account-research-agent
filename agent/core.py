@@ -98,36 +98,38 @@ def export_run(run_id: str, *, format: str = "md") -> str:
     return render_export(load_trace(run_id), format)
 
 
-def _whatsapp_ineligibility(trace: Record, contact_id: str) -> str | None:
+def _whatsapp_intro(trace: Record, contact_id: str, steps: list[Record]) -> tuple[Record | None, str | None]:
     if not any(row["id"] == contact_id and row["centre"] != "connector" for row in trace["contacts"]):
-        return "Select a known outreach contact."
+        return None, "Select a known outreach contact."
     if not warm_connectors(trace, contact_id):
-        return "WhatsApp requires an eligible warm connector for this contact."
+        return None, "WhatsApp requires an eligible warm connector for this contact."
     if trace["route"]["name"] != "partner_or_warm_intro":
-        return "The current outreach plan does not use a warm intro."
-    return None
+        return None, "The current outreach plan does not use a warm intro."
+    open_ids = {row["id"] for row in steps if row["status"] in OPEN}
+    draft = next((row for row in trace["drafts"] if row["contact"] == contact_id and row["id"] in open_ids
+                  and row["route"] == "warm_intro" and row["kind"] == "intro_note"
+                  and row["channel"] in {"email", "whatsapp"} and current_route(trace, row)), None)
+    if draft is None:
+        return None, "No open warm intro draft for the current connector; regenerate if the path changed."
+    return draft, None
 
 
 def whatsapp_eligibility(run_id: str, contact_id: str) -> Record:
-    reason = _whatsapp_ineligibility(load_trace(run_id), contact_id)
+    _, reason = _whatsapp_intro(load_trace(run_id), contact_id, load_sequence(run_id))
     return {"eligible": reason is None, "reason": reason}
 
 
 def prepare_whatsapp_draft(run_id: str, contact_id: str) -> Record:
     trace = load_trace(run_id)
-    if reason := _whatsapp_ineligibility(trace, contact_id):
-        raise ValueError(reason)
     path = trace_path(run_id).with_name("sequence.yml")
     steps = read_sequence(path)
-    open_steps = {row["id"]: row for row in steps if row["status"] in OPEN}
-    draft = next((row for row in trace["drafts"] if row["contact"] == contact_id and row["id"] in open_steps
-                  and row["route"] == "warm_intro" and row["kind"] == "intro_note"
-                  and row["channel"] in {"email", "whatsapp"} and current_route(trace, row)), None)
+    draft, reason = _whatsapp_intro(trace, contact_id, steps)
     if draft is None:
-        raise ValueError("No open warm intro draft for the current connector; regenerate if the path changed.")
+        raise ValueError(reason)
     if draft["channel"] != "whatsapp":
         use_whatsapp_copy(draft)
-        open_steps[draft["id"]]["channel"] = "whatsapp"
+        step = next(row for row in steps if row["id"] == draft["id"])
+        step["channel"] = "whatsapp"
         save_trace(trace)
         save_sequence(path, trace, load_run_config()["send_mode"], steps)
     return draft

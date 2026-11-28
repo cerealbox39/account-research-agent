@@ -6,6 +6,7 @@ import yaml
 
 from agent import approval, cli, core, drafts, routing, run, sources
 from agent.evidence import evidence_facts
+from agent.outreach_copy import BOILERPLATE
 
 
 @pytest.fixture
@@ -100,7 +101,7 @@ def test_long_linkedin_fact_is_excerpted_and_still_passes_source_check(meridian,
     rows = drafts.generated_drafts(trace, subject, [slot, other],
                                    {"id": draft["focus_signal"], "signal": "migration", "tier": "top",
                                     "suggested_pilot": "Propose a test-backed rewrite."},
-                                   facts, None, None, "", {"hard": [], "soft": []}, drafts.settings_for(), None, None)
+                                   facts, None, "", {"hard": [], "soft": []}, drafts.settings_for(), None, None)
     assert len(rows) == 2 and len(rows[0]["text"]) <= 300 and "…”" in rows[0]["text"]
     assert rows[0]["facts_used"] == [fact_id] and facts[fact_id]["url"] and facts[fact_id]["event_date"]
     draft.update(rows[0])
@@ -175,3 +176,53 @@ def test_approved_hard_rules_block_saved_drafts_even_with_acknowledgement(meridi
     assert not core.send(meridian, **scope, acknowledged_warnings=[row["id"] for row in checks])["exports"]
     assert not run.trace_path(meridian).with_name("sent-log.yml").exists()
     assert core.load_trace(meridian)["drafts"] == trace["drafts"]
+
+
+def test_only_reviewed_non_claim_lines_can_be_exempt():
+    assert BOILERPLATE == {
+        "greeting": "Hi {first_name},",
+        "signoff": "Best,",
+        "offer": "Could we scope a pilot?",
+        "cta": "Would a short scope be useful?",
+        "short_cta": "Open to a short scope?",
+        "intro_ask": "Would you feel comfortable introducing me to {intro_person}?",
+        "forward_ask": "Feel free to forward the separate blurb.",
+        "easy_out": "No pressure if the timing isn't right.",
+    }
+
+
+def test_generated_greetings_signoffs_and_intro_use_the_exact_exempt_lines(meridian):
+    trace = core.load_trace(meridian)
+    draft = next(row for row in trace["drafts"] if row["id"] == "d_c_james_01")
+    text = draft["text"]
+    assert text.startswith("Hi James,\n\n") and text.endswith("\n\nBest,")
+    core.edit_draft(meridian, "c_james", "email", 1, text=text.removesuffix("\n\nBest,"))
+    core.edit_draft(meridian, "c_james", "email", 1, text=text)
+    for row in trace["drafts"]:
+        checks = core.run_checks(meridian, contact_ids=[row["contact"]], touch=row["touch"])
+        assert next(check["result"] for check in checks if check["id"] == "sourced_claims") == "pass"
+
+
+@pytest.mark.parametrize("addition", ["Thanks for reading.", "PS, we cut Acme's costs 40%.",
+                                      "Did Acme cut costs?", "Best, PS we cut costs.", "Open to a short scope?"])
+def test_extra_text_is_not_exempt_even_when_it_matches_the_original(meridian, addition):
+    trace = core.load_trace(meridian)
+    draft = next(row for row in trace["drafts"] if row["id"] == "d_c_james_01")
+    draft["text"] += "\n\n" + addition
+    draft["original"]["text"] = draft["text"]
+    core.save_trace(trace)
+    scope = {"contact_ids": ["c_james"], "touch": 1}
+    checks = core.run_checks(meridian, **scope)
+    assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "fail"
+    assert not core.send(meridian, **scope, acknowledged_warnings=warnings(checks))["exports"]
+
+
+@pytest.mark.parametrize("contact", ["c_james", "c_linh"])
+def test_placeholder_without_source_blocks_send(meridian, contact):
+    trace = core.load_trace(meridian)
+    next(row for row in trace["contacts"] if row["id"] == contact)["profile_url"] = None
+    core.save_trace(trace)
+    scope = {"contact_ids": [contact], "touch": 1}
+    checks = core.run_checks(meridian, **scope)
+    assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "fail"
+    assert not core.send(meridian, **scope, acknowledged_warnings=warnings(checks))["exports"]

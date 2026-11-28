@@ -19,7 +19,8 @@ def test_meridian_warm_and_direct_drafts_replay_and_track_sequence(tmp_path, mon
     assert lin[0]["recipient"] == "Maya Chen" and "Linh Tran" in lin[0]["text"] and "No pressure" in lin[0]["text"]
     assert lin[1]["word_count"] < 100
     assert lin[1]["proof"]["name"] == "Nubank" and lin[1]["proof"]["published_metric"] is None
-    assert "example — verify before use" in lin[1]["text"]
+    assert "example — verify before use" == lin[1]["proof"]["label"]
+    assert "Nubank" not in lin[1]["text"]
     assert lin[1]["icp_branch"] == "strong_case_study"
     assert len({row["facts_used"][0] for row in (lin[0], lin[2], lin[3])}) == 3
     assert "whatsapp" not in {row["channel"] for row in trace["drafts"]}

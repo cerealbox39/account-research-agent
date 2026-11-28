@@ -9,6 +9,7 @@ from .contact_research import add_source
 from .evidence import evidence_facts, evidence_summary, public_lookalike, register_fact
 from .evidence_sources import iso_day
 from .model import model_json
+from .outreach_copy import BOILERPLATE, outreach_lines
 from .positioning import diff
 from .rep_rules import banned_phrases, parse_rules, word_limit
 from .sources import CompanySite, ResearchError, Snapshots, Spend, host, redact, stable_key
@@ -135,11 +136,10 @@ def slot_plan(trace, subject, days, facts):
 def proof_for(trace, focus, cards, snapshots):
     case = public_lookalike([focus]) or public_lookalike(cards)
     if not case:
-        return None, None
+        return None
     if focus["tier"] != "top" or sum(card["tier"] == "top" for card in cards) < 2:
-        return None, None
+        return None
     proof = {"name": case["name"], "url": case["url"], "label": case["label"], "published_metric": None}
-    copy = f"Public case study to compare: {case['name']} ({case['url']}; {case['label']})."
     customer = next((row for row in load_yaml("knowledge/customers.yml")["customers"] if row["name"] == case["name"]), {})
     metric, day = customer.get("published_metric"), iso_day(customer.get("event_date"))
     if isinstance(metric, str) and metric and day:
@@ -149,31 +149,22 @@ def proof_for(trace, focus, cards, snapshots):
             record = add_source(trace, "customer_case", case["url"], source)
             fact = register_fact(trace, record, day, metric, "proof")
             proof.update(published_metric=metric, event_date=day.isoformat(), fact_id=fact["id"])
-            copy = f"{case['name']} case study: {metric} ({case['url']})."
-    return proof, copy
+    return proof
 
 
-def linkedin_copy(template, replacements):
-    rendered = SLOTS.sub(lambda match: replacements[match[1]], template).strip()
+def linkedin_copy(greeting, claim, cta):
+    lines = [greeting, claim, cta]
+    rendered = "\n\n".join(lines)
     if len(rendered) <= 300:
         return rendered
-    claim = replacements["fact"]
-    for candidate in (template, "{{fact}} {{offer}}"):
-        overhead = len(SLOTS.sub(lambda match: "" if match[1] == "fact" else replacements[match[1]], candidate))
-        budget = 300 - overhead - 3
-        if budget <= 0:
-            continue
-        if len(claim) <= budget:
-            replacement = claim
-        else:
-            excerpt = claim[:budget + 1].rsplit(" ", 1)[0].rstrip()
-            if not excerpt or len(excerpt) > budget:
-                continue
-            replacement = f"“{excerpt}…”"
-        return SLOTS.sub(lambda match: replacement if match[1] == "fact" else replacements[match[1]], candidate).strip()
+    budget = 300 - len(greeting) - len(cta) - 7
+    excerpt = claim[:budget + 1].rsplit(" ", 1)[0]
+    if excerpt and len(excerpt) <= budget:
+        lines[1] = f"“{excerpt}…”"
+        return "\n\n".join(lines)
 
 
-def generated_drafts(trace, subject, slots, focus, facts, proof, proof_copy, positioning, rules, settings, snapshots, spend, notes=()):
+def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, rules, settings, snapshots, spend, notes=()):
     if not slots:
         return []
     inputs = {
@@ -209,28 +200,36 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, proof_copy, pos
         if slot["kind"] == "intro_note" and (subject["name"].casefold() not in text.casefold()
                                              or subject["title"].casefold() not in text.casefold()):
             raise ResearchError(f"Draft {slot['id']} must name the intro target and title")
+        row = {name: value for name, value in slot.items() if name != "fact"}
         fact_id, claim = slot["fact"]
-        replacements = {"fact": claim, "offer": focus["suggested_pilot"], "proof": proof_copy}
+        proof_id = proof.get("fact_id") if spec["proof"] else None
+        proof_claim = (facts[proof_id]["claim"] if proof_id in facts else "")
+        proof_claim = re.sub(r"^\d{4}-\d{2}-\d{2}(?:T\d\d:\d\d)?\s*[—–:-]\s*", "", proof_claim)
+        lines = outreach_lines(trace, row)
+        greeting = lines.get("greeting", BOILERPLATE["greeting"])
+        cta = lines["short_cta"] if text.rstrip().endswith(lines["short_cta"]) else lines["cta"]
+        subject_text = ""
         if slot["channel"] == "linkedin":
-            text = linkedin_copy(text, replacements)
+            text = linkedin_copy(greeting, claim, cta)
             if text is None:
                 continue
+        elif slot["kind"] == "intro_note":
+            text = "\n\n".join([greeting, lines.get("intro_ask", BOILERPLATE["intro_ask"]),
+                               BOILERPLATE["forward_ask"], BOILERPLATE["easy_out"], claim, lines["signoff"]])
+            subject_text = lines["offer"]
         else:
-            text = SLOTS.sub(lambda match: replacements[match[1]], text).strip()
-        if slot["channel"] != "email":
-            subject_text = ""
-        elif settings["subject_mode"] == "templated":
-            subject_text = {"en": "A bounded pilot", "id": "Pilot dengan ruang lingkup jelas", "vi": "Đề xuất thử nghiệm nhỏ"}[settings["language"]]
-        row = {name: value for name, value in slot.items() if name != "fact"}
-        facts_used = [fact_id] + ([proof["fact_id"]] if spec["proof"] and proof.get("fact_id") else [])
-        row.update(text=text, subject=subject_text.strip(), facts_used=facts_used, focus_signal=focus["id"],
+            text = "\n\n".join(filter(None, [greeting, proof_claim, claim, lines["offer"], cta, lines["signoff"]]))
+            if slot["channel"] == "email":
+                subject_text = lines["offer"]
+        facts_used = [fact_id] + ([proof_id] if proof_claim else [])
+        row.update(text=text, subject=subject_text, facts_used=facts_used, focus_signal=focus["id"],
                    icp_badge="strong" if proof else ("mid" if focus["tier"] == "top" else "weak"),
                    icp_branch="strong_case_study" if proof else "signal_and_pilot",
                    offer=focus["suggested_pilot"], proof=proof if spec["proof"] else None, model_response_key=key,
-                   original={"text": text, "subject": subject_text.strip(), "facts_used": facts_used}, edit_diff="")
+                   original={"text": text, "subject": subject_text, "facts_used": facts_used}, edit_diff="")
         try:
             row["word_count"] = validate_copy(text, subject_text, row, hard_limits(rules),
-                                               allowed_number_text="\n".join(value for value in replacements.values() if value))
+                                               allowed_number_text="\n".join([claim, proof_claim]))
         except ValueError as exc:
             raise ResearchError(f"Draft {slot['id']}: {exc}") from exc
         output.append(row)
@@ -268,8 +267,8 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
             focus = next((row for row in cards if row["id"] == wanted), cards[0])
             facts = evidence_facts(trace)
             plan = list(slot_plan(trace, subject, settings["days"], ordered_facts(cards, focus, facts)))
-            proof, copy = proof_for(trace, focus, cards, snapshots)
-            new.extend(generated_drafts(trace, subject, plan, focus, facts, proof, copy, positioning, rules, settings, snapshots, spend, notes))
+            proof = proof_for(trace, focus, cards, snapshots)
+            new.extend(generated_drafts(trace, subject, plan, focus, evidence_facts(trace), proof, positioning, rules, settings, snapshots, spend, notes))
         trace["drafts"] = [row for row in trace["drafts"] if contact_id and row["contact"] != contact_id] + new
     finally:
         trace["totals"] = {"tokens_in": spend.tokens_in, "tokens_out": spend.tokens_out, "cost_usd": round(spend.cost, 8)}

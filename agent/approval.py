@@ -10,6 +10,7 @@ from .drafts import NUMBERS, active_rules
 from .evidence import evidence_facts
 from .evidence_sources import iso_day
 from .exports import markdown, spreadsheet_cell
+from .outreach_copy import outreach_lines
 from .rep_rules import banned_phrases, word_limit
 from .sources import public_url, redact, scope, stable_key
 
@@ -49,11 +50,22 @@ def supported_text(draft, facts):
     if draft["channel"] == "linkedin":
         quotes.extend(match[0] for match in EXCERPT.finditer(draft["text"])
                       if any(value.startswith(match[1] + " ") for value in quotes))
-    allowed = [*quotes, draft.get("offer", "")]
-    proof = draft.get("proof") or {}
-    if proof.get("name") and proof.get("url") and not proof.get("published_metric"):
-        allowed.append(f"Public case study to compare: {proof['name']} ({proof['url']}; example — verify before use).")
-    return quotes, [line for line in allowed if line]
+    return sorted({quote for quote in quotes if quote}, key=lambda quote: (-len(quote), quote))
+
+
+def mapped_line(line, quotes):
+    matched = False
+    rest = line.strip()
+    while rest:
+        for quote in quotes:
+            tail = rest[len(quote):]
+            if rest.startswith(quote) and (not tail or quote[-1] in ".!?" and tail[0].isspace()):
+                rest = tail.lstrip()
+                matched = True
+                break
+        else:
+            return False
+    return matched
 
 
 def canonical_domain(value):
@@ -102,20 +114,30 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
     limit = min((value for rule in hard_rules if (value := word_limit(rule)) is not None and value > 0), default=None)
     banned = [phrase.casefold() for rule in hard_rules for phrase in banned_phrases(rule)]
     for row in drafts:
-        quote, supported = supported_text(row, facts)
+        quotes = supported_text(row, facts)
         text, subject = row["text"], row["subject"]
-        original = row.get("original", {})
-        originals = {sentence.strip() for sentence in SENTENCE.split(original.get("text", ""))}
-        if (not quote or any(key not in facts for key in row["facts_used"]) or not any(value in text for value in quote)
+        fixed = outreach_lines(trace, row)
+        body = [line for line in text.split("\n") if line.strip()]
+        mapped = [mapped_line(line, quotes) for line in body]
+        allowed = set(fixed.values())
+        greeting, signoff = fixed.get("greeting"), fixed["signoff"]
+        signed_off = False
+        unsupported = False
+        for i, (line, sourced) in enumerate(zip(body, mapped)):
+            if not signed_off and line in allowed and (line != greeting or i == 0):
+                allowed.remove(line)
+                signed_off = line == signoff
+            elif not sourced:
+                unsupported = True
+        if ("greeting" not in fixed or row["kind"] == "intro_note" and "intro_ask" not in fixed
+                or any(key not in facts for key in row["facts_used"]) or not any(mapped)
                 or redact(text) != text or redact(subject) != subject
-                or any(sentence.strip() not in originals and sentence.strip() not in supported
-                       for sentence in SENTENCE.split(text) if sentence.strip() and not sentence.rstrip().endswith("?"))
-                or subject != original.get("subject", subject) and subject
-                and not any(value in subject for value in supported) and not subject.rstrip().endswith("?")):
+                or unsupported
+                or subject and subject != fixed["offer"] and not mapped_line(subject, quotes)):
             claim_errors.append(row["id"])
-        if set(NUMBERS.findall(text + "\n" + subject)) - set(NUMBERS.findall("\n".join(supported))):
+        if set(NUMBERS.findall(text + "\n" + subject)) - set(NUMBERS.findall("\n".join(quotes))):
             number_errors.append(row["id"])
-        if any(not any(value and value in sentence for value in quote)
+        if any(not any(value in sentence for value in quotes)
                for sentence in SENTENCE.split(text) if sentence.strip()):
             generic.append(row["id"])
         first_email_words = len(text.split()) if row["kind"] == "first_email" else 0
@@ -137,7 +159,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
         result("sourced_claims", "fail" if claim_errors else "pass",
                "Missing or unsupported claims: " + ", ".join(claim_errors) if claim_errors else "Claims mapped to dated facts"),
         result("verified_numbers", "fail" if number_errors else "pass",
-               "Unverified figures: " + ", ".join(number_errors) if number_errors else "Figures come from the facts or proposed offer"),
+               "Unverified figures: " + ", ".join(number_errors) if number_errors else "Figures come from dated facts"),
         result("domain_match", "pass" if matching_domain(trace, facts, recipient_emails, contacts, aliases) else "fail",
                "Company identity and any supplied email domains must match the researched account or an alias"),
         result("role_status", "fail" if any(value not in {"confirmed", "rep-confirmed", "predicted"} for value in role)

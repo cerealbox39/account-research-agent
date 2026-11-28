@@ -1,6 +1,22 @@
 # Prior weights from 01-spec/signal-engine-prior/design.md. Judgement, not fitted to conversion data.
 version: 0.1-priors
 note: "Priors, not learned. Say this in the write-up."
+builtwith: false
+outreach_cutoff: 10
+minimum_card_score: 2
+offline_reference_date: 2026-11-28
+decay_days:
+  default: 365
+  legacy_stack_hiring: 180
+  eng_hiring: 90
+  funding: 90
+  regulator_pressure: 180
+funding_max_days: 365
+bounded:
+  legacy_stack_hiring: 20
+  modernisation_public: 15
+  dependency_maintenance: 10
+  missing_role: 5
 new_leader:
   full_days: 60
   half_life_days: 30

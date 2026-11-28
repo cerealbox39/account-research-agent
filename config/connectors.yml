@@ -1,6 +1,19 @@
 # Rep-supplied connectors. Needed even after 20 Dec 2026, when LinkedIn Connections.csv
 # drops Company and Position (see 01-spec/warm-intros.md section G).
 # The Maya row matches the Meridian Bank mock. All names fictional.
+weights:  # Judgement, not fitted.
+  customer: 35
+  investor: 30
+  partner: 30
+  work_overlap: 25
+  same_function: 5
+  current_colleague: 25
+  moved_champion: 25
+  alumni: 10
+  connection: 5
+  recency: 10
+  relevance: 10
+open_ask_cap: {default: 2, customer: 1}
 connectors:
   - name: Maya Chen
     title: Staff Engineer, Platform

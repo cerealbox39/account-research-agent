@@ -1,0 +1,6 @@
+days: [0, 3, 7]
+tone: conversational
+length: short
+language: en
+subject_mode: ai
+instructions: {}

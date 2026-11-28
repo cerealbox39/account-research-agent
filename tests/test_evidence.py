@@ -1,0 +1,164 @@
+import base64
+from datetime import date
+
+import pytest
+
+from agent import core, evidence, evidence_sources, run, sources
+from agent.config import load_signals_config
+from agent.trace import RULES_SECTIONS
+
+
+def test_manifest_snapshot_stores_redacted_text_not_base64(tmp_path, monkeypatch):
+    url = "https://api.github.com/repos/example/repo/contents/package.json"
+    original = '{"author":"fixture@example.test","dependencies":{"sample":"1.0.0"}}'
+    encoded = base64.b64encode(original.encode()).decode()
+    monkeypatch.setattr(evidence_sources, "json_request", lambda *a, **kw: {
+        "status": "ok", "reason": "JSON", "data": {"encoding": "base64", "sha": "sample", "content": encoded},
+    })
+    trace = {"sources": []}
+    recorded = evidence_sources.read_api(trace, sources.Snapshots(False, tmp_path), "github", url)
+    raw = (tmp_path / trace["sources"][0]["snapshot"]).read_text(encoding="utf-8")
+    assert encoded not in raw and "fixture@example.test" not in raw
+    assert "[redacted]" in recorded["text"]
+    assert list(evidence_sources.pinned_versions("package.json", recorded["text"])) == [("npm", "sample", "1.0.0")]
+    assert evidence_sources.read_api({"sources": []}, sources.Snapshots(True, tmp_path), "github", url) == recorded
+    (tmp_path / trace["sources"][0]["snapshot"]).write_text('{"status":"ok","data":{"encoding":"base64","content":""}}',
+                                                         encoding="utf-8")
+    with pytest.raises(sources.MissingSnapshot, match="Missing redacted manifest"):
+        evidence_sources.read_api({"sources": []}, sources.Snapshots(True, tmp_path), "github", url)
+
+
+def test_offline_evidence_reference_matches_the_recorded_run():
+    trace = {"input": {"domain": "example.test"}, "sources": [
+        {"id": "s1", "type": "company_site", "fetched_at": "2026-10-10T09:00:00+00:00"},
+    ]}
+    rules = load_signals_config()
+    assert evidence.evidence_reference(trace, rules, False) == date(2026, 10, 10)
+    trace["sources"][0]["fetched_at"] = "2026-11-28T09:00:00+00:00"
+    assert evidence.evidence_reference(trace, rules, True) == date(2026, 10, 10)
+    assert evidence.evidence_reference({"input": trace["input"], "sources": [
+        {"id": "s2", "type": "company_site", "fetched_at": "2026-10-09T09:00:00+00:00"},
+    ]}, rules, True) == date(2026, 10, 9)
+
+
+def test_only_account_owned_github_org_repos_are_read(monkeypatch):
+    calls = []
+    def response(trace, snapshots, kind, url):
+        calls.append(url)
+        if url.endswith("/orgs/other"):
+            return {"login": "other", "blog": "https://other.test"}
+        if url.endswith("/orgs/acme"):
+            return {"login": "Acme", "blog": "https://engineering.acme.test"}
+        if url.endswith("/repos/acme/owned"):
+            return {"private": False, "owner": {"type": "Organization", "login": "Acme"}, "default_branch": "main"}
+        if url.endswith("/repos/acme/transferred"):
+            return {"private": False, "owner": {"type": "Organization", "login": "other"}, "default_branch": "main"}
+        return {}
+    monkeypatch.setattr(evidence_sources, "read_api", response)
+    links = ["https://github.com/other/dependency", "https://github.com/acme/owned", "https://github.com/acme/transferred"]
+    list(evidence_sources.github_versions({"input": {"domain": "acme.test"}}, None, links))
+    assert any("/repos/acme/owned/contents/" in url for url in calls)
+    assert not any("/repos/other/" in url or "/repos/acme/transferred/contents/" in url for url in calls)
+
+
+def test_long_fact_excerpt_preserves_late_keyword():
+    trace = {"facts": []}
+    source = {"id": "source"}
+    text = "Background information. " * 80 + "The core team is hiring COBOL engineers."
+    fact = evidence.register_fact(trace, source, date(2026, 11, 12), text, anchor=evidence.LEGACY)
+    assert "The core team is hiring COBOL engineers." in fact["claim"]
+    assert len(fact["claim"]) <= 700
+
+
+def test_signals_on_one_page_use_their_nearby_dates(monkeypatch):
+    url = "https://acme.test/careers"
+    source = {"id": "s1", "type": "careers_site", "status": "ok", "url": url}
+    text = "2026-11-10 — Hiring COBOL engineers. 2026-11-08 — Hiring a Staff Platform Engineer."
+    monkeypatch.setattr(evidence, "digest_pages", lambda *a: {url: (source, text)})
+    monkeypatch.setattr(evidence.Exa, "search", lambda *a: {"status": "empty"})
+    trace = {"input": {"domain": "acme.test", "name": "Acme"}, "sources": [source], "facts": []}
+    documents, _ = evidence.collect_documents(trace, sources.Snapshots(False), None)
+    dated = {snippet: day.isoformat() for _, _, day, snippet, _ in documents}
+    assert dated == {"2026-11-10 — Hiring COBOL engineers.": "2026-11-10",
+                     "2026-11-08 — Hiring a Staff Platform Engineer.": "2026-11-08"}
+
+
+def test_expired_evidence_does_not_corroborate_current_signal():
+    current = ("https://example.test/jobs/cobol", "jobs", date(2026, 11, 15), "Hiring COBOL engineers.", {"id": "current"})
+    expired = ("https://example.test/report", "filing", date(2020, 1, 1), "COBOL in the report.", {"id": "expired"})
+    trace = {"facts": [], "contacts": []}
+    cards = evidence.rank_cards(trace, {"legacy_stack_hiring": [current, expired]}, {}, date(2026, 11, 28),
+                                "legacy_enterprise", load_signals_config())
+    assert cards[0]["tier"] == "mid" and cards[0]["independent_sources"] == 1
+    assert [fact["source"] for fact in trace["facts"]] == ["current"]
+
+
+def test_meridian_offline_evidence(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline used the network"))
+    _, first = core.start_run("Meridian Bank", offline=True)
+    _, second = core.start_run("Meridian Bank", offline=True)
+    summary = core.evidence_summary(first)
+    assert summary == core.evidence_summary(second)
+    assert {key: first[key] for key in RULES_SECTIONS} == {key: second[key] for key in RULES_SECTIONS}
+    assert first["rules_hash"] == second["rules_hash"]
+    assert [(row["signal"], row["tier"], row["independent_sources"]) for row in summary["cards"]] == [
+        ("legacy_stack_hiring", "top", 2), ("named_migration", "top", 2), ("missing_role", "mid", 1),
+    ]
+    assert all(fact["url"].startswith("https://") and date.fromisoformat(fact["event_date"])
+               for card in summary["cards"] for fact in card["sources"])
+    assert summary["ai_footprint"]["angle"] == "complement"
+    assert summary["lookalike"]["name"] == "Nubank"
+    assert summary["tech_stack"][0]["url"] == "https://endoflife.date/oracle-jdk"
+    assert "Premier Support EOL" in summary["tech_stack"][0]["claim"]
+    assert "Extended Support" in summary["tech_stack"][0]["claim"]
+    assert any(row["signal"] == "generic_funding_news" for row in summary["dropped"])
+    assert summary["drafts_enabled_by_default"]
+    assert first["deal_size"]["band"] == "large"
+    assert core.evidence_summary({**first, "evidence": []})["drafts_enabled_by_default"] is False
+
+
+def test_evidence_uses_dated_source_not_fetch_date_and_rejects_mirrors():
+    rules = load_signals_config()
+    assert evidence.weighted_score("new_tech_eng_leader", "legacy_enterprise", 60, rules) == 30
+    assert evidence.weighted_score("new_tech_eng_leader", "legacy_enterprise", 90, rules) == 15
+    assert evidence.weighted_score("new_tech_eng_leader", "legacy_enterprise", 181, rules) == 0
+    assert evidence.weighted_score("new_tech_eng_leader", "legacy_enterprise", 60, rules, security=True) == 9.99
+    assert evidence.weighted_score("funding", "early_startup", 90, rules) == 10
+    assert evidence.weighted_score("funding", "bounded", 0, rules) == 0
+    day = date(2026, 7, 1)
+    text = "2026-07-01 The core systems team is hiring COBOL engineers."
+    source = {"id": "s1", "fetched_at": "2026-11-28"}
+    first = ("https://meridianbank.example/careers/cobol?id=1", "jobs", day, text, source)
+    mirror = ("https://example.com/news/mirror", "article", day, text, source)
+    groups = {"legacy_stack_hiring": [first, mirror]}
+    cards = evidence.rank_cards({"facts": [], "contacts": []}, groups, {}, date(2026, 11, 28), "legacy_enterprise", rules)
+    assert [(card["tier"], card["score"]) for card in cards] == [("mid", 11.22)]
+
+
+def test_ats_parses_all_three_boards_and_offline_refuses_missing_snapshot(tmp_path, monkeypatch):
+    links = ["https://job-boards.greenhouse.io/acme", "https://jobs.lever.co/acme", "https://jobs.ashbyhq.com/acme"]
+    fixtures = {
+        "boards-api.greenhouse.io": {"jobs": [{"absolute_url": links[0] + "/jobs/1", "updated_at": "2026-05-01T12:00Z", "content": "COBOL"}]},
+        "api.lever.co": [{"hostedUrl": links[1] + "/1", "publishedAt": "2026-05-02", "descriptionPlain": "Java 8"}],
+        "api.ashbyhq.com": {"jobs": [{"jobUrl": links[2] + "/1", "publishedAt": "2026-05-03", "descriptionPlain": "AngularJS"}]},
+    }
+    monkeypatch.setattr(evidence_sources, "json_request", lambda url, **kw: {
+        "status": "ok", "reason": "JSON response", "data": fixtures[sources.host(url)],
+    })
+    observed = list(evidence_sources.ats_jobs({"sources": []}, sources.Snapshots(False, tmp_path), links))
+    assert [row[3] for row in observed] == ["AngularJS", "COBOL", "Java 8"]
+    monkeypatch.setattr(evidence_sources, "json_request", lambda *a, **kw: pytest.fail("ATS replay used network"))
+    offline = sources.Snapshots(True, tmp_path)
+    assert list(evidence_sources.ats_jobs({"sources": []}, offline, links)) == observed
+    with pytest.raises(sources.MissingSnapshot, match="greenhouse"):
+        list(evidence_sources.ats_jobs({"sources": []}, offline, ["https://job-boards.greenhouse.io/absent"]))
+
+
+def test_public_manifests_only_parse_recognizable_versions():
+    assert list(evidence_sources.pinned_versions("requirements.txt", "requests==2.4.1\nflask>=2.0")) == [
+        ("pypi", "requests", "2.4.1"),
+    ]
+    assert list(evidence_sources.pinned_versions("package.json", '{"dependencies":{"angular":"1.8.2"}}')) == [
+        ("npm", "angular", "1.8.2"),
+    ]

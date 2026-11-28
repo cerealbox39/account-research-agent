@@ -1,0 +1,53 @@
+default_selected: 2
+roles:
+  - id: programme_lead
+    pattern: '\b(moderni[sz]ation|migration|transformation|core (ledger|programme|program))\b.*\b(lead|head|director|vp|owner)\b|\b(lead|head|director|vp)\b.*\b(moderni[sz]ation|migration|transformation)\b'
+    centre: modernisation_programme
+    priority: 10
+    reports_to: [technology_executive, engineering_executive]
+  - id: developer_productivity
+    pattern: '\b(head|lead|director|vp|manager)\b.*\b(developer (productivity|experience|enablement)|devex|platform enablement)\b|\b(developer (productivity|experience|enablement)|devex|platform enablement)\b.*\b(head|lead|director|vp|manager)\b'
+    centre: engineering_platform
+    priority: 25
+    reports_to: [platform_lead, engineering_executive, technology_executive]
+  - id: platform_lead
+    pattern: '\b(head|director|vp|lead)\b.*\b(platform|infrastructure|sre|reliability)\b|\b(platform|infrastructure|sre|reliability)\b.*\b(head|director|vp|lead)\b'
+    centre: engineering_platform
+    priority: 30
+    reports_to: [engineering_executive, technology_executive]
+  - id: engineering_executive
+    pattern: '\b(s?v[ .-]?p|vice president|head)\b.*\b(software|engineering)\b'
+    centre: executive_sponsor
+    priority: 35
+    reports_to: [technology_executive]
+  - id: technology_executive
+    pattern: '\b(cio|cto|chief (information|technology|digital) officer)\b'
+    centre: executive_sponsor
+    priority: 40
+    reports_to: []
+  - id: platform_engineer
+    pattern: '\b(platform|infrastructure|sre|reliability)\b'
+    centre: engineering_platform
+    priority: 45
+    reports_to: [platform_lead, engineering_executive, technology_executive]
+  - id: security_risk
+    pattern: '\b(ciso|chief information security officer)\b|\b(head|lead|director|vp)\b.*\b(security|risk|compliance)\b|\b(security|risk|compliance)\b.*\b(head|lead|director|vp)\b'
+    centre: security_risk
+    priority: 50
+    reports_to: []
+  - id: security_support
+    pattern: '\b(security|risk|compliance)\b'
+    centre: security_risk
+    priority: 55
+    reports_to: [security_risk]
+  - id: procurement_legal
+    pattern: '\b(procurement|sourcing|legal|general counsel)\b'
+    centre: security_risk
+    priority: 60
+    reports_to: []
+connector_priority: 20
+missing:
+  executive_sponsor: {roles: [technology_executive, engineering_executive], title: Executive technology sponsor}
+  platform_lead: {roles: [platform_lead], title: Platform lead}
+  developer_productivity: {roles: [developer_productivity], title: Developer-productivity / platform-enablement lead}
+  security_risk: {roles: [security_risk], title: Security / risk lead}

@@ -1,0 +1,23 @@
+{
+  "status": "ok",
+  "reason": "Fictional cached evidence wording fixture",
+  "data": {
+    "cards": {
+      "legacy_stack_hiring": {
+        "why_it_matters": "The legacy hiring and ledger migration make a bounded upgrade a better starting point than replacing the core.",
+        "suggested_pilot": "Propose an upgrade and regression-test pass on one Java 8 batch job."
+      },
+      "named_migration": {
+        "why_it_matters": "Meridian needs to rewrite the job that posts interest. Devin could start with that job.",
+        "suggested_pilot": "Propose rewriting the job that posts interest and testing that it still works."
+      },
+      "missing_role": {
+        "why_it_matters": "The open platform role is a reason to ask about recurring maintenance work, not proof of an ownership or capacity gap.",
+        "suggested_pilot": "Ask Platform Engineering to nominate one recurring maintenance task for a pilot."
+      }
+    }
+  },
+  "cost_usd": 0,
+  "tokens_in": 0,
+  "tokens_out": 0
+}

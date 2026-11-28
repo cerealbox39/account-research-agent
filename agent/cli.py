@@ -5,56 +5,212 @@ build chunk implements them — `agent run` still writes a full-shape trace.
 """
 import argparse
 import json
+import shutil
+import subprocess
 import sys
 
-from .config import ROOT, load_run_config
-from .run import start_trace, load_trace, save_trace
+from .config import ROOT
+from .core import (
+    RunStepError, approve_positioning, approve_rule, company_summary, contact_summary, edit_rule, evidence_summary, export_run, get_settings,
+    list_rules, load_sequence, load_trace, record_outcome, refresh_positioning, regenerate, reroute, run_checks, send, start_run, submit_feedback,
+)
+from .routing import BANNER
+from .sources import ResearchError
 
 PENDING = {
-    "route": "build chunk 05 (routing) implements this",
-    "regenerate": "build chunk 08 (feedback) implements this",
-    "approve": "build chunk 07 (checks and send) implements this",
-    "feedback": "build chunk 08 (feedback) implements this",
-    "refresh-positioning": "build chunk 06 (drafts/positioning) implements this",
     "serve": "build chunk 09 (web UI) implements this",
 }
 
 
 def cmd_run(args):
-    run_id, trace = start_trace(
-        args.company, domain=args.domain, offline=args.offline,
-        max_spend=args.max_spend, view=args.view,
-    )
-    # Pipeline steps 1–8 are stubs until chunks 02–08 land; the trace shape
-    # is already complete so downstream work can build against it.
-    trace["pipeline_status"] = {
-        "company": "stub — chunk 02", "contacts": "stub — chunk 03",
-        "evidence": "stub — chunk 04", "route": "stub — chunk 05",
-        "drafts": "stub — chunk 06", "checks": "stub — chunk 07",
-        "send": "stub — chunk 07", "feedback": "stub — chunk 08",
-    }
-    save_trace(trace)
-    cfg = load_run_config()
+    try:
+        run_id, trace = start_run(
+            args.company, domain=getattr(args, "domain", None), offline=getattr(args, "offline", False),
+            max_spend=getattr(args, "max_spend", None), view=getattr(args, "view", "ae"),
+        )
+    except RunStepError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    cfg = get_settings("run")
     print(f"run_id: {run_id}")
     print(f"mode: {trace['mode']}  send_mode: {cfg['send_mode']} (dry run delivers nothing)")
     print(f"trace: runs/{run_id}/trace.json")
-    print("pipeline steps are stubs until chunks 02–08 are built")
+    summary = company_summary(trace)
+    print(f"Expected deal band: {summary['deal_band']} — {BANNER}")
+    for title, facts in summary["sections"].items():
+        print(f"\n{title}:")
+        for fact in facts:
+            print(f"- {fact['claim']} [{fact['url']} · {fact['event_date']}]")
+    print("\nWhat we don't know:")
+    for gap in summary["what_we_dont_know"]:
+        print(f"- {gap}")
+    print("\nSource health:")
+    for source in summary["source_health"]:
+        print(f"- {source['type']}: {source['status']} — {source['reason']} ({source.get('url', 'no URL')})")
+    contacts = contact_summary(trace)
+    names = {row["id"]: row["name"] for row in trace["contacts"]}
+    print("\nBuying centres:")
+    for label, rows in contacts["buying_centres"].items():
+        if rows:
+            print(f"{label}:")
+        for row in rows:
+            selection = "included" if row["include_in_plan"] else "not included"
+            print(f"- #{row['rank']} {row['name']} — {row['title']} ({row['role_status']}; {selection})")
+            print(f"  {row['reason']}")
+            if row["profile_url"]:
+                print(f"  Open source/profile: {row['profile_url']}")
+            if row["reports_to"]:
+                print(f"  Reports to: {names[row['reports_to']]} (predicted from title hierarchy)")
+    if contacts["missing_roles"]:
+        print("\nMissing roles:")
+        for title in contacts["missing_roles"]:
+            print(f"- {title}: no named lead identified")
+    evidence = evidence_summary(trace)
+    print(f"\nEvidence (priors, not learned): {evidence['verdict']}")
+    names = {row["id"]: row["name"] for row in trace["contacts"]}
+    for card in evidence["cards"]:
+        print(f"- {card['signal']} — {card['tier']} ({card['score']}, {card['independent_sources']} independent sources)")
+        print(f"  {card['why_it_matters']} Pilot: {card['suggested_pilot']}")
+        for fact in card["sources"]:
+            print(f"  {fact['claim']} [{fact['url']} · {fact['event_date']}]")
+        if card["contacts"]:
+            print("  Related contacts: " + ", ".join(names[key] for key in card["contacts"] if key in names))
+    for heading, rows in (("Public lifecycle", evidence["tech_stack"]), ("Supporting regulation", evidence["regulatory_context"])):
+        for fact in rows:
+            print(f"{heading}: {fact['claim']} [{fact['url']} · {fact['event_date']}]")
+    print(f"AI-tool footprint: {evidence['ai_footprint']['angle']}")
+    for fact in evidence["ai_footprint"]["sources"]:
+        print(f"  {fact['claim']} [{fact['url']} · {fact['event_date']}]")
+    if evidence["lookalike"]:
+        match = evidence["lookalike"]
+        print(f"Public lookalike: {match['name']} — {match['why']} [{match['url']}; {match['label']}]")
+    if evidence["dropped"]:
+        print("Dropped, and why:")
+        for row in evidence["dropped"]:
+            print(f"- {row['signal']}: {row['reason']}")
+    if not evidence["drafts_enabled_by_default"]:
+        print("Drafts are off by default.")
+    print_route(trace)
+    print_drafts(trace)
+
+
+def print_route(trace):
+    deal, route, paths = trace["deal_size"], trace["route"], trace["paths"]
+    print(f"\nRouting — {BANNER}")
+    print(f"Deal band: {deal['band']} ({deal['total']} points; {deal['known_inputs']} known inputs; confidence: {deal['confidence']})")
+    for item in deal["inputs"]:
+        print(f"- {item['name']}: {item['value']} ({item['label']}; {item['pts']} pts; source: {item['source']})")
+    if deal["override"]:
+        print(f"REP band override: {deal['override']['reason']}")
+    print(f"Warm path checked: {paths['warm_path_checked']}")
+    for row in paths["connectors"]:
+        print(f"- {row['name']}: {row['level']} ({row['score']}); intro gate: {'pass' if row['intro_gate'] else 'hold'} — {row['evidence']}")
+    for row in paths["partners"]:
+        source = f" [{row['source']} · {row['event_date']}]" if row.get("source") else ""
+        print(f"- {row['name']}: {row['status']}{source}")
+    for row in paths["partner_to_recruit"]:
+        url = next((source["url"] for source in trace["sources"] if source["id"] == row["source"]), row["source"])
+        print(f"- Partner to recruit: {row['name']} [{url} · {row['event_date']}]")
+    print(f"Route: {route['name']} — {route['reason']}")
+    print("Actions: " + "; ".join(route["actions"]))
+
+
+def cmd_route(args):
+    try:
+        reroute(args.run_id, band=args.band, reason=args.reason)
+    except (ValueError, ResearchError, FileNotFoundError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print_route(load_trace(args.run_id))
+
+
+def print_drafts(trace):
+    versions = trace["versions"]
+    print(f"\nDrafts — rules v{versions['rules']} · positioning v{versions['positioning']}")
+    rulebook = list_rules(run_id=trace["run_id"])
+    if rulebook["version"] == versions["rules"]:
+        for row in rulebook["rules"]:
+            if row["enabled"]:
+                print(f"  {row['kind']}: {row['text']}")
+    if not trace["drafts"]:
+        print("No personal drafts generated.")
+    for step in load_sequence(trace["run_id"]):
+        if step["status"] == "blocked":
+            print(f"- {step['contact']} · Day {step['day']} · {step['channel']} · Blocked: {step['reason']}")
+    for draft in trace["drafts"]:
+        heading = f"- {draft['contact']} · Day {draft['day']} · {draft['channel']} · ICP {draft['icp_badge']} ({draft['icp_branch']})"
+        if draft["collapsed"]:
+            print(f"{heading} · FALLBACK cold draft (collapsed; use agent show {trace['run_id']} --step drafts)")
+            continue
+        if draft["label"] == "FALLBACK_COLD":
+            heading += " · FALLBACK: cold, no warm path found"
+        print(f"{heading} · focus {draft['focus_signal']}")
+        if draft["subject"]:
+            print("  Subject: " + draft["subject"])
+        print("  " + draft["text"].replace("\n", "\n  "))
+
+
+def cmd_regenerate(args):
+    try:
+        regenerate(args.run_id, contact_id=args.contact, focus_signal=args.focus_signal, use_notes=args.use_notes)
+    except (ResearchError, ValueError, FileNotFoundError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print_drafts(load_trace(args.run_id))
+
+
+def cmd_positioning(args):
+    try:
+        result = approve_positioning(args.approve) if args.approve else refresh_positioning(offline=args.offline)
+    except (ResearchError, ValueError, FileNotFoundError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    if result["status"] == "pending":
+        print(f"Positioning proposal: {result['id']} (pending approval)")
+        print(result["diff"], end="")
+    elif result["status"] == "approved":
+        print(f"Approved positioning v{result['version']}")
+    else:
+        print("No dated positioning changes found")
 
 
 def cmd_show(args):
     trace = load_trace(args.run_id)
-    if args.step:
+    if args.step == "company":
+        print(json.dumps(company_summary(trace), indent=2, ensure_ascii=False))
+    elif args.step:
         print(json.dumps(trace.get(args.step, {}), indent=2, ensure_ascii=False))
     else:
         print(json.dumps(trace, indent=2, ensure_ascii=False))
 
 
+def copy_to_clipboard(content):
+    for command in (("pbcopy",), ("wl-copy",), ("xclip", "-selection", "clipboard"), ("clip.exe",)):
+        if not shutil.which(command[0]):
+            continue
+        try:
+            result = subprocess.run(command, input=content.encode("utf-8"), stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, timeout=3)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if result.returncode == 0:
+            return True
+    return False
+
+
 def cmd_export(args):
-    trace = load_trace(args.run_id)
+    format = "md" if args.format == "clipboard" else args.format
+    content = export_run(args.run_id, format=format)
     out = ROOT / "outbox" / args.run_id
     out.mkdir(parents=True, exist_ok=True)
-    path = out / f"export.{args.format if args.format != 'clipboard' else 'md'}"
-    path.write_text(json.dumps(trace, indent=2, ensure_ascii=False))
+    path = out / f"export.{format}"
+    path.write_bytes(content.encode("utf-8"))
+    if args.format == "clipboard":
+        if copy_to_clipboard(content):
+            print("Copied Markdown to clipboard")
+        else:
+            print(content, end="")
+            return
     print(f"exported: {path}")
 
 
@@ -73,8 +229,47 @@ def cmd_diff_runs(args):
 
 
 def cmd_rules(args):
-    print("rules/rep-rules.md — candidate approval flow lands in chunk 08")
-    print((ROOT / "rules/rep-rules.md").read_text()[:2000])
+    try:
+        if args.action != "list" and not args.id:
+            raise ValueError("Supply a rule or candidate ID")
+        if args.action == "list":
+            result = list_rules(run_id=args.run)
+        elif args.action == "approve":
+            result = approve_rule(args.id, run_id=args.run)
+        else:
+            result = edit_rule(args.id, text=args.text, enabled=args.enabled, delete=args.delete)
+    except (ResearchError, ValueError, FileNotFoundError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
+def cmd_feedback(args):
+    try:
+        result = submit_feedback(args.run_id, contact_id=args.contact, tags=args.tag, text=args.text)
+    except (ResearchError, ValueError, FileNotFoundError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
+def cmd_approve(args):
+    try:
+        scope = {"contact_ids": args.contact, "touch": args.touch}
+        if args.outcome:
+            if len(args.contact or []) != 1 or args.touch is None:
+                raise ValueError("Recording an outcome requires one --contact and --touch")
+            result = record_outcome(args.run_id, args.contact[0], args.touch, status=args.outcome, reply_tag=args.reply_tag)
+        elif args.send:
+            result = send(args.run_id, **scope, acknowledged_warnings=args.ack)
+        else:
+            result = {"checks": run_checks(args.run_id, **scope)}
+    except (ValueError, FileNotFoundError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    if args.send and not result["exports"]:
+        return 1
 
 
 def cmd_stub(name):
@@ -101,6 +296,26 @@ def main(argv=None):
     s.add_argument("--step")
     s.set_defaults(func=cmd_show)
 
+    route = sub.add_parser("route")
+    route.add_argument("run_id")
+    route.add_argument("--reuse-research", action="store_true")
+    route.add_argument("--band")
+    route.add_argument("--reason")
+    route.set_defaults(func=cmd_route)
+
+    regen = sub.add_parser("regenerate")
+    regen.add_argument("run_id")
+    regen.add_argument("--contact")
+    regen.add_argument("--focus-signal")
+    regen.add_argument("--use-notes", action="store_true")
+    regen.set_defaults(func=cmd_regenerate)
+
+    positioning = sub.add_parser("refresh-positioning")
+    positioning_options = positioning.add_mutually_exclusive_group()
+    positioning_options.add_argument("--offline", action="store_true")
+    positioning_options.add_argument("--approve", metavar="PROPOSAL_ID")
+    positioning.set_defaults(func=cmd_positioning)
+
     e = sub.add_parser("export")
     e.add_argument("run_id")
     e.add_argument("--format", choices=["md", "csv", "clipboard"], default="md")
@@ -111,10 +326,35 @@ def main(argv=None):
     d.add_argument("run_b")
     d.set_defaults(func=cmd_diff_runs)
 
+    approve = sub.add_parser("approve")
+    approve.add_argument("run_id")
+    approve.add_argument("--contact", action="append")
+    approve.add_argument("--touch", type=int)
+    approve.add_argument("--ack", action="append", default=[])
+    action = approve.add_mutually_exclusive_group()
+    action.add_argument("--send", action="store_true")
+    action.add_argument("--outcome", choices=["sent", "replied", "bounced"])
+    approve.add_argument("--reply-tag")
+    approve.set_defaults(func=cmd_approve)
+
     ru = sub.add_parser("rules")
-    ru.add_argument("action", nargs="?", default="list")
+    ru.add_argument("action", nargs="?", choices=["list", "approve", "edit"], default="list")
     ru.add_argument("id", nargs="?")
+    ru.add_argument("--run")
+    ru.add_argument("--text")
+    toggle = ru.add_mutually_exclusive_group()
+    toggle.add_argument("--enable", dest="enabled", action="store_true")
+    toggle.add_argument("--disable", dest="enabled", action="store_false")
+    toggle.add_argument("--delete", action="store_true")
+    ru.set_defaults(enabled=None)
     ru.set_defaults(func=cmd_rules)
+
+    feedback = sub.add_parser("feedback")
+    feedback.add_argument("run_id")
+    feedback.add_argument("--contact")
+    feedback.add_argument("--tag", action="append", default=[])
+    feedback.add_argument("--text", default="")
+    feedback.set_defaults(func=cmd_feedback)
 
     for name in PENDING:
         sp = sub.add_parser(name)

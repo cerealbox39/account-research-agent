@@ -1,0 +1,327 @@
+import json
+import shutil
+
+import pytest
+
+from agent import cli, company, config, model, sources
+from agent.config import ROOT
+from agent.trace import RULES_SECTIONS
+
+
+def test_meridian_cli_replays_dated_research_without_network(monkeypatch, tmp_path, capsys):
+    from agent import run
+
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.delenv("EXA_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    def no_network(*args, **kwargs):
+        pytest.fail("Offline company research attempted a network request")
+
+    monkeypatch.setattr(sources, "request", no_network)
+    traces = []
+    for _ in range(2):
+        assert cli.main(["run", "Meridian Bank", "--offline"]) == 0
+        output = capsys.readouterr().out
+        assert "Non-obvious hook:" in output
+        assert "Meridian still needs to rewrite the six-year-old Java batch job that posts interest." in output
+        assert "What we don't know:" in output
+        assert "careers_site: blocked" in output
+        run_id = output.splitlines()[0].split(": ", 1)[1]
+        traces.append(run.load_trace(run_id))
+    first, second = traces
+    assert first["input"]["domain"] == "meridianbank.example"
+    assert first["rules_hash"] == second["rules_hash"]
+    assert {section: first[section] for section in RULES_SECTIONS} == {
+        section: second[section] for section in RULES_SECTIONS
+    }
+    assert first["facts"] == second["facts"] and first["sources"] == second["sources"]
+    assert cli.main(["show", first["run_id"], "--step", "company"]) == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert all(summary["sections"].values())
+    hook, = summary["sections"]["Non-obvious hook"]
+    assert hook == {
+        "claim": "Meridian still needs to rewrite the six-year-old Java batch job that posts interest.",
+        "url": "https://meridianbank.example/engineering/interest-batch",
+        "event_date": "2026-09-18",
+    }
+    source = next(row for row in first["sources"] if row.get("url") == hook["url"])
+    cached = sources.Snapshots(True).read_source(source["snapshot"])
+    assert f"{hook['event_date']} — {hook['claim']}" in cached["text"]
+    for facts in summary["sections"].values():
+        assert all(fact["url"].startswith("https://") and fact["event_date"] for fact in facts)
+
+
+@pytest.mark.parametrize("operation", ["company-http", "model"])
+def test_missing_source_or_model_snapshot_is_an_error(monkeypatch, tmp_path, capsys, operation):
+    from agent import run
+
+    shutil.copytree(ROOT / "snapshots", tmp_path / "snapshots")
+    shutil.rmtree(tmp_path / "snapshots" / operation)
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setattr(company, "Snapshots", lambda offline: sources.Snapshots(offline, tmp_path))
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Unexpected network request"))
+    assert cli.main(["run", "meridianbank.example", "--offline"]) == 1
+    assert f"Missing offline snapshot for {operation}:" in capsys.readouterr().err
+
+
+def test_first_party_is_read_before_discovery_and_linkedin_is_not_fetched(tmp_path, monkeypatch):
+    called = []
+
+    def request(url, *, headers=None, payload=None, public_only=False):
+        called.append((url, payload))
+        if url.endswith("robots.txt"):
+            return 200, {}, b"User-agent: *\nDisallow: /*private*\n"
+        if url == "https://api.exa.ai/search":
+            return 200, {}, json.dumps({"results": [
+                {"url": "https://www.linkedin.com/company/acme"},
+                {"url": "https://acme.example/newsroom/private-report"},
+                {"url": "https://third-party.example/news"},
+            ], "costDollars": {"total": 0.006}}).encode()
+        if url == "https://api.exa.ai/contents":
+            return 200, {}, b'{"results": [{"url": "https://third-party.example/news", "text": "News"}]}'
+        return 200, {}, b"<p>Company</p>"
+
+    monkeypatch.setenv("EXA_API_KEY", "test-only")
+    monkeypatch.setattr(sources, "request", request)
+    monkeypatch.setattr(sources.time, "sleep", lambda _: None)
+    snapshots = sources.Snapshots(False, tmp_path)
+    spend = sources.Spend(1.0)
+    rows, pages = company.collect_company_sources("acme.example", snapshots, sources.Exa(snapshots, spend), None)
+    urls = [url for url, _ in called]
+    assert urls[:4] == ["https://acme.example/robots.txt", "https://acme.example/newsroom",
+                        "https://acme.example/investor-relations", "https://acme.example/"]
+    assert urls[4:] == ["https://api.exa.ai/search", "https://api.exa.ai/contents"]
+    assert called[-1][1]["urls"] == ["https://third-party.example/news"]
+    assert called[-1][1]["livecrawl"] == "never"
+    assert any(row["status"] == "blocked" and "robots.txt" in row["reason"] for row in rows)
+    assert "https://third-party.example/news" in pages
+    assert spend.cost == pytest.approx(0.007)
+
+
+def test_edgar_configured_user_agent_can_be_overridden_and_pdf_is_cached_as_text(tmp_path, monkeypatch):
+    url = "https://www.sec.gov/Archives/sample.pdf"
+    calls = []
+
+    def request(url, *, headers, public_only=False):
+        assert public_only
+        calls.append((url, headers))
+        if url.endswith("robots.txt"):
+            return 404, {}, b""
+        return 200, {"Content-Type": "application/pdf"}, b"%PDF example"
+
+    monkeypatch.delenv("SEC_USER_AGENT", raising=False)
+    monkeypatch.setattr(sources, "request", request)
+    monkeypatch.setattr(sources.time, "sleep", lambda _: None)
+    monkeypatch.setattr(sources, "pdf_text", lambda body: "Example filing" if body.startswith(b"%PDF") else "")
+    edgar = sources.Edgar(sources.Snapshots(False, tmp_path))
+    default = sources.load_run_config()["sec_user_agent"]
+    assert edgar.filing(url)["text"] == "Example filing"
+    assert calls[-1][1]["User-Agent"] == default
+
+    monkeypatch.setenv("SEC_USER_AGENT", "Fictional Test test@example.test")
+    assert edgar.filing(url)["text"] == "Example filing"
+    assert calls[-1][1]["User-Agent"] == "Fictional Test test@example.test"
+    offline = sources.Edgar(sources.Snapshots(True, tmp_path))
+    assert offline.filing(url)["text"] == "Example filing"
+    assert len(calls) == 4
+    cached = next((tmp_path / "snapshots" / "edgar").glob("*.json")).read_text()
+    assert "test@example.test" not in cached and default not in cached
+
+
+@pytest.mark.parametrize("value", ["", "'   '", "null", "123"])
+def test_edgar_uses_default_contact_when_yaml_contact_is_unusable(tmp_path, monkeypatch, value):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "run.yml").write_text(f"sec_user_agent: {value}\n")
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    monkeypatch.delenv("SEC_USER_AGENT", raising=False)
+    monkeypatch.setattr(sources.time, "sleep", lambda _: None)
+
+    def request(url, *, headers, public_only=False):
+        assert headers["User-Agent"] == "Yonglin Chong yonglinchong39@gmail.com"
+        if url.endswith("robots.txt"):
+            return 404, {}, b""
+        return 200, {"Content-Type": "text/plain"}, b"Example filing"
+
+    monkeypatch.setattr(sources, "request", request)
+    edgar = sources.Edgar(sources.Snapshots(False, tmp_path))
+    assert edgar.filing("https://www.sec.gov/Archives/sample.txt")["text"] == "Example filing"
+
+
+def test_edgar_records_source_as_off_if_no_contact_is_available(tmp_path, monkeypatch):
+    monkeypatch.delenv("SEC_USER_AGENT", raising=False)
+    monkeypatch.setattr(sources, "load_run_config", lambda: {"sec_user_agent": None})
+    monkeypatch.setattr(sources, "DEFAULT_SEC_USER_AGENT", "")
+
+    def no_network(*args, **kwargs):
+        pytest.fail("EDGAR attempted a network request without a contact")
+
+    monkeypatch.setattr(sources, "request", no_network)
+    url = "https://www.sec.gov/Archives/sample.txt"
+    for offline in (False, True):
+        edgar = sources.Edgar(sources.Snapshots(offline, tmp_path))
+        assert edgar.filing(url)["status"] == "off"
+
+
+def test_model_requests_temperature_zero_and_caches_redacted_inputs(tmp_path, monkeypatch):
+    requests = []
+
+    def request(url, *, headers, payload):
+        requests.append(payload)
+        return {"data": {
+            "choices": [{"message": {"content": '{"facts": [{"quote": "Private +65 8123 4567"}]}'}}],
+            "usage": {"prompt_tokens": 50, "completion_tokens": 20},
+        }}
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setattr(model, "json_request", request)
+    snapshots = sources.Snapshots(False, tmp_path)
+    args = (model.DEFAULT_MODEL, "fixed prompt", {"text": "2026-11-28 email person@example.test"})
+    spend = sources.Spend(1.0)
+    assert model.model_json(snapshots, spend, *args) == {"facts": [{"quote": "Private [redacted]"}]}
+    assert spend.tokens_in == 50 and spend.tokens_out == 20
+    assert requests[0]["temperature"] == 0
+    assert requests[0]["response_format"] == {"type": "json_object"}
+    assert "2026-11-28" in requests[0]["messages"][1]["content"]
+    assert "person@example.test" not in requests[0]["messages"][1]["content"]
+    assert model.model_json(snapshots, sources.Spend(0), *args)
+    with pytest.raises(sources.ResearchError, match="spend cap"):
+        model.model_json(snapshots, sources.Spend(0), model.DEFAULT_MODEL, "different prompt", args[-1])
+    assert model.model_json(sources.Snapshots(True, tmp_path), sources.Spend(0), *args)
+    assert len(requests) == 1
+    assert "8123" not in next((tmp_path / "snapshots" / "model").glob("*.json")).read_text()
+
+
+def test_unsourced_or_misquoted_facts_are_dropped(monkeypatch):
+    url = "https://company.example/ir"
+    supported = {"section": "pressure", "source_url": url, "event_date": "2026-09-03",
+                 "quote": "The core migration began."}
+    monkeypatch.setattr(company, "model_json", lambda *args: {"facts": [
+        supported, supported, {**supported, "event_date": None},
+        {**supported, "event_date": "2025-09-03"}, {**supported, "source_url": "https://wrong.example/ir"},
+        {**supported, "quote": "The migration saved millions."},
+    ]})
+    facts = company.extract_company_facts(
+        "company.example", {url: ("s1", "3 September 2026 — The core migration began.")},
+        None, None, model.DEFAULT_MODEL,
+    )
+    assert len(facts) == 1 and facts[0]["source"] == "s1"
+    assert facts[0]["claim"] == supported["quote"]
+
+
+def test_html_and_feeds_skip_malformed_absolute_links():
+    base = "https://company.example/"
+    parser = sources.PageParser(base)
+    parser.feed('<a href="https://[broken">Bad</a><a href="https:///missing">Bad</a>'
+                '<a href="https://company.example:notaport/path">Bad</a><a href="/news">News</a>')
+    assert parser.links == {base + "news"}
+    assert sources.feed_links(b"<root><loc>https://[broken</loc><loc>/news</loc></root>", base) == [base + "news"]
+
+
+def test_evidence_date_matches_iso_timestamp():
+    assert company.evidence_date("2026-03-01", "Published 2026-03-01T09:00+08:00")
+    assert not company.evidence_date("2026-03-01", "Reference 2026-03-01Topic")
+
+
+def test_redaction_covers_local_phone_formats_without_losing_dates_or_years():
+    assert sources.redact("Call 555-1234 or 6123 4567; published 2026-03-01, years 2025-2026, 2027.") == (
+        "Call [redacted] or [redacted]; published 2026-03-01, years 2025-2026, 2027."
+    )
+
+
+@pytest.mark.parametrize("first, second", [
+    ("company.example", "www.company.example"), ("www.company.example", "company.example"),
+])
+def test_robots_follows_apex_www_redirect_and_enforces_policy(tmp_path, monkeypatch, first, second):
+    site = sources.CompanySite(sources.Snapshots(False, tmp_path))
+    requested = []
+
+    def get(url):
+        requested.append(url)
+        if url == f"https://{first}/robots.txt":
+            return 301, {"Location": f"https://{second}/robots.txt"}, b""
+        if url == f"https://{second}/robots.txt":
+            return 200, {}, b"User-agent: *\nDisallow: /private\n"
+        return 200, {}, b"Company news"
+
+    monkeypatch.setattr(site, "_get", get)
+    assert site._fetch(f"https://{first}/private", "company.example")["status"] == "blocked"
+    assert site._fetch(f"https://{first}/news", "company.example")["text"] == "Company news"
+    assert requested == [f"https://{first}/robots.txt", f"https://{second}/robots.txt", f"https://{first}/news"]
+
+
+@pytest.mark.parametrize("content, finish", [('{"cut":', "length"), ("{}", "length"), ("[]", "stop")])
+def test_bad_model_response_still_records_billed_usage(tmp_path, monkeypatch, content, finish):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setattr(model, "json_request", lambda *args, **kwargs: {
+        "data": {"choices": [{"message": {"content": content}, "finish_reason": finish}],
+                 "usage": {"prompt_tokens": 500, "completion_tokens": 100}},
+    })
+    snapshots = sources.Snapshots(False, tmp_path)
+    spend = sources.Spend(1.0)
+    with pytest.raises(sources.ResearchError, match="complete JSON object"):
+        model.model_json(snapshots, spend, model.DEFAULT_MODEL, "test prompt", {})
+    assert (spend.tokens_in, spend.tokens_out, spend.cost) == (500, 100, pytest.approx(0.000135))
+    assert not (tmp_path / "snapshots" / "model").exists()
+
+
+def test_xhtml_is_parsed_as_html_not_feed(tmp_path, monkeypatch):
+    site = sources.CompanySite(sources.Snapshots(False, tmp_path))
+    monkeypatch.setattr(site, "_get", lambda url: (
+        (404, {}, b"") if url.endswith("robots.txt") else
+        (200, {"Content-Type": "application/xhtml+xml; charset=utf-8"},
+         b'<html xmlns="http://www.w3.org/1999/xhtml"><p>Company update</p><a href="/news">News</a></html>')
+    ))
+    result = site.fetch("https://company.example/index.xml", "company.example")
+    assert result["status"] == "ok"
+    assert result["text"] == "Company update News"
+    assert result["links"] == ["https://company.example/news"]
+
+
+@pytest.mark.parametrize("forbidden", ["10.1.2.3", "127.0.0.1", "169.254.1.2", "240.0.0.1", "::1", "::ffff:127.0.0.1"])
+def test_company_site_blocks_non_public_dns_before_connecting(tmp_path, monkeypatch, forbidden):
+    socket = sources.socket
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **kw: [
+        (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("8.8.8.8", 443)),
+        (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (forbidden, 443)),
+    ])
+    monkeypatch.setattr(socket, "socket", lambda *a: pytest.fail("A hostname with a forbidden answer was connected"))
+    site = sources.CompanySite(sources.Snapshots(False, tmp_path))
+    result = site.fetch("https://company.example/news", "company.example")
+    assert result["status"] == "blocked" and "non-public" in result["reason"]
+
+
+def test_company_site_pins_public_address_and_checks_redirect_destination(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    socket = sources.socket
+    connected = []
+
+    def resolve(name, port, *, type):
+        address = "8.8.8.8" if name == "company.example" else "127.0.0.1"
+        return [(socket.AF_INET, type, socket.IPPROTO_TCP, "", (address, port))]
+
+    class Connection:
+        def __init__(self, host, port, *, timeout):
+            assert (host, port, timeout) == ("company.example", 443, 15)
+
+        def request(self, method, path, *, headers):
+            self.path = path
+            self._create_connection(("company.example", 443), 15, None)
+
+        def getresponse(self):
+            if self.path == "/robots.txt":
+                return SimpleNamespace(status=404, headers={}, read=lambda _: b"")
+            return SimpleNamespace(status=302, headers={"Location": "https://www.company.example/news"}, read=lambda _: b"")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
+    monkeypatch.setattr(socket, "socket", lambda *a: SimpleNamespace(settimeout=lambda _: None, connect=connected.append))
+    monkeypatch.setattr(sources.http.client, "HTTPSConnection", Connection)
+    monkeypatch.setattr(sources.time, "sleep", lambda _: None)
+    site = sources.CompanySite(sources.Snapshots(False, tmp_path))
+    result = site.fetch("https://company.example/news", "company.example")
+    assert result["status"] == "blocked" and result["url"] == "https://www.company.example/news"
+    assert connected == [("8.8.8.8", 443), ("8.8.8.8", 443)]

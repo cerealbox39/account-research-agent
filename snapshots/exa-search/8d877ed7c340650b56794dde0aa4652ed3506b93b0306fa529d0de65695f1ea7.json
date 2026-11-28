@@ -1,0 +1,12 @@
+{
+  "status": "ok",
+  "reason": "Fictional company search fixture",
+  "results": [
+    {
+      "title": "Meridian Bank",
+      "url": "https://meridianbank.example/"
+    }
+  ],
+  "cost_usd": 0,
+  "fetched_at": "2026-11-28T07:00:00+00:00"
+}

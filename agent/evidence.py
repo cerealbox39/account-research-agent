@@ -1,0 +1,400 @@
+"""Dated evidence selection and scoring; the model supplies outreach wording only."""
+import re
+from collections import defaultdict
+from datetime import date
+from html.parser import HTMLParser
+from urllib.parse import urlsplit
+
+import yaml
+
+from .config import load_signals_config, load_yaml
+from .contact_research import DATES, add_source, digest_pages, event_date
+from .contacts import contact_summary
+from .evidence_sources import ats_jobs, github_versions, iso_day, lifecycle, linked_boards_and_repos
+from .model import model_json
+from .sources import CompanySite, Exa, MissingSnapshot, ResearchError, Snapshots, Spend, host, public_url, redact, scope, stable_key
+
+LEGACY = re.compile(r"\b(?:cobol|mainframe|as/400|java\s*8|\.net framework|angularjs|oracle forms)\b", re.I)
+MIGRATION = re.compile(r"\b(?:migrat\w*|moderni[sz]\w*|replatform\w*|rewrit\w*|upgrade\w*|chuyển đổi)\b", re.I)
+NAMED_WORK = re.compile(r"\b(?:core[- ](?:systems|ledger|banking)|batch|monolith|data warehouse|(?:payment|settlement|database|ledger|billing) (?:service|system|platform|pipeline))\b", re.I)
+HIRING = re.compile(r"\b(?:hir(?:e|ing)|jobs?|roles?|vacanc\w*|open|apply)\b", re.I)
+FUNDING = re.compile(r"\b(?:raised|secured|closed|announced)\b.{0,100}\b(?:funding|series [a-e]|seed round)\b", re.I)
+APPOINTMENT = re.compile(r"\b(?:appoint\w*|nam(?:es|ed)|joins|joined|promoted)\b", re.I)
+LEADER = re.compile(r"\b(?:CIO|CTO|CISO|chief (?:technology|information(?: security)?) officer|(?:head|vp|vice president) of (?:software |platform )?engineering)\b", re.I)
+TOOLS = re.compile(r"\b(?:GitHub Copilot|Windsurf|Cursor|Claude Code|Devin|OpenCode|AI coding assistant)\b", re.I)
+ADOPTION = re.compile(r"\b(?:us(?:e|es|ed|ing)|familiarity|experience|adopt\w*|deploy\w*|roll(?:ed|ing)? out|replac\w*|retir\w*|evaluat\w*|standardiz\w*|no pilot)\b", re.I)
+WORDING_PROMPT = """Write concise Devin evidence-card wording from the supplied dated quotations only. Return JSON with cards keyed by signal, each containing why_it_matters and suggested_pilot. Use one or two complete, plain, professional sentences per field, understandable on the first read. No fragments, stacked jargon, or headline shorthand. Explain why migration, upgrade, or recurring maintenance is relevant. Pilot language must be an explicitly proposed action, not a claim. Do not introduce named systems, tools, people, figures, prior outcomes, or promises not in the quotations. Do not write a regulation-led pitch."""
+KINDS = {
+    "legacy_stack_hiring": ("legacy_stack_hiring", r"platform|moderni[sz]ation|core"),
+    "named_migration": ("modernisation_public", r"moderni[sz]ation|migration|programme"),
+    "missing_role": ("missing_role", r"head of platform|developer productivity|developer experience"),
+    "dependency_maintenance": ("dependency_maintenance", r"platform|engineering"),
+    "eng_hiring": ("eng_hiring", r"platform|engineering"),
+    "funding": ("funding", r"cto|chief technology|engineering"),
+    "new_tech_eng_leader": ("new_tech_eng_leader", r"cto|cio|ciso|chief|head of engineering"),
+}
+
+
+class JobText(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+
+def register_fact(trace, source, day, text, category="evidence", *, anchor=None):
+    normalized = " ".join(text.split())
+    match = anchor.search(normalized) if anchor else None
+    start = max(0, match.end() - 560) if match and match.end() > 700 else 0
+    text = redact(normalized[start:start + 700]).strip()
+    key = f"f_{category}_" + stable_key(source["id"], day.isoformat(), text)[:12]
+    fact = {"id": key, "claim": text, "quote": text, "source": source["id"],
+            "event_date": day.isoformat(), "extracted_by": "rules"}
+    if not any(existing["id"] == key for existing in trace["facts"]):
+        trace["facts"].append(fact)
+    return fact
+
+
+def local_name(value):
+    return " ".join(re.findall(r"\w+", value.casefold()))
+
+
+def document_kind(url, source):
+    path = urlsplit(url).path.casefold()
+    if re.search(r"career|vacanc|/job(?:s|/)", path) or source["type"] == "careers_site":
+        return "jobs"
+    if re.search(r"annual[-_/]*report|earning|quarterly|/10-[kq]", path) or source["type"] in {"annual_report", "edgar"}:
+        return "filing"
+    if re.search(r"talk|conference|/events?/", path):
+        return "talk"
+    if "engineering" in path:
+        return "engineering"
+    return "article"
+
+
+def dated_contexts(text):
+    if day := iso_day(event_date(text)):
+        yield day, text
+        return
+    for clause in re.split(r"(?<=[.!?;])\s+|\n+", text):
+        if day := iso_day(event_date(clause)):
+            yield day, clause
+            continue
+        matches = list(DATES.finditer(clause))
+        if len(matches) < 2:
+            continue
+        start = 0
+        for index, match in enumerate(matches):
+            following = matches[index + 1] if index + 1 < len(matches) else None
+            end = (following.start() if re.match(r"(?:T\d\d:\d\d)?\s*[—–:]", clause[following.end():])
+                   else (match.end() + following.start()) // 2) if following else len(clause)
+            snippet = clause[start:end].strip()
+            if day := iso_day(event_date(snippet)):
+                yield day, snippet
+            start = end
+
+
+def collect_documents(trace, snapshots, spend):
+    domain = trace["input"]["domain"]
+    account = local_name(trace["input"]["name"] or domain)
+    fixture = snapshots.offline and domain == "meridianbank.example"
+    if not fixture:
+        site = CompanySite(snapshots)
+        careers = f"https://{domain}/careers"
+        if not any(row.get("url") == careers for row in trace["sources"]):
+            result = site.fetch(careers, domain)
+            add_source(trace, "careers_site", result.get("url", careers), result)
+        exa = Exa(snapshots, spend)
+        query = f"{trace['input']['name']} {domain} careers engineering jobs legacy stack annual earnings migration engineering conference talk"
+        search = exa.search(query)
+        add_source(trace, "exa_evidence_search", "https://api.exa.ai/search", search)
+        known = {source.get("url") for source in trace["sources"]}
+        for url in sorted({url for hit in search.get("results", []) if (url := public_url(hit.get("url"))) } - known)[:6]:
+            if scope(url, domain):
+                result = site.fetch(url, domain)
+                add_source(trace, "evidence_page", result.get("url", url), result)
+            else:
+                add_source(trace, "exa_contents", url, exa.contents(url))
+    docs = []
+    for url, (source, text) in digest_pages(trace["sources"], snapshots).items():
+        if not scope(url, domain) and not re.search(rf"(?<!\w){re.escape(account)}(?!\w)", local_name(text)):
+            continue
+        kind = document_kind(url, source)
+        contexts = list(dated_contexts(text))
+        if contexts:
+            docs.extend((url, kind, day, snippet, source) for day, snippet in contexts)
+        else:
+            dated = [f for f in trace["facts"] if f["source"] == source["id"] and iso_day(f["event_date"])]
+            docs.extend((url, kind, iso_day(f["event_date"]), f["quote"], source) for f in dated)
+    if fixture:
+        relative = "snapshots/meridian-bank-fixture-src/evidence.yml"
+        try:
+            fixture_data = yaml.safe_load((snapshots.root / relative).read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            raise MissingSnapshot(f"Missing offline snapshot for evidence: {relative}") from None
+        footprint = fixture_data["ai_footprint"]
+        url = "https://" + footprint["source"]
+        source = next(row for row in trace["sources"] if row.get("url") == url and row["status"] == "ok")
+        docs.append((url, "jobs", iso_day(footprint["event_date"]), footprint["note"], source))
+    links = set(linked_boards_and_repos(trace, snapshots))
+    for url, day, title, content in ats_jobs(trace, snapshots, links):
+        parser = JobText()
+        parser.feed(content)
+        source = add_source(trace, "ats_job", url, {"status": "ok", "reason": "Dated public ATS record"})
+        docs.append((url, "jobs", day, f"{title}: {' '.join(parser.parts)}", source))
+    return docs, links
+
+
+def profile_for(docs):
+    combined = " ".join(text for _, _, _, text, _ in docs)
+    legacy = bool(LEGACY.search(combined))
+    scaled_build = re.search(r"\b(?:builds? (?:its|our) own|in-house (?:developer platform|engineering platform)|custom (?:coding|AI) harness)\b", combined, re.I)
+    if legacy and not scaled_build and re.search(r"\b(?:bank(?:ing)?|insur(?:er|ance)|legacy enterprise|conglomerate)\b", combined, re.I):
+        return "legacy_enterprise"
+    if not legacy and re.search(r"\b(?:early.stage startup|seed.stage|pre.seed|series [ab])\b", combined, re.I):
+        return "early_startup"
+    return "bounded"
+
+
+def weighted_score(signal, profile, age, rules, *, security=False):
+    if age < 0:
+        return 0
+    prior = KINDS[signal][0]
+    weight = rules[profile].get(prior, rules["bounded"].get(prior, 0) if prior in {"missing_role", "dependency_maintenance"} else 0)
+    if signal == "new_tech_eng_leader":
+        leader = rules["new_leader"]
+        if age > leader["zero_after_days"]:
+            return 0
+        weight *= leader["security_leader_fraction"] if security else 1
+        age, half = max(0, age - leader["full_days"]), leader["half_life_days"]
+    elif signal == "funding" and age > rules["funding_max_days"]:
+        return 0
+    else:
+        half = rules["decay_days"].get(prior, rules["decay_days"]["default"])
+    return round(weight * 2 ** (-age / half), 2)
+
+
+def independent_matches(matches):
+    distinct = []
+    content, pages, publishers = set(), set(), set()
+    for url, kind, day, text, source in sorted(matches, key=lambda row: (-row[2].toordinal(), row[0], row[3])):
+        normalized = local_name(text)
+        page = (host(url).removeprefix("www."), urlsplit(url).path.rstrip("/"))
+        publisher = (page[0], kind)
+        if normalized not in content and page not in pages and publisher not in publishers:
+            distinct.append((url, kind, day, text, source))
+            content.add(normalized)
+            pages.add(page)
+            publishers.add(publisher)
+    return distinct
+
+
+def classify(trace, docs, reference, profile, rules):
+    groups, dropped = defaultdict(list), {}
+    modern = []
+    missing = contact_summary(trace)["missing_roles"]
+    for row in docs:
+        url, kind, day, text, source = row
+        if day > reference:
+            continue
+        job = kind == "jobs"
+        if job and LEGACY.search(text) and (source["type"] == "ats_job" or HIRING.search(text)):
+            groups["legacy_stack_hiring"].append(row)
+        if MIGRATION.search(text) and NAMED_WORK.search(text):
+            modern.append(row)
+        if job and re.search(r"\b(?:platform engineer|developer experience|developer productivity)\b", text, re.I) and HIRING.search(text):
+            if any(re.search(r"developer productivity|developer experience|enablement", role, re.I) for role in missing):
+                groups["missing_role"].append(row)
+            groups["eng_hiring"].append(row)
+        elif job and re.search(r"\b(?:software|data|site reliability|security) engineer\b", text, re.I) and HIRING.search(text):
+            groups["eng_hiring"].append(row)
+        if FUNDING.search(text):
+            groups["funding"].append(row)
+        if APPOINTMENT.search(text) and LEADER.search(text):
+            groups["new_tech_eng_leader"].append(row)
+        if TOOLS.search(text) and ADOPTION.search(text):
+            register_fact(trace, source, day, text, "aitool", anchor=TOOLS)
+    groups["named_migration"] += modern
+    # A filing about the same core stack can corroborate hiring. A generic
+    # migration or another posting for the same job cannot.
+    hiring = groups["legacy_stack_hiring"]
+    if any(re.search(r"\bcore[- ](?:systems|banking|ledger)\b", row[3], re.I) for row in hiring):
+        hiring.extend(row for row in modern if row[1] == "filing" and re.search(r"\bcore[- ](?:systems|banking|ledger)\b", row[3], re.I))
+    if not groups["funding"]:
+        dropped["generic_funding_news"] = "No dated public funding announcement found in this run"
+    if not modern:
+        dropped["named_migration"] = "No dated source identifies a concrete migration or upgrade target"
+    return groups, dropped
+
+
+def append_context(trace, snapshots, links, docs, groups, reference):
+    for url, day, system, package, version, dependency in github_versions(trace, snapshots, links):
+        if day > reference or not isinstance(dependency, dict):
+            continue
+        if not (dependency.get("isDeprecated") or dependency.get("advisoryKeys")):
+            continue
+        source = add_source(trace, "public_manifest", url, {"status": "ok", "reason": "Pinned version in public GitHub manifest"})
+        text = f"Public {system} manifest pins {package} {version}."
+        groups["dependency_maintenance"].append((url, "manifest", day, text, source))
+    for pattern, product, version in ((r"\bjava\s*8\b", "oracle-jdk", "8"), (r"\bangularjs\b", "angularjs", "1.8")):
+        if not any(re.search(pattern, row[3], re.I) and row[2] <= reference for row in docs):
+            continue
+        url, release = lifecycle(trace, snapshots, product, version)
+        day = iso_day(release.get("eolFrom"))
+        if day and day <= reference:
+            if product == "oracle-jdk":
+                extended = iso_day(release.get("eoesFrom"))
+                text = f"Java 8 (Oracle JDK): Premier Support EOL on {day}."
+                if extended:
+                    text += f" Extended Support runs through {extended}; this is not an account-specific support claim."
+            else:
+                text = f"{product} {version} reached EOL on {day} (public lifecycle, not an account-specific claim)."
+            source = add_source(trace, "public_lifecycle", url, {"status": "ok", "reason": "Public version lifecycle"})
+            register_fact(trace, source, day, text, "lifecycle")
+    rules = load_yaml("knowledge/regulation.yml")["rules"]
+    for rule in rules:
+        market = {"SG": "Singapore", "ID": "Indonesia", "VN": "Vietnam"}.get(rule.get("market"))
+        day = iso_day(rule.get("in_force"))
+        if (market and rule.get("sector") == "banks" and rule.get("status") == "in_force" and day and day <= reference
+                and any(scope(row[0], trace["input"]["domain"]) and row[2] <= reference
+                        and re.search(rf"\b{market}\b", row[3], re.I) and re.search(r"\bbank(?:ing)?\b", row[3], re.I)
+                        for row in docs)):
+            source = add_source(trace, "regulation", rule["url"], {"status": "ok", "reason": "Curated in-force regulation; support only"})
+            register_fact(trace, source, day, rule["name"] + " (supporting context only).", "regulation")
+
+
+def rank_cards(trace, groups, dropped, reference, profile, rules):
+    cards = []
+    for signal, matches in sorted(groups.items()):
+        if not matches:
+            continue
+        scored = [(weighted_score(signal, profile, (reference - row[2]).days, rules,
+                                  security=bool(re.search(r"\b(?:ciso|chief information security officer)\b", row[3], re.I))), row)
+                  for row in matches]
+        current = [(score, row) for score, row in scored if score >= rules["minimum_card_score"]]
+        if not current:
+            dropped[signal] = "Too old, weak, or not weighted for this evidence profile"
+            continue
+        score = max(score for score, _ in current)
+        independent = independent_matches([row for _, row in current])
+        # First-party files from distinct document classes can corroborate,
+        # but multiple mirrors or ATS boards are just one hiring source.
+        count = sum(kind != "jobs" for _, kind, *_ in independent) + int(any(row[1] == "jobs" for row in independent))
+        anchors = {"legacy_stack_hiring": LEGACY, "named_migration": MIGRATION, "funding": FUNDING,
+                   "new_tech_eng_leader": LEADER, "missing_role": re.compile(r"platform engineer|developer experience|developer productivity", re.I),
+                   "eng_hiring": re.compile(r"\bengineer\b", re.I)}
+        fact_ids = [register_fact(trace, source, day, text, anchor=anchors.get(signal) or MIGRATION)["id"]
+                    for _, _, day, text, source in independent]
+        cards.append({
+            "id": "e_" + signal, "signal": signal, "facts": fact_ids, "independent_sources": count,
+            "score": score, "tier": "top" if count >= max(2, rules["top_tier_requires_independent_sources"]) else "mid",
+            "contacts": [row["id"] for row in trace["contacts"] if re.search(KINDS[signal][1], row["title"], re.I)],
+        })
+    return ranked(cards)
+
+
+def ranked(cards):
+    return sorted(cards, key=lambda row: (row["tier"] != "top", -row["score"], row["id"]))
+
+
+def evidence_facts(trace):
+    sources = {row["id"]: row for row in trace["sources"]}
+    return {fact["id"]: {"claim": fact["claim"], "url": sources[fact["source"]]["url"], "event_date": fact["event_date"]}
+            for fact in trace["facts"] if sources.get(fact["source"], {}).get("url")}
+
+
+def evidence_reference(trace, rules, offline):
+    clocks = [iso_day(row.get("fetched_at")) for row in trace["sources"] if row["type"] == "evidence_clock"]
+    if clocks and clocks[0]:
+        return clocks[0]
+    if offline and trace["input"]["domain"] == "meridianbank.example":
+        reference = iso_day(rules["offline_reference_date"])
+    else:
+        days = [day for row in trace["sources"] if (day := iso_day(row.get("fetched_at")))]
+        if offline and not days:
+            raise MissingSnapshot("Offline evidence needs a recorded research date")
+        reference = max(days) if days else date.today()
+    add_source(trace, "evidence_clock", None, {"status": "ok", "reason": "Evidence scoring reference date",
+                                               "fetched_at": reference.isoformat()})
+    return reference
+
+
+def research_evidence(trace, config, max_spend=None, *, root=None):
+    snapshots = Snapshots(trace["mode"] == "offline", **({"root": root} if root is not None else {}))
+    spend = Spend(config["max_spend"] if max_spend is None else max_spend)
+    spend.add(trace["totals"])
+    rules = load_signals_config()
+    trace["versions"]["signals_config"] = str(rules["version"])
+    reference = evidence_reference(trace, rules, snapshots.offline)
+    try:
+        docs, links = collect_documents(trace, snapshots, spend)
+        profile = profile_for(docs)
+        groups, dropped = classify(trace, docs, reference, profile, rules)
+        append_context(trace, snapshots, links, docs, groups, reference)
+        cards = rank_cards(trace, groups, dropped, reference, profile, rules)
+        trace["dropped_evidence"] = [{"signal": key, "reason": reason} for key, reason in sorted(dropped.items())]
+        facts = evidence_facts(trace)
+        if cards:
+            inputs = {"cards": [{"signal": card["signal"], "facts": [facts[key] for key in card["facts"]]} for card in cards]}
+            wording = model_json(snapshots, spend, trace["versions"]["model"], WORDING_PROMPT, inputs).get("cards")
+            for card in cards:
+                copy = wording.get(card["signal"]) if isinstance(wording, dict) else None
+                for field in ("why_it_matters", "suggested_pilot"):
+                    value = copy.get(field) if isinstance(copy, dict) else None
+                    if not isinstance(value, str) or not value.strip() or redact(value) != value:
+                        raise ResearchError(f"Missing valid evidence wording for {card['signal']}: {field}")
+                    card[field] = value.strip()
+        trace["evidence"] = cards
+    finally:
+        trace["totals"] = {"tokens_in": spend.tokens_in, "tokens_out": spend.tokens_out, "cost_usd": round(spend.cost, 8)}
+
+
+def public_lookalike(cards):
+    work_types = []
+    if any(card["signal"] == "named_migration" for card in cards):
+        work_types.append("bounded_migration")
+    if any(card["signal"] in {"legacy_stack_hiring", "dependency_maintenance"} for card in cards):
+        work_types.append("tech_debt")
+    customers = load_yaml("knowledge/customers.yml")["customers"]
+    for work in work_types:
+        for customer in customers:
+            if customer["work_type"] != work:
+                continue
+            url = public_url(customer.get("source"))
+            if not url or host(url) != "devin.ai" or not urlsplit(url).path.startswith("/customers"):
+                continue
+            if customer["name"].casefold() == "ocbc":
+                continue
+            return {"name": customer["name"], "url": url, "why": f"Public example of {work.replace('_', ' ')} work.",
+                    "label": "example — verify before use"}
+    return None
+
+
+def evidence_summary(trace):
+    facts = evidence_facts(trace)
+    cards = [{**card, "sources": [facts[key] for key in card["facts"] if key in facts]} for card in ranked(trace["evidence"])]
+    tech_stack = [row for key, row in facts.items() if key.startswith("f_lifecycle_")]
+    regulation = [row for key, row in facts.items() if key.startswith("f_regulation_")]
+    tools = [row for key, row in facts.items() if key.startswith("f_aitool_")]
+    angle = "not enough to say"
+    if tools:
+        text = " ".join(row["claim"] for row in tools)
+        if re.search(r"\b(?:no pilot|not accepting (?:new|additional) tools)\b", text, re.I):
+            angle = "skip"
+        elif re.search(r"\b(?:replacing|retiring|seeking a replacement for)\b", text, re.I) and any(
+                match.group().casefold() != "ai coding assistant" for match in TOOLS.finditer(text)):
+            angle = "displace"
+        else:
+            angle = "complement"
+    score = max((card["score"] for card in cards if card["signal"] != "missing_role"), default=0)
+    cutoff = load_signals_config()["outreach_cutoff"]
+    return {
+        "cards": cards, "dropped": trace["dropped_evidence"], "signal_score": score,
+        "drafts_enabled_by_default": score >= cutoff,
+        "verdict": ("Evidence supports outreach." if score >= cutoff else
+                    "Not enough evidence to justify outreach now. A dated, specific migration or maintenance need would help."),
+        "lookalike": public_lookalike(cards), "tech_stack": tech_stack, "regulatory_context": regulation,
+        "ai_footprint": {"angle": angle, "sources": tools}, "source_health": trace["sources"],
+    }

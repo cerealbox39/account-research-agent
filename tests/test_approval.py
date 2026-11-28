@@ -1,0 +1,379 @@
+import csv
+from pathlib import Path
+
+import pytest
+import yaml
+
+from agent import approval, cli, core, drafts, routing, run, sources
+from agent.evidence import evidence_facts
+from agent.outreach_copy import BOILERPLATE, LOCALIZED_LINES
+
+
+@pytest.fixture
+def meridian(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline send accessed the network"))
+    run_id, _ = core.start_run("Meridian Bank", offline=True)
+    return run_id
+
+
+def warnings(checks):
+    return [row["id"] for row in checks if row["result"] == "warn"]
+
+
+def test_predicted_role_blocks_then_reply_pauses_james_and_suggests_linh(meridian, tmp_path, capsys):
+    scope = {"contact_ids": ["c_james"], "touch": 1}
+    checks = core.run_checks(meridian, **scope)
+    assert [row["id"] for row in checks if row["result"] == "fail"] == []
+    assert set(warnings(checks)) == {"role_status", "swap_the_name"}
+    assert not core.send(meridian, **scope, acknowledged_warnings=["swap_the_name"])["exports"]
+    assert not (tmp_path / "outbox").exists()
+    assert not (tmp_path / "runs" / meridian / "sent-log.yml").exists()
+    send_args = ["approve", meridian, "--contact", "c_james", "--touch", "1", "--send"]
+    assert cli.main(send_args + ["--ack", "swap_the_name", "--ack", "role_status"]) == 0
+    assert '"send_mode": "dry_run"' in capsys.readouterr().out
+    trace = core.load_trace(meridian)
+    exports = trace["exports"][0]["formats"]
+    with Path(exports["csv"]).open(newline="") as stream:
+        rows = list(csv.DictReader(stream))
+        assert [(row["contact"], row["channel"]) for row in rows] == [("James Whitfield", "email")]
+        assert rows[0]["source_ids"].startswith("f_evidence_")
+    assert "nothing delivered" in Path(exports["md"]).read_text()
+    assert "**Source IDs:**" in Path(exports["md"]).read_text()
+    reply = core.record_outcome(meridian, "c_james", 1, status="Replied", reply_tag="Interested")
+    assert reply["suggested_referral"] == "c_linh"
+    steps = core.load_sequence(meridian, contact_id="c_james")
+    assert [(row["day"], row["status"]) for row in steps] == [(0, "replied"), (3, "paused"), (7, "paused")]
+    assert not core.send(meridian, contact_ids=["c_james"], touch=2, acknowledged_warnings=warnings(checks))["exports"]
+    core.regenerate(meridian, contact_id="c_james")
+    assert [row["status"] for row in core.load_sequence(meridian, contact_id="c_james")] == ["replied", "paused", "paused"]
+    log = yaml.safe_load((tmp_path / "runs" / meridian / "sent-log.yml").read_text())
+    assert [row["status"] for row in log] == ["sent", "replied"]
+
+
+def test_email_domains_scope_and_failing_checks_cannot_be_acknowledged(meridian, monkeypatch):
+    scope = {"contact_ids": ["c_james"], "touch": 1}
+    key = "example@example.test"
+    rows = core.run_checks(meridian, **scope, recipient_emails={"c_james": key})
+    assert next(row for row in rows if row["id"] == "domain_match")["result"] == "fail"
+    monkeypatch.setattr(core, "account_aliases", lambda trace: ["example.test"])
+    trace = core.load_trace(meridian)
+    draft = next(row for row in trace["drafts"] if row["id"] == "d_c_james_01")
+    draft["text"] += "\nAcme achieved a 99% reduction."
+    trace["paths"]["warm_path_checked"] = None
+    core.save_trace(trace)
+    result = core.send(meridian, **scope, recipient_emails={"c_james": key}, acknowledged_warnings=[row["id"] for row in rows])
+    assert not result["exports"]
+    assert {row["id"] for row in result["checks"] if row["result"] == "fail"} == {
+        "sourced_claims", "verified_numbers", "warm_path_checked",
+    }
+    assert key not in run.trace_path(meridian).read_text()
+    with pytest.raises(ValueError, match="no live mailbox"):
+        core.send(meridian, **scope, send_mode="live", approved=True)
+
+
+def test_linkedin_is_copy_only_and_unsubscribe_stops_remaining_steps(meridian):
+    scope = {"contact_ids": ["c_james"], "touch": 2}
+    checks = core.run_checks(meridian, **scope)
+    copies = core.send(meridian, **scope, acknowledged_warnings=warnings(checks))
+    assert copies["exports"] and [(row["channel"], row["status"]) for row in copies["outcomes"]] == [("linkedin", "copy_ready")]
+    assert core.load_sequence(meridian, contact_id="c_james")[1]["status"] == "copy_ready"
+    core.record_outcome(meridian, "c_james", 2, status="sent")
+    core.record_outcome(meridian, "c_james", 2, status="replied", reply_tag="Unsubscribe")
+    assert [row["status"] for row in core.load_sequence(meridian, contact_id="c_james")] == ["stopped", "replied", "stopped"]
+
+
+def test_long_linkedin_fact_is_excerpted_and_still_passes_source_check(meridian, monkeypatch):
+    trace = core.load_trace(meridian)
+    subject = next(row for row in trace["contacts"] if row["id"] == "c_james")
+    draft = next(row for row in trace["drafts"] if row["id"] == "d_c_james_02")
+    fact_id = draft["facts_used"][0]
+    fact = next(row for row in trace["facts"] if row["id"] == fact_id)
+    claim = "The company announced a migration project. " + "Public technical details about the scoped migration. " * 8
+    fact["claim"] = claim.strip()
+    slot = {key: draft[key] for key in ("id", "contact", "channel", "touch", "day", "kind", "route", "recipient", "label", "collapsed")}
+    slot["fact"] = (fact_id, fact["claim"])
+    other = {**slot, "id": "sample_email", "channel": "email", "kind": "follow_up"}
+    monkeypatch.setattr(drafts, "model_json", lambda *a: {"drafts": {
+        row["id"]: {"text": "Hi James, {{fact}} {{offer}}"} for row in (slot, other)
+    }})
+    facts = evidence_facts(trace)
+    rows = drafts.generated_drafts(trace, subject, [slot, other],
+                                   {"id": draft["focus_signal"], "signal": "migration", "tier": "top",
+                                    "suggested_pilot": "Propose a test-backed rewrite."},
+                                   facts, None, "", {"hard": [], "soft": []}, drafts.settings_for(), None, None)
+    assert len(rows) == 2 and len(rows[0]["text"]) <= 300 and "…”" in rows[0]["text"]
+    assert rows[0]["facts_used"] == [fact_id] and facts[fact_id]["url"] and facts[fact_id]["event_date"]
+    draft.update(rows[0])
+    core.save_trace(trace)
+    checks = core.run_checks(meridian, contact_ids=["c_james"], touch=2)
+    assert next(row for row in checks if row["id"] == "sourced_claims")["result"] == "pass"
+
+
+def test_regeneration_does_not_rewrite_a_sent_draft_or_step(meridian):
+    scope = {"contact_ids": ["c_james"], "touch": 1}
+    result = core.send(meridian, **scope, acknowledged_warnings=warnings(core.run_checks(meridian, **scope)))
+    assert result["outcomes"][0]["status"] == "sent"
+    sent = core.load_sequence(meridian, contact_id="c_james")[0]
+    original = next(row for row in core.load_trace(meridian)["drafts"] if row["id"] == sent["id"])
+    refreshed = core.regenerate(meridian, contact_id="c_james", focus_signal="e_named_migration")
+    assert refreshed and all(row["focus_signal"] == "e_named_migration" and row["id"] != sent["id"] for row in refreshed)
+    assert core.load_sequence(meridian, contact_id="c_james")[0] == sent
+    assert next(row for row in core.load_trace(meridian)["drafts"] if row["id"] == sent["id"]) == original
+
+
+def test_removed_connector_blocks_stale_warm_drafts(meridian, monkeypatch):
+    load_yaml = routing.load_yaml
+
+    def without_connector(path):
+        value = load_yaml(path)
+        return {**value, "connectors": []} if path == "config/connectors.yml" else value
+
+    before = core.run_checks(meridian)
+    assert next(row for row in before if row["id"] == "route_current")["result"] == "pass"
+    monkeypatch.setattr(routing, "load_yaml", without_connector)
+    assert core.reroute(meridian)["name"] == "find_a_path"
+    for scope in ({}, {"contact_ids": ["c_linh"], "touch": 1}):
+        result = core.send(meridian, **scope, acknowledged_warnings=warnings(before))
+        assert not result["exports"]
+        assert next(row for row in result["checks"] if row["id"] == "route_current")["result"] == "fail"
+
+
+def test_domain_check_normalizes_apex_and_www_in_trace_and_emails(meridian, monkeypatch):
+    trace = core.load_trace(meridian)
+    trace["input"]["domain"] = "www.meridianbank.example"
+    core.save_trace(trace)
+    monkeypatch.setattr(core, "load_run_config", lambda: {"domain_aliases": {
+        "meridianbank.example": ["www.meridian-alias.example"],
+    }})
+    for domain, expected in (("meridianbank.example", "pass"), ("WWW.meridianbank.example", "pass"),
+                             ("meridian-alias.example", "pass"), ("www.meridian-alias.example.other.test", "fail")):
+        checks = core.run_checks(meridian, contact_ids=["c_james"], touch=1, recipient_emails={"c_james": f"rep@{domain}"})
+        assert next(row for row in checks if row["id"] == "domain_match")["result"] == expected
+
+
+def test_warm_dry_run_logs_both_email_and_copy_ready_blurb(meridian):
+    result = core.send(meridian, acknowledged_warnings=warnings(core.run_checks(meridian)))
+    log = yaml.safe_load(run.trace_path(meridian).with_name("sent-log.yml").read_text())
+    assert log == result["outcomes"]
+    assert [(row["channel"], row["status"]) for row in log] == [("email", "sent"), ("forwardable", "copy_ready")]
+
+
+def test_later_warm_steps_require_a_sent_intro(meridian):
+    contact = {"contact_ids": ["c_linh"]}
+    ack = ["swap_the_name", "role_status"]
+    for touch in (3, 4):
+        result = core.send(meridian, **contact, touch=touch, acknowledged_warnings=ack)
+        assert not result["exports"] and not result["outcomes"]
+        assert next(row["result"] for row in result["checks"] if row["id"] == "sequence") == "fail"
+        with pytest.raises(ValueError, match="Send the warm intro"):
+            core.record_outcome(meridian, "c_linh", touch, status="sent")
+    assert not run.trace_path(meridian).with_name("sent-log.yml").exists()
+
+    intro = core.send(meridian, **contact, touch=1, acknowledged_warnings=ack)
+    assert [row["status"] for row in intro["outcomes"]] == ["sent"]
+    for touch, status in ((3, "copy_ready"), (4, "sent")):
+        result = core.send(meridian, **contact, touch=touch, acknowledged_warnings=ack)
+        assert [row["status"] for row in result["outcomes"]] == [status]
+
+
+def test_regenerate_replaces_connector_without_reusing_sent_intro_touch(meridian, monkeypatch):
+    contact = {"contact_ids": ["c_linh"]}
+    ack = ["swap_the_name", "role_status"]
+    sent = core.send(meridian, **contact, touch=1, acknowledged_warnings=ack)["outcomes"]
+    assert [row["status"] for row in sent] == ["sent"]
+    original = next(row for row in core.load_sequence(meridian, contact_id="c_linh") if row["touch"] == 1)
+    original_draft = next(row for row in core.load_trace(meridian)["drafts"] if row["id"] == original["id"])
+    replacement_touch = max(row["touch"] for row in core.load_sequence(meridian, contact_id="c_linh")) + 1
+    replacement_id = f"d_c_linh_{replacement_touch:02}"
+    original_settings = drafts.settings_for()
+    replacement_instruction = "Use the shorter intro ask."
+    monkeypatch.setattr(drafts, "settings_for", lambda: {
+        **original_settings, "instructions": {"1": "Use the longer ask.", str(replacement_touch): replacement_instruction},
+    })
+    load_yaml = routing.load_yaml
+    replay = drafts.model_json
+
+    def with_replacement(path):
+        data = load_yaml(path)
+        if path == "config/connectors.yml":
+            return {**data, "connectors": [{
+                **data["connectors"][0], "name": "Nina Lim", "source_url": "https://meridianbank.example/team",
+                "event_date": "2026-10-01",
+            }]}
+        return data
+
+    def model_json(snapshots, spend, model, prompt, inputs):
+        intro = next(row for row in inputs["slots"] if row["recipient"] == "Nina Lim" and row["kind"] == "intro_note")
+        assert (intro["id"], intro["instruction"]) == (replacement_id, replacement_instruction)
+        slots = []
+        for row in inputs["slots"]:
+            row = {key: value for key, value in row.items() if key != "instruction"}
+            if row["recipient"] == "Nina Lim":
+                row["recipient"] = "Maya Chen"
+            if row["id"] == replacement_id:
+                row["id"] = original["id"]
+            slots.append(row)
+        result = replay(snapshots, spend, model, prompt, {**inputs, "settings": original_settings, "slots": slots})
+        result["drafts"][replacement_id] = result["drafts"].pop(original["id"])
+        return result
+
+    monkeypatch.setattr(routing, "load_yaml", with_replacement)
+    monkeypatch.setattr(drafts, "model_json", model_json)
+    assert "Nina Lim" in core.reroute(meridian)["reason"]
+
+    regenerated = core.regenerate(meridian, contact_id="c_linh")
+    replacement = next((row for row in regenerated if row["kind"] == "intro_note"), None)
+    assert replacement is not None
+    assert replacement["recipient"] == "Nina Lim"
+    assert replacement["touch"] != original["touch"]
+    assert replacement == next(row for row in core.regenerate(meridian, contact_id="c_linh")
+                               if row["kind"] == "intro_note")
+    follow_up = next(row for row in regenerated if row["kind"] == "follow_up" and row["route"] == "warm_intro")
+    assert not core.send(meridian, **contact, touch=follow_up["touch"], acknowledged_warnings=ack)["outcomes"]
+    assert [row["status"] for row in core.send(meridian, **contact, touch=replacement["touch"],
+                                               acknowledged_warnings=ack)["outcomes"]] == ["sent"]
+    assert [row["status"] for row in core.send(meridian, **contact, touch=follow_up["touch"],
+                                               acknowledged_warnings=ack)["outcomes"]] == ["sent"]
+    core.regenerate(meridian, contact_id="c_linh")
+    steps = core.load_sequence(meridian, contact_id="c_linh")
+    assert original in steps
+    assert len({row["touch"] for row in steps}) == len(steps)
+    assert {row["recipient"]: row["status"] for row in steps if row["kind"] == "intro_note"} == {
+        "Maya Chen": "sent", "Nina Lim": "sent",
+    }
+    assert original_draft in core.load_trace(meridian)["drafts"]
+
+
+@pytest.mark.parametrize("rule", ['Banned phrase: "would a short scope be useful?"', "Keep first emails under 25 words."])
+def test_approved_hard_rules_block_saved_drafts_even_with_acknowledgement(meridian, rule, tmp_path, monkeypatch):
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "rep-rules.md").write_bytes((core.ROOT / "rules" / "rep-rules.md").read_bytes())
+    monkeypatch.setattr(core, "ROOT", tmp_path)
+    monkeypatch.setattr(approval, "ROOT", tmp_path)
+    trace = core.load_trace(meridian)
+    trace["rule_candidates"].append({"id": "rc_test", "status": "pending", "kind": "hard", "origin": "typed", "text": rule})
+    core.save_trace(trace)
+    scope = {"contact_ids": ["c_james"], "touch": 1}
+    assert all(row["result"] != "fail" for row in core.run_checks(meridian, **scope))
+    core.approve_rule("rc_test", run_id=meridian)
+    checks = core.run_checks(meridian, **scope)
+    assert next(row for row in checks if row["id"] == "hard_rules")["result"] == "fail"
+    assert not core.send(meridian, **scope, acknowledged_warnings=[row["id"] for row in checks])["exports"]
+    assert not run.trace_path(meridian).with_name("sent-log.yml").exists()
+    assert core.load_trace(meridian)["drafts"] == trace["drafts"]
+
+
+def test_only_reviewed_non_claim_lines_can_be_exempt():
+    assert BOILERPLATE == {
+        "greeting": "Hi {first_name},",
+        "signoff": "Best,",
+        "offer": "Could we scope a pilot?",
+        "cta": "Would a short scope be useful?",
+        "short_cta": "Open to a short scope?",
+        "intro_ask": "Would you feel comfortable introducing me to {intro_person}?",
+        "intro_ask_short": "Could you introduce me to {intro_person}?",
+        "forward_ask": "Feel free to forward the separate blurb.",
+        "easy_out": "No pressure if the timing isn't right.",
+    }
+    assert LOCALIZED_LINES == {
+        "id": {
+            "offer": "Boleh kita bahas uji coba?",
+            "cta": "Apakah pembahasan singkat akan membantu?",
+            "short_cta": "Mau membahasnya sebentar?",
+            "intro_ask": "Apakah Anda bersedia memperkenalkan saya kepada {intro_person}?",
+            "intro_ask_short": "Bisa perkenalkan saya kepada {intro_person}?",
+            "forward_ask": "Silakan teruskan pesan terpisah ini.",
+            "easy_out": "Tidak apa-apa jika waktunya kurang tepat.",
+        },
+        "vi": {
+            "offer": "Ta có thể bàn về một đợt thử nghiệm không?",
+            "cta": "Một cuộc trao đổi ngắn có hữu ích không?",
+            "short_cta": "Bạn muốn trao đổi nhanh không?",
+            "intro_ask": "Bạn có thể giới thiệu tôi với {intro_person} không?",
+            "intro_ask_short": "Bạn có sẵn lòng giới thiệu tôi với {intro_person} không?",
+            "forward_ask": "Bạn có thể chuyển tiếp lời nhắn riêng.",
+            "easy_out": "Nếu chưa tiện thì không sao.",
+        },
+    }
+
+
+def test_generated_greetings_signoffs_and_intro_use_the_exact_exempt_lines(meridian):
+    trace = core.load_trace(meridian)
+    draft = next(row for row in trace["drafts"] if row["id"] == "d_c_james_01")
+    text = draft["text"]
+    assert text.startswith("Hi James,\n\n") and text.endswith("\n\nBest,")
+    core.edit_draft(meridian, "c_james", "email", 1, text=text.removesuffix("\n\nBest,"))
+    core.edit_draft(meridian, "c_james", "email", 1, text=text)
+    for row in trace["drafts"]:
+        checks = core.run_checks(meridian, contact_ids=[row["contact"]], touch=row["touch"])
+        assert next(check["result"] for check in checks if check["id"] == "sourced_claims") == "pass"
+
+
+@pytest.mark.parametrize("addition", ["Thanks for reading.", "PS, we cut Acme's costs 40%.",
+                                      "Did Acme cut costs?", "Best, PS we cut costs.", "Open to a short scope?"])
+def test_extra_text_is_not_exempt_even_when_it_matches_the_original(meridian, addition):
+    trace = core.load_trace(meridian)
+    draft = next(row for row in trace["drafts"] if row["id"] == "d_c_james_01")
+    draft["text"] += "\n\n" + addition
+    draft["original"]["text"] = draft["text"]
+    core.save_trace(trace)
+    scope = {"contact_ids": ["c_james"], "touch": 1}
+    checks = core.run_checks(meridian, **scope)
+    assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "fail"
+    assert not core.send(meridian, **scope, acknowledged_warnings=warnings(checks))["exports"]
+
+
+@pytest.mark.parametrize("contact", ["c_james", "c_linh"])
+def test_placeholder_without_source_blocks_send(meridian, contact):
+    trace = core.load_trace(meridian)
+    next(row for row in trace["contacts"] if row["id"] == contact)["profile_url"] = None
+    core.save_trace(trace)
+    scope = {"contact_ids": [contact], "touch": 1}
+    checks = core.run_checks(meridian, **scope)
+    assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "fail"
+    assert not core.send(meridian, **scope, acknowledged_warnings=warnings(checks))["exports"]
+
+
+@pytest.mark.parametrize("name", ["J. P. Tan", "Jose\u0301 Tan"])
+def test_sourced_name_accepts_initials_and_combining_marks(meridian, name):
+    trace = core.load_trace(meridian)
+    contact = next(row for row in trace["contacts"] if row["id"] == "c_linh")
+    contact["name"] = name
+    intro = next(row for row in trace["drafts"] if row["id"] == "d_c_linh_01")
+    intro["text"] = intro["text"].replace("Linh Tran?", f"{name}?")
+    blurb = next(row for row in trace["drafts"] if row["id"] == "d_c_linh_02")
+    blurb["recipient"] = name
+    blurb["text"] = blurb["text"].replace("Hi Linh,", f"Hi {name.split()[0]},")
+    core.save_trace(trace)
+    for touch in (1, 2):
+        checks = core.run_checks(meridian, contact_ids=["c_linh"], touch=touch)
+        assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "pass"
+
+
+def test_crlf_copy_has_the_same_exact_boilerplate_as_lf(meridian):
+    trace = core.load_trace(meridian)
+    draft = next(row for row in trace["drafts"] if row["id"] == "d_c_james_01")
+    scope = {"contact_ids": ["c_james"], "touch": 1}
+    core.edit_draft(meridian, "c_james", "email", 1, text=draft["text"].replace("\n", "\r\n"))
+    checks = core.run_checks(meridian, **scope)
+    assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "pass"
+    assert core.send(meridian, **scope, acknowledged_warnings=warnings(checks))["exports"]
+
+
+@pytest.mark.parametrize("change", ["remove", "wrong_target", "after_signoff"])
+def test_warm_intro_requires_an_actual_ask_naming_the_sourced_target(meridian, change):
+    trace = core.load_trace(meridian)
+    draft = next(row for row in trace["drafts"] if row["id"] == "d_c_linh_01")
+    ask = "Would you feel comfortable introducing me to Linh Tran?"
+    if change == "wrong_target":
+        text = draft["text"].replace(ask, "Could you introduce me to James Whitfield?")
+    else:
+        text = draft["text"].replace(ask + "\n\n", "")
+        if change == "after_signoff":
+            text += "\n\n" + ask
+    core.edit_draft(meridian, "c_linh", "email", 1, text=text)
+    scope = {"contact_ids": ["c_linh"], "touch": 1}
+    checks = core.run_checks(meridian, **scope)
+    assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "fail"
+    assert not core.send(meridian, **scope, acknowledged_warnings=warnings(checks))["exports"]

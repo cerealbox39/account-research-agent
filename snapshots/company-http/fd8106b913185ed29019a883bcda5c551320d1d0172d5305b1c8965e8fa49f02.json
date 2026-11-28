@@ -1,0 +1,10 @@
+{
+  "status": "ok",
+  "reason": "Fictional Meridian Bank fixture",
+  "url": "https://meridianbank.example/investor-relations",
+  "text": "",
+  "links": [
+    "https://meridianbank.example/annual-report-2026.pdf"
+  ],
+  "fetched_at": "2026-11-28T07:00:00+00:00"
+}

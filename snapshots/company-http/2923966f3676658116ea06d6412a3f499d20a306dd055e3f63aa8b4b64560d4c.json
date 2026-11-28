@@ -1,0 +1,12 @@
+{
+  "status": "ok",
+  "reason": "Fictional Meridian Bank fixture",
+  "url": "https://meridianbank.example/",
+  "text": "",
+  "links": [
+    "https://meridianbank.example/about",
+    "https://meridianbank.example/careers/core-cobol",
+    "https://meridianbank.example/engineering/interest-batch"
+  ],
+  "fetched_at": "2026-11-28T07:00:00+00:00"
+}

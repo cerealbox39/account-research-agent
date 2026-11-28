@@ -1,0 +1,495 @@
+"""Replayable public-source clients."""
+import hashlib
+import http.client
+import ipaddress
+import json
+import math
+import os
+import re
+import socket
+import subprocess
+import time
+from datetime import datetime, timezone
+from html.parser import HTMLParser
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, unquote, urljoin, urlsplit, urlunsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.robotparser import RobotFileParser
+from xml.etree import ElementTree
+
+from .config import ROOT, load_run_config
+
+USER_AGENT = "AccountResearchAgent/0.1"
+DEFAULT_SEC_USER_AGENT = "Yonglin Chong yonglinchong39@gmail.com"
+MAX_BYTES = 25_000_000
+EMAIL = re.compile(r"[\w.+%'-]+@[\w.-]+\.[a-z]{2,}", re.I)
+PHONE = re.compile(
+    r"(?<![\w./-])(?:\+\d{1,3}[ .-]?)?"
+    r"(?:\(\d{2,4}\)[ .-]?|\d{2,4}[ .-])\d{3,4}[ .-]\d{3,4}(?![\w./-])"
+    r"|(?<![\w./-])\+\d(?:[ .()\d-]*\d){6,14}(?![\w./-])"
+    r"|(?<![\w./-])\d{3,4}[ .-]\d{4}(?![\w./-])"
+    r"|(?<![\w./-])\d{7,15}(?![\w./-])"
+)
+DATE_OR_YEARS = re.compile(r"\d{4}-\d{2}-\d{2}|[12]\d{3}[ .-][12]\d{3}")
+
+
+class ResearchError(RuntimeError):
+    pass
+
+
+class MissingSnapshot(ResearchError):
+    pass
+
+
+class UnsafeDestination(ResearchError):
+    pass
+
+
+def redact(value):
+    if isinstance(value, str):
+        text = unquote(value) if re.search(r"%(?:40|2b|20|28|29)", value, re.I) else value
+        clean = EMAIL.sub("[redacted]", text)
+        clean = re.sub(r"\btel:\+?[\d ().-]+", "[redacted]", clean, flags=re.I)
+        clean = PHONE.sub(
+            lambda m: m[0] if DATE_OR_YEARS.fullmatch(m[0]) else "[redacted]",
+            clean,
+        )
+        return clean if clean != text else value
+    if isinstance(value, dict):
+        return {redact(key): redact(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [redact(item) for item in value]
+    return value
+
+
+def stable_key(*parts):
+    blob = json.dumps(parts, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(blob.encode()).hexdigest()
+
+
+class Snapshots:
+    def __init__(self, offline, root=ROOT):
+        self.offline = offline
+        self.root = root
+
+    def call(self, operation, inputs, live, *, reuse=False):
+        path = self.root / "snapshots" / operation / f"{stable_key(*inputs)}.json"
+        relative = path.relative_to(self.root).as_posix()
+        cached = not self.offline and reuse and path.is_file()
+        if self.offline or cached:
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                raise MissingSnapshot(f"Missing offline snapshot for {operation}: {relative}") from None
+            except ValueError:
+                raise ResearchError(f"Invalid offline snapshot: {relative}") from None
+        else:
+            record = redact(live())
+            record["fetched_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+        return {**record, "snapshot": relative, "cached": cached}
+
+    def read_source(self, relative):
+        path = self.root / relative
+        if not path.resolve().is_relative_to((self.root / "snapshots").resolve()):
+            raise ResearchError("Source snapshot is outside snapshots/")
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            raise MissingSnapshot(f"Missing source snapshot: {relative}") from None
+        except ValueError:
+            raise ResearchError(f"Invalid source snapshot: {relative}") from None
+
+
+def host(url):
+    return (urlsplit(url).hostname or "").lower().rstrip(".")
+
+
+def linkedin(url):
+    name = host(url)
+    return name == "linkedin.com" or name.endswith(".linkedin.com") or name == "lnkd.in" or name.endswith(".lnkd.in")
+
+
+def profile_url(url):
+    if not isinstance(url, str) or re.search(r"\s|[\\\[\]]", url):
+        return None
+    try:
+        parsed = urlsplit(url)
+        if parsed.scheme not in ("http", "https") or not host(url) or parsed.username or parsed.password:
+            return None
+        if parsed.port == 0 or redact(url) != url:
+            return None
+        return urlunsplit(parsed._replace(fragment=""))
+    except ValueError:
+        return None
+
+
+def public_url(url):
+    url = profile_url(url)
+    return url if url and not linkedin(url) else None
+
+
+def join_public_url(base, href):
+    try:
+        parts = urlsplit(href)
+        if parts.scheme and not parts.netloc:
+            return None
+        return public_url(urljoin(base, href))
+    except ValueError:
+        return None
+
+
+def scope(url, domain):
+    name = host(url)
+    return name == domain or name.endswith("." + domain)
+
+
+def source_result(status, reason, **fields):
+    return {"status": status, "reason": reason, **fields}
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def public_addresses(hostname, port):
+    addresses = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
+    for _, _, _, _, address in addresses:
+        ip = ipaddress.ip_address(address[0].split("%", 1)[0])
+        if isinstance(ip, ipaddress.IPv6Address):
+            ip = ip.ipv4_mapped or ip
+        if not ip.is_global or ip.is_multicast or ip.is_reserved or getattr(ip, "is_site_local", False):
+            raise UnsafeDestination("Source hostname resolves to a non-public network address")
+    if not addresses:
+        raise UnsafeDestination("Source hostname has no public network address")
+    return addresses
+
+
+def request_public_page(url, headers):
+    parsed = urlsplit(url)
+    secure = parsed.scheme == "https"
+    port = parsed.port or (443 if secure else 80)
+    try:
+        addresses = public_addresses(parsed.hostname, port)
+
+        def connect_pinned(_destination, timeout, _source_address):
+            for family, kind, protocol, _, address in addresses:
+                try:
+                    sock = socket.socket(family, kind, protocol)
+                    try:
+                        sock.settimeout(timeout)
+                        sock.connect(address)
+                    except BaseException:
+                        sock.close()
+                        raise
+                    return sock
+                except OSError:
+                    continue
+            raise OSError("Could not connect to a validated source address")
+
+        client = http.client.HTTPSConnection if secure else http.client.HTTPConnection
+        connection = client(parsed.hostname, port, timeout=15)
+        # Use the original hostname for Host/TLS, but never resolve it again at connect time.
+        connection._create_connection = connect_pinned
+        path = urlunsplit(("", "", parsed.path or "/", parsed.query, ""))
+        try:
+            connection.request("GET", path, headers=headers)
+            response = connection.getresponse()
+            return response.status, response.headers, response.read(MAX_BYTES + 1)
+        finally:
+            connection.close()
+    except (http.client.HTTPException, OSError):
+        return 0, {}, b""
+
+
+def request(url, *, headers=None, payload=None, public_only=False):
+    if public_only:
+        return request_public_page(url, headers or {})
+    body = json.dumps(payload).encode() if payload is not None else None
+    req = Request(url, data=body, headers=headers or {})
+    try:
+        with build_opener(NoRedirect()).open(req, timeout=15) as reply:
+            return reply.status, reply.headers, reply.read(MAX_BYTES + 1)
+    except HTTPError as exc:
+        return exc.code, exc.headers, b""
+    except (URLError, TimeoutError, OSError):
+        return 0, {}, b""
+
+
+def json_request(url, *, headers=None, payload=None):
+    code, _, body = request(url, headers=headers, payload=payload)
+    if not 200 <= code < 300:
+        return source_result("blocked", f"HTTP {code}" if code else "Request failed or timed out")
+    try:
+        data = json.loads(body)
+    except (ValueError, UnicodeError):
+        return source_result("blocked", "Invalid JSON response")
+    return source_result("ok", "JSON response", data=data)
+
+
+class PageParser(HTMLParser):
+    def __init__(self, url):
+        super().__init__()
+        self.url = url
+        self.text = []
+        self.links = set()
+        self.hidden = None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag in ("script", "style", "noscript") and self.hidden is None:
+            self.hidden = tag
+        if self.hidden:
+            return
+        link = attrs.get("href")
+        if tag in ("a", "link") and link:
+            url = join_public_url(self.url, link)
+            if url:
+                self.links.add(url)
+        if tag == "time" and attrs.get("datetime"):
+            self.text.append(attrs["datetime"])
+        if tag == "meta" and attrs.get("property") == "article:published_time" and attrs.get("content"):
+            self.text.append(attrs["content"])
+
+    def handle_endtag(self, tag):
+        if tag == self.hidden:
+            self.hidden = None
+
+    def handle_data(self, data):
+        if not self.hidden and data.strip():
+            self.text.append(data.strip())
+
+
+class Robots(RobotFileParser):
+    def can_fetch(self, useragent, url):
+        if self.allow_all or self.disallow_all:
+            return self.allow_all
+        entries = [entry for entry in self.entries if entry.applies_to(useragent)]
+        if not entries and self.default_entry:
+            entries = [self.default_entry]
+        _, _, path, query, _ = urlsplit(url)
+        target = quote(unquote((path or "/") + ("?" + query if query else "")))
+        matches = []
+        for entry in entries:
+            for rule in entry.rulelines:
+                path = rule.path
+                if not path:
+                    continue
+                pattern = re.escape(path.removesuffix("%24")).replace("%2A", ".*")
+                if path.endswith("%24"):
+                    pattern += "$"
+                if re.match(pattern, target):
+                    matches.append((len(unquote(path)), rule.allowance))
+        return max(matches, default=(0, True))[1]
+
+
+def feed_links(body, url):
+    try:
+        root = ElementTree.fromstring(body)
+    except ElementTree.ParseError:
+        return []
+    links = set()
+    for item in root.iter():
+        tag = item.tag.rsplit("}", 1)[-1]
+        if tag in ("loc", "link"):
+            href = (item.get("href") or item.text or "").strip()
+            if href and (link := join_public_url(url, href)):
+                links.add(link)
+    return sorted(links)
+
+
+def pdf_text(body):
+    try:
+        proc = subprocess.run(
+            ["pdftotext", "-layout", "-", "-"], input=body, capture_output=True, timeout=20, check=True,
+        )
+    except FileNotFoundError:
+        raise ResearchError("PDF text extraction requires pdftotext (Poppler)") from None
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        raise ResearchError("PDF text extraction failed") from None
+    return proc.stdout.decode("utf-8", errors="replace").strip()
+
+
+class CompanySite:
+    def __init__(self, snapshots, user_agent=USER_AGENT):
+        self.snapshots = snapshots
+        self.user_agent = user_agent
+        self.robots = {}
+        self.next_request = {}
+
+    def _get(self, url):
+        origin = urlsplit(url).netloc
+        time.sleep(max(0, self.next_request.get(origin, 0) - time.monotonic()))
+        try:
+            return request(url, headers={"User-Agent": self.user_agent}, public_only=True)
+        finally:
+            self.next_request[origin] = time.monotonic() + 1
+
+    def _robots(self, url):
+        scheme, netloc, *_ = urlsplit(url)
+        robots_url = f"{scheme}://{netloc}/robots.txt"
+        if robots_url not in self.robots:
+            target = robots_url
+            for _ in range(6):
+                code, headers, body = self._get(target)
+                if code not in (301, 302, 303, 307, 308) or not headers.get("Location"):
+                    break
+                redirect = join_public_url(target, headers["Location"])
+                if not redirect or host(redirect).removeprefix("www.") != host(robots_url).removeprefix("www."):
+                    break
+                target = redirect
+            parser = Robots(robots_url)
+            if code == 200:
+                parser.parse(body.decode("utf-8", errors="replace").splitlines())
+            elif code in (404, 410):
+                parser.allow_all = True
+            else:
+                parser.disallow_all = True
+            self.robots[robots_url] = parser
+        return self.robots[robots_url]
+
+    def _fetch(self, url, domain):
+        for _ in range(6):
+            if not public_url(url) or not scope(url, domain):
+                return source_result("skipped", "URL or redirect outside the permitted domain")
+            try:
+                robots = self._robots(url)
+                if not robots.can_fetch(self.user_agent, url):
+                    return source_result("blocked", "robots.txt disallows this URL or could not be checked", url=url)
+                code, headers, body = self._get(url)
+            except UnsafeDestination as exc:
+                return source_result("blocked", str(exc), url=url)
+            if code in (301, 302, 303, 307, 308) and headers.get("Location"):
+                url = join_public_url(url, headers["Location"])
+                continue
+            if code in (404, 410):
+                return source_result("empty", f"HTTP {code}", url=url)
+            if not 200 <= code < 300:
+                return source_result("blocked", f"HTTP {code}" if code else "Request failed or timed out", url=url)
+            if len(body) > MAX_BYTES:
+                return source_result("skipped", "Response exceeds the source size limit", url=url)
+            content_type = headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+            links = []
+            if body.startswith(b"%PDF") or "application/pdf" in content_type:
+                try:
+                    text = pdf_text(body)
+                except ResearchError as exc:
+                    return source_result("skipped", str(exc), url=url)
+            elif content_type != "application/xhtml+xml" and ("xml" in content_type or urlsplit(url).path.endswith(".xml")):
+                links = feed_links(body, url)
+                text = ""
+            elif "json" in content_type or content_type.startswith("text/plain"):
+                text = body.decode("utf-8", errors="replace").strip()
+            else:
+                parser = PageParser(url)
+                parser.feed(body.decode("utf-8", errors="replace"))
+                text = " ".join(parser.text)
+                links = sorted(parser.links | {u for u in robots.site_maps() or [] if public_url(u)})
+            status, reason = ("ok", "Fetched directly") if text or links else ("empty", "No readable content")
+            return source_result(status, reason, url=url, text=text, links=links)
+        return source_result("blocked", "Redirect limit reached")
+
+    def fetch(self, url, domain, operation="company-http"):
+        return self.snapshots.call(operation, (url, domain), lambda: self._fetch(url, domain))
+
+
+class Edgar:
+    def __init__(self, snapshots):
+        self.snapshots = snapshots
+        self.site = None
+
+    def filing(self, url):
+        def fetch():
+            agent = os.environ.get("SEC_USER_AGENT", "").strip()
+            if not agent:
+                configured = load_run_config().get("sec_user_agent")
+                agent = configured.strip() if isinstance(configured, str) else ""
+                agent = agent or DEFAULT_SEC_USER_AGENT.strip()
+            if not agent:
+                return source_result("off", "Set SEC_USER_AGENT to an organization and contact address for EDGAR")
+            if self.site is None or self.site.user_agent != agent:
+                self.site = CompanySite(self.snapshots, agent)
+            return self.site._fetch(url, "sec.gov")
+
+        if not public_url(url) or not scope(url, "sec.gov"):
+            return source_result("skipped", "Not an SEC EDGAR URL")
+        return self.snapshots.call("edgar", (url,), fetch)
+
+
+class Spend:
+    def __init__(self, maximum):
+        if not math.isfinite(maximum) or maximum < 0:
+            raise ResearchError("Provide a finite, non-negative research spend cap")
+        self.maximum = maximum
+        self.cost = 0.0
+        self.tokens_in = self.tokens_out = 0
+
+    def check(self, estimated):
+        if self.cost + estimated > self.maximum:
+            raise ResearchError("Research spend cap reached; increase --max-spend to continue")
+
+    def add(self, record):
+        self.cost += record.get("cost_usd", 0)
+        self.tokens_in += record.get("tokens_in", 0)
+        self.tokens_out += record.get("tokens_out", 0)
+
+
+class Exa:
+    def __init__(self, snapshots, spend):
+        self.snapshots = snapshots
+        self.spend = spend
+
+    def _run(self, endpoint, payload, estimate, *, people=False):
+        def live():
+            key = os.environ.get("EXA_API_KEY")
+            if not key:
+                raise ResearchError("Live company research requires EXA_API_KEY")
+            self.spend.check(estimate)
+            reply = json_request(
+                f"https://api.exa.ai/{endpoint}",
+                headers={"x-api-key": key, "Content-Type": "application/json"}, payload=payload,
+            )
+            if "data" not in reply:
+                if reply["reason"] in ("HTTP 401", "HTTP 403"):
+                    raise ResearchError("Exa rejected EXA_API_KEY")
+                return reply
+            data = reply["data"]
+            if people:
+                results = [
+                    {"title": row["title"], "url": url} for row in data.get("results", [])
+                    if isinstance(row.get("title"), str) and (url := profile_url(row.get("url")))
+                ]
+            else:
+                results = [row for row in data.get("results", []) if public_url(row.get("url"))]
+            cost = data.get("costDollars", {}).get("total")
+            status, reason = ("ok", "Results returned") if results else ("empty", "No results returned")
+            if not results and endpoint == "contents":
+                upstream = next(iter(data.get("statuses", [])), {}).get("error") or {}
+                code = upstream.get("httpStatusCode")
+                if code in (401, 403, 429):
+                    status, reason = "blocked", f"Indexed content unavailable (HTTP {code})"
+            return source_result(
+                status, reason, results=results, cost_usd=float(cost) if isinstance(cost, (int, float)) else estimate,
+            )
+
+        record = self.snapshots.call(f"exa-{endpoint}", (payload,), live)
+        self.spend.add(record)
+        return record
+
+    def search(self, query, *, category=None, count=8):
+        payload = {"query": query, "type": "auto", "numResults": count, "excludeDomains": ["linkedin.com", "lnkd.in"]}
+        if category:
+            payload["category"] = category
+        return self._run("search", payload, 0.007)
+
+    def contents(self, url):
+        if not public_url(url):
+            return source_result("skipped", "URL excluded from automated fetching")
+        payload = {"urls": [url], "text": {"maxCharacters": 12000}, "livecrawl": "never"}
+        return self._run("contents", payload, 0.001)
+
+    def people(self, query):
+        payload = {"query": query, "type": "auto", "category": "people", "numResults": 6}
+        return self._run("search", payload, 0.007, people=True)

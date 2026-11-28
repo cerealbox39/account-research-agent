@@ -37,7 +37,7 @@ Live research requires `EXA_API_KEY` for search and indexed content and `OPENAI_
 
 ### Smaller-account offline demo
 
-Run `agent run "Ternwheel Logistics" --offline` or search for **Ternwheel Logistics** in the offline web UI. Its fictional first-party sources support a computed **small** deal band (no override) and a **direct** email and LinkedIn sequence for Mara Ellis.
+Run `agent run "Ternwheel Logistics" --offline` or search for **Ternwheel Logistics** in the offline web UI. This is the fictional Loom account, not a replay of a real company. Its `.example` sources provide two known sizing inputs: 86 employees and 18 engineers. Those score 0 points under the placeholder thresholds (0–2 is **small**), so the normal router picks **direct** email and LinkedIn for Mara Ellis without a band override.
 
 To replay the feedback loop, start from the shipped settings, rules and positioning in a disposable clone. Edit Mara's first email by moving the entire **Could we scope a pilot?** paragraph immediately after the greeting; leave all other text and the subject unchanged. Submit the following exact feedback for Mara without tags:
 

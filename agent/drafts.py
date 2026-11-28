@@ -90,13 +90,17 @@ def validate_copy(text, subject, draft, limits, *, allowed_number_text):
     return count
 
 
+def fact_copy(claim):
+    return re.sub(r"^\d{4}-\d{2}-\d{2}(?:T\d\d:\d\d)?\s*[—–:-]\s*", "", claim)
+
+
 def ordered_facts(cards, focus, facts):
     seen, ordered = set(), []
     for card in [focus, *(card for card in cards if card != focus)]:
         for key in card["facts"]:
             if key not in facts:
                 continue
-            claim = re.sub(r"^\d{4}-\d{2}-\d{2}(?:T\d\d:\d\d)?\s*[—–:-]\s*", "", facts[key]["claim"])
+            claim = fact_copy(facts[key]["claim"])
             identity = " ".join(re.findall(r"\w+", claim.casefold()))
             if identity not in seen:
                 seen.add(identity)
@@ -140,6 +144,25 @@ def slot_plan(trace, subject, days, facts):
         }
 
 
+def plan_permitted_claims(slots, facts, banned, sent_claims):
+    permitted = [fact for fact in facts if not contains_banned_phrase(fact[1], banned)]
+    if len(permitted) == len(facts):
+        return slots
+    used_by_route, open_by_route = {}, {}
+    for row in slots:
+        if row["id"] in sent_claims:
+            used_by_route.setdefault(row["route"], set()).add(sent_claims[row["id"]])
+        else:
+            open_by_route.setdefault(row["route"], []).append(row)
+    for route, open_slots in open_by_route.items():
+        used = used_by_route.get(route, ())
+        positions = dict.fromkeys(row["fact"][0] for row in open_slots)
+        replacements = dict(zip(positions, (fact for fact in permitted if fact[0] not in used)))
+        for row in open_slots:
+            row["fact"] = replacements.get(row["fact"][0])
+    return [row for row in slots if row["id"] not in sent_claims]
+
+
 def proof_for(trace, focus, cards, snapshots):
     case = public_lookalike([focus]) or public_lookalike(cards)
     if not case:
@@ -175,6 +198,13 @@ def linkedin_copy(greeting, claim, cta, offer):
 
 def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, rules, settings, snapshots, spend, notes=(),
                      *, blocked_steps=None):
+    metadata = {"focus_signal": focus["id"], "icp_badge": "strong" if proof else ("mid" if focus["tier"] == "top" else "weak"),
+                "icp_branch": "strong_case_study" if proof else "signal_and_pilot"}
+    if blocked_steps is not None:
+        blocked_steps.extend({**{key: row[key] for key in SEQUENCE_FIELDS if key in row}, **metadata, "status": "blocked",
+                              "reason": "No sourced claim remains for this touch under the active banned phrases."}
+                             for row in slots if row["fact"] is None)
+    slots = [row for row in slots if row["fact"] is not None]
     if not slots:
         return []
     instructions = settings["instructions"]
@@ -221,9 +251,8 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
         row = {name: value for name, value in slot.items() if name != "fact"}
         proof_id = proof.get("fact_id") if spec["proof"] else None
         proof_claim = (facts[proof_id]["claim"] if proof_id in facts else "")
-        proof_claim = re.sub(r"^\d{4}-\d{2}-\d{2}(?:T\d\d:\d\d)?\s*[—–:-]\s*", "", proof_claim)
-        row.update(focus_signal=focus["id"], icp_badge="strong" if proof else ("mid" if focus["tier"] == "top" else "weak"),
-                   icp_branch="strong_case_study" if proof else "signal_and_pilot")
+        proof_claim = fact_copy(proof_claim)
+        row.update(metadata)
         lines = outreach_lines(trace, row, language=settings["language"])
         prefers_short = text.rstrip().endswith((lines["short_cta"], BOILERPLATE["short_cta"]))
         lines.setdefault("greeting", BOILERPLATE["greeting"])
@@ -248,7 +277,7 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
                                             allowed.get("forward_ask"), allowed.get("easy_out"), claim, signoff]))
         else:
             body = [proof_claim, claim, offer]
-            if slot["kind"] == "first_email" and not spec["proof"] and text.index("{{offer}}") < text.index("{{fact}}"):
+            if slot["kind"] == "first_email" and not proof_claim and text.index("{{offer}}") < text.index("{{fact}}"):
                 body = [offer, claim]
             text = "\n\n".join(filter(None, [greeting, *body, cta, signoff]))
         if slot["channel"] == "email":
@@ -278,6 +307,7 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
     positioning = (ROOT / "knowledge" / "positioning.md").read_text(encoding="utf-8")
     rules_text = (ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8")
     rules, settings = active_rules(rules_text), settings_for()
+    _, banned = hard_limits(rules)
     trace["versions"].update(positioning=document_version(positioning), rules=document_version(rules_text))
     cards = evidence_summary(trace)["cards"]
     if focus_signal is not None and (not contact_id or not any(row["id"] == focus_signal for row in cards)):
@@ -293,6 +323,10 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
                                                 (demo and row["id"] == "c_james" and trace["route"]["cold_fallback"]))),
                       key=lambda row: (row["rank"], row["id"]))
     existing = {row["contact"]: row["focus_signal"] for row in trace["drafts"]}
+    delivered = {row["id"] for row in previous_steps if row["status"] in DELIVERED_STATES}
+    sent_claims = {row["id"]: next(iter(row["facts_used"]), None) for row in trace["drafts"] if row["id"] in delivered}
+    existing.update((row["contact"], row["focus_signal"]) for row in trace["drafts"] if row["id"] not in delivered)
+    existing.update((row["contact"], row["focus_signal"]) for row in previous_steps if row["status"] == "blocked")
     snapshots = Snapshots(trace["mode"] == "offline")
     spend = Spend(config["max_spend"] if max_spend is None else max_spend)
     spend.add(trace["totals"])
@@ -303,17 +337,25 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
             if demo and not wanted:
                 wanted = "e_named_migration" if subject["id"] == "c_linh" else "e_legacy_stack_hiring"
             focus = next((row for row in cards if row["id"] == wanted), cards[0])
-            facts = evidence_facts(trace)
-            plan = list(slot_plan(trace, subject, settings["days"], ordered_facts(cards, focus, facts)))
-            if previous_steps:
+            ordered = ordered_facts(cards, focus, evidence_facts(trace))
+            plan = list(slot_plan(trace, subject, settings["days"], ordered))
+            if sent_claims:
                 keep_sequence_identities(plan, [row for row in previous_steps if row["contact"] == subject["id"]])
+            plan = plan_permitted_claims(plan, ordered, banned, sent_claims)
             proof = proof_for(trace, focus, cards, snapshots)
-            new.extend(generated_drafts(trace, subject, plan, focus, evidence_facts(trace), proof, positioning, rules,
+            facts = evidence_facts(trace)
+            if proof and (proof_id := proof.get("fact_id")) in facts and contains_banned_phrase(fact_copy(facts[proof_id]["claim"]), banned):
+                proof = None
+            new.extend(generated_drafts(trace, subject, plan, focus, facts, proof, positioning, rules,
                                         settings, snapshots, spend, notes, blocked_steps=blocked_steps))
         trace["drafts"] = [row for row in trace["drafts"] if contact_id and row["contact"] != contact_id] + new
     finally:
         trace["totals"] = {"tokens_in": spend.tokens_in, "tokens_out": spend.tokens_out, "cost_usd": round(spend.cost, 8)}
     return new
+
+
+def copy_contents(draft):
+    return draft["text"], draft["subject"], draft["facts_used"]
 
 
 def edit_saved_draft(trace, contact_id, channel, touch, text, subject=None, facts_used=None):
@@ -333,8 +375,9 @@ def edit_saved_draft(trace, contact_id, channel, touch, text, subject=None, fact
                           allowed_number_text="\n".join([draft["offer"], *(facts[key]["claim"] for key in keys)]))
     original = draft["original"]
     updated = diff(original["subject"] + "\n\n" + original["text"] + "\n", current_subject + "\n\n" + text + "\n")
+    changed = copy_contents(draft) != (text, current_subject, keys)
     draft.update(text=text, subject=current_subject, facts_used=keys, edit_diff=updated, word_count=count)
-    return draft
+    return draft, changed
 
 
 def use_whatsapp_copy(draft):

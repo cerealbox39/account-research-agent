@@ -1,0 +1,16 @@
+{
+  "status": "ok",
+  "reason": "Fictional cached Meridian response",
+  "data": {
+    "candidates": [
+      {
+        "text": "Banned phrase: \"Could we scope a pilot?\"",
+        "kind": "hard",
+        "origin": "typed"
+      }
+    ]
+  },
+  "tokens_in": 0,
+  "tokens_out": 0,
+  "cost_usd": 0
+}

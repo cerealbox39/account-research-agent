@@ -74,6 +74,25 @@ test('rejected candidates are read-only while pending ones remain actionable', (
   assert.match(run('renderFeedback()'), /data-action="approve-rule"/);
 });
 
+test('candidate badges reflect whether each approved rule is enabled in the rulebook', () => {
+  const run = browser();
+  run(`state.view = {rules:{
+    rules:[{id:'r_enabled',enabled:true},{id:'r_disabled',enabled:false}],
+    candidates:[
+      {id:'rc_enabled',status:'approved',rule_id:'r_enabled',text:'Enabled rule'},
+      {id:'rc_disabled',status:'approved',rule_id:'r_disabled',text:'Disabled rule'},
+      {id:'rc_removed',status:'approved',rule_id:'r_removed',text:'Removed rule'},
+      {id:'rc_pending',status:'pending',text:'Pending rule'},
+      {id:'rc_rejected',status:'rejected',text:'Rejected rule'}
+    ]
+  }}`);
+  const panel = run('renderFeedback()').split('<h2>Candidate rules</h2>')[1].split('</section>')[0];
+  const [header, ...rows] = panel.split('<article class="row rule-row">');
+  assert.doesNotMatch(header, /class="tag/);
+  assert.deepEqual(rows.map(row => row.match(/<span class="tag[^"]*">([^<]+)<\/span>/)?.[1]),
+    ['Applied', 'Not applied', 'Not applied', 'Not applied', 'Not applied']);
+});
+
 test('delivered steps do not offer editing in the sequence view', () => {
   const run = browser();
   run(`state.contact='james';state.view={rules:{},sequence:[

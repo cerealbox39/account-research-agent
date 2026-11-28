@@ -18,6 +18,7 @@ from .drafts import (
 from .evidence import evidence_summary, research_evidence
 from .exports import render_export
 from .feedback import PANEL_ORDER, approve_research, comment, outcome_metrics, propose_rules, queue_research, research_items, write_panel_order
+from .model import _parse_openai_base_url, _validate_openai_model
 from .positioning import apply_positioning, propose_positioning
 from .rep_rules import apply_candidate, clean_rule_text, enforceable, read_rulebook, update_rule
 from .routing import research_route, write_connectors
@@ -425,6 +426,10 @@ def update_settings(section: str, changes: Record) -> Record:
 
 
 def set_local_keys(**keys: str) -> None:
+    if (base_url := keys.get("OPENAI_BASE_URL")):
+        _parse_openai_base_url(base_url)
+    if (model := keys.get("OPENAI_MODEL")):
+        _validate_openai_model(model)
     _write_local_keys(keys)
 
 

@@ -29,6 +29,8 @@ Optional presentation regression checks (Node 18+, no packages or build): `node 
 
 ## Company research
 
+**Signals must be within 12 months of the research date** to affect scoring, ranking, or outreach drafts. Older, undated, or future-dated evidence is context only. Offline replays use the recorded research date, not today's date.
+
 ```sh
 python -m pip install -e .
 agent loop "Meridian Bank" --offline

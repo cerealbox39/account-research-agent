@@ -2,6 +2,7 @@
 import base64
 import json
 import re
+from calendar import monthrange
 from datetime import date
 from urllib.parse import quote, urlsplit
 from xml.etree import ElementTree
@@ -26,6 +27,25 @@ def iso_day(value):
             return date.fromisoformat(match[1])
         except ValueError:
             pass
+
+
+def recorded_research_date(trace):
+    return iso_day(trace.get("research_date")) or next(
+        (day for row in trace["sources"] if row.get("type") == "evidence_clock"
+         and (day := iso_day(row.get("fetched_at")))), None,
+    )
+
+
+def signal_recency(day, reference):
+    if day is None:
+        return "undated"
+    if reference is None:
+        return "unknown"
+    if day > reference:
+        return "future"
+    year = reference.year - 1
+    cutoff = date(year, reference.month, min(reference.day, monthrange(year, reference.month)[1]))
+    return "stale" if day < cutoff else "current"
 
 
 def read_api(trace, snapshots, kind, url):

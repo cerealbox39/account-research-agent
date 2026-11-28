@@ -3,7 +3,7 @@ from datetime import date
 
 import pytest
 
-from agent import core, evidence, evidence_sources, run, sources
+from agent import core, drafts, evidence, evidence_sources, run, sources
 from agent.config import load_signals_config
 from agent.trace import RULES_SECTIONS
 
@@ -91,6 +91,85 @@ def test_expired_evidence_does_not_corroborate_current_signal():
                                 "legacy_enterprise", load_signals_config())
     assert cards[0]["tier"] == "mid" and cards[0]["independent_sources"] == 1
     assert [fact["source"] for fact in trace["facts"]] == ["current"]
+
+
+def test_calendar_cutoff_precedes_evidence_scoring_and_corroboration():
+    reference = date(2024, 3, 1)
+    current = ("https://example.test/engineering", "engineering", date(2023, 3, 1),
+               "Core ledger migration.", {"id": "current"})
+    stale = ("https://example.test/report", "filing", date(2023, 2, 28),
+             "Core ledger migration is underway.", {"id": "stale"})
+    rules = load_signals_config()
+    # Ordinary decay still assigns a useful score to the stale report.
+    assert evidence.weighted_score("named_migration", "bounded", (reference - stale[2]).days, rules) > 2
+    trace = {"facts": [], "contacts": []}
+    groups = {"named_migration": [current, stale]}
+    card, = evidence.rank_cards(trace, groups, {}, reference, "bounded", rules)
+    assert card["tier"] == "mid" and card["independent_sources"] == 1
+    assert [fact["source"] for fact in trace["facts"]] == ["current"]
+    row, = evidence.inactive_signals(groups, reference)
+    assert (row["recency"], row["event_date"]) == ("stale", "2023-02-28")
+    assert evidence.signal_recency(date(2023, 2, 28), date(2024, 2, 29)) == "current"
+
+
+def test_only_inactive_signals_leave_the_run_brief_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setattr(evidence, "collect_documents", lambda *a: ([
+        ("https://meridianbank.example/report", "filing", date(2025, 11, 27),
+         "Meridian Bank announced a core ledger migration.", {"id": "stale", "type": "annual_report"}),
+        ("https://meridianbank.example/jobs", "jobs", None,
+         "Meridian Bank is hiring COBOL engineers.", {"id": "undated", "type": "careers_site"}),
+        ("https://meridianbank.example/engineering", "engineering", date(2026, 11, 29),
+         "Meridian Bank announced a billing system migration.", {"id": "future", "type": "evidence_page"}),
+    ], set()))
+    monkeypatch.setattr(evidence, "model_json", lambda *a, **kw: pytest.fail("Inactive evidence reached the model"))
+    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    summary = core.evidence_summary(trace)
+    assert trace["research_date"] == "2026-11-28"
+    assert {row["recency"] for row in summary["inactive_evidence"]} == {"stale", "undated", "future"}
+    assert not summary["cards"] and summary["signal_score"] == 0 and not summary["drafts_enabled_by_default"]
+    assert trace["route"]["name"] == "brief_only" and not trace["drafts"]
+    assert "claim (undated)" in core.export_run(run_id)
+
+
+def test_stale_saved_card_and_company_hook_cannot_trigger():
+    fact = {"id": "f_hook_example", "source": "s1", "claim": "Migrate the core platform.", "event_date": "2025-11-27"}
+    trace = {"sources": [{"id": "s1", "type": "company_site", "url": "https://example.test"},
+                         {"id": "clock", "type": "evidence_clock", "fetched_at": "2026-11-28"}],
+             "facts": [fact], "dropped_evidence": [], "deal_size": {"band": "small"},
+             "evidence": [{"id": "e_named_migration", "signal": "named_migration", "tier": "top",
+                           "facts": [fact["id"]], "score": 12}]}
+    summary = core.evidence_summary(trace)
+    assert not summary["cards"] and not summary["drafts_enabled_by_default"]
+    assert summary["inactive_evidence"][0]["recency"] == "stale"
+    sections = core.company_summary(trace)["sections"]
+    assert not sections["Non-obvious hook"]
+    assert sections["Historical context"][0]["recency"] == "stale"
+
+
+def test_legacy_score_using_uncited_stale_profile_input_cannot_regenerate(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    run_id, trace = core.start_run("Ternwheel Logistics", offline=True)
+    reference = date.fromisoformat(trace.pop("research_date"))
+    trace.pop("inactive_evidence")
+    source = {"id": "s_jobs", "url": "https://ternwheel.example/jobs", "type": "careers_site"}
+    trace["sources"].append(source)
+    current = (source["url"], "jobs", date(2026, 11, 15), "Hiring a software engineer.", source)
+    stale = ("https://ternwheel.example/news", "article", date(2025, 9, 15),
+             "Ternwheel raised its Series A funding.", {"id": "s_funding"})
+    rules = load_signals_config()
+    groups = {"eng_hiring": [current]}
+    assert evidence.profile_for([current]) == "bounded"
+    assert evidence.profile_for([current, stale]) == "early_startup"
+    trace["evidence"] = evidence.rank_cards(trace, groups, {}, reference, "early_startup", rules)
+    assert trace["evidence"][0]["score"] >= rules["outreach_cutoff"]
+    core.save_trace(trace)
+    monkeypatch.setattr(drafts, "model_json", lambda *a, **kw: pytest.fail("Legacy score reached draft generation"))
+    summary = core.evidence_summary(trace)
+    assert not summary["cards"] and summary["signal_score"] == 0
+    assert "Rerun research" in summary["verdict"]
+    assert summary["inactive_evidence"][0]["recency"] == "current"
+    assert not core.regenerate(run_id)
 
 
 def test_meridian_offline_evidence(tmp_path, monkeypatch):

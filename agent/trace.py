@@ -11,8 +11,8 @@ from pathlib import Path
 TRACE_VERSION = "2026-11-28"
 
 TRACE_KEYS = [
-    "run_id", "input", "mode", "versions", "sources", "facts", "deal_size",
-    "contacts", "evidence", "dropped_evidence", "paths", "route", "drafts",
+    "run_id", "input", "mode", "research_date", "versions", "sources", "facts", "deal_size",
+    "contacts", "evidence", "dropped_evidence", "inactive_evidence", "paths", "route", "drafts",
     "checks", "approvals", "exports", "outcomes", "feedback",
     "rule_candidates", "totals", "rules_hash",
 ]
@@ -20,7 +20,7 @@ TRACE_KEYS = [
 # Sections produced by deterministic code/config only — never by the LLM.
 RULES_SECTIONS = [
     "input", "mode", "versions", "deal_size", "paths", "route", "checks",
-    "dropped_evidence",
+    "dropped_evidence", "research_date", "inactive_evidence",
 ]
 
 
@@ -43,7 +43,8 @@ def canonicalize(obj):
 
 
 def rules_hash(trace):
-    rules_part = {k: trace.get(k) for k in RULES_SECTIONS}
+    rules_part = {k: trace.get(k) for k in RULES_SECTIONS
+                  if k in trace or k not in {"research_date", "inactive_evidence"}}
     canon = canonicalize(rules_part)
     blob = json.dumps(canon, sort_keys=True, separators=(",", ":"), default=str)
     return "sha256:" + hashlib.sha256(blob.encode()).hexdigest()

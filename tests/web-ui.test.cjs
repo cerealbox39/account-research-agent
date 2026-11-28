@@ -14,6 +14,64 @@ function browser(data = {}) {
   return code => vm.runInContext(code, context);
 }
 
+test('inactive evidence is labeled and kept out of ranked evidence', () => {
+  const run = browser();
+  run(`state.view = {evidence: {cards: [], inactive_evidence: [
+    {claim:'Old migration', url:'https://example.test/report', event_date:'2025-01-01', recency:'stale'},
+    {claim:'Undated job post', url:'https://example.test/jobs', event_date:null, recency:'undated'}
+  ]}};`);
+  const html = run('renderEvidence()');
+  assert.match(html, /No strong, sourced evidence found/);
+  assert.match(html, /Inactive evidence \(context only\)/);
+  assert.match(html, /2025-01-01 · Stale/);
+  assert.match(html, /example\.test · Undated/);
+  assert.doesNotMatch(html, /evidence-row/);
+});
+
+test('the research report shows regulatory context with recency without ranking it', () => {
+  const run = browser();
+  run(`state.report = 'evidence';
+    state.view = {
+      company: {sections: {}},
+      trace: {
+        input: {name: 'Meridian Bank'},
+        facts: [{id:'f_regulation_fixture', source:'s1', claim:'MAS Notice FSM-N05 (supporting context only).', event_date:'2024-05-10'}],
+        sources: [{id:'s1', url:'https://www.mas.gov.sg/regulation'}]
+      },
+      evidence: {cards: [], regulatory_context: [
+        {claim:'MAS Notice FSM-N05 (supporting context only).', url:'https://www.mas.gov.sg/regulation', event_date:'2024-05-10', recency:'stale'}
+      ]}
+    };`);
+  const html = run('renderResearch()');
+  assert.match(html, /Regulatory context \(context only\)/);
+  assert.match(html, /MAS Notice FSM-N05/);
+  assert.match(html, /www\.mas\.gov\.sg · 2024-05-10 · Stale/);
+  assert.doesNotMatch(html, /evidence-row/);
+  assert.equal(run('evidence().length'), 0);
+});
+
+test('shared wording does not change the source, date, or note target of an inactive claim', () => {
+  const run = browser();
+  run(`state.view = {trace: {
+    facts: [{id:'current-job', source:'s1', claim:'Hiring a platform engineer.', event_date:'2026-11-12'}],
+    sources: [{id:'s1', url:'https://example.test/jobs'}]
+  }};
+  const archived = {claim:'Hiring a platform engineer.', url:'https://archive.example.test/jobs', event_date:'2024-11-12', recency:'stale'};`);
+  let html = run("summaryClaimHTML(archived, 'inactive-evidence')");
+  assert.match(html, /archive\.example\.test · 2024-11-12 · Stale/);
+  assert.doesNotMatch(html, /data-fact-id/);
+
+  run(`state.view.trace.sources.push({id:'s2', url:archived.url});
+    state.view.trace.facts.push(
+      {id:'same-url', source:'s2', claim:archived.claim, event_date:'2026-11-12'},
+      {id:'same-date', source:'s1', claim:archived.claim, event_date:archived.event_date},
+      {id:'stale-job', source:'s2', claim:archived.claim, event_date:archived.event_date}
+    );`);
+  html = run("summaryClaimHTML(archived, 'inactive-evidence')");
+  assert.match(html, /archive\.example\.test · 2024-11-12 · Stale/);
+  assert.match(html, /data-fact-id="stale-job"/);
+});
+
 function partnerContacts(partners) {
   const run = browser();
   run(`state.view = ${JSON.stringify({

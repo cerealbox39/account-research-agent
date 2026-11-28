@@ -19,7 +19,11 @@ The CLI's `agent loop "Meridian Bank" --offline` calls `start_run` to replay the
 | `set_included(trace, contact_id, included)`, `verify_contact(trace, contact_id)` | Change plan selection (boolean) or mark a known role rep-confirmed; return the updated contact. These and `add_contact` mutate the passed trace; call `save_trace` to persist. | **Implemented** · 03 |
 | `reroute(run_id, *, band=None, reason=None)` | Reuse saved research and current connector settings without fetching or regenerating. An explicit `small`, `medium`, `large`, or `unknown` override requires a reason and is logged as REP in `deal_size.override`. Returns saved `{name, reason, actions, cold_fallback}`. | **Implemented** · 05 |
 
-The existing `GET /api/runs/{run_id}` response exposes the list at `contacts.partner_evidence`; no new endpoint is required. The saved trace stores the same list in the additive top-level key `partner_evidence`. Older traces and traces that have not completed partner research return `[]`.
+The trace adds `research_date` (ISO YYYY-MM-DD) and `inactive_evidence` (array). Live runs record their start date; offline runs use the recorded snapshot date. The 12-calendar-month cutoff is inclusive. Old traces use the existing `evidence_clock` to label citation dates when present, but their scores are context only: even when citations are current, the score may depend on older, uncited documents. Rerun research to rank those signals or regenerate drafts.
+
+`evidence_summary(trace)` and `GET /api/runs/{run_id}` (at `evidence.inactive_evidence`) expose inactive rows with `id`, `signal`, `claim`, `url`, `event_date` (null when undated), and citation `recency` (`stale`, `undated`, or `future`; citations from rejected cards can also be `current` or `unknown`). Render them separately from ranked cards and draft focus choices. Rows in `tech_stack`, `regulatory_context`, and `ai_footprint.sources` also carry `recency` (including `current`). Inactive company section rows may carry `recency`; inactive hooks move to `sections["Historical context"]` and never headline the brief.
+
+The existing `GET /api/runs/{run_id}` response exposes the partner list at `contacts.partner_evidence`; no new endpoint is required. The saved trace stores the same list in the additive top-level key `partner_evidence`. Older traces and traces that have not completed partner research return `[]`.
 
 ```python
 class PartnerEvidence(TypedDict):

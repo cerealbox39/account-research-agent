@@ -20,6 +20,7 @@ class CoreBackend:
         "reroute": "reroute",
         "edit-draft": "edit_draft",
         "regenerate": "regenerate",
+        "prepare-whatsapp": "prepare_whatsapp_draft",
         "checks": "run_checks",
         "send": "send",
         "sequence": "load_sequence",
@@ -92,6 +93,10 @@ class CoreBackend:
                 "panel_order": self.core.load_panel_order(),
                 "sequence": optional("load_sequence", [], run_id=run_id),
                 "next_steps": self.core.next_steps(run_id),
+                "whatsapp_eligibility": {
+                    row["id"]: self._call(self.core.whatsapp_eligibility, run_id, row["id"])
+                    for row in trace["contacts"] if row.get("centre") != "connector"
+                } if hasattr(self.core, "whatsapp_eligibility") else {},
                 "notes": optional("list_research_notes", [], run_id=run_id),
                 "research_feedback": optional("list_research_feedback", [], run_id=run_id),
                 "rules": optional("list_rules", {"rules": [], "candidates": []}, run_id=run_id),

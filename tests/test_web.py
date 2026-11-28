@@ -206,3 +206,30 @@ def test_corrupt_local_key_file_keeps_offline_bootstrap_and_search_usable(tmp_pa
     search = client.post("/api/companies", json={"q": "Meridian Bank"})
     assert search.status_code == 200
     assert search.json()[0]["name"] == "Meridian Bank"
+
+
+@pytest.mark.parametrize("options,error", [
+    ({"OPENAI_BASE_URL": "http://user:dummy-url-secret@localhost/v1#fragment"},
+     "OPENAI_BASE_URL must be an absolute HTTPS URL without credentials or a fragment"),
+    ({"OPENAI_MODEL": "unknown-dummy-model"},
+     "OPENAI_MODEL must be one of: gpt-4o-mini, openai/gpt-4o-mini, gemini-3.1-flash-lite"),
+])
+def test_provider_validation_surfaces_core_error_without_partial_save(tmp_path, monkeypatch, options, error):
+    from agent import _keys
+    from agent.web_core import CoreBackend
+
+    for name in ("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SEC_USER_AGENT"):
+        monkeypatch.delenv(name, raising=False)
+    (tmp_path / "config").mkdir()
+    path = tmp_path / "config" / "local-keys.yml"
+    original = "OPENAI_API_KEY: dummy-existing-key\n"
+    path.write_text(original)
+    monkeypatch.setattr(_keys, "ROOT", tmp_path)
+    client = TestClient(create_app(CoreBackend(offline=True)), base_url="http://localhost")
+    response = client.post("/api/settings", json={"data": {"operation": "local-keys", "keys": {
+        "OPENAI_API_KEY": "dummy-rejected-key", **options,
+    }}})
+    assert response.status_code == 400
+    assert response.json()["detail"] == error
+    assert "dummy-" not in response.text
+    assert path.read_text() == original

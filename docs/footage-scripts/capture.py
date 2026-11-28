@@ -20,7 +20,11 @@ import yaml
 from playwright.sync_api import expect, sync_playwright
 
 
-ROOT = Path(os.environ.get("ACCOUNT_CRACKER_ROOT", Path(__file__).resolve().parents[2]))
+ROOT = (
+    Path(os.environ["ACCOUNT_CRACKER_ROOT"]).resolve()
+    if "ACCOUNT_CRACKER_ROOT" in os.environ
+    else Path(__file__).resolve().parents[2]
+)
 OUT = Path(os.environ.get("FOOTAGE_DIR", Path.home() / "work" / "footage")).resolve()
 SIZE = {"width": 1920, "height": 1080}
 ACCOUNT = "Meridian Bank"
@@ -211,7 +215,7 @@ class Shot:
 
 
 def record(name, scene, *, prepare=None):
-    if OUT.is_relative_to(ROOT.resolve()):
+    if OUT.is_relative_to(ROOT):
         raise SystemExit(f"FOOTAGE_DIR must be outside the Account Cracker checkout: {OUT}")
     OUT.mkdir(parents=True, exist_ok=True)
     frames = OUT / "frames"

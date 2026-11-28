@@ -1,6 +1,7 @@
 """Account-specific evidence for the configured partner list."""
 import re
 from typing import Literal, TypedDict
+from unicodedata import category
 
 from .contact_research import DATES, event_date
 from .evidence_sources import iso_day
@@ -21,10 +22,9 @@ UNNAMED_CLIENTS = re.compile(
     r"\b(?:(?:unnamed|undisclosed|unidentified) (?:end )?(?:clients?|customers?|banks?)"
     r"|(?:its|their|across|without naming) (?:end )?(?:clients?|customers?)|top \d+ (?:global )?banks)\b", re.I,
 )
-DENIAL = re.compile(
-    r"\b(?:(?:does not|did not|never|no longer) (?:serve[ds]?|use[ds]?|provide[ds]?|deliver(?:ed|s)?)"
-    r"|(?:built|deployed|implemented) (?:no|not|nothing|neither)(?!-)|(?:not true|false) that)\b", re.I,
-)
+NEGATION_TOKENS = {"no", "not", "never", "nothing", "none", "neither", "nor", "without", "denied", "deny", "ended", "terminated"}
+NON_NEGATING_COMPOUND = re.compile(r"(?<![\w-])no-(?:code|cost|fee|frills|touch)(?![\w-])")
+WORD = re.compile(r"[^\W_]+(?:'[^\W_]+)*")
 COGNITION_ALLIANCE = re.compile(
     r"\bCognition\b.*\b(?:partnership|partnering|collaboration|alliance)\b"
     r"|\b(?:partnership|partnering|collaboration|alliance)\b.*\bCognition\b", re.I,
@@ -54,6 +54,12 @@ def relationship_pattern(partner, account, kind):
 
 def sentence_key(text):
     return " ".join(text.split()).rstrip(".!")
+
+
+def has_negation(sentence):
+    text = "".join("-" if category(char) == "Pd" or char == "−" else char for char in sentence.casefold())
+    text = NON_NEGATING_COMPOUND.sub(" ", text).replace("-", " ").replace("’", "'").replace("ʼ", "'")
+    return any(word in NEGATION_TOKENS or word.endswith("n't") for word in WORD.findall(text))
 
 
 def detect_partner_evidence(account, pages, facts, config) -> list[PartnerEvidence]:
@@ -93,11 +99,11 @@ def detect_partner_evidence(account, pages, facts, config) -> list[PartnerEviden
             row["status"] = "possible-unconfirmed"
 
         for url, sentence in statements:
-            if not pattern or not mentions.search(sentence) or DENIAL.search(sentence):
+            if not pattern or not mentions.search(sentence):
                 continue
             dates = dated_sentences.get((url, sentence_key(sentence)), ())
             fact_day = next(iter(dates)) if len(dates) == 1 else None
-            if match := relationship.fullmatch(sentence):
+            if not has_negation(sentence) and (match := relationship.fullmatch(sentence)):
                 explicit_date = match["service_date"] or match["leading_date"]
                 day = iso_day(event_date(explicit_date)) if explicit_date else fact_day
                 if day:

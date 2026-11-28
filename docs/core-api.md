@@ -1,6 +1,6 @@
 # Shared core API
 
-Import from `agent.core`. The CLI and UI use the same local functions. `record` means a JSON-compatible dictionary, and `trace` is the existing `runs/<id>/trace.json` record. These functions do not add CLI commands or change the trace schema.
+Import from `agent.core`. The CLI and UI use the same local functions. `record` means a JSON-compatible dictionary, and `trace` is the existing `runs/<id>/trace.json` record. The top-level trace keys are unchanged.
 
 ## Accounts, runs, and contacts
 
@@ -11,7 +11,7 @@ Import from `agent.core`. The CLI and UI use the same local functions. `record` 
 | `evidence_summary(trace)` | Read the run's ranked `cards` (each with dated `sources`), `dropped`, `signal_score`, `drafts_enabled_by_default`, `verdict`, `lookalike`, public `tech_stack` lifecycle, supporting `regulatory_context`, `ai_footprint` (angle and dated sources), and `source_health` without fetching or changing the trace. | **Implemented** · 04 |
 | `load_trace(run_id)`, `save_trace(trace)` | Read the named run's trace; save by `trace["run_id"]` and return `None`. | **Implemented** · 01 |
 | `export_run(run_id, *, format="md") -> str` | Render saved trace content as Markdown (`md`) or CSV (`csv`); returns the text without fetching, sending, or writing. Dated facts retain their source URL and event date. The CLI writes this text to `outbox/<id>/export.<format>`; `--format clipboard` additionally copies Markdown, or prints it if the clipboard is unavailable. | **Implemented** · 07 export only |
-| `company_summary(trace)` | Returns `{deal_band, sections, what_we_dont_know, source_health}`. The sections map headings to lists of `{claim, url, event_date}`. | **Implemented** · 02 |
+| `company_summary(trace)` | Returns `{account_details, deal_band, sections, what_we_dont_know, source_health}`. Use `account_details` for the brief header: `industry`, `hq_location`, `employee_count`, and `funding_stage`. Each is the latest dated `{value, claim, url, event_date}` or `null` (display Unknown or blank, including for older traces without these facts). Employee counts are integers; other values are strings. A funding stage is never inferred from industry or the absence of funding news. Other sections still map headings to lists of `{claim, url, event_date}`. | **Implemented** · 02 |
 | `contact_summary(trace)` | Returns `{buying_centres, missing_roles, direct_reports}`: grouped contact records, missing role labels, and predicted child IDs keyed by manager ID. | **Implemented** · 03 |
 | `add_contact(trace, name, title, url=None, *, connector=False)` | Adds a rep-supplied role, initially predicted; returns the contact. No email or phone. | **Implemented** · 03 |
 | `set_included(trace, contact_id, included)`, `verify_contact(trace, contact_id)` | Change plan selection (boolean) or mark a known role rep-confirmed; return the updated contact. These and `add_contact` mutate the passed trace; call `save_trace` to persist. | **Implemented** · 03 |

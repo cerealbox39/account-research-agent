@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 
+from .company import ACCOUNT_DETAILS
 from .config import ROOT
 from .core import (
     RunStepError, approve_positioning, approve_rule, company_summary, contact_summary, edit_rule, evidence_summary, export_run, get_settings,
@@ -36,6 +37,12 @@ def cmd_run(args):
     print(f"mode: {trace['mode']}  send_mode: {cfg['send_mode']} (dry run delivers nothing)")
     print(f"trace: runs/{run_id}/trace.json")
     summary = company_summary(trace)
+    print("\nKey account details:")
+    for key, label in ACCOUNT_DETAILS.values():
+        if detail := summary["account_details"][key]:
+            print(f"- {label}: {detail['value']} [{detail['url']} · {detail['event_date']}]")
+        else:
+            print(f"- {label}: Unknown")
     print(f"Expected deal band: {summary['deal_band']} — {BANNER}")
     for title, facts in summary["sections"].items():
         print(f"\n{title}:")

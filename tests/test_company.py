@@ -23,6 +23,11 @@ def test_meridian_cli_replays_dated_research_without_network(monkeypatch, tmp_pa
     for _ in range(2):
         assert cli.main(["run", "Meridian Bank", "--offline"]) == 0
         output = capsys.readouterr().out
+        assert output.index("Key account details:") < output.index("What they build:")
+        assert "- Industry: Banking [https://meridianbank.example/about · 2026-10-12]" in output
+        assert "- HQ location: Unknown" in output
+        assert "- Employee count: 14200 [https://meridianbank.example/about · 2026-10-12]" in output
+        assert "- Funding round/stage: Unknown" in output
         assert "Non-obvious hook:" in output
         assert "Meridian still needs to rewrite the six-year-old Java batch job that posts interest." in output
         assert "What we don't know:" in output
@@ -38,6 +43,16 @@ def test_meridian_cli_replays_dated_research_without_network(monkeypatch, tmp_pa
     assert first["facts"] == second["facts"] and first["sources"] == second["sources"]
     assert cli.main(["show", first["run_id"], "--step", "company"]) == 0
     summary = json.loads(capsys.readouterr().out)
+    about = {
+        "url": "https://meridianbank.example/about",
+        "event_date": "2026-10-12",
+    }
+    assert summary["account_details"] == {
+        "industry": {**about, "claim": "The company operates in the banking industry.", "value": "Banking"},
+        "hq_location": None,
+        "employee_count": {**about, "claim": "The company has 14,200 employees.", "value": 14200},
+        "funding_stage": None,
+    }
     assert all(summary["sections"].values())
     hook, = summary["sections"]["Non-obvious hook"]
     assert hook == {
@@ -207,6 +222,164 @@ def test_unsourced_or_misquoted_facts_are_dropped(monkeypatch):
     )
     assert len(facts) == 1 and facts[0]["source"] == "s1"
     assert facts[0]["claim"] == supported["quote"]
+
+
+def test_account_details_require_dated_quotes_that_support_the_value(monkeypatch):
+    url = "https://company.example/about"
+    day = "2026-09-03"
+    hq = {"section": "hq", "source_url": url, "event_date": day,
+          "quote": "The company is headquartered in London.", "value": "London"}
+    funding = {**hq, "section": "funding", "quote": "The company raised a Series B round.", "value": "Series B"}
+    count = {**hq, "section": "employees", "quote": "The company has 1,200 employees.", "value": 1200}
+    text = ("2026-09-03 — The company is headquartered in London. The company raised a Series B round. "
+            "The company has 1,200 employees. It serves customers in Singapore.")
+    monkeypatch.setattr(company, "model_json", lambda *args: {"facts": [
+        hq, funding, count, {**hq, "quote": "It serves customers in Singapore.", "value": "Singapore"},
+        {**hq, "value": "Paris"}, {**funding, "value": "Series C"}, {**funding, "event_date": None},
+        {**funding, "source_url": "https://unfetched.example/"}, {**count, "value": 12000},
+        {**count, "value": "1200"}, {**count, "quote": "The company has 1,200 software engineers."},
+    ]})
+    facts = company.extract_company_facts("company.example", {url: ("s1", text)}, None, None, model.DEFAULT_MODEL)
+    assert {row["value"] for row in facts} == {"London", "Series B", 1200}
+    assert len(facts) == 3
+    trace = {"facts": facts, "sources": [{"id": "s1", "url": url}], "deal_size": {"band": "unknown"}}
+    details = company.company_summary(trace)["account_details"]
+    assert details["industry"] is None
+    for key, expected in (("hq_location", hq), ("funding_stage", funding), ("employee_count", count)):
+        assert details[key] == {"value": expected["value"], "claim": expected["quote"], "url": url, "event_date": day}
+
+
+@pytest.mark.parametrize(("section", "value", "quote", "expected"), [
+    ("employees", 400, "The retail division has 400 employees.", None),
+    ("employees", 400, "The company has 400 employees in the retail division.", None),
+    ("employees", 400, "The company has 400 full-time employees.", None),
+    ("employees", 400, "The company has 1,200 employees. The retail division has 400 employees.", None),
+    ("employees", 1200, "The company has 1,200 employees. The retail division has 400 employees.", 1200),
+    ("employees", 1200, "ExampleCo has 1,200 employees.", 1200),
+    ("hq", "Singapore", "We serve customers in Singapore and are headquartered in London.", None),
+    ("hq", "London", "We serve customers in Singapore and are headquartered in London.", "London"),
+    ("hq", "Singapore", "Our global headquarters are in London. Our regional headquarters are in Singapore.", None),
+    ("hq", "Singapore", "Our retail division is headquartered in Singapore.", None),
+    ("hq", "London", "Our global headquarters are in London. Our regional headquarters are in Singapore.", "London"),
+])
+def test_company_details_tie_values_to_the_company_wide_claim(section, value, quote, expected):
+    assert company.account_detail_value(section, value, quote, account_name="ExampleCo") == expected
+
+
+@pytest.mark.parametrize("separator", [" ", "\u00a0", "\u202f"])
+def test_company_headcount_accepts_space_grouped_thousands(separator):
+    quote = f"The company has 14{separator}200 employees."
+    assert company.account_detail_value("employees", 14200, quote) == 14200
+    assert company.account_detail_value("employees", 14, quote) is None
+
+
+@pytest.mark.parametrize(("quote", "expected"), [
+    ("We employ 8,500 people worldwide.", 8500),
+    ("The company employs 8,500 people.", 8500),
+    ("We employ 8,500 people in the retail division.", None),
+    ("The retail division employs 8,500 people worldwide.", None),
+])
+def test_company_headcount_accepts_company_wide_employ_statements(quote, expected):
+    assert company.account_detail_value("employees", 8500, quote) == expected
+
+
+@pytest.mark.parametrize(("quote", "expected"), [
+    ("As of December 31, 2025, we had 1,200 employees.", 1200),
+    ("As of 2025-12-31, ExampleCo had 1,200 employees worldwide.", 1200),
+    ("As of 31 December 2025, our retail division had 1,200 employees.", None),
+    ("As of December 31, 2025, we had 1,200 employees in London.", None),
+])
+def test_company_headcount_accepts_dated_company_totals(quote, expected):
+    assert company.account_detail_value("employees", 1200, quote, account_name="ExampleCo") == expected
+
+
+@pytest.mark.parametrize(("quote", "expected"), [
+    ("ExampleCo's headquarters are in London", "London"),
+    ("ExampleCo’s global headquarters are located in London.", "London"),
+    ("ExampleCo's retail division's headquarters are in London.", None),
+    ("ExampleCo's regional headquarters are in London.", None),
+    ("OtherCo's headquarters are in London.", None),
+])
+def test_company_hq_accepts_the_named_accounts_possessive(quote, expected):
+    assert company.account_detail_value("hq", "London", quote, account_name="ExampleCo") == expected
+
+
+def test_employee_count_uses_the_quoted_as_of_date_instead_of_publication(monkeypatch):
+    url = "https://exampleco.com/about"
+    newer = "As of 2026-01-31, we had 1,300 employees."
+    older = "As of December 31, 2025, we had 1,200 employees."
+    invalid = "As of February 30, 2026, we had 1,400 employees."
+    report = "2026-03-01"
+    monkeypatch.setattr(company, "model_json", lambda *args: {"facts": [
+        {"section": "employees", "source_url": url, "event_date": event, "quote": quote, "value": value}
+        for quote, value, event in ((older, 1200, report), (newer, 1300, "2026-01-31"), (invalid, 1400, report))
+    ]})
+    text = f"Published {report}. {older} {newer} {invalid}"
+    facts = company.extract_company_facts("exampleco.com", {url: ("s1", text)}, None, None, model.DEFAULT_MODEL)
+    assert {fact["value"]: fact["event_date"] for fact in facts} == {1200: "2025-12-31", 1300: "2026-01-31"}
+    trace = {"facts": facts, "sources": [{"id": "s1", "url": url}], "deal_size": {"band": "unknown"}}
+    assert company.company_summary(trace)["account_details"]["employee_count"] == {
+        "value": 1300, "event_date": "2026-01-31", "claim": newer, "url": url,
+    }
+
+
+@pytest.mark.parametrize("written_date", ["December 31st, 2025", "31st Dec. 2025"])
+def test_employee_count_as_of_date_accepts_ordinals(monkeypatch, written_date):
+    url = "https://exampleco.com/about"
+    quote = f"As of {written_date}, we had 1,200 employees."
+    report = "2026-03-01"
+    monkeypatch.setattr(company, "model_json", lambda *args: {"facts": [
+        {"section": "employees", "source_url": url, "event_date": report, "quote": quote, "value": 1200},
+    ]})
+    facts = company.extract_company_facts(
+        "exampleco.com", {url: ("s1", f"Published {report}. {quote}")}, None, None, model.DEFAULT_MODEL,
+    )
+    fact, = facts
+    assert fact["event_date"] == "2025-12-31"
+
+
+@pytest.mark.parametrize("written_date", ["Sept. 30, 2025", "30 Sept 2025", "Sep 30, 2025"])
+def test_employee_count_as_of_date_accepts_september_abbreviations(monkeypatch, written_date):
+    url = "https://exampleco.com/about"
+    quote = f"As of {written_date}, we had 1,200 employees."
+    report = "2026-03-01"
+    monkeypatch.setattr(company, "model_json", lambda *args: {"facts": [
+        {"section": "employees", "source_url": url, "event_date": report, "quote": quote, "value": 1200},
+    ]})
+    facts = company.extract_company_facts(
+        "exampleco.com", {url: ("s1", f"Published {report}. {quote}")}, None, None, model.DEFAULT_MODEL,
+    )
+    fact, = facts
+    assert fact["event_date"] == "2025-09-30"
+
+
+@pytest.mark.parametrize(("raw", "source_host", "quote", "expected"), [
+    ("exampleco.com", "exampleco.com", "ExampleCo has 1,200 employees.", 1200),
+    ("Booking.com", "booking.com", "Booking.com has 1,200 employees.", 1200),
+    ("Booking.com", "booking.com", "Booking has 1,200 employees.", 1200),
+    ("Booking.com", "publisher.example", "Booking.com has 1,200 employees.", 1200),
+    ("Booking.com", "booking.com", "Booking.com's retail division has 1,200 employees.", None),
+    ("https://www.exampleco.com/", "exampleco.com", "ExampleCo has 1,200 employees.", 1200),
+    ("exampleco.com", "exampleco.com", "ExampleCo Retail has 1,200 employees.", None),
+    ("exampleco.com", "exampleco.com", "OtherCo has 1,200 employees.", None),
+    ("exampleco.com", "publisher.example", "ExampleCo has 1,200 employees.", None),
+])
+def test_domain_only_company_research_matches_the_quoted_domain_stem(monkeypatch, raw, source_host, quote, expected):
+    from agent import run
+
+    url = f"https://{source_host}/about"
+    day = "2025-12-31"
+    _, trace = run.start_trace(raw, offline=True)
+    monkeypatch.setattr(company, "collect_company_sources", lambda *args: (
+        [{"id": "s1", "url": url}], {url: ("s1", f"{day}. {quote}")},
+    ))
+    monkeypatch.setattr(company, "model_json", lambda *args: {"facts": [
+        {"section": "employees", "source_url": url, "event_date": day, "quote": quote, "value": 1200},
+    ]})
+    company.research_company(trace, {"max_spend": 1})
+    detail = company.company_summary(trace)["account_details"]["employee_count"]
+    assert detail == ({"value": expected, "claim": quote, "url": url, "event_date": day} if expected else None)
+    assert trace["input"]["name"] == raw
 
 
 def test_html_and_feeds_skip_malformed_absolute_links():

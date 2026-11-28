@@ -90,13 +90,17 @@ def validate_copy(text, subject, draft, limits, *, allowed_number_text):
     return count
 
 
+def fact_copy(claim):
+    return re.sub(r"^\d{4}-\d{2}-\d{2}(?:T\d\d:\d\d)?\s*[—–:-]\s*", "", claim)
+
+
 def ordered_facts(cards, focus, facts):
     seen, ordered = set(), []
     for card in [focus, *(card for card in cards if card != focus)]:
         for key in card["facts"]:
             if key not in facts:
                 continue
-            claim = re.sub(r"^\d{4}-\d{2}-\d{2}(?:T\d\d:\d\d)?\s*[—–:-]\s*", "", facts[key]["claim"])
+            claim = fact_copy(facts[key]["claim"])
             identity = " ".join(re.findall(r"\w+", claim.casefold()))
             if identity not in seen:
                 seen.add(identity)
@@ -104,7 +108,7 @@ def ordered_facts(cards, focus, facts):
     return ordered
 
 
-def slot_plan(trace, subject, days, facts):
+def slot_plan(trace, subject, days, facts, banned):
     label = "FALLBACK_COLD"
     route = trace["route"]["name"]
     eligible = sorted((row for row in trace["paths"]["connectors"] if row["intro_gate"]),
@@ -128,6 +132,7 @@ def slot_plan(trace, subject, days, facts):
     backup = route in {"partner_or_warm_intro", "find_a_path"}
     direct = [(day, chan, kind, "direct", subject["name"], index)
               for index, (day, (chan, kind)) in enumerate(zip(days, (("email", "first_email"), ("linkedin", "linkedin_note"), ("email", "follow_up"))))]
+    permitted = [fact for fact in facts if not contains_banned_phrase(fact[1], banned)]
     for touch, (day, channel, kind, path, recipient, index) in enumerate([*candidates, *direct], 1):
         if index >= len(facts):
             continue   # Do not pad later touches with a fact already used in that sequence.
@@ -136,7 +141,7 @@ def slot_plan(trace, subject, days, facts):
             "touch": touch, "day": day, "kind": kind, "route": path, "recipient": recipient,
             "label": label if backup and path == "direct" else "PRIMARY",
             "collapsed": route == "partner_or_warm_intro" and path == "direct" and "cold_backup_collapsed" in trace["route"]["actions"],
-            "fact": facts[index],
+            "fact": permitted[index] if index < len(permitted) else None,
         }
 
 
@@ -175,6 +180,13 @@ def linkedin_copy(greeting, claim, cta, offer):
 
 def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, rules, settings, snapshots, spend, notes=(),
                      *, blocked_steps=None):
+    metadata = {"focus_signal": focus["id"], "icp_badge": "strong" if proof else ("mid" if focus["tier"] == "top" else "weak"),
+                "icp_branch": "strong_case_study" if proof else "signal_and_pilot"}
+    if blocked_steps is not None:
+        blocked_steps.extend({**{key: row[key] for key in SEQUENCE_FIELDS if key in row}, **metadata, "status": "blocked",
+                              "reason": "No sourced claim remains for this touch under the active banned phrases."}
+                             for row in slots if row["fact"] is None)
+    slots = [row for row in slots if row["fact"] is not None]
     if not slots:
         return []
     instructions = settings["instructions"]
@@ -221,9 +233,8 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
         row = {name: value for name, value in slot.items() if name != "fact"}
         proof_id = proof.get("fact_id") if spec["proof"] else None
         proof_claim = (facts[proof_id]["claim"] if proof_id in facts else "")
-        proof_claim = re.sub(r"^\d{4}-\d{2}-\d{2}(?:T\d\d:\d\d)?\s*[—–:-]\s*", "", proof_claim)
-        row.update(focus_signal=focus["id"], icp_badge="strong" if proof else ("mid" if focus["tier"] == "top" else "weak"),
-                   icp_branch="strong_case_study" if proof else "signal_and_pilot")
+        proof_claim = fact_copy(proof_claim)
+        row.update(metadata)
         lines = outreach_lines(trace, row, language=settings["language"])
         prefers_short = text.rstrip().endswith((lines["short_cta"], BOILERPLATE["short_cta"]))
         lines.setdefault("greeting", BOILERPLATE["greeting"])
@@ -278,6 +289,7 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
     positioning = (ROOT / "knowledge" / "positioning.md").read_text(encoding="utf-8")
     rules_text = (ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8")
     rules, settings = active_rules(rules_text), settings_for()
+    _, banned = hard_limits(rules)
     trace["versions"].update(positioning=document_version(positioning), rules=document_version(rules_text))
     cards = evidence_summary(trace)["cards"]
     if focus_signal is not None and (not contact_id or not any(row["id"] == focus_signal for row in cards)):
@@ -304,11 +316,14 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
                 wanted = "e_named_migration" if subject["id"] == "c_linh" else "e_legacy_stack_hiring"
             focus = next((row for row in cards if row["id"] == wanted), cards[0])
             facts = evidence_facts(trace)
-            plan = list(slot_plan(trace, subject, settings["days"], ordered_facts(cards, focus, facts)))
+            plan = list(slot_plan(trace, subject, settings["days"], ordered_facts(cards, focus, facts), banned))
             if previous_steps:
                 keep_sequence_identities(plan, [row for row in previous_steps if row["contact"] == subject["id"]])
             proof = proof_for(trace, focus, cards, snapshots)
-            new.extend(generated_drafts(trace, subject, plan, focus, evidence_facts(trace), proof, positioning, rules,
+            facts = evidence_facts(trace)
+            if proof and (proof_id := proof.get("fact_id")) in facts and contains_banned_phrase(fact_copy(facts[proof_id]["claim"]), banned):
+                proof = None
+            new.extend(generated_drafts(trace, subject, plan, focus, facts, proof, positioning, rules,
                                         settings, snapshots, spend, notes, blocked_steps=blocked_steps))
         trace["drafts"] = [row for row in trace["drafts"] if contact_id and row["contact"] != contact_id] + new
     finally:

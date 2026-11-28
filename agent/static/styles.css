@@ -1060,6 +1060,19 @@ form .field+.field {
   color: #fff
 }
 
+.sequence-channels {
+  margin-top: 24px
+}
+
+.sequence-channels .segmented {
+  max-width: 100%;
+  flex-wrap: wrap
+}
+
+.sequence-channels .note-hint {
+  margin-top: 8px
+}
+
 .sendbar {
   display: flex;
   align-items: center;

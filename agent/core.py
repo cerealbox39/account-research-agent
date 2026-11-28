@@ -3,13 +3,15 @@ from typing import Any, Iterable
 
 from .approval import append_outcomes, check_plan, outcome, save_sequence, write_dry_run
 from .company import company_summary, normalize_domain, research_company, search_company_candidates
-from .config import load_run_config, load_yaml, positioning_version, rules_version
+from .config import ROOT, load_run_config, load_yaml, positioning_version, rules_version
 from .contact_research import research_contacts
 from .contacts import add_contact, contact_summary, set_included, verify_contact
 from .drafts import edit_saved_draft, read_sequence, research_drafts, settings_for, write_draft_settings, write_sequence
 from .evidence import evidence_summary, research_evidence
 from .exports import render_export
+from .feedback import PANEL_ORDER, approve_research, comment, outcome_metrics, propose_rules, queue_research, research_items, write_panel_order
 from .positioning import apply_positioning, propose_positioning
+from .rep_rules import apply_candidate, clean_rule_text, enforceable, read_rulebook, update_rule
 from .routing import research_route, write_connectors
 from .run import load_trace, normalize_company, save_trace, start_trace, trace_path
 from .sources import Exa, ResearchError, Snapshots, Spend
@@ -59,7 +61,7 @@ def start_run(
         "company": "pending", "contacts": "pending",
         "evidence": "pending", "route": "pending",
         "drafts": "pending", "checks": "pending",
-        "send": "pending", "feedback": "stub — chunk 08",
+        "send": "pending", "feedback": "pending",
     }
     for step, research in (("company", research_company), ("contacts", research_contacts), ("evidence", research_evidence),
                            ("route", research_route), ("drafts", research_drafts)):
@@ -100,11 +102,10 @@ def edit_draft(
 def regenerate(
     run_id: str, *, contact_id: str | None = None, focus_signal: str | None = None, use_notes: bool = False,
 ) -> list[Record]:
-    if use_notes:
-        raise NotImplementedError("Chunk 08 — My notes")
     trace = load_trace(run_id)
     config = load_run_config()
-    drafts = research_drafts(trace, config, contact_id=contact_id, focus_signal=focus_signal)
+    notes = [{key: row[key] for key in ("section", "quote", "text")} for row in research_items(trace, "research_note")] if use_notes else ()
+    drafts = research_drafts(trace, config, contact_id=contact_id, focus_signal=focus_signal, notes=notes)
     trace["pipeline_status"]["drafts"] = "complete"
     save_trace(trace)
     write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"])
@@ -196,46 +197,103 @@ def record_outcome(run_id: str, contact_id: str, touch: int, *, status: str, rep
 def submit_feedback(
     run_id: str, *, contact_id: str | None = None, tags: Iterable[str] = (), text: str = "",
 ) -> list[Record]:
-    raise NotImplementedError("Chunk 08 — feedback")
+    trace = load_trace(run_id)
+    try:
+        rows = propose_rules(trace, load_run_config(), contact_id=contact_id, tags=tags, text=text)
+    except ResearchError:
+        save_trace(trace)
+        raise
+    trace["pipeline_status"]["feedback"] = "complete"
+    save_trace(trace)
+    return rows
+
+
+def rule_runs(run_id):
+    if run_id is not None:
+        yield load_trace(run_id)
+    else:
+        for path in sorted(trace_path("").parent.glob("*/trace.json")):
+            yield load_trace(path.parent.name)
+
+
+def find_candidate(candidate_id, run_id=None):
+    for trace in rule_runs(run_id):
+        for row in trace["rule_candidates"]:
+            if row["id"] == candidate_id:
+                return trace, row
+    raise ValueError("Unknown rule candidate")
 
 
 def list_rules(*, run_id: str | None = None) -> Record:
-    raise NotImplementedError("Chunk 08 — versioned rules")
+    _, version, rows = read_rulebook(ROOT)
+    candidates, outcomes = [], []
+    for trace in rule_runs(run_id):
+        candidates.extend({**row, "run_id": trace["run_id"]} for row in trace["rule_candidates"])
+        outcomes.extend({**row, "run_id": trace["run_id"]} for row in outcome_metrics(trace))
+    return {"version": version, "rules": [{key: value for key, value in row.items() if key != "line"} for row in rows],
+            "candidates": candidates, "outcomes": outcomes}
 
 
 def approve_rule(candidate_id: str, *, run_id: str | None = None) -> Record:
-    raise NotImplementedError("Chunk 08 — rule approval")
+    trace, candidate = find_candidate(candidate_id, run_id)
+    if candidate["status"] != "pending":
+        raise ValueError("Only a pending rule candidate can be approved")
+    result = apply_candidate(candidate, root=ROOT)
+    candidate.update(status="approved", rule_id=result["id"])
+    save_trace(trace)
+    return result
 
 
 def edit_rule(
     rule_id: str, *, text: str | None = None, enabled: bool | None = None, delete: bool = False,
 ) -> Record:
-    raise NotImplementedError("Chunk 08 — rule edits")
+    if rule_id.startswith("rc_"):
+        trace, row = find_candidate(rule_id)
+        if row["status"] != "pending" or enabled is not None or delete and text is not None:
+            raise ValueError("Choose a pending candidate and either revise or reject it")
+        if delete:
+            row["status"] = "rejected"
+        elif text is not None:
+            row["text"] = clean_rule_text(text)
+            if row["kind"] == "hard" and not enforceable(row["text"]):
+                row["kind"] = "soft"
+        save_trace(trace)
+        return {**row, "version": read_rulebook(ROOT)[1]}
+    return update_rule(rule_id, text=text, enabled=enabled, delete=delete, root=ROOT)
 
 
 def list_research_notes(run_id: str) -> list[Record]:
-    raise NotImplementedError("Chunk 08 — research notes")
+    return research_items(load_trace(run_id), "research_note")
 
 
 def add_research_comment(
     run_id: str, *, quote: str, section: str, author: str, text: str, fact_id: str | None = None,
 ) -> Record:
-    raise NotImplementedError("Chunk 08 — research notes")
+    trace = load_trace(run_id)
+    row = comment(trace, quote=quote, section=section, author=author, text=text, fact_id=fact_id)
+    save_trace(trace)
+    return row
 
 
 def list_research_feedback(run_id: str) -> list[Record]:
-    raise NotImplementedError("Chunk 08 — research review queue")
+    return research_items(load_trace(run_id), "research_review")
 
 
 def submit_research_feedback(
     run_id: str, *, kind: str, section: str, quote: str | None = None, fact_id: str | None = None,
     text: str = "", source_url: str | None = None,
 ) -> Record:
-    raise NotImplementedError("Chunk 08 — research review queue")
+    trace = load_trace(run_id)
+    row = queue_research(trace, kind=kind, section=section, quote=quote, fact_id=fact_id, text=text, source_url=source_url)
+    save_trace(trace)
+    return row
 
 
 def approve_research_feedback(run_id: str, item_id: str, *, refresh_source: bool = False) -> Record:
-    raise NotImplementedError("Chunk 08 — research review approval")
+    trace = load_trace(run_id)
+    row = approve_research(trace, item_id, refresh_source=refresh_source, root=ROOT)
+    save_trace(trace)
+    return row
 
 
 def get_settings(section: str | None = None) -> Record:
@@ -259,7 +317,9 @@ def update_settings(section: str, changes: Record) -> Record:
         return write_connectors(changes)
     if section == "drafts":
         return write_draft_settings(changes)
-    raise NotImplementedError("Chunks 06–08 — rep settings")
+    if section == "rep_prefs" and set(changes) == {"panel_order"}:
+        return {"panel_order": save_panel_order(changes["panel_order"])}
+    raise ValueError(f"Settings section is read-only or unsupported: {section}")
 
 
 def load_panel_order() -> list[str]:
@@ -267,8 +327,8 @@ def load_panel_order() -> list[str]:
 
 
 def save_panel_order(panel_order: Iterable[str]) -> list[str]:
-    raise NotImplementedError("Chunk 08 — shared panel preferences")
+    return write_panel_order(panel_order, root=ROOT)
 
 
 def reset_panel_order() -> list[str]:
-    raise NotImplementedError("Chunk 08 — shared panel preferences")
+    return save_panel_order(PANEL_ORDER)

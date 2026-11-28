@@ -30,12 +30,12 @@ def test_cli_run_uses_shared_entry_point(tmp_path, monkeypatch):
     assert calls == [(("Meridian Bank",), {"offline": True, "view": "sdr", "domain": None, "max_spend": None})]
 
 
-def test_settings_read_shared_config_and_unimplemented_writes_do_not_run():
+def test_settings_read_shared_config_and_reject_invalid_writes():
     order = core.load_panel_order()
     assert order == core.get_settings("rep_prefs")["panel_order"]
     assert core.get_settings("run")["send_mode"] == "dry_run"
-    with pytest.raises(NotImplementedError):
-        core.save_panel_order(reversed(order))
+    with pytest.raises(ValueError):
+        core.save_panel_order(order[:-1])
     assert core.load_panel_order() == order
     with pytest.raises(FileNotFoundError):
         core.send("unimplemented")

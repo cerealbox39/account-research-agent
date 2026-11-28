@@ -11,14 +11,13 @@ import sys
 
 from .config import ROOT
 from .core import (
-    RunStepError, approve_positioning, company_summary, contact_summary, evidence_summary, export_run, get_settings,
-    load_trace, record_outcome, refresh_positioning, regenerate, reroute, run_checks, send, start_run,
+    RunStepError, approve_positioning, approve_rule, company_summary, contact_summary, edit_rule, evidence_summary, export_run, get_settings,
+    list_rules, load_trace, record_outcome, refresh_positioning, regenerate, reroute, run_checks, send, start_run, submit_feedback,
 )
 from .routing import BANNER
 from .sources import ResearchError
 
 PENDING = {
-    "feedback": "build chunk 08 (feedback) implements this",
     "serve": "build chunk 09 (web UI) implements this",
 }
 
@@ -128,6 +127,11 @@ def cmd_route(args):
 def print_drafts(trace):
     versions = trace["versions"]
     print(f"\nDrafts — rules v{versions['rules']} · positioning v{versions['positioning']}")
+    rulebook = list_rules(run_id=trace["run_id"])
+    if rulebook["version"] == versions["rules"]:
+        for row in rulebook["rules"]:
+            if row["enabled"]:
+                print(f"  {row['kind']}: {row['text']}")
     if not trace["drafts"]:
         print("No personal drafts generated.")
     for draft in trace["drafts"]:
@@ -145,7 +149,7 @@ def print_drafts(trace):
 
 def cmd_regenerate(args):
     try:
-        regenerate(args.run_id, contact_id=args.contact, focus_signal=args.focus_signal)
+        regenerate(args.run_id, contact_id=args.contact, focus_signal=args.focus_signal, use_notes=args.use_notes)
     except (ResearchError, ValueError, FileNotFoundError) as exc:
         print(exc, file=sys.stderr)
         return 1
@@ -222,8 +226,28 @@ def cmd_diff_runs(args):
 
 
 def cmd_rules(args):
-    print("rules/rep-rules.md — candidate approval flow lands in chunk 08")
-    print((ROOT / "rules/rep-rules.md").read_text()[:2000])
+    try:
+        if args.action != "list" and not args.id:
+            raise ValueError("Supply a rule or candidate ID")
+        if args.action == "list":
+            result = list_rules(run_id=args.run)
+        elif args.action == "approve":
+            result = approve_rule(args.id, run_id=args.run)
+        else:
+            result = edit_rule(args.id, text=args.text, enabled=args.enabled, delete=args.delete)
+    except (ResearchError, ValueError, FileNotFoundError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
+def cmd_feedback(args):
+    try:
+        result = submit_feedback(args.run_id, contact_id=args.contact, tags=args.tag, text=args.text)
+    except (ResearchError, ValueError, FileNotFoundError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(json.dumps(result, indent=2, ensure_ascii=False))
 
 
 def cmd_approve(args):
@@ -280,6 +304,7 @@ def main(argv=None):
     regen.add_argument("run_id")
     regen.add_argument("--contact")
     regen.add_argument("--focus-signal")
+    regen.add_argument("--use-notes", action="store_true")
     regen.set_defaults(func=cmd_regenerate)
 
     positioning = sub.add_parser("refresh-positioning")
@@ -310,9 +335,23 @@ def main(argv=None):
     approve.set_defaults(func=cmd_approve)
 
     ru = sub.add_parser("rules")
-    ru.add_argument("action", nargs="?", default="list")
+    ru.add_argument("action", nargs="?", choices=["list", "approve", "edit"], default="list")
     ru.add_argument("id", nargs="?")
+    ru.add_argument("--run")
+    ru.add_argument("--text")
+    toggle = ru.add_mutually_exclusive_group()
+    toggle.add_argument("--enable", dest="enabled", action="store_true")
+    toggle.add_argument("--disable", dest="enabled", action="store_false")
+    toggle.add_argument("--delete", action="store_true")
+    ru.set_defaults(enabled=None)
     ru.set_defaults(func=cmd_rules)
+
+    feedback = sub.add_parser("feedback")
+    feedback.add_argument("run_id")
+    feedback.add_argument("--contact")
+    feedback.add_argument("--tag", action="append", default=[])
+    feedback.add_argument("--text", default="")
+    feedback.set_defaults(func=cmd_feedback)
 
     for name in PENDING:
         sp = sub.add_parser(name)

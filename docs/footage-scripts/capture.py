@@ -21,7 +21,7 @@ from playwright.sync_api import expect, sync_playwright
 
 
 ROOT = Path(os.environ.get("ACCOUNT_CRACKER_ROOT", Path(__file__).resolve().parents[2]))
-OUT = Path(os.environ.get("FOOTAGE_DIR", Path.home() / "work" / "footage"))
+OUT = Path(os.environ.get("FOOTAGE_DIR", Path.home() / "work" / "footage")).resolve()
 SIZE = {"width": 1920, "height": 1080}
 ACCOUNT = "Meridian Bank"
 REASON = "Demo only: show how the smaller-band routing policy works"

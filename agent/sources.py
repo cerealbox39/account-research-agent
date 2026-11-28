@@ -20,6 +20,7 @@ from xml.etree import ElementTree
 from .config import ROOT, load_run_config
 
 USER_AGENT = "AccountResearchAgent/0.1"
+DEFAULT_SEC_USER_AGENT = "Yonglin Chong yonglinchong39@gmail.com"
 MAX_BYTES = 25_000_000
 EMAIL = re.compile(r"[\w.+%'-]+@[\w.-]+\.[a-z]{2,}", re.I)
 PHONE = re.compile(
@@ -401,7 +402,11 @@ class Edgar:
 
     def filing(self, url):
         def fetch():
-            agent = os.environ.get("SEC_USER_AGENT", "").strip() or load_run_config().get("sec_user_agent", "").strip()
+            agent = os.environ.get("SEC_USER_AGENT", "").strip()
+            if not agent:
+                configured = load_run_config().get("sec_user_agent")
+                agent = configured.strip() if isinstance(configured, str) else ""
+                agent = agent or DEFAULT_SEC_USER_AGENT.strip()
             if not agent:
                 return source_result("off", "Set SEC_USER_AGENT to an organization and contact address for EDGAR")
             if self.site is None or self.site.user_agent != agent:

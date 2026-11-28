@@ -3,7 +3,7 @@ import shutil
 
 import pytest
 
-from agent import cli, company, model, sources
+from agent import cli, company, config, model, sources
 from agent.config import ROOT
 from agent.trace import RULES_SECTIONS
 
@@ -117,6 +117,40 @@ def test_edgar_configured_user_agent_can_be_overridden_and_pdf_is_cached_as_text
     assert len(calls) == 4
     cached = next((tmp_path / "snapshots" / "edgar").glob("*.json")).read_text()
     assert "test@example.test" not in cached and default not in cached
+
+
+@pytest.mark.parametrize("value", ["", "'   '", "null", "123"])
+def test_edgar_uses_default_contact_when_yaml_contact_is_unusable(tmp_path, monkeypatch, value):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "run.yml").write_text(f"sec_user_agent: {value}\n")
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    monkeypatch.delenv("SEC_USER_AGENT", raising=False)
+    monkeypatch.setattr(sources.time, "sleep", lambda _: None)
+
+    def request(url, *, headers, public_only=False):
+        assert headers["User-Agent"] == "Yonglin Chong yonglinchong39@gmail.com"
+        if url.endswith("robots.txt"):
+            return 404, {}, b""
+        return 200, {"Content-Type": "text/plain"}, b"Example filing"
+
+    monkeypatch.setattr(sources, "request", request)
+    edgar = sources.Edgar(sources.Snapshots(False, tmp_path))
+    assert edgar.filing("https://www.sec.gov/Archives/sample.txt")["text"] == "Example filing"
+
+
+def test_edgar_records_source_as_off_if_no_contact_is_available(tmp_path, monkeypatch):
+    monkeypatch.delenv("SEC_USER_AGENT", raising=False)
+    monkeypatch.setattr(sources, "load_run_config", lambda: {"sec_user_agent": None})
+    monkeypatch.setattr(sources, "DEFAULT_SEC_USER_AGENT", "")
+
+    def no_network(*args, **kwargs):
+        pytest.fail("EDGAR attempted a network request without a contact")
+
+    monkeypatch.setattr(sources, "request", no_network)
+    url = "https://www.sec.gov/Archives/sample.txt"
+    for offline in (False, True):
+        edgar = sources.Edgar(sources.Snapshots(offline, tmp_path))
+        assert edgar.filing(url)["status"] == "off"
 
 
 def test_model_requests_temperature_zero_and_caches_redacted_inputs(tmp_path, monkeypatch):

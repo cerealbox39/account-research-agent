@@ -106,6 +106,20 @@ def test_meridian_no_path_replays_approved_feedback_tags(no_path_demo, contact_i
         assert_checked_first_touch(run_id, target)
 
 
+@pytest.mark.parametrize("positioned", [False, True])
+def test_meridian_no_path_replays_linh_missing_role_before_feedback(no_path_demo, positioned):
+    run_id, initial = no_path_demo(positioned)
+    assert initial["versions"]["rules"] == 1
+    options = {"contact_id": "c_linh", "focus_signal": "e_missing_role"}
+    regenerated = core.regenerate(run_id, **options)
+    assert len(regenerated) == 3
+    assert {(row["focus_signal"], row["route"], row["recipient"]) for row in regenerated} == {
+        ("e_missing_role", "direct", "Linh Tran")
+    }
+    assert_stable_regeneration(run_id, regenerated, **options)
+    assert_checked_first_touch(run_id, "c_linh")
+
+
 @pytest.mark.parametrize(("contact_id", "focus_signal"), [
     ("c_linh", "e_missing_role"), ("c_james", "e_named_migration"),
 ])

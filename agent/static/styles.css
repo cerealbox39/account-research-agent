@@ -1361,6 +1361,19 @@ dialog.selection-dialog {
   padding: 24px
 }
 
+.account-details {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+  margin: 0 0 27px;
+  padding: 0 0 23px;
+  border-bottom: 1px solid var(--line)
+}
+.account-details dt { font-size: 11px; color: var(--muted); margin-bottom: 5px }
+.account-details dd { margin: 0 }
+.account-details .detail-value { font-size: 15px; font-weight: 550 }
+.account-details .source { display: block; font-size: 10px; margin: 4px 0 0; color: #0064c7 }
+
 .mobile-notes-button { display: none }
 .mobile-notes-button svg { width: 19px; height: 19px }
 .notes-dialog .wide { width: 100%; margin-top: 14px }
@@ -1444,6 +1457,7 @@ dialog.selection-dialog::backdrop {
     animation: sheet-in .22s ease-out
   }
   .rail .my-notes-panel { display: none }
+  .account-details { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px 24px }
   .mobile-notes-button:not([hidden]) {
     display: grid;
     place-items: center;

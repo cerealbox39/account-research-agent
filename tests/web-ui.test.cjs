@@ -82,3 +82,20 @@ test('delivered steps do not offer editing in the sequence view', () => {
   const edit = run('renderSequence()').match(/<button[^>]*data-action="edit-draft"[^>]*>/)[0];
   assert.match(edit, /disabled/);
 });
+
+test('account header uses sourced Core values and never guesses missing details', () => {
+  const run = browser();
+  run(`state.view={company:{account_details:{
+    industry:{value:'Banking',url:'https://example.com/report',event_date:'2026-11-01'},
+    employee_count:{value:14200,url:'https://example.com/report',event_date:'2026-11-01'},
+    hq_location:null,funding_stage:null
+  }}}`);
+  const details = run('accountDetailsHTML()');
+  assert.match(details, /Banking/);
+  assert.match(details, /14,200/);
+  assert.match(details, /href="https:\/\/example.com\/report"/);
+  assert.match(details, /2026-11-01/);
+  assert.equal((details.match(/Unknown/g) || []).length, 2);
+  run('state.view.company = {}');
+  assert.equal((run('accountDetailsHTML()').match(/Unknown/g) || []).length, 4);
+});

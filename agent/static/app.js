@@ -210,6 +210,17 @@ function accountHeading(button = '', actionName = '') {
   return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}</p></div><div class="spacer"></div>${button ? `<button class="primary" data-action="${escape(actionName)}">${escape(button)}</button>` : ''}</div>`;
 }
 
+function accountDetailsHTML() {
+  const details = state.view?.company?.account_details || {};
+  return `<dl class="account-details" aria-label="Account details">${[
+    ['industry', 'Industry'], ['hq_location', 'HQ'], ['employee_count', 'Employees'], ['funding_stage', 'Funding']
+  ].map(([key, name]) => {
+    const detail = details[key];
+    const value = detail?.value ?? 'Unknown';
+    return `<div><dt>${name}</dt><dd data-commentable data-section="account-details:${key}"><span class="detail-value">${escape(typeof value === 'number' ? value.toLocaleString('en-US') : value)}</span>${detail?.url ? link(detail.url, detail.event_date || 'Source', 'source') : ''}</dd></div>`;
+  }).join('')}</dl>`;
+}
+
 function renderChrome() {
   const active = ['sequence', 'approve', 'feedback'].includes(state.screen) ? 'outreach' : state.screen;
   $('#header').innerHTML =
@@ -324,7 +335,7 @@ function renderResearch() {
   else if (state.report === 'sources') content = sourcesTable();
   else content =
     `<div class="metrics"><div class="metric"><div class="eyebrow">Deal band</div><strong>${escape(band.band || 'Unknown')}</strong><div class="small">${escape(band.known_inputs ?? 0)} inputs known · placeholder model</div></div><div class="metric"><div class="eyebrow">Buying signals</div><strong>${strong ? 'Strong' : evidence().length ? 'Some' : 'Unknown'}</strong><div class="small">${strong} top signals · ${evidence().length - strong} supporting</div></div><div class="metric"><div class="eyebrow">Research</div><strong>${(trace().facts || []).length}</strong><div class="small">Sourced facts · no enrichment</div></div></div><article class="panel"><div class="panel-head"><span class="eyebrow">The way in</span>${tag(label(trace().route?.name || 'Not routed'), trace().route?.name === 'unrouted' ? '' : 'green')}</div><div class="hook" data-commentable data-section="summary" ${hookFact ? `data-fact-id="${escape(hookFact.id)}"` : ''}>${escape(hook?.claim || summary.verdict || 'Review the evidence before choosing a route.')}</div>${hook ? source(hook.url,hook.event_date) : ''}<p class="summary-verdict" data-commentable data-section="verdict" style="margin-top:13px">${escape(summary.verdict || '')}</p>${firstCard ? `<div class="separate"><div class="eyebrow">Suggested play</div><p class="claim" data-commentable data-section="suggested-play" style="margin-top:10px">${escape(firstCard.suggested_pilot)}</p></div>` : ''}</article>${renderEvidence()}<section class="panel"><h2>What we don’t know</h2><ul class="plain-list" style="margin-top:12px">${(company.what_we_dont_know || []).map(gap => `<li data-commentable data-section="unknowns">${escape(gap)}</li>`).join('')}</ul><details><summary>Company overview · Tech stack · ICP context</summary><div class="detail-body">${Object.entries(sections).map(([name,rows]) => `<h3>${escape(name)}</h3>${rows.map(row=>summaryClaimHTML(row, 'overview')).join('') || '<p>No dated source found.</p>'}`).join('')}<h3>Tech lifecycle</h3>${(summary.tech_stack || []).map(row=>summaryClaimHTML(row, 'tech-stack')).join('') || '<p>No confirmed lifecycle data.</p>'}<h3>AI footprint</h3><p data-commentable data-section="ai-footprint">${escape(summary.ai_footprint?.angle || 'Not enough to say')}</p></div></details></section>`;
-  return `${accountHeading('View contacts','view-contacts')}<div class="layout">${railHTML()}<section id="research-content">${content}<p class="report-help">Highlight information to add a note or send feedback.</p></section></div>`;
+  return `${accountHeading('View contacts','view-contacts')}${accountDetailsHTML()}<div class="layout">${railHTML()}<section id="research-content">${content}<p class="report-help">Highlight information to add a note or send feedback.</p></section></div>`;
 }
 
 function renderContacts() {

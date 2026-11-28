@@ -8,7 +8,11 @@ from .sources import ResearchError, json_request, redact, source_result
 DEFAULT_MODEL = "gpt-4o-mini"
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 GPT_4O_MINI_RATES = (0.15 / 1_000_000, 0.60 / 1_000_000)
-RATES = {DEFAULT_MODEL: GPT_4O_MINI_RATES, "openai/gpt-4o-mini": GPT_4O_MINI_RATES}
+RATES = {
+    DEFAULT_MODEL: GPT_4O_MINI_RATES,
+    "openai/gpt-4o-mini": GPT_4O_MINI_RATES,
+    "gemini-3.1-flash-lite": (0.25 / 1_000_000, 1.50 / 1_000_000),
+}
 MAX_COMPLETION_TOKENS = 2400
 
 

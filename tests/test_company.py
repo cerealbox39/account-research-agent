@@ -211,20 +211,30 @@ def test_model_requests_temperature_zero_and_caches_redacted_inputs(tmp_path, mo
     assert "8123" not in next((tmp_path / "snapshots" / "model").glob("*.json")).read_text()
 
 
-def test_live_research_uses_custom_endpoint_and_model(tmp_path, monkeypatch):
+@pytest.mark.parametrize("base_url, endpoint, model_id, cost", [
+    ("https://models.example/inference/?api-version=1",
+     "https://models.example/inference/chat/completions?api-version=1",
+     "openai/gpt-4o-mini", 0.000135),
+    ("https://generativelanguage.googleapis.com/v1beta/openai/",
+     "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+     "gemini-3.1-flash-lite", 0.000275),
+])
+def test_live_research_uses_custom_endpoint_and_model(tmp_path, monkeypatch, base_url, endpoint, model_id, cost):
     monkeypatch.setenv("EXA_API_KEY", "test-only")
     monkeypatch.setenv("OPENAI_API_KEY", "provider-token")
-    monkeypatch.setenv("OPENAI_BASE_URL", "https://models.example/inference/?api-version=1")
-    monkeypatch.setenv("OPENAI_MODEL", "openai/gpt-4o-mini")
+    monkeypatch.setenv("OPENAI_BASE_URL", base_url)
+    monkeypatch.setenv("OPENAI_MODEL", model_id)
     monkeypatch.setattr(company, "account_domain", lambda *args: ("acme.example", None))
     monkeypatch.setattr(company, "collect_company_sources", lambda *args: (
         [], {"https://acme.example/about": ("s1", "Example company")},
     ))
 
     def request(url, *, headers, payload):
-        assert url == "https://models.example/inference/chat/completions?api-version=1"
+        assert url == endpoint
         assert headers["Authorization"] == "Bearer provider-token"
-        assert payload["model"] == "openai/gpt-4o-mini"
+        assert payload["model"] == model_id
+        assert payload["temperature"] == 0
+        assert payload["response_format"] == {"type": "json_object"}
         return {"data": {
             "choices": [{"message": {"content": '{"facts": []}'}}],
             "usage": {"prompt_tokens": 500, "completion_tokens": 100},
@@ -233,8 +243,8 @@ def test_live_research_uses_custom_endpoint_and_model(tmp_path, monkeypatch):
     monkeypatch.setattr(model, "json_request", request)
     trace = {"mode": "live", "input": {"name": "Acme"}, "versions": {}}
     company.research_company(trace, {"model": "gpt-4o-mini", "max_spend": 1}, root=tmp_path)
-    assert trace["versions"]["model"] == "openai/gpt-4o-mini"
-    assert trace["totals"] == {"tokens_in": 500, "tokens_out": 100, "cost_usd": 0.000135}
+    assert trace["versions"]["model"] == model_id
+    assert trace["totals"] == {"tokens_in": 500, "tokens_out": 100, "cost_usd": cost}
 
 
 @pytest.mark.parametrize("base_url", [

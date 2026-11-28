@@ -8,7 +8,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "httpx>=0.28,<0.29"]
+dev = ["pytest>=8.0", "httpx>=0.28,<0.29", "fastapi>=0.115.14,<0.116"]
 serve = ["fastapi>=0.115.14,<0.116", "uvicorn>=0.34.3,<0.35"]
 
 [project.scripts]
@@ -20,6 +20,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 packages = ["agent"]
+include-package-data = false
 
 [tool.setuptools.package-data]
 agent = ["static/*"]

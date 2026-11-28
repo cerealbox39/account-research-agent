@@ -18,9 +18,6 @@ from .core import (
 from .routing import BANNER
 from .sources import ResearchError
 
-PENDING = {}
-
-
 def cmd_run(args):
     try:
         run_id, trace = start_run(
@@ -277,13 +274,6 @@ def cmd_approve(args):
         return 1
 
 
-def cmd_stub(name):
-    def inner(args):
-        print(f"`agent {name}` is a stub: {PENDING[name]}")
-        return 2
-    return inner
-
-
 def cmd_serve(args):
     try:
         from .web import serve
@@ -378,11 +368,6 @@ def main(argv=None):
     web.add_argument("--port", type=int, default=8000)
     web.add_argument("--offline", action="store_true", help="Replay local snapshots without API keys")
     web.set_defaults(func=cmd_serve)
-
-    for name in PENDING:
-        sp = sub.add_parser(name)
-        sp.add_argument("args", nargs="*")
-        sp.set_defaults(func=cmd_stub(name))
 
     loop = sub.add_parser("loop")
     loop.add_argument("company")

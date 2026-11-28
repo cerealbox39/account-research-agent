@@ -21,6 +21,43 @@ def warnings(checks):
     return [row["id"] for row in checks if row["result"] == "warn"]
 
 
+@pytest.fixture
+def legacy_meridian(meridian):
+    trace = core.load_trace(meridian)
+    lin = [row for row in trace["drafts"] if row["contact"] == "c_linh"]
+    intro, *later = lin
+    note, blurb = split_intro(intro["text"])
+    claim = blurb[0]
+    intro["text"] = "\n\n".join([*note[:-1], claim, note[-1]])
+    intro["text"] = intro["text"].replace("the blurb below", "the separate blurb")
+    intro["original"] = {**intro["original"], "text": intro["text"]}
+    for row in later:
+        row["touch"] += 1
+        row["id"] = f"d_c_linh_{row['touch']:02}"
+    blurb_text = "\n\n".join(["Hi Linh,", *blurb, "Best,"])
+    forwardable = {**intro, "id": "d_c_linh_02", "touch": 2, "channel": "forwardable", "kind": "forwardable",
+                   "subject": "", "recipient": "Linh Tran", "text": blurb_text,
+                   "original": {"text": blurb_text, "subject": "", "facts_used": intro["facts_used"]}}
+    trace["drafts"].append(forwardable)
+    trace["route"]["actions"].insert(1, "forwardable_blurb")
+    core.save_trace(trace)
+    drafts.write_sequence(run.trace_path(meridian).with_name("sequence.yml"), trace, "dry_run")
+    return meridian
+
+
+def test_open_legacy_blurb_is_not_selected_after_the_connector_email_is_sent(legacy_meridian):
+    run_id = legacy_meridian
+    assert core.record_outcome(run_id, "c_linh", 1, status="sent")["status"] == "sent"
+    assert core.next_steps(run_id)["c_linh"] == "d_c_linh_03"
+    scope = {"contact_ids": ["c_linh"]}
+    checks = core.run_checks(run_id, **scope)
+    outcomes = core.send(run_id, **scope, approved=True, acknowledged_warnings=warnings(checks))["outcomes"]
+    assert [(row["touch"], row["channel"], row["status"]) for row in outcomes] == [(3, "linkedin", "copy_ready")]
+    assert not core.send(run_id, **scope, touch=2, approved=True)["outcomes"]
+    with pytest.raises(ValueError, match="retired"):
+        core.record_outcome(run_id, "c_linh", 2, status="sent")
+
+
 def test_unscoped_approval_does_not_start_a_contacts_collapsed_backup(meridian):
     trace = core.load_trace(meridian)
     core.set_included(trace, "c_james", True)

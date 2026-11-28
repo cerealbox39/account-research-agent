@@ -34,7 +34,7 @@ def select_steps(trace, steps, contact_ids, touch):
     steps_by_id = {row["id"]: row for row in steps}
     drafts = []
     for contact in sorted(selected):
-        contact_rows = [row for row in trace["drafts"] if row["contact"] == contact]
+        contact_rows = [row for row in trace["drafts"] if row["contact"] == contact and row["kind"] != "forwardable"]
         relevant = [row for row in contact_rows
                     if (row["touch"] == touch if touch is not None else not row["collapsed"] or explicit)]
         if touch is None and relevant:
@@ -274,6 +274,8 @@ def outcome(trace, steps, contact, touch, status, reply_tag, send_mode):
     tag = REPLY_TAGS.get(reply_tag.strip().casefold()) if reply_tag else None
     if step is None or status not in {"sent", "replied", "bounced"} or (status == "replied") != bool(tag):
         raise ValueError("Choose a known touch and a valid outcome; replies require a reply tag")
+    if status == "sent" and step["kind"] == "forwardable":
+        raise ValueError("This standalone forwardable step is retired")
     allowed = OPEN | {"copy_ready"} if status == "sent" else {"sent", "opened"}
     if step["status"] not in allowed:
         raise ValueError("That sequence step cannot transition to the requested outcome")

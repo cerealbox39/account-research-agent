@@ -81,7 +81,7 @@ def test_live_source_paths_then_offline_replay_use_only_people_title_and_url(tmp
     def reply(data):
         return 200, {}, json.dumps(data).encode()
 
-    def request(url, *, headers=None, payload=None):
+    def request(url, *, headers=None, payload=None, public_only=False):
         assert url != profile
         if url.endswith("robots.txt"):
             return 404, {}, b""

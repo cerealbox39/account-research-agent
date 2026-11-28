@@ -58,7 +58,7 @@ def test_missing_source_or_model_snapshot_is_an_error(monkeypatch, tmp_path, cap
 def test_first_party_is_read_before_discovery_and_linkedin_is_not_fetched(tmp_path, monkeypatch):
     called = []
 
-    def request(url, *, headers=None, payload=None):
+    def request(url, *, headers=None, payload=None, public_only=False):
         called.append((url, payload))
         if url.endswith("robots.txt"):
             return 200, {}, b"User-agent: *\nDisallow: /*private*\n"
@@ -93,7 +93,8 @@ def test_edgar_requires_user_agent_and_pdf_is_cached_as_text(tmp_path, monkeypat
     url = "https://www.sec.gov/Archives/sample.pdf"
     calls = []
 
-    def request(url, *, headers):
+    def request(url, *, headers, public_only=False):
+        assert public_only
         calls.append((url, headers))
         if url.endswith("robots.txt"):
             return 404, {}, b""
@@ -229,3 +230,52 @@ def test_xhtml_is_parsed_as_html_not_feed(tmp_path, monkeypatch):
     assert result["status"] == "ok"
     assert result["text"] == "Company update News"
     assert result["links"] == ["https://company.example/news"]
+
+
+@pytest.mark.parametrize("forbidden", ["10.1.2.3", "127.0.0.1", "169.254.1.2", "240.0.0.1", "::1", "::ffff:127.0.0.1"])
+def test_company_site_blocks_non_public_dns_before_connecting(tmp_path, monkeypatch, forbidden):
+    socket = sources.socket
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **kw: [
+        (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("8.8.8.8", 443)),
+        (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (forbidden, 443)),
+    ])
+    monkeypatch.setattr(socket, "socket", lambda *a: pytest.fail("A hostname with a forbidden answer was connected"))
+    site = sources.CompanySite(sources.Snapshots(False, tmp_path))
+    result = site.fetch("https://company.example/news", "company.example")
+    assert result["status"] == "blocked" and "non-public" in result["reason"]
+
+
+def test_company_site_pins_public_address_and_checks_redirect_destination(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    socket = sources.socket
+    connected = []
+
+    def resolve(name, port, *, type):
+        address = "8.8.8.8" if name == "company.example" else "127.0.0.1"
+        return [(socket.AF_INET, type, socket.IPPROTO_TCP, "", (address, port))]
+
+    class Connection:
+        def __init__(self, host, port, *, timeout):
+            assert (host, port, timeout) == ("company.example", 443, 15)
+
+        def request(self, method, path, *, headers):
+            self.path = path
+            self._create_connection(("company.example", 443), 15, None)
+
+        def getresponse(self):
+            if self.path == "/robots.txt":
+                return SimpleNamespace(status=404, headers={}, read=lambda _: b"")
+            return SimpleNamespace(status=302, headers={"Location": "https://www.company.example/news"}, read=lambda _: b"")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
+    monkeypatch.setattr(socket, "socket", lambda *a: SimpleNamespace(settimeout=lambda _: None, connect=connected.append))
+    monkeypatch.setattr(sources.http.client, "HTTPSConnection", Connection)
+    monkeypatch.setattr(sources.time, "sleep", lambda _: None)
+    site = sources.CompanySite(sources.Snapshots(False, tmp_path))
+    result = site.fetch("https://company.example/news", "company.example")
+    assert result["status"] == "blocked" and result["url"] == "https://www.company.example/news"
+    assert connected == [("8.8.8.8", 443), ("8.8.8.8", 443)]

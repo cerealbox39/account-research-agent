@@ -1,9 +1,12 @@
 """Replayable public-source clients."""
 import hashlib
+import http.client
+import ipaddress
 import json
 import math
 import os
 import re
+import socket
 import subprocess
 import time
 from datetime import datetime, timezone
@@ -34,6 +37,10 @@ class ResearchError(RuntimeError):
 
 
 class MissingSnapshot(ResearchError):
+    pass
+
+
+class UnsafeDestination(ResearchError):
     pass
 
 
@@ -146,7 +153,59 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def request(url, *, headers=None, payload=None):
+def public_addresses(hostname, port):
+    addresses = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
+    for _, _, _, _, address in addresses:
+        ip = ipaddress.ip_address(address[0].split("%", 1)[0])
+        if isinstance(ip, ipaddress.IPv6Address):
+            ip = ip.ipv4_mapped or ip
+        if not ip.is_global or ip.is_multicast or ip.is_reserved or getattr(ip, "is_site_local", False):
+            raise UnsafeDestination("Source hostname resolves to a non-public network address")
+    if not addresses:
+        raise UnsafeDestination("Source hostname has no public network address")
+    return addresses
+
+
+def request_public_page(url, headers):
+    parsed = urlsplit(url)
+    secure = parsed.scheme == "https"
+    port = parsed.port or (443 if secure else 80)
+    try:
+        addresses = public_addresses(parsed.hostname, port)
+
+        def connect_pinned(_destination, timeout, _source_address):
+            for family, kind, protocol, _, address in addresses:
+                try:
+                    sock = socket.socket(family, kind, protocol)
+                    try:
+                        sock.settimeout(timeout)
+                        sock.connect(address)
+                    except BaseException:
+                        sock.close()
+                        raise
+                    return sock
+                except OSError:
+                    continue
+            raise OSError("Could not connect to a validated source address")
+
+        client = http.client.HTTPSConnection if secure else http.client.HTTPConnection
+        connection = client(parsed.hostname, port, timeout=15)
+        # Use the original hostname for Host/TLS, but never resolve it again at connect time.
+        connection._create_connection = connect_pinned
+        path = urlunsplit(("", "", parsed.path or "/", parsed.query, ""))
+        try:
+            connection.request("GET", path, headers=headers)
+            response = connection.getresponse()
+            return response.status, response.headers, response.read(MAX_BYTES + 1)
+        finally:
+            connection.close()
+    except (http.client.HTTPException, OSError):
+        return 0, {}, b""
+
+
+def request(url, *, headers=None, payload=None, public_only=False):
+    if public_only:
+        return request_public_page(url, headers or {})
     body = json.dumps(payload).encode() if payload is not None else None
     req = Request(url, data=body, headers=headers or {})
     try:
@@ -263,7 +322,7 @@ class CompanySite:
         origin = urlsplit(url).netloc
         time.sleep(max(0, self.next_request.get(origin, 0) - time.monotonic()))
         try:
-            return request(url, headers={"User-Agent": self.user_agent})
+            return request(url, headers={"User-Agent": self.user_agent}, public_only=True)
         finally:
             self.next_request[origin] = time.monotonic() + 1
 
@@ -294,12 +353,15 @@ class CompanySite:
         for _ in range(6):
             if not public_url(url) or not scope(url, domain):
                 return source_result("skipped", "URL or redirect outside the permitted domain")
-            robots = self._robots(url)
-            if not robots.can_fetch(self.user_agent, url):
-                return source_result("blocked", "robots.txt disallows this URL or could not be checked", url=url)
-            code, headers, body = self._get(url)
+            try:
+                robots = self._robots(url)
+                if not robots.can_fetch(self.user_agent, url):
+                    return source_result("blocked", "robots.txt disallows this URL or could not be checked", url=url)
+                code, headers, body = self._get(url)
+            except UnsafeDestination as exc:
+                return source_result("blocked", str(exc), url=url)
             if code in (301, 302, 303, 307, 308) and headers.get("Location"):
-                url = urljoin(url, headers["Location"])
+                url = join_public_url(url, headers["Location"])
                 continue
             if code in (404, 410):
                 return source_result("empty", f"HTTP {code}", url=url)

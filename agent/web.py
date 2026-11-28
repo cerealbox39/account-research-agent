@@ -36,7 +36,7 @@ def create_app(backend=None, *, offline=False):
 
         backend = CoreBackend(offline=offline)
 
-    app = FastAPI(title="Account research", docs_url=None, redoc_url=None)
+    app = FastAPI(title="Account Cracker", docs_url=None, redoc_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]"])
     app.state.backend = backend
 

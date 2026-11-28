@@ -213,10 +213,10 @@ function accountHeading(button = '', actionName = '') {
 function renderChrome() {
   const active = ['sequence', 'approve', 'feedback'].includes(state.screen) ? 'outreach' : state.screen;
   $('#header').innerHTML =
-    `<button class="brand" data-action="new-search" aria-label="Account research, new search"><span class="logo">a</span>Account research <span class="local">LOCAL</span></button>${state.view ? `<nav class="nav" aria-label="Main navigation">${['research','contacts','outreach'].map(screen => `<button data-action="navigate" data-screen="${screen}" class="${active === screen ? 'active' : ''}" ${active === screen ? 'aria-current="page"' : ''}>${label(screen)[0].toUpperCase() + label(screen).slice(1)}</button>`).join('')}</nav>` : ''}<div class="spacer"></div><div class="tools">${state.view ? '<button data-action="bug-feedback">Bug feedback</button><button class="hide-mobile" data-action="navigate" data-screen="sources">Sources</button>' : ''}<button data-action="navigate" data-screen="settings">Settings</button></div>`;
+    `<button class="brand" data-action="new-search" aria-label="Account Cracker, new search"><img class="logo" src="/static/cracker.svg" alt="" width="29" height="29">Account Cracker <span class="local">LOCAL</span></button>${state.view ? `<nav class="nav" aria-label="Main navigation">${['research','contacts','outreach'].map(screen => `<button data-action="navigate" data-screen="${screen}" class="${active === screen ? 'active' : ''}" ${active === screen ? 'aria-current="page"' : ''}>${label(screen)[0].toUpperCase() + label(screen).slice(1)}</button>`).join('')}</nav>` : ''}<div class="spacer"></div><div class="tools">${state.view ? '<button data-action="bug-feedback">Bug feedback</button><button class="hide-mobile" data-action="navigate" data-screen="sources">Sources</button>' : ''}<button data-action="navigate" data-screen="settings">Settings</button></div>`;
   $('#footer').innerHTML = state.view && state.screen !== 'start' ?
     `<span>${escape(trace().input?.name)}${trace().input?.domain?.endsWith('.example') ? ' · Fictional demo' : ''}</span><span>Routing thresholds are placeholders.</span><span>${escape(trace().mode || '')} research · $${Number(trace().totals?.cost_usd || 0).toFixed(4)} actual cost</span>` :
-    '<span>Local account research</span><span>No login. No enrichment.</span>';
+    '<span>Account Cracker · Local</span><span>No login. No enrichment.</span>';
 }
 
 function render() {

@@ -232,14 +232,10 @@ header {
 }
 
 .logo {
-  display: grid;
-  place-items: center;
+  display: block;
+  flex-shrink: 0;
   width: 29px;
-  height: 29px;
-  border-radius: 9px;
-  background: #252a2e;
-  color: #fff;
-  font-size: 16px
+  height: 29px
 }
 
 .local {

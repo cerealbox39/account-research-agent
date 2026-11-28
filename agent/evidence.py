@@ -279,6 +279,8 @@ def rank_cards(trace, groups, dropped, reference, profile, rules):
             continue
         score = max(score for score, _ in current)
         independent = independent_matches([row for _, row in current])
+        # Independent means distinct documents of different types, not distinct
+        # publishers (SPEC.md: a job post plus an annual-report line is two sources).
         # First-party files from distinct document classes can corroborate,
         # but multiple mirrors or ATS boards are just one hiring source.
         count = sum(kind != "jobs" for _, kind, *_ in independent) + int(any(row[1] == "jobs" for row in independent))

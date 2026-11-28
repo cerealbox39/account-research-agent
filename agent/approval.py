@@ -6,10 +6,11 @@ import re
 import yaml
 
 from .config import ROOT
-from .drafts import NUMBERS, active_rules, hard_limits
+from .drafts import NUMBERS, active_rules
 from .evidence import evidence_facts
 from .evidence_sources import iso_day
 from .exports import markdown, spreadsheet_cell
+from .rep_rules import banned_phrases, word_limit
 from .sources import public_url, redact, scope, stable_key
 
 OPEN = {"draft", "scheduled"}
@@ -96,8 +97,10 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
     facts = {key: fact for key, fact in evidence_facts(trace).items()
              if public_url(fact["url"]) and iso_day(fact["event_date"])}
     role = [contacts[row["contact"]]["role_status"] for row in drafts]
-    claim_errors, number_errors, generic, long = [], [], [], []
-    limit, _ = hard_limits(active_rules((ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8")))
+    claim_errors, number_errors, generic, long, hard_errors = [], [], [], [], []
+    hard_rules = active_rules((ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8"))["hard"]
+    limit = min((value for rule in hard_rules if (value := word_limit(rule)) is not None and value > 0), default=None)
+    banned = [phrase.casefold() for rule in hard_rules for phrase in banned_phrases(rule)]
     for row in drafts:
         quote, supported = supported_text(row, facts)
         text, subject = row["text"], row["subject"]
@@ -115,7 +118,10 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
         if any(not any(value and value in sentence for value in quote)
                for sentence in SENTENCE.split(text) if sentence.strip()):
             generic.append(row["id"])
-        if (row["kind"] == "first_email" and len(text.split()) > limit
+        first_email_words = len(text.split()) if row["kind"] == "first_email" else 0
+        if limit is not None and first_email_words > limit or any(phrase in (text + "\n" + subject).casefold() for phrase in banned):
+            hard_errors.append(row["id"])
+        if (limit is None and first_email_words > 90
                 or row["kind"] in {"intro_note", "forwardable"} and len(text.split()) >= 100
                 or row["channel"] == "linkedin" and len(text) > 300):
             long.append(row["id"])
@@ -144,6 +150,8 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
         result("swap_the_name", "warn" if generic else "pass", "Sentences without an account-specific fact: " + ", ".join(generic)
                if generic else "No generic sentences flagged"),
         result("length", "warn" if long else "pass", "Length limit exceeded: " + ", ".join(long) if long else "Within length limits"),
+        result("hard_rules", "fail" if hard_errors else "pass",
+               "Active hard rule violated: " + ", ".join(hard_errors) if hard_errors else "Active hard rules satisfied"),
         result("sequence", "pass" if available else "fail", "Only open, unsent sequence steps can be sent"),
         result("route_current", "pass" if all(current_route(trace, row) for row in drafts) else "fail",
                "Warm drafts must use a current path; regenerate if routing changed"),

@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from agent import cli, core, drafts, routing, run, sources
+from agent import approval, cli, core, drafts, routing, run, sources
 from agent.evidence import evidence_facts
 
 
@@ -156,3 +156,22 @@ def test_warm_dry_run_logs_both_email_and_copy_ready_blurb(meridian):
     log = yaml.safe_load(run.trace_path(meridian).with_name("sent-log.yml").read_text())
     assert log == result["outcomes"]
     assert [(row["channel"], row["status"]) for row in log] == [("email", "sent"), ("forwardable", "copy_ready")]
+
+
+@pytest.mark.parametrize("rule", ['Banned phrase: "would a short scope be useful?"', "Keep first emails under 25 words."])
+def test_approved_hard_rules_block_saved_drafts_even_with_acknowledgement(meridian, rule, tmp_path, monkeypatch):
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "rules" / "rep-rules.md").write_bytes((core.ROOT / "rules" / "rep-rules.md").read_bytes())
+    monkeypatch.setattr(core, "ROOT", tmp_path)
+    monkeypatch.setattr(approval, "ROOT", tmp_path)
+    trace = core.load_trace(meridian)
+    trace["rule_candidates"].append({"id": "rc_test", "status": "pending", "kind": "hard", "origin": "typed", "text": rule})
+    core.save_trace(trace)
+    scope = {"contact_ids": ["c_james"], "touch": 1}
+    assert all(row["result"] != "fail" for row in core.run_checks(meridian, **scope))
+    core.approve_rule("rc_test", run_id=meridian)
+    checks = core.run_checks(meridian, **scope)
+    assert next(row for row in checks if row["id"] == "hard_rules")["result"] == "fail"
+    assert not core.send(meridian, **scope, acknowledged_warnings=[row["id"] for row in checks])["exports"]
+    assert not run.trace_path(meridian).with_name("sent-log.yml").exists()
+    assert core.load_trace(meridian)["drafts"] == trace["drafts"]

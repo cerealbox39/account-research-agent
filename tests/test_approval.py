@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from agent import cli, core, drafts, run, sources
+from agent import cli, core, drafts, routing, run, sources
 from agent.evidence import evidence_facts
 
 
@@ -119,3 +119,20 @@ def test_regeneration_does_not_rewrite_a_sent_draft_or_step(meridian):
     assert refreshed and all(row["focus_signal"] == "e_named_migration" and row["id"] != sent["id"] for row in refreshed)
     assert core.load_sequence(meridian, contact_id="c_james")[0] == sent
     assert next(row for row in core.load_trace(meridian)["drafts"] if row["id"] == sent["id"]) == original
+
+
+def test_removed_connector_blocks_stale_warm_drafts(meridian, monkeypatch):
+    load_yaml = routing.load_yaml
+
+    def without_connector(path):
+        value = load_yaml(path)
+        return {**value, "connectors": []} if path == "config/connectors.yml" else value
+
+    before = core.run_checks(meridian)
+    assert next(row for row in before if row["id"] == "route_current")["result"] == "pass"
+    monkeypatch.setattr(routing, "load_yaml", without_connector)
+    assert core.reroute(meridian)["name"] == "find_a_path"
+    for scope in ({}, {"contact_ids": ["c_linh"], "touch": 1}):
+        result = core.send(meridian, **scope, acknowledged_warnings=warnings(before))
+        assert not result["exports"]
+        assert next(row for row in result["checks"] if row["id"] == "route_current")["result"] == "fail"

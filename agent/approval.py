@@ -74,6 +74,19 @@ def matching_domain(trace, facts, emails, contacts, aliases):
                                    and email[1].casefold() in allowed for key, value in emails.items())
 
 
+def current_route(trace, draft):
+    if draft["route"] not in {"warm_intro", "partner"}:
+        return True
+    if trace["route"]["name"] != "partner_or_warm_intro":
+        return False
+    if draft["route"] == "warm_intro":
+        names = {row["name"] for row in trace["paths"]["connectors"]
+                 if row.get("intro_gate") and row["target_id"] == draft["contact"]}
+    else:
+        names = {row["name"] for row in trace["paths"]["partners"] if row["status"] == "confirmed"}
+    return bool(names) if draft["channel"] == "forwardable" else draft.get("recipient") in names
+
+
 def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
     drafts, contacts, by_id = select_steps(trace, steps, contact_ids, touch)
     facts = {key: fact for key, fact in evidence_facts(trace).items()
@@ -128,6 +141,8 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
                if generic else "No generic sentences flagged"),
         result("length", "warn" if long else "pass", "Length limit exceeded: " + ", ".join(long) if long else "Within length limits"),
         result("sequence", "pass" if available else "fail", "Only open, unsent sequence steps can be sent"),
+        result("route_current", "pass" if all(current_route(trace, row) for row in drafts) else "fail",
+               "Warm drafts must use a current path; regenerate if routing changed"),
     ]
 
 

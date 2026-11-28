@@ -104,6 +104,17 @@ def assert_meridian_replays(start_from_search, rules_version, positioning_versio
     assert meridian_trace["drafts"] == meridian_replay["drafts"]
     assert meridian_trace["rules_hash"] == meridian_replay["rules_hash"]
     assert {draft["contact"] for draft in meridian_trace["drafts"]} == {"c_james", "c_linh"}
-    for contact_id in ("c_james", "c_linh"):
-        checks = core.run_checks(meridian_id, contact_ids=[contact_id], touch=1)
+    first_emails = [draft for draft in meridian_trace["drafts"] if draft["kind"] == "first_email"]
+    assert {draft["id"] for draft in first_emails} == {"d_c_james_01", "d_c_linh_05"}
+    for draft in first_emails:
+        assert draft["proof"]["published_metric"] is None
+        _, ask, claim, _, _ = draft["text"].split("\n\n")
+        assert ask == "Could we scope a pilot?"
+        assert claim in next(fact["quote"] for fact in meridian_trace["facts"] if fact["id"] == draft["facts_used"][0])
+        checks = core.run_checks(meridian_id, contact_ids=[draft["contact"]], touch=draft["touch"])
         assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "pass"
+    intro, = [draft for draft in meridian_trace["drafts"] if draft["kind"] == "intro_note"]
+    assert "Would you feel comfortable introducing me to Linh Tran?" in intro["text"]
+    assert "Could we scope a pilot?" not in intro["text"]
+    checks = core.run_checks(meridian_id, contact_ids=[intro["contact"]], touch=intro["touch"])
+    assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "pass"

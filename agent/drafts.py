@@ -248,7 +248,7 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
                                             allowed.get("forward_ask"), allowed.get("easy_out"), claim, signoff]))
         else:
             body = [proof_claim, claim, offer]
-            if slot["kind"] == "first_email" and not spec["proof"] and text.index("{{offer}}") < text.index("{{fact}}"):
+            if slot["kind"] == "first_email" and not proof_claim and text.index("{{offer}}") < text.index("{{fact}}"):
                 body = [offer, claim]
             text = "\n\n".join(filter(None, [greeting, *body, cta, signoff]))
         if slot["channel"] == "email":

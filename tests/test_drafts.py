@@ -456,6 +456,15 @@ def test_congratulatory_warm_intro_passes_approval_checks(tmp_path, monkeypatch)
     assert "Congratulations on the recent funding." in intro["text"]
     checks = {c["id"]: c["result"] for c in core.run_checks(run_id, contact_ids=["c_linh"], touch=intro["touch"])}
     assert checks["sourced_claims"] == "pass"
+    # Substituting a non-funding fact fails approval because the funding congrats is no longer backed.
+    t = core.load_trace(run_id)
+    other_fact = next(f for f in t["facts"] if f["id"] != funding_fact["id"])
+    intro_row = next(d for d in t["drafts"] if d["id"] == intro["id"])
+    intro_row["facts_used"] = [other_fact["id"]]
+    intro_row["text"] = intro_row["text"].replace(funding_fact["claim"], other_fact["claim"])
+    core.save_trace(t)
+    bad_checks = {c["id"]: c["result"] for c in core.run_checks(run_id, contact_ids=["c_linh"], touch=intro["touch"])}
+    assert bad_checks["sourced_claims"] == "fail"
 
 
 def test_new_role_congrats_not_sent_to_colleague_and_blocked_if_added(tmp_path, monkeypatch):

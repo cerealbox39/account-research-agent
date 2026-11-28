@@ -130,6 +130,14 @@ def person_name(value):
     return NAME_FORM.fullmatch(normalized) is not None
 
 
+def _signal_fact_ids(trace, signal):
+    ids = set()
+    for card in trace.get("evidence", ()):
+        if card.get("signal") == signal:
+            ids.update(card.get("facts", ()))
+    return ids
+
+
 def _fact_mentions_person(trace, fact_ids, name):
     if not name or not fact_ids:
         return False
@@ -172,8 +180,13 @@ def outreach_lines(trace, draft, *, language="en"):
                                 for row in trace["paths"]["partners"])
     lines = {key: templates[key] for key in ("signoff", "offer", "cta", "short_cta")}
     if "congrats" in templates and draft.get("facts_used"):
-        if angle != "new_role" or (target_sourced and _fact_mentions_person(trace, draft["facts_used"], target_name)):
+        cited = set(draft["facts_used"])
+        if angle == "funding" and cited & _signal_fact_ids(trace, "funding"):
             lines["congrats"] = templates["congrats"]
+        elif angle == "new_role":
+            role_cited = cited & _signal_fact_ids(trace, "new_tech_eng_leader")
+            if target_sourced and _fact_mentions_person(trace, role_cited, target_name):
+                lines["congrats"] = templates["congrats"]
     if recipient_sourced and person_name(recipient):
         lines["greeting"] = BOILERPLATE["greeting"].format(first_name=recipient.split()[0])
     if is_intro and not direct and recipient_sourced and target_sourced:

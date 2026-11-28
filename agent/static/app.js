@@ -1073,15 +1073,17 @@ document.addEventListener('click', async event => {
         render();
         notice('Review approved.');
         break;
-      case 'add-connector':
+      case 'add-connector': {
         state.settings.connectors.connectors = [...connectorFields(), {
           name:'', title:'', account_domain:trace().input?.domain || '',
           path_type:'former_teammate', relationship:'',
         }];
         render();
-        $('.connector-fields').at(-1)?.scrollIntoView({block:'center'});
-        $('.connector-fields input').at(-5)?.focus();
+        const fields = $$('.connector-fields').at(-1);
+        fields?.scrollIntoView({block:'center'});
+        fields?.querySelector('input')?.focus({preventScroll:true});
         break;
+      }
       case 'remove-connector':
         state.settings.connectors.connectors = connectorFields().filter((_,index)=>index !== Number(control.dataset.index));
         render();

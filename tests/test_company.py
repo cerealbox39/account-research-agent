@@ -182,6 +182,7 @@ def test_model_requests_temperature_zero_and_caches_redacted_inputs(tmp_path, mo
     requests = []
 
     def request(url, *, headers, payload):
+        assert url == "https://api.openai.com/v1/chat/completions"
         requests.append(payload)
         return {"data": {
             "choices": [{"message": {"content": '{"facts": [{"quote": "Private +65 8123 4567"}]}'}}],
@@ -189,6 +190,7 @@ def test_model_requests_temperature_zero_and_caches_redacted_inputs(tmp_path, mo
         }}
 
     monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
     monkeypatch.setattr(model, "json_request", request)
     snapshots = sources.Snapshots(False, tmp_path)
     args = (model.DEFAULT_MODEL, "fixed prompt", {"text": "2026-11-28 email person@example.test"})
@@ -202,9 +204,59 @@ def test_model_requests_temperature_zero_and_caches_redacted_inputs(tmp_path, mo
     assert model.model_json(snapshots, sources.Spend(0), *args)
     with pytest.raises(sources.ResearchError, match="spend cap"):
         model.model_json(snapshots, sources.Spend(0), model.DEFAULT_MODEL, "different prompt", args[-1])
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://models.example/inference")
+    monkeypatch.delenv("OPENAI_API_KEY")
     assert model.model_json(sources.Snapshots(True, tmp_path), sources.Spend(0), *args)
     assert len(requests) == 1
     assert "8123" not in next((tmp_path / "snapshots" / "model").glob("*.json")).read_text()
+
+
+@pytest.mark.parametrize("base_url, endpoint, model_id, cost", [
+    ("https://models.example/inference/?api-version=1",
+     "https://models.example/inference/chat/completions?api-version=1",
+     "openai/gpt-4o-mini", 0.000135),
+    ("https://generativelanguage.googleapis.com/v1beta/openai/",
+     "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+     "gemini-3.1-flash-lite", 0.000275),
+])
+def test_live_research_uses_custom_endpoint_and_model(tmp_path, monkeypatch, base_url, endpoint, model_id, cost):
+    monkeypatch.setenv("EXA_API_KEY", "test-only")
+    monkeypatch.setenv("OPENAI_API_KEY", "provider-token")
+    monkeypatch.setenv("OPENAI_BASE_URL", base_url)
+    monkeypatch.setenv("OPENAI_MODEL", model_id)
+    monkeypatch.setattr(company, "account_domain", lambda *args: ("acme.example", None))
+    monkeypatch.setattr(company, "collect_company_sources", lambda *args: (
+        [], {"https://acme.example/about": ("s1", "Example company")},
+    ))
+
+    def request(url, *, headers, payload):
+        assert url == endpoint
+        assert headers["Authorization"] == "Bearer provider-token"
+        assert payload["model"] == model_id
+        assert payload["temperature"] == 0
+        assert payload["response_format"] == {"type": "json_object"}
+        return {"data": {
+            "choices": [{"message": {"content": '{"facts": []}'}}],
+            "usage": {"prompt_tokens": 500, "completion_tokens": 100},
+        }}
+
+    monkeypatch.setattr(model, "json_request", request)
+    trace = {"mode": "live", "input": {"name": "Acme"}, "versions": {}}
+    company.research_company(trace, {"model": "gpt-4o-mini", "max_spend": 1}, root=tmp_path)
+    assert trace["versions"]["model"] == model_id
+    assert trace["totals"] == {"tokens_in": 500, "tokens_out": 100, "cost_usd": cost}
+
+
+@pytest.mark.parametrize("base_url", [
+    "http://models.example/inference", "models.example/inference",
+    "https://models.example:bad/v1", "https://user@example.com/v1", "https://models.example/v1#fragment",
+])
+def test_model_rejects_invalid_endpoint_before_sending_data(tmp_path, monkeypatch, base_url):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setenv("OPENAI_BASE_URL", base_url)
+    monkeypatch.setattr(model, "json_request", lambda *a, **kw: pytest.fail("Unexpected model request"))
+    with pytest.raises(sources.ResearchError, match="OPENAI_BASE_URL must be an absolute HTTPS URL"):
+        model.model_json(sources.Snapshots(False, tmp_path), sources.Spend(1), model.DEFAULT_MODEL, "prompt", {})
 
 
 def test_unsourced_or_misquoted_facts_are_dropped(monkeypatch):

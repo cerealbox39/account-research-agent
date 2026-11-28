@@ -35,7 +35,32 @@ agent show <run_id> --step company
 
 Meridian Bank is fictional. `agent loop "Meridian Bank" --offline` runs the full research-to-draft pipeline in one command: company research, buying centres, evidence, routing, and drafts. It replays recorded source and model responses without network access or API keys; missing snapshots are errors. Approval, dry-run send, and feedback remain explicit steps. The company brief links each extracted fact to its source and event date and reports unavailable sources separately.
 
-Live research requires `EXA_API_KEY` for search and indexed content and `OPENAI_API_KEY` for fact extraction (default model: `gpt-4o-mini`). A domain can be supplied with `--domain` if the name does not resolve uniquely. SEC requests use the contact configured in `config/run.yml`; override it with `SEC_USER_AGENT` to use your own name or organisation and contact email. Install Poppler's `pdftotext` for direct PDF extraction; it is not needed for replay. Outbound email defaults to dry run.
+Live research requires `EXA_API_KEY` for search and indexed content. For live model calls:
+
+- `OPENAI_API_KEY` (required): bearer token for the provider you configure.
+- `OPENAI_BASE_URL` (optional): trusted HTTPS OpenAI-compatible API base, default `https://api.openai.com/v1`. The agent appends `/chat/completions` to the path.
+- `OPENAI_MODEL` (optional): model ID for new live runs, overriding `model` in `config/run.yml` (default `gpt-4o-mini`). The spend cap uses estimated rates for `gpt-4o-mini`, `openai/gpt-4o-mini`, and `gemini-3.1-flash-lite`; other model IDs need a configured rate. Provider charges may differ from the estimate.
+
+Offline runs ignore these environment variables. Snapshots still match on model ID, prompt, and inputs, not the provider URL.
+
+A domain can be supplied with `--domain` if the name does not resolve uniquely. SEC requests use the contact configured in `config/run.yml`; override it with `SEC_USER_AGENT` to use your own name or organisation and contact email. Install Poppler's `pdftotext` for direct PDF extraction; it is not needed for replay. Outbound email defaults to dry run.
+
+### Free option: Gemini 3.1 Flash-Lite
+
+Create a [Gemini API key in Google AI Studio](https://aistudio.google.com/apikey) and set `OPENAI_API_KEY` to that key. Then set the [OpenAI-compatible base URL](https://ai.google.dev/gemini-api/docs/openai) and the [model ID with free API quota](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite):
+
+```sh
+export OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
+export OPENAI_MODEL=gemini-3.1-flash-lite
+```
+
+The agent still sends `temperature: 0` and `response_format: {"type": "json_object"}`. Google documents schema-based structured output for the [Gemini Developer endpoint](https://ai.google.dev/gemini-api/docs/openai#structured-output) and `json_object` for its [Cloud compatibility endpoint](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/migrate/openai/overview#supported-parameters). The exact request has not been verified against the Developer endpoint with a key. Google's [newest free-tier Flash](https://ai.google.dev/gemini-api/docs/pricing), `gemini-3.8-flash`, is not supported here because it [drops temperature control](https://ai.google.dev/gemini-api/docs/changelog).
+
+Use only non-sensitive, non-confidential, non-personal data with the free tier; see [Google's data terms](https://ai.google.dev/gemini-api/terms). The agent estimates model spend using the published paid text rates even when inference is free.
+
+### GitHub Models (retired)
+
+GitHub [retired the free inference API on July 30, 2026](https://docs.github.com/en/rest/models/inference). The [former settings](https://github.com/github/codespaces-models/blob/main/samples/curl/basic.sh) (`https://models.github.ai/inference` and `openai/gpt-4o-mini`) are not a working setup; creating a GitHub personal access token will not restore access.
 
 ### Smaller-account offline demo
 

@@ -271,11 +271,15 @@ class CompanySite:
         scheme, netloc, *_ = urlsplit(url)
         robots_url = f"{scheme}://{netloc}/robots.txt"
         if robots_url not in self.robots:
-            code, headers, body = self._get(robots_url)
-            if code in (301, 302, 303, 307, 308) and headers.get("Location"):
-                target = public_url(urljoin(robots_url, headers["Location"]))
-                if target and host(target) == host(robots_url):
-                    code, _, body = self._get(target)
+            target = robots_url
+            for _ in range(6):
+                code, headers, body = self._get(target)
+                if code not in (301, 302, 303, 307, 308) or not headers.get("Location"):
+                    break
+                redirect = join_public_url(target, headers["Location"])
+                if not redirect or host(redirect).removeprefix("www.") != host(robots_url).removeprefix("www."):
+                    break
+                target = redirect
             parser = Robots(robots_url)
             if code == 200:
                 parser.parse(body.decode("utf-8", errors="replace").splitlines())

@@ -180,3 +180,24 @@ def test_redaction_covers_local_phone_formats_without_losing_dates_or_years():
     assert sources.redact("Call 555-1234 or 6123 4567; published 2026-03-01, years 2025-2026, 2027.") == (
         "Call [redacted] or [redacted]; published 2026-03-01, years 2025-2026, 2027."
     )
+
+
+@pytest.mark.parametrize("first, second", [
+    ("company.example", "www.company.example"), ("www.company.example", "company.example"),
+])
+def test_robots_follows_apex_www_redirect_and_enforces_policy(tmp_path, monkeypatch, first, second):
+    site = sources.CompanySite(sources.Snapshots(False, tmp_path))
+    requested = []
+
+    def get(url):
+        requested.append(url)
+        if url == f"https://{first}/robots.txt":
+            return 301, {"Location": f"https://{second}/robots.txt"}, b""
+        if url == f"https://{second}/robots.txt":
+            return 200, {}, b"User-agent: *\nDisallow: /private\n"
+        return 200, {}, b"Company news"
+
+    monkeypatch.setattr(site, "_get", get)
+    assert site._fetch(f"https://{first}/private", "company.example")["status"] == "blocked"
+    assert site._fetch(f"https://{first}/news", "company.example")["text"] == "Company news"
+    assert requested == [f"https://{first}/robots.txt", f"https://{second}/robots.txt", f"https://{first}/news"]

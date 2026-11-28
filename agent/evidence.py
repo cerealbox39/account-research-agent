@@ -44,8 +44,11 @@ class JobText(HTMLParser):
         self.parts.append(data)
 
 
-def register_fact(trace, source, day, text, category="evidence"):
-    text = redact(" ".join(text.split()))[:700]
+def register_fact(trace, source, day, text, category="evidence", *, anchor=None):
+    normalized = " ".join(text.split())
+    match = anchor.search(normalized) if anchor else None
+    start = max(0, match.end() - 560) if match and match.end() > 700 else 0
+    text = redact(normalized[start:start + 700]).strip()
     key = f"f_{category}_" + stable_key(source["id"], day.isoformat(), text)[:12]
     fact = {"id": key, "claim": text, "quote": text, "source": source["id"],
             "event_date": day.isoformat(), "extracted_by": "rules"}
@@ -190,7 +193,7 @@ def classify(trace, docs, reference, profile, rules):
         if APPOINTMENT.search(text) and LEADER.search(text):
             groups["new_tech_eng_leader"].append(row)
         if TOOLS.search(text) and ADOPTION.search(text):
-            register_fact(trace, source, day, text, "aitool")
+            register_fact(trace, source, day, text, "aitool", anchor=TOOLS)
     groups["named_migration"] += modern
     # A filing about the same core stack can corroborate hiring. A generic
     # migration or another posting for the same job cannot.
@@ -255,7 +258,11 @@ def rank_cards(trace, groups, dropped, reference, profile, rules):
         # First-party files from distinct document classes can corroborate,
         # but multiple mirrors or ATS boards are just one hiring source.
         count = sum(kind != "jobs" for _, kind, *_ in independent) + int(any(row[1] == "jobs" for row in independent))
-        fact_ids = [register_fact(trace, source, day, text)["id"] for _, _, day, text, source in independent]
+        anchors = {"legacy_stack_hiring": LEGACY, "named_migration": MIGRATION, "funding": FUNDING,
+                   "new_tech_eng_leader": LEADER, "missing_role": re.compile(r"platform engineer|developer experience|developer productivity", re.I),
+                   "eng_hiring": re.compile(r"\bengineer\b", re.I)}
+        fact_ids = [register_fact(trace, source, day, text, anchor=anchors.get(signal) or MIGRATION)["id"]
+                    for _, _, day, text, source in independent]
         cards.append({
             "id": "e_" + signal, "signal": signal, "facts": fact_ids, "independent_sources": count,
             "score": score, "tier": "top" if count >= max(2, rules["top_tier_requires_independent_sources"]) else "mid",

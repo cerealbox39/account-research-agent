@@ -61,6 +61,15 @@ def test_only_account_owned_github_org_repos_are_read(monkeypatch):
     assert not any("/repos/other/" in url or "/repos/acme/transferred/contents/" in url for url in calls)
 
 
+def test_long_fact_excerpt_preserves_late_keyword():
+    trace = {"facts": []}
+    source = {"id": "source"}
+    text = "Background information. " * 80 + "The core team is hiring COBOL engineers."
+    fact = evidence.register_fact(trace, source, date(2026, 11, 12), text, anchor=evidence.LEGACY)
+    assert "The core team is hiring COBOL engineers." in fact["claim"]
+    assert len(fact["claim"]) <= 700
+
+
 def test_meridian_offline_evidence(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline used the network"))

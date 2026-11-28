@@ -4,7 +4,7 @@ Import from `agent.core`. The CLI and UI use the same local functions. `record` 
 
 ## Accounts, runs, and contacts
 
-The CLI's `agent loop "Meridian Bank" --offline` calls `start_run` to replay the pipeline through drafts using local snapshots. It does not approve or send drafts.
+The CLI's `agent loop "Meridian Bank" --offline` calls `start_run` to replay the pipeline through drafts using local snapshots. With terminal input it then calls `run_checks` for the selected contact and touch and requires explicit warning acknowledgements and approval before calling `send` in `dry_run` mode. It offers optional `record_outcome` for a simulated send and `submit_feedback` for pending rule proposals. Offline feedback requires a matching snapshot and never falls back to live. With non-terminal input, the loop stops after drafts.
 
 | Signature | Arguments and return | Status |
 |---|---|---|

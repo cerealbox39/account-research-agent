@@ -33,7 +33,7 @@ agent loop "Meridian Bank" --offline
 agent show <run_id> --step company
 ```
 
-Meridian Bank is fictional. `agent loop "Meridian Bank" --offline` runs the full research-to-draft pipeline in one command: company research, buying centres, evidence, routing, and drafts. It replays recorded source and model responses without network access or API keys; missing snapshots are errors. Approval, dry-run send, and feedback remain explicit steps. The company brief links each extracted fact to its source and event date and reports unavailable sources separately.
+Meridian Bank is fictional. `agent loop "Meridian Bank" --offline` replays recorded source and model responses without network access or API keys. In a terminal it continues from research and drafts to human approval, dry-run send, outcome logging, and feedback. With non-terminal input it stops after saving drafts, as `agent run` does. The company brief links each extracted fact to its source and event date and reports unavailable sources separately.
 
 Live research requires `EXA_API_KEY` for search and indexed content. For live model calls:
 
@@ -90,6 +90,8 @@ save_trace(trace)
 ```
 
 ## Approval and feedback
+
+In the interactive loop, choose a contact ID and touch number to review the draft and pre-send checks. Failed checks block send. Acknowledge each warning and answer yes to approve the dry run; blank input or EOF never approves. The loop writes local artifacts only. After a simulated send, you can log a reply or bounce and submit optional feedback. For the offline Meridian demo, choose `c_james`, touch `1`, then optionally log an `Interested` reply and submit the `too long` tag with no feedback text. Other offline feedback needs a matching snapshot; a missing snapshot is reported without making a live request. Proposed rules remain pending for separate approval.
 
 `agent approve <run_id>` shows pre-send checks. Add `--contact c_james --touch 1 --send` to simulate that Meridian touch and repeat `--ack <check_id>` for each warning you accept. Dry runs write Markdown and CSV plus a local sent log; they deliver nothing. LinkedIn is copy/open only. To simulate a reply, use the same contact and touch with `--outcome replied --reply-tag Interested` instead of `--send`.
 

@@ -537,3 +537,89 @@ test('header search skips duplicate API requests when resubmitting an unchanged 
   assert.equal(calls, 1);
   assert.equal(run('state.headerDropdownOpen'), true);
 });
+
+test('the landing hint points at UOB and offers run history', () => {
+  const run = browser();
+  const html = run('renderStart()');
+  assert.match(html, /Try UOB for the offline demo\./);
+  assert.doesNotMatch(html, /Try Meridian Bank/);
+  assert.match(html, /data-screen="history">View history/);
+});
+
+test('the run history page lists newest-first rows with contract fields', () => {
+  const run = browser();
+  run(`state.screen = 'history';
+    state.runs = [
+      {run_id:'r_new', company:'UOB', domain:'uob.com.sg', mode:'offline', view:'ae',
+       updated_at:'2026-11-29T01:00:00Z', deal_band:'large', route:'partner_or_warm_intro',
+       signal_count:3, contact_count:5, draft_count:4},
+      {run_id:'r_old', company:'Meridian Bank', domain:'meridianbank.example', mode:'offline', view:'sdr',
+       updated_at:'2026-11-28T01:00:00Z', deal_band:'medium', route:'direct',
+       signal_count:1, contact_count:2, draft_count:2}
+    ];`);
+  const html = run('renderHistory()');
+  assert.match(html, /Run history/);
+  assert.ok(html.indexOf('UOB') < html.indexOf('Meridian Bank'), 'newest row renders first');
+  assert.match(html, /3 signals · 5 contacts · 4 drafts/);
+  assert.match(html, /data-action="open-run" data-id="r_new"/);
+  assert.match(html, /Sdr/);
+});
+
+test('the run history page handles loading and empty states', () => {
+  const run = browser();
+  run(`state.screen = 'history'; state.runs = []; state.runsLoading = false;`);
+  assert.match(run('renderHistory()'), /No runs yet/);
+  const loading = browser();
+  loading(`state.screen = 'history'; state.runs = null; state.runsLoading = true;`);
+  assert.match(loading('renderHistory()'), /Loading run history/);
+});
+
+test('outreach rows and the draft panel show the signal strength label', () => {
+  const run = browser();
+  run(`state.view = {
+    trace: {run_id:'r1', input:{name:'UOB'}, contacts:[
+      {id:'c1', name:'Lin Wei', title:'CIO', centre:'technology', include_in_plan:true, rank:1}
+    ], drafts:[
+      {id:'d1', contact:'c1', touch:1, day:0, channel:'email', route:'direct', kind:'first_email',
+       recipient:'Lin Wei', text:'Hi Lin,', subject:'', signal_strength_label:'Light-touch opener',
+       signal_strength:'weak', facts_used:['f1'], label:'PRIMARY', collapsed:false}
+    ], route:{name:'direct'}, outcomes:[]},
+    sequence:[
+      {id:'d1', contact:'c1', touch:1, day:0, channel:'email', route:'direct', kind:'first_email',
+       recipient:'Lin Wei', status:'draft', signal_strength:'weak', signal_strength_label:'Light-touch opener'}
+    ],
+    evidence: {cards: []}, company: {sections: {}}, next_steps: {}, rules: {}, unavailable: []
+  };
+  state.contact = 'c1';`);
+  const outreach = run('renderOutreach()');
+  assert.match(outreach, /Light-touch opener/);
+  run(`state.touch = 1; state.channel = 'email';`);
+  const sequence = run('renderSequence()');
+  assert.match(sequence, /Light-touch opener/);
+});
+
+test('the research report shows mock CRM notes and verified lookalikes', () => {
+  const run = browser();
+  run(`state.view = {
+    trace: {run_id:'r1', input:{name:'UOB', domain:'uob.com.sg'}, facts:[], sources:[], contacts:[], evidence:[],
+      deal_size:{}, route:{name:'direct'}, outcomes:[]},
+    company: {sections: {}, what_we_dont_know: []},
+    evidence: {cards: [], tech_stack: [], regulatory_context: [], ai_footprint: {}},
+    crm: {
+      mock: true, matched: true,
+      account: {name:'UOB', relationship:'prospect', industry:'banking', region:'apac',
+        notes:['Mock note: no Cognition relationship is recorded.']},
+      lookalikes: [{name:'Itaú Unibanco', work_type:'bounded_migration', industry:'banking', region:'latam',
+        url:'https://devin.ai/customers/itau', why:'Verified Devin customer doing bounded migration work.',
+        label:'example — verify before use', same_industry:true, same_region:false}]
+    },
+    next_steps: {}, rules: {}, unavailable: [], sequence: []
+  };`);
+  const html = run('renderResearch()');
+  assert.match(html, /CRM context/);
+  assert.match(html, /Mock fixture/);
+  assert.match(html, /Mock note: no Cognition relationship is recorded\./);
+  assert.match(html, /Itaú Unibanco/);
+  assert.match(html, /example — verify before use/);
+  assert.match(html, /devin\.ai\/customers\/itau/);
+});

@@ -1,6 +1,7 @@
 """Temperature-zero structured outputs with exact snapshot keys."""
 import json
 import os
+from urllib.parse import urlsplit, urlunsplit
 
 from .sources import ResearchError, json_request, redact, source_result
 
@@ -17,6 +18,20 @@ def configured_model(config_model, *, offline):
     return config_model or DEFAULT_MODEL
 
 
+def completions_url():
+    base_url = os.environ.get("OPENAI_BASE_URL") or DEFAULT_BASE_URL
+    error = "OPENAI_BASE_URL must be an absolute HTTPS URL without credentials or a fragment"
+    try:
+        parts = urlsplit(base_url)
+        if (parts.scheme != "https" or not parts.hostname or parts.port == 0
+                or parts.username is not None or parts.fragment or "\\" in base_url
+                or any(c.isspace() or ord(c) < 32 for c in base_url)):
+            raise ValueError
+    except ValueError:
+        raise ResearchError(error) from None
+    return urlunsplit(parts._replace(path=f"{parts.path.rstrip('/')}/chat/completions"))
+
+
 def model_json(snapshots, spend, model, prompt, inputs):
     inputs = redact(inputs)
 
@@ -30,9 +45,8 @@ def model_json(snapshots, spend, model, prompt, inputs):
         data = json.dumps(inputs, ensure_ascii=False, sort_keys=True)
         max_input = len((prompt + data).encode("utf-8")) + 64
         spend.check(max_input * input_rate + MAX_COMPLETION_TOKENS * output_rate)
-        base_url = os.environ.get("OPENAI_BASE_URL") or DEFAULT_BASE_URL
         reply = json_request(
-            f"{base_url.rstrip('/')}/chat/completions",
+            completions_url(),
             headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
             payload={
                 "model": model, "temperature": 0, "response_format": {"type": "json_object"},

@@ -214,7 +214,7 @@ def test_model_requests_temperature_zero_and_caches_redacted_inputs(tmp_path, mo
 def test_live_research_uses_custom_endpoint_and_model(tmp_path, monkeypatch):
     monkeypatch.setenv("EXA_API_KEY", "test-only")
     monkeypatch.setenv("OPENAI_API_KEY", "provider-token")
-    monkeypatch.setenv("OPENAI_BASE_URL", "https://models.example/inference/")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://models.example/inference/?api-version=1")
     monkeypatch.setenv("OPENAI_MODEL", "openai/gpt-4o-mini")
     monkeypatch.setattr(company, "account_domain", lambda *args: ("acme.example", None))
     monkeypatch.setattr(company, "collect_company_sources", lambda *args: (
@@ -222,7 +222,7 @@ def test_live_research_uses_custom_endpoint_and_model(tmp_path, monkeypatch):
     ))
 
     def request(url, *, headers, payload):
-        assert url == "https://models.example/inference/chat/completions"
+        assert url == "https://models.example/inference/chat/completions?api-version=1"
         assert headers["Authorization"] == "Bearer provider-token"
         assert payload["model"] == "openai/gpt-4o-mini"
         return {"data": {
@@ -235,6 +235,18 @@ def test_live_research_uses_custom_endpoint_and_model(tmp_path, monkeypatch):
     company.research_company(trace, {"model": "gpt-4o-mini", "max_spend": 1}, root=tmp_path)
     assert trace["versions"]["model"] == "openai/gpt-4o-mini"
     assert trace["totals"] == {"tokens_in": 500, "tokens_out": 100, "cost_usd": 0.000135}
+
+
+@pytest.mark.parametrize("base_url", [
+    "http://models.example/inference", "models.example/inference",
+    "https://models.example:bad/v1", "https://user@example.com/v1", "https://models.example/v1#fragment",
+])
+def test_model_rejects_invalid_endpoint_before_sending_data(tmp_path, monkeypatch, base_url):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setenv("OPENAI_BASE_URL", base_url)
+    monkeypatch.setattr(model, "json_request", lambda *a, **kw: pytest.fail("Unexpected model request"))
+    with pytest.raises(sources.ResearchError, match="OPENAI_BASE_URL must be an absolute HTTPS URL"):
+        model.model_json(sources.Snapshots(False, tmp_path), sources.Spend(1), model.DEFAULT_MODEL, "prompt", {})
 
 
 def test_unsourced_or_misquoted_facts_are_dropped(monkeypatch):

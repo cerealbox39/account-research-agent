@@ -38,7 +38,7 @@ Meridian Bank is fictional. `agent loop "Meridian Bank" --offline` runs the full
 Live research requires `EXA_API_KEY` for search and indexed content. For live model calls:
 
 - `OPENAI_API_KEY` (required): bearer token for the provider you configure.
-- `OPENAI_BASE_URL` (optional): trusted OpenAI-compatible API base, default `https://api.openai.com/v1`. The agent appends `/chat/completions`.
+- `OPENAI_BASE_URL` (optional): trusted HTTPS OpenAI-compatible API base, default `https://api.openai.com/v1`. The agent appends `/chat/completions` to the path.
 - `OPENAI_MODEL` (optional): model ID for new live runs, overriding `model` in `config/run.yml` (default `gpt-4o-mini`). The spend cap uses the same GPT-4o mini rate estimate for `gpt-4o-mini` and `openai/gpt-4o-mini`; other model IDs need a configured rate. Provider charges may differ from the estimate.
 
 Offline runs ignore these environment variables. Snapshots still match on model ID, prompt, and inputs, not the provider URL.

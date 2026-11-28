@@ -225,3 +225,17 @@ def test_offline_positioning_cli_replays_pending_proposal(tmp_path, monkeypatch,
     assert cli.main(["refresh-positioning", "--approve", response["id"]]) == 0
     assert capsys.readouterr().out == "Approved positioning v2\n"
     assert "Fictional Meridian demo wording" in path.read_text()
+
+    (tmp_path / "rules").symlink_to(drafts.ROOT / "rules", target_is_directory=True)
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setattr(drafts, "ROOT", tmp_path)
+    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    repeat_id, repeat = core.start_run("Meridian Bank", offline=True)
+    assert trace["versions"]["positioning"] == 2
+    assert trace["pipeline_status"]["drafts"] == "complete"
+    assert {row["contact"] for row in trace["drafts"]} == {"c_linh", "c_james"}
+    for field in ("contacts", "evidence", "route", "paths", "rules_hash", "drafts"):
+        assert json.dumps(trace[field], ensure_ascii=False) == json.dumps(repeat[field], ensure_ascii=False)
+    assert core.load_sequence(run_id) == core.load_sequence(repeat_id)
+    regenerated = core.regenerate(run_id, contact_id="c_linh", focus_signal="e_missing_role")
+    assert regenerated and {row["focus_signal"] for row in regenerated} == {"e_missing_role"}

@@ -108,7 +108,7 @@ def ordered_facts(cards, focus, facts):
     return ordered
 
 
-def slot_plan(trace, subject, days, facts, banned):
+def slot_plan(trace, subject, days, facts):
     label = "FALLBACK_COLD"
     route = trace["route"]["name"]
     eligible = sorted((row for row in trace["paths"]["connectors"] if row["intro_gate"]),
@@ -132,7 +132,6 @@ def slot_plan(trace, subject, days, facts, banned):
     backup = route in {"partner_or_warm_intro", "find_a_path"}
     direct = [(day, chan, kind, "direct", subject["name"], index)
               for index, (day, (chan, kind)) in enumerate(zip(days, (("email", "first_email"), ("linkedin", "linkedin_note"), ("email", "follow_up"))))]
-    permitted = [fact for fact in facts if not contains_banned_phrase(fact[1], banned)]
     for touch, (day, channel, kind, path, recipient, index) in enumerate([*candidates, *direct], 1):
         if index >= len(facts):
             continue   # Do not pad later touches with a fact already used in that sequence.
@@ -141,8 +140,22 @@ def slot_plan(trace, subject, days, facts, banned):
             "touch": touch, "day": day, "kind": kind, "route": path, "recipient": recipient,
             "label": label if backup and path == "direct" else "PRIMARY",
             "collapsed": route == "partner_or_warm_intro" and path == "direct" and "cold_backup_collapsed" in trace["route"]["actions"],
-            "fact": permitted[index] if index < len(permitted) else None,
+            "fact": facts[index],
         }
+
+
+def apply_claim_bans(slots, facts, banned, sent_claims):
+    permitted = [fact for fact in facts if not contains_banned_phrase(fact[1], banned)]
+    if len(permitted) == len(facts):
+        return
+    for route in {row["route"] for row in slots}:
+        route_slots = [row for row in slots if row["route"] == route]
+        used = {sent_claims[row["id"]] for row in route_slots if row["id"] in sent_claims}
+        open_slots = [row for row in route_slots if row["id"] not in sent_claims]
+        positions = dict.fromkeys(row["fact"][0] for row in open_slots)
+        replacements = dict(zip(positions, (fact for fact in permitted if fact[0] not in used)))
+        for row in route_slots:
+            row["fact"] = None if row["id"] in sent_claims else replacements.get(row["fact"][0])
 
 
 def proof_for(trace, focus, cards, snapshots):
@@ -305,6 +318,8 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
                                                 (demo and row["id"] == "c_james" and trace["route"]["cold_fallback"]))),
                       key=lambda row: (row["rank"], row["id"]))
     existing = {row["contact"]: row["focus_signal"] for row in trace["drafts"]}
+    delivered = {row["id"] for row in previous_steps if row["status"] in DELIVERED_STATES}
+    sent_claims = {row["id"]: next(iter(row["facts_used"]), None) for row in trace["drafts"] if row["id"] in delivered}
     snapshots = Snapshots(trace["mode"] == "offline")
     spend = Spend(config["max_spend"] if max_spend is None else max_spend)
     spend.add(trace["totals"])
@@ -315,10 +330,11 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
             if demo and not wanted:
                 wanted = "e_named_migration" if subject["id"] == "c_linh" else "e_legacy_stack_hiring"
             focus = next((row for row in cards if row["id"] == wanted), cards[0])
-            facts = evidence_facts(trace)
-            plan = list(slot_plan(trace, subject, settings["days"], ordered_facts(cards, focus, facts), banned))
+            ordered = ordered_facts(cards, focus, evidence_facts(trace))
+            plan = list(slot_plan(trace, subject, settings["days"], ordered))
             if previous_steps:
                 keep_sequence_identities(plan, [row for row in previous_steps if row["contact"] == subject["id"]])
+            apply_claim_bans(plan, ordered, banned, sent_claims)
             proof = proof_for(trace, focus, cards, snapshots)
             facts = evidence_facts(trace)
             if proof and (proof_id := proof.get("fact_id")) in facts and contains_banned_phrase(fact_copy(facts[proof_id]["claim"]), banned):

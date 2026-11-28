@@ -105,3 +105,30 @@ def test_regeneration_blocks_touches_without_permitted_sourced_copy(meridian):
     assert all(row["status"] == "blocked" and "No sourced claim remains" in row["reason"] for row in steps)
     assert_stable(run_id, [])
     assert not core.send(run_id, approved=True, contact_ids=["c_linh"], touch=1)["exports"]
+
+
+def test_sent_touch_does_not_use_the_only_permitted_replacement_claim(meridian, monkeypatch):
+    run_id, initial = meridian
+    sent, follow_up, _ = [row for row in initial["drafts"] if row["contact"] == "c_james"]
+    assert core.record_outcome(run_id, "c_james", sent["touch"], status="sent")["status"] == "sent"
+    trace = core.load_trace(run_id)
+    banned_id, permitted_id = sent["facts_used"][0], follow_up["facts_used"][0]
+    for card in trace["evidence"]:
+        card["facts"] = [key for key in card["facts"] if key in {banned_id, permitted_id}]
+    core.save_trace(trace)
+    banned = drafts.fact_copy(next(row["claim"] for row in trace["facts"] if row["id"] == banned_id))
+    candidate, = core.submit_feedback(run_id, contact_id="c_linh", text='Banned phrase: "six-year-old Java batch job"')
+    core.edit_rule(candidate["id"], text=f'Banned phrase: "{banned}"')
+    core.approve_rule(candidate["id"], run_id=run_id)
+    monkeypatch.setattr(drafts, "model_json", lambda *args: {"drafts": {
+        slot["id"]: {"text": ("{{proof}}\n\n" if slot["proof"] else "") + "{{fact}}\n\n{{offer}}"}
+        for slot in args[-1]["slots"]
+    }})
+
+    options = {"contact_id": "c_james"}
+    rows = core.regenerate(run_id, **options)
+    assert [(row["id"], row["facts_used"]) for row in rows] == [(follow_up["id"], [permitted_id])]
+    saved = next(row for row in core.load_trace(run_id)["drafts"] if row["id"] == sent["id"])
+    assert saved == sent
+    assert [row["status"] for row in core.load_sequence(run_id, **options)] == ["sent", "scheduled"]
+    assert_stable(run_id, rows, **options)

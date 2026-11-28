@@ -18,7 +18,6 @@ test('warm follow-up takes precedence over a collapsed cold backup', () => {
   const run = browser();
   run(`state.view = {next_steps:{linh:'follow-up'},sequence: [
     {id:'intro', contact:'linh', status:'sent', collapsed:false},
-    {id:'forwardable', contact:'linh', status:'copy_ready', collapsed:false},
     {id:'cold', contact:'linh', status:'draft', collapsed:true},
     {id:'follow-up', contact:'linh', status:'scheduled', collapsed:false}
   ]};`);

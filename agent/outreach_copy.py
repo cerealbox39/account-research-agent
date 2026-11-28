@@ -13,7 +13,7 @@ BOILERPLATE = {
     "short_cta": "Open to a short scope?",
     "intro_ask": "Would you feel comfortable introducing me to {intro_person}?",
     "intro_ask_short": "Could you introduce me to {intro_person}?",
-    "forward_ask": "Feel free to forward the separate blurb.",
+    "forward_ask": "Feel free to forward the blurb below.",
     "easy_out": "No pressure if the timing isn't right.",
 }
 LOCALIZED_LINES = {
@@ -23,7 +23,7 @@ LOCALIZED_LINES = {
         "short_cta": "Mau membahasnya sebentar?",
         "intro_ask": "Apakah Anda bersedia memperkenalkan saya kepada {intro_person}?",
         "intro_ask_short": "Bisa perkenalkan saya kepada {intro_person}?",
-        "forward_ask": "Silakan teruskan pesan terpisah ini.",
+        "forward_ask": "Silakan teruskan pesan di bawah ini.",
         "easy_out": "Tidak apa-apa jika waktunya kurang tepat.",
     },
     "vi": {
@@ -32,11 +32,22 @@ LOCALIZED_LINES = {
         "short_cta": "Bạn muốn trao đổi nhanh không?",
         "intro_ask": "Bạn có thể giới thiệu tôi với {intro_person} không?",
         "intro_ask_short": "Bạn có sẵn lòng giới thiệu tôi với {intro_person} không?",
-        "forward_ask": "Bạn có thể chuyển tiếp lời nhắn riêng.",
+        "forward_ask": "Bạn có thể chuyển tiếp lời nhắn bên dưới.",
         "easy_out": "Nếu chưa tiện thì không sao.",
     },
 }
 NAME_FORM = re.compile(r"(?:L\.|L+)(?:[ ’'\-](?:L\.|L+))*")
+BLURB_START = "--- Forwardable blurb ---"
+BLURB_END = "--- End forwardable blurb ---"
+BLURB_WORD_LIMIT = 100
+
+
+def split_intro(text):
+    lines = [line for line in text.replace("\r\n", "\n").split("\n") if line.strip()]
+    if not lines or lines[-1] != BLURB_END or lines.count(BLURB_START) != 1 or lines.count(BLURB_END) != 1:
+        return None
+    opening = lines.index(BLURB_START)
+    return lines[:opening], lines[opening + 1:-1]
 
 
 def person_name(value):
@@ -50,7 +61,7 @@ def outreach_lines(trace, draft, *, language="en"):
     contacts = {row["id"]: row for row in trace["contacts"]}
     target = contacts.get(draft["contact"], {})
     recipient = draft["recipient"]
-    direct = draft["route"] == "direct" or draft["channel"] == "forwardable"
+    direct = draft["route"] == "direct"
     warm = draft["route"] == "warm_intro"
     is_intro = draft["kind"] == "intro_note"
 

@@ -10,7 +10,7 @@ from .drafts import NUMBERS, active_rules
 from .evidence import evidence_facts
 from .evidence_sources import iso_day
 from .exports import markdown, spreadsheet_cell
-from .outreach_copy import LOCALIZED_LINES, outreach_lines
+from .outreach_copy import BLURB_WORD_LIMIT, LOCALIZED_LINES, outreach_lines, split_intro
 from .rep_rules import banned_phrases, word_limit
 from .sources import public_url, redact, scope, stable_key
 
@@ -109,6 +109,8 @@ def warm_connectors(trace, contact_id):
 
 
 def current_route(trace, draft):
+    if draft["kind"] == "forwardable":
+        return False
     if draft["route"] not in {"warm_intro", "partner"}:
         return True
     if trace["route"]["name"] != "partner_or_warm_intro":
@@ -117,7 +119,7 @@ def current_route(trace, draft):
         names = {row["name"] for row in warm_connectors(trace, draft["contact"])}
     else:
         names = {row["name"] for row in trace["paths"]["partners"] if row["status"] == "confirmed"}
-    return bool(names) if draft["channel"] == "forwardable" else draft.get("recipient") in names
+    return draft.get("recipient") in names
 
 
 def awaits_warm_intro(step, steps):
@@ -133,7 +135,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
     facts = {key: fact for key, fact in evidence_facts(trace).items()
              if public_url(fact["url"]) and iso_day(fact["event_date"])}
     role = [contacts[row["contact"]]["role_status"] for row in drafts]
-    claim_errors, number_errors, generic, long, hard_errors = [], [], [], [], []
+    claim_errors, number_errors, generic, long, long_blurbs, hard_errors = [], [], [], [], [], []
     hard_rules = active_rules((ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8"))["hard"]
     limit = min((value for rule in hard_rules if (value := word_limit(rule)) is not None and value > 0), default=None)
     banned = [phrase.casefold() for rule in hard_rules for phrase in banned_phrases(rule)]
@@ -143,15 +145,31 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
         fixed = outreach_lines(trace, row)
         translated = [outreach_lines(trace, row, language=language) for language in LOCALIZED_LINES]
         body = [line for line in text.replace("\r\n", "\n").split("\n") if line.strip()]
-        mapped = [mapped_line(line, quotes) for line in body]
         allowed = {value for variant in [fixed, *translated] for value in variant.values()}
         fixed_subjects = {variant[key] for variant in [fixed, *translated] for key in ("offer", "cta", "short_cta")}
         intro_asks = {variant[key] for variant in [fixed, *translated]
                       for key in ("intro_ask", "intro_ask_short") if key in variant}
         greeting, signoff = fixed.get("greeting"), fixed["signoff"]
+        is_intro = row["kind"] == "intro_note"
+        intro = split_intro(text) if is_intro else None
+        blurb_sourced = False
+        if intro:
+            body, blurb = intro
+            blurb_mapped = [mapped_line(line, quotes) for line in blurb]
+            blurb_allowed = set(fixed_subjects)
+            blurb_sourced = any(blurb_mapped)
+            for line, sourced in zip(blurb, blurb_mapped):
+                if not sourced and line not in blurb_allowed:
+                    blurb_sourced = False
+                blurb_allowed.discard(line)
+                if not sourced:
+                    allowed.discard(line)
+            if len(" ".join(blurb).split()) >= BLURB_WORD_LIMIT:
+                long_blurbs.append(row["id"])
         signed_off = False
         unsupported = False
         has_intro_ask = False
+        mapped = [mapped_line(line, quotes) for line in body]
         for i, (line, sourced) in enumerate(zip(body, mapped)):
             if not signed_off and line in allowed and (line != greeting or i == 0):
                 allowed.remove(line)
@@ -159,8 +177,8 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
                 has_intro_ask |= line in intro_asks
             elif not sourced:
                 unsupported = True
-        if ("greeting" not in fixed or row["kind"] == "intro_note" and not has_intro_ask
-                or any(key not in facts for key in row["facts_used"]) or not any(mapped)
+        if ("greeting" not in fixed or is_intro and not has_intro_ask
+                or any(key not in facts for key in row["facts_used"]) or not (blurb_sourced if is_intro else any(mapped))
                 or redact(text) != text or redact(subject) != subject
                 or unsupported
                 or subject and subject not in fixed_subjects and not mapped_line(subject, quotes)):
@@ -174,7 +192,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
         if limit is not None and first_email_words > limit or any(phrase in (text + "\n" + subject).casefold() for phrase in banned):
             hard_errors.append(row["id"])
         if (limit is None and first_email_words > 90
-                or row["kind"] in {"intro_note", "forwardable"} and len(text.split()) >= 100
+                or is_intro and len(" ".join(body).split()) >= BLURB_WORD_LIMIT
                 or row["channel"] == "linkedin" and len(text) > 300):
             long.append(row["id"])
     available = bool(drafts) and all(by_id.get(row["id"], {}).get("status") in OPEN for row in drafts)
@@ -201,7 +219,9 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
                "Warm-path research must be recorded"),
         result("swap_the_name", "warn" if generic else "pass", "Sentences without an account-specific fact: " + ", ".join(generic)
                if generic else "No generic sentences flagged"),
-        result("length", "warn" if long else "pass", "Length limit exceeded: " + ", ".join(long) if long else "Within length limits"),
+        result("length", "fail" if long_blurbs else "warn" if long else "pass",
+               "Forwardable blurb must be under 100 words: " + ", ".join(long_blurbs) if long_blurbs
+               else "Length limit exceeded: " + ", ".join(long) if long else "Within length limits"),
         result("hard_rules", "fail" if hard_errors else "pass",
                "Active hard rule violated: " + ", ".join(hard_errors) if hard_errors else "Active hard rules satisfied"),
         result("sequence", "pass" if available and not waiting else "fail",

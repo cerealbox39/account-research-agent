@@ -18,7 +18,7 @@ This is Meridian Bank, a fictional account. The names, connection, and account s
 
 The buying centre helps me distinguish the person who might own that work from someone who might control the budget. Linh is the modernisation lead in this fixture. The deal band is large, using placeholder thresholds, and there’s a warm path to Linh through Maya. It’s backed by a rep-confirmed former-teammate relationship, not just a name in the local connections export.
 
-In Linh’s sequence there are two separate drafts: a note asking Maya for the introduction and a blurb she can forward. I’ll return to step one, review the pre-send checks, acknowledge the warning, and confirm that I reviewed the draft. Send, dry run, writes Markdown and CSV and updates the after-send log. The log is local. Nobody receives a message.
+In Linh’s sequence, day zero is one email to Maya. It asks for the introduction and marks exactly which part of the same email Maya can forward. I’ll review the pre-send checks, acknowledge the warning, and confirm that I reviewed the draft. Send, dry run, writes Markdown and CSV and logs one email. The log is local. Nobody receives a message.
 
 ## 03 · Large account, no path — 3:10–4:28
 

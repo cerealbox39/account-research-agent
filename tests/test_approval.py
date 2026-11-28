@@ -184,6 +184,13 @@ def test_regenerate_replaces_connector_without_reusing_sent_intro_touch(meridian
     assert [row["status"] for row in sent] == ["sent"]
     original = next(row for row in core.load_sequence(meridian, contact_id="c_linh") if row["touch"] == 1)
     original_draft = next(row for row in core.load_trace(meridian)["drafts"] if row["id"] == original["id"])
+    replacement_touch = max(row["touch"] for row in core.load_sequence(meridian, contact_id="c_linh")) + 1
+    replacement_id = f"d_c_linh_{replacement_touch:02}"
+    original_settings = drafts.settings_for()
+    replacement_instruction = "Use the shorter intro ask."
+    monkeypatch.setattr(drafts, "settings_for", lambda: {
+        **original_settings, "instructions": {"1": "Use the longer ask.", str(replacement_touch): replacement_instruction},
+    })
     load_yaml = routing.load_yaml
     replay = drafts.model_json
 
@@ -197,9 +204,19 @@ def test_regenerate_replaces_connector_without_reusing_sent_intro_touch(meridian
         return data
 
     def model_json(snapshots, spend, model, prompt, inputs):
-        slots = [{**row, "recipient": "Maya Chen"} if row["recipient"] == "Nina Lim" else row
-                 for row in inputs["slots"]]
-        return replay(snapshots, spend, model, prompt, {**inputs, "slots": slots})
+        intro = next(row for row in inputs["slots"] if row["recipient"] == "Nina Lim" and row["kind"] == "intro_note")
+        assert (intro["id"], intro["instruction"]) == (replacement_id, replacement_instruction)
+        slots = []
+        for row in inputs["slots"]:
+            row = {key: value for key, value in row.items() if key != "instruction"}
+            if row["recipient"] == "Nina Lim":
+                row["recipient"] = "Maya Chen"
+            if row["id"] == replacement_id:
+                row["id"] = original["id"]
+            slots.append(row)
+        result = replay(snapshots, spend, model, prompt, {**inputs, "settings": original_settings, "slots": slots})
+        result["drafts"][replacement_id] = result["drafts"].pop(original["id"])
+        return result
 
     monkeypatch.setattr(routing, "load_yaml", with_replacement)
     monkeypatch.setattr(drafts, "model_json", model_json)

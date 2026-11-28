@@ -177,6 +177,7 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
                      *, blocked_steps=None):
     if not slots:
         return []
+    instructions = settings["instructions"]
     inputs = {
         "account": trace["input"]["name"] or trace["input"]["domain"],
         "target": {"name": subject["name"], "title": subject["title"]},
@@ -186,6 +187,7 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
             "id": row["id"], "channel": row["channel"], "day": row["day"], "kind": row["kind"], "recipient": row["recipient"],
             "fact": {**facts[row["fact"][0]], "id": row["fact"][0]},
             "proof": bool(proof and row["kind"] in {"forwardable", "first_email"}),
+            **({"instruction": instruction} if (instruction := instructions.get(str(row["touch"]))) else {}),
         } for row in slots],
     }
     if notes:
@@ -268,7 +270,8 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
     return output
 
 
-def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_signal=None, notes=(), blocked_steps=None):
+def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_signal=None, notes=(), blocked_steps=None,
+                    previous_steps=()):
     positioning = (ROOT / "knowledge" / "positioning.md").read_text(encoding="utf-8")
     rules_text = (ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8")
     rules, settings = active_rules(rules_text), settings_for()
@@ -299,6 +302,8 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
             focus = next((row for row in cards if row["id"] == wanted), cards[0])
             facts = evidence_facts(trace)
             plan = list(slot_plan(trace, subject, settings["days"], ordered_facts(cards, focus, facts)))
+            if previous_steps:
+                keep_sequence_identities(plan, [row for row in previous_steps if row["contact"] == subject["id"]])
             proof = proof_for(trace, focus, cards, snapshots)
             new.extend(generated_drafts(trace, subject, plan, focus, evidence_facts(trace), proof, positioning, rules,
                                         settings, snapshots, spend, notes, blocked_steps=blocked_steps))

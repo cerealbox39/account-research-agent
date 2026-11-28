@@ -29,7 +29,7 @@ Import from `agent.core`. The CLI and UI use the same local functions. `record` 
 | `load_sequence(run_id, *, contact_id=None)` | Read saved `sequence.yml`; return step records with contact, day, channel, status, and optional send and reply fields. Initial status is `draft` on Day 0 and `scheduled` on later days. An intro with no permitted sourced ask appears as `blocked` with a `reason`, without a saved draft. | **Implemented** · 06; outcome updates · 07 |
 | `record_outcome(run_id, contact_id, touch, *, status, reply_tag=None)` | Record a sent, replied, or bounced outcome on the selected touch. Reply tags are Interested, Not now, Wrong person, and Unsubscribe. Replies pause remaining steps (Unsubscribe stops them). Returns the outcome including any `suggested_referral` contact ID. | **Implemented** · 07 |
 
-Later warm-path touches cannot be sent or marked sent until the intro to the same connector is recorded as sent, opened, or replied. The day-zero forwardable blurb can still be prepared alongside the intro. If the connector changes, regeneration keeps the sent intro and gives the replacement its own touch.
+Later warm-path touches cannot be sent or marked sent until the intro to the same connector is recorded as sent, opened, or replied. The day-zero forwardable blurb can still be prepared alongside the intro. If the connector changes, regeneration keeps the sent intro and gives the replacement its own touch. Per-touch instructions are matched to the assigned touch number before drafting.
 
 ### Exact non-claim lines at approval
 

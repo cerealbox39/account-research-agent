@@ -398,3 +398,23 @@ def test_signal_strength_and_angles_cover_pilot_new_role_funding_news_and_generi
     trace["input"]["view"] = "abm"
     core.save_trace(trace)
     assert core.regenerate(run_id, contact_id="c_linh") == []
+
+
+def test_regenerate_preserves_pre_upgrade_drafts_without_signal_strength_fields(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    for draft in trace["drafts"]:
+        for key in ("signal_strength", "signal_strength_label", "outreach_angle"):
+            draft.pop(key, None)
+    core.save_trace(trace)
+    regenerated = core.regenerate(run_id, contact_id="c_linh")
+    assert regenerated
+    steps = core.load_sequence(run_id)
+    james_steps = [step for step in steps if step["contact"] == "c_james"]
+    assert james_steps
+    assert all(
+        step["signal_strength"] == "strong"
+        and step["signal_strength_label"] == "Strong signal"
+        and step["outreach_angle"] == "pilot"
+        for step in james_steps
+    )

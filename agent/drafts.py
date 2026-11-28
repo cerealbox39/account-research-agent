@@ -39,6 +39,11 @@ DELIVERED_STATES = {"sent", "opened", "replied", "bounced"}
 SEQUENCE_FIELDS = ("id", "contact", "channel", "touch", "day", "route", "kind", "recipient", "label",
                    "collapsed", "focus_signal", "icp_badge", "icp_branch",
                    "signal_strength", "signal_strength_label", "outreach_angle")
+LEGACY_DRAFT_DEFAULTS = {
+    "signal_strength": "strong",
+    "signal_strength_label": "Strong signal",
+    "outreach_angle": "pilot",
+}
 
 
 def settings_for(drafts=None):
@@ -560,7 +565,8 @@ def write_sequence(path, trace, send_mode, *, blocked_steps=(), changed_copy_ids
                 pauses[contact] = "stopped" if outcome["reply_tag"] == "Unsubscribe" else "paused"
     steps = []
     for draft in sorted([*trace["drafts"], *blocked_steps], key=lambda row: (row["contact"], row["day"], row["touch"])):
-        row = {field: draft[field] for field in SEQUENCE_FIELDS}
+        row = {field: draft.get(field, LEGACY_DRAFT_DEFAULTS[field]) if field in LEGACY_DRAFT_DEFAULTS else draft[field]
+               for field in SEQUENCE_FIELDS}
         previous = existing.get(row["id"], {})
         status = previous.get("status")
         if status in DELIVERED_STATES:

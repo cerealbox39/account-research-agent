@@ -885,6 +885,11 @@ form .field+.field {
   padding: 7px 20px
 }
 
+.contact-marker {
+  width: 16px;
+  flex-shrink: 0;
+}
+
 .contact-row {
   cursor: pointer;
   padding: 18px 0

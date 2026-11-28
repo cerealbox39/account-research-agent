@@ -29,6 +29,12 @@ Import from `agent.core`. The CLI and UI use the same local functions. `record` 
 | `load_sequence(run_id, *, contact_id=None)` | Read saved `sequence.yml`; return step records with contact, day, channel, status, and optional send and reply fields. Initial status is `draft` on Day 0 and `scheduled` on later days. | **Implemented** · 06; outcome updates · 07 |
 | `record_outcome(run_id, contact_id, touch, *, status, reply_tag=None)` | Record a sent, replied, or bounced outcome on the selected touch. Reply tags are Interested, Not now, Wrong person, and Unsubscribe. Replies pause remaining steps (Unsubscribe stops them). Returns the outcome including any `suggested_referral` contact ID. | **Implemented** · 07 |
 
+### Exact non-claim lines at approval
+
+Draft generation and `run_checks` share the fixed templates in `agent/outreach_copy.py`. Ordinary copy may use `Hi <first name>,` as its greeting, `Best,` as its sign-off, `Could we scope a pilot?` as the offer or subject, and `Would a short scope be useful?` or `Open to a short scope?` as the call to action. Intro notes may also use `Would you feel comfortable introducing me to <intro person>?`, `Feel free to forward the separate blurb.`, and `No pressure if the timing isn't right.`.
+
+These exact lines make no claims about the prospect. Only names can fill the placeholders, from the sourced contact or the recorded warm path (including a rep-confirmed connector); unresolved names block Send. The exemption does not cover altered lines or appended text after the sign-off. Every other line, question, and subject must match the draft's dated, URL-backed fact text; a quoted LinkedIn excerpt may match the start of that fact. The saved original is used for edit diffs, not as evidence. `send` runs the same checks and cannot override a failure.
+
 ## Feedback, rules, and research notes
 
 | Signature | Arguments and return | Status |

@@ -34,7 +34,9 @@ save_trace(trace)
 
 `agent approve <run_id>` shows pre-send checks. Add `--contact c_james --touch 1 --send` to simulate that Meridian touch and repeat `--ack <check_id>` for each warning you accept. Dry runs write Markdown and CSV plus a local sent log; they deliver nothing. LinkedIn is copy/open only. To simulate a reply, use the same contact and touch with `--outcome replied --reply-tag Interested` instead of `--send`.
 
-The unsupported-claim check is intentionally strict: a sentence you add to a draft is treated as a claim, even a sign-off or courtesy line such as “Thanks for reading.” Map it to a dated, sourced fact or remove it. An unsupported claim blocks Send; it is not a warning you can acknowledge.
+The never-invent check treats generated and rep-edited text the same. Only these exact, code-rendered lines are exempt because they make no factual assertions: `Hi <first name>,`, `Best,`, `Could we scope a pilot?`, `Would a short scope be useful?`, `Open to a short scope?`, and, on intro notes, `Would you feel comfortable introducing me to <intro person>?`, `Feel free to forward the separate blurb.`, and `No pressure if the timing isn't right.` The names must come from a sourced contact or warm-path record; a missing source blocks Send.
+
+Everything else—including an arbitrary question, “Thanks for reading,” or a P.S. attached to or following the sign-off—must match a fact with a source URL and event date. Unsupported text blocks Send; it is not a warning you can acknowledge. Pilot details and unverified case-study suggestions remain in draft metadata for review, not in sendable copy.
 
 `agent feedback <run_id>` uses saved draft edits; add `--tag "too long"` or `--text "…"` to submit more context. Review the candidates with `agent rules list --run <run_id>`, approve explicitly with `agent rules approve <candidate_id>`, and then run `agent regenerate <run_id>`. Offline requests need exact snapshots; the Meridian edit-and-regenerate demo is covered in `tests/test_feedback.py`.
 

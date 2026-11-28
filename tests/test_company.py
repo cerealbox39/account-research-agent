@@ -44,14 +44,13 @@ def test_meridian_cli_replays_dated_research_without_network(monkeypatch, tmp_pa
     assert cli.main(["show", first["run_id"], "--step", "company"]) == 0
     summary = json.loads(capsys.readouterr().out)
     about = {
-        "claim": "It operates in the banking industry and has 14,200 employees.",
         "url": "https://meridianbank.example/about",
         "event_date": "2026-10-12",
     }
     assert summary["account_details"] == {
-        "industry": {**about, "value": "Banking"},
+        "industry": {**about, "claim": "The company operates in the banking industry.", "value": "Banking"},
         "hq_location": None,
-        "employee_count": {**about, "value": 14200},
+        "employee_count": {**about, "claim": "The company has 14,200 employees.", "value": 14200},
         "funding_stage": None,
     }
     assert all(summary["sections"].values())
@@ -248,6 +247,23 @@ def test_account_details_require_dated_quotes_that_support_the_value(monkeypatch
     assert details["industry"] is None
     for key, expected in (("hq_location", hq), ("funding_stage", funding), ("employee_count", count)):
         assert details[key] == {"value": expected["value"], "claim": expected["quote"], "url": url, "event_date": day}
+
+
+@pytest.mark.parametrize(("section", "value", "quote", "expected"), [
+    ("employees", 400, "The retail division has 400 employees.", None),
+    ("employees", 400, "The company has 400 employees in the retail division.", None),
+    ("employees", 400, "The company has 400 full-time employees.", None),
+    ("employees", 400, "The company has 1,200 employees. The retail division has 400 employees.", None),
+    ("employees", 1200, "The company has 1,200 employees. The retail division has 400 employees.", 1200),
+    ("employees", 1200, "ExampleCo has 1,200 employees.", 1200),
+    ("hq", "Singapore", "We serve customers in Singapore and are headquartered in London.", None),
+    ("hq", "London", "We serve customers in Singapore and are headquartered in London.", "London"),
+    ("hq", "Singapore", "Our global headquarters are in London. Our regional headquarters are in Singapore.", None),
+    ("hq", "Singapore", "Our retail division is headquartered in Singapore.", None),
+    ("hq", "London", "Our global headquarters are in London. Our regional headquarters are in Singapore.", "London"),
+])
+def test_company_details_tie_values_to_the_company_wide_claim(section, value, quote, expected):
+    assert company.account_detail_value(section, value, quote, account_name="ExampleCo") == expected
 
 
 def test_html_and_feeds_skip_malformed_absolute_links():

@@ -39,9 +39,12 @@ EXTRACT_PROMPT = (
 DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", re.I)
 FIRST_PARTY = re.compile(r"news|investor|annual.report|financial.results|press|engineering|about|careers", re.I)
 FEED = re.compile(r"(?:sitemap|rss|feed)[^/]*$", re.I)
-HQ = re.compile(r"\b(?:headquarter(?:s|ed)?|head office|principal executive offices?)\b", re.I)
-HEADCOUNT = re.compile(r"\b(?:employees?|staff|workforce|headcount)\b", re.I)
-COUNTS = re.compile(r"(?<![\d.,])\d+(?:,\d{3})*(?!\d|[.,]\d)")
+HQ_LOCATION = re.compile(
+    r"(?:^|[.!?]\s+)(?:(?:the|our|its)\s+)?(?:global\s+)?"
+    r"(?:headquarters?|head office|principal executive offices?|hq)"
+    r"(?:\s+(?:is|are)\s+(?:located\s+)?(?:in|at)\s+|\s*:\s*)", re.I,
+)
+COUNT = r"\d+(?:,\d{3})*"
 
 
 def normalize_domain(value):
@@ -189,19 +192,41 @@ def evidence_date(value, text):
     return value == event.isoformat() and bool(re.search(rf"\b(?:{iso}|{written})", text, re.I))
 
 
-def account_detail_value(section, value, quote):
+def company_subject(account_name):
+    names = [r"we", r"(?:the|our)\s+(?:company|group)"]
+    if account_name:
+        names.append(re.escape(account_name))
+    return r"(?:^|[.!?]\s+)(?:" + "|".join(names) + ")"
+
+
+def company_headcounts(quote, account_name):
+    pattern = (
+        rf"{company_subject(account_name)}\s+(?:currently\s+)?(?:has|have)\s+"
+        rf"({COUNT})\s+(?:employees|staff)"
+        r"(?:\s+(?:worldwide|globally))?\s*(?=$|[.!?](?:\s|$))"
+    )
+    return re.findall(pattern, quote, re.I)
+
+
+def account_detail_value(section, value, quote, *, account_name=None):
     if section == "employees":
-        if (type(value) is int and value > 0 and HEADCOUNT.search(quote)
-                and any(token.replace(",", "") == str(value) for token in COUNTS.findall(quote))):
+        if (type(value) is int and value > 0
+                and any(token.replace(",", "") == str(value) for token in company_headcounts(quote, account_name))):
             return value
         return None
-    if section == "hq" and not HQ.search(quote):
+    if not isinstance(value, str) or not value.strip():
         return None
-    if isinstance(value, str) and value.strip() and re.search(rf"(?<!\w){re.escape(value)}(?!\w)", quote, re.I):
+    if section == "hq":
+        location = rf"{re.escape(value)}(?!\w)"
+        company_hq = rf"{company_subject(account_name)}(?:\s+[^.!?;:]+?\s+and)?\s+(?:is|are)\s+headquartered\s+in\s+"
+        if re.search(rf"(?:{HQ_LOCATION.pattern}|{company_hq}){location}", quote, re.I):
+            return value
+        return None
+    if re.search(rf"(?<!\w){re.escape(value)}(?!\w)", quote, re.I):
         return value
 
 
-def extract_company_facts(domain, pages, snapshots, spend, model):
+def extract_company_facts(domain, pages, snapshots, spend, model, *, account_name=None):
     if not pages:
         return []
     inputs = {"account": domain, "pages": [{"url": url, "text": text} for url, (_, text) in pages.items()]}
@@ -227,7 +252,7 @@ def extract_company_facts(domain, pages, snapshots, spend, model):
             "extracted_by": "llm", "quote": quote,
         }
         if section in ACCOUNT_DETAILS:
-            value = account_detail_value(section, item.get("value"), quote)
+            value = account_detail_value(section, item.get("value"), quote, account_name=account_name)
             if value is None:
                 continue
             fact["value"] = value
@@ -248,7 +273,7 @@ def research_company(trace, config, max_spend=None, *, root=None):
         exa = Exa(snapshots, spend)
         domain, resolution = account_domain(trace, exa)
         trace["sources"], pages = collect_company_sources(domain, snapshots, exa, resolution)
-        trace["facts"] = extract_company_facts(domain, pages, snapshots, spend, model)
+        trace["facts"] = extract_company_facts(domain, pages, snapshots, spend, model, account_name=trace["input"]["name"])
     finally:
         trace["totals"] = {
             "tokens_in": spend.tokens_in, "tokens_out": spend.tokens_out, "cost_usd": round(spend.cost, 8),

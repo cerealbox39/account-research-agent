@@ -49,14 +49,14 @@
         "section": "industry",
         "source_url": "https://meridianbank.example/about",
         "event_date": "2026-10-12",
-        "quote": "It operates in the banking industry and has 14,200 employees.",
+        "quote": "The company operates in the banking industry.",
         "value": "Banking"
       },
       {
         "section": "employees",
         "source_url": "https://meridianbank.example/about",
         "event_date": "2026-10-12",
-        "quote": "It operates in the banking industry and has 14,200 employees.",
+        "quote": "The company has 14,200 employees.",
         "value": 14200
       }
     ]

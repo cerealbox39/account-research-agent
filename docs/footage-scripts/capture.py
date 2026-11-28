@@ -28,9 +28,11 @@ ROOT = (
 OUT = Path(os.environ.get("FOOTAGE_DIR", Path.home() / "work" / "footage")).resolve()
 SIZE = {"width": 1920, "height": 1080}
 ACCOUNT = "Meridian Bank"
-REASON = "Demo only: show how the smaller-band routing policy works"
 JAMES = "c_james"
 LINH = "c_linh"
+TERNWHEEL = "Ternwheel Logistics"
+PILOT_QUESTION = "Could we scope a pilot?"
+PILOT_FEEDBACK = "Put the pilot question before the supporting detail in direct first emails."
 
 CURSOR = """(() => {
   const show = e => {
@@ -72,13 +74,13 @@ class Demo:
         assert result.returncode == 0, result.stdout + result.stderr
         return result.stdout
 
-    def start(self, *, no_path=False):
+    def start(self, account=ACCOUNT, *, no_path=False):
         if no_path:
             path = self.root / "config/connectors.yml"
             config = yaml.safe_load(path.read_text())
             config["connectors"] = []
             path.write_text(yaml.safe_dump(config))
-        output = self.run("run", ACCOUNT, "--offline", code=int(no_path))
+        output = self.run("run", account, "--offline", code=int(no_path))
         if no_path:
             assert "Missing offline snapshot for model" in output, output
         match = re.search(r"run_id: (\w+)|failed \((\w+)\):", output)
@@ -92,25 +94,8 @@ class Demo:
             "core.set_included(trace, 'c_james', True)\ncore.save_trace(trace)", run_id,
         )
 
-    def small(self, run_id):
-        route = self.run("route", run_id, "--reuse-research", "--band", "small", "--reason", REASON)
-        assert "Route: direct — band=small; direct first" in route, route
-        self.include_james(run_id)
-        regenerated = self.run("regenerate", run_id, "--contact", JAMES)
-        return route, regenerated
-
     def trace(self, run_id):
         return json.loads((self.root / "runs" / run_id / "trace.json").read_text())
-
-    def first_email(self, run_id):
-        return next(row for row in self.trace(run_id)["drafts"] if row["id"] == "d_c_james_01")
-
-    def edit_first_email(self, run_id):
-        self.python(
-            "import sys\nfrom agent import core\n"
-            "r = sys.argv[1]\nd = next(x for x in core.load_trace(r)['drafts'] if x['id']=='d_c_james_01')\n"
-            "core.edit_draft(r,'c_james','email',1,text=d['text'].rsplit('\\n\\n',1)[0])", run_id,
-        )
 
     @contextmanager
     def serve(self):
@@ -142,6 +127,12 @@ class Demo:
                 if process.poll() is None:
                     process.terminate()
                     process.wait(timeout=5)
+
+
+def pilot_question_first(text):
+    greeting, hook, question, cta, signoff = text.split("\n\n")
+    assert question == PILOT_QUESTION
+    return "\n\n".join([greeting, question, hook, cta, signoff])
 
 
 class Shot:

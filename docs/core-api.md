@@ -38,6 +38,8 @@ The day-zero connector email is one `intro_note` touch. Its `text` contains the 
 
 In a fresh warm sequence, the LinkedIn step and follow-up are touches 2 and 3 (when present); the direct backup follows them. Days and recipients are unchanged. Later warm-path touches cannot be sent or marked sent until the intro to the same connector is recorded as sent, opened, or replied. If the connector changes, regeneration keeps the sent intro and gives the replacement its own touch. Per-touch instructions are matched to the assigned touch number before drafting.
 
+For saved runs from before this change, any standalone forwardable step is excluded from next-step recommendations and approval. Regeneration removes unsent standalone blurbs and preserves delivered drafts, touch IDs, and outcomes as history. If the old connector email is still unsent, regenerate it before approval to include the inline blurb.
+
 ### WhatsApp contract
 
 WhatsApp is opt-in for the note to the warm connector, not a message to the buyer or an automatic sequence touch. Call `send` on that contact and touch before offering the text for manual copy. Mark the touch as `sent` with `record_outcome` only after the rep sends it manually. Regeneration retains the WhatsApp choice for the same intro, not for a different connector; changed copy needs approval again.

@@ -88,6 +88,23 @@ def test_regenerate_keeps_a_delivered_legacy_blurb_and_does_not_reuse_its_touch(
     assert all(row["result"] != "fail" for row in checks)
 
 
+def test_regenerate_offline_after_a_legacy_connector_email_was_sent(legacy_meridian):
+    run_id = legacy_meridian
+    assert core.record_outcome(run_id, "c_linh", 1, status="sent")["status"] == "sent"
+    before = core.load_trace(run_id)
+    intro = next(row for row in before["drafts"] if row["id"] == "d_c_linh_01")
+    regenerated = core.regenerate(run_id, contact_id="c_linh")
+    expected = [row["id"] for row in before["drafts"] if row["contact"] == "c_linh" and row["touch"] > 2]
+    assert [row["id"] for row in regenerated] == expected
+    after = core.load_trace(run_id)
+    assert intro == next(row for row in after["drafts"] if row["id"] == intro["id"])
+    assert all(row["kind"] != "forwardable" for row in after["drafts"] + core.load_sequence(run_id))
+    files = [run.trace_path(run_id), run.trace_path(run_id).with_name("sequence.yml")]
+    saved = [path.read_bytes() for path in files]
+    assert core.regenerate(run_id, contact_id="c_linh") == regenerated
+    assert [path.read_bytes() for path in files] == saved
+
+
 def test_unscoped_approval_does_not_start_a_contacts_collapsed_backup(meridian):
     trace = core.load_trace(meridian)
     core.set_included(trace, "c_james", True)

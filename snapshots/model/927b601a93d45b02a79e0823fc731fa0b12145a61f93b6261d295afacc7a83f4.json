@@ -1,0 +1,16 @@
+{
+  "status": "ok",
+  "reason": "Fictional Meridian fixture",
+  "data": {
+    "candidates": [
+      {
+        "text": "Keep first emails under 90 words.",
+        "origin": "tag",
+        "kind": "hard"
+      }
+    ]
+  },
+  "tokens_in": 0,
+  "tokens_out": 0,
+  "cost_usd": 0.0
+}

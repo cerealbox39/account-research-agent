@@ -1481,10 +1481,6 @@ dialog .intro {
     font-size: 13px
   }
 
-  #notice {
-    top: calc(var(--header-height, 110px) + 8px);
-  }
-
   .table-wrap {
     overflow: visible;
   }
@@ -1782,7 +1778,7 @@ dialog .intro {
   }
 
   #notice {
-    top: 12px
+    top: calc(var(--header-height, 110px) + 8px)
   }
 
   .panel-head {

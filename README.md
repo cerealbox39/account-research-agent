@@ -14,6 +14,8 @@ The UI and CLI call `agent.core` and share the saved trace. Research includes li
 
 Outreach includes per-contact sequences, editable drafts, deterministic checks, human approval, Markdown/CSV downloads, manual outcomes and versioned rule approval. **Dry run** writes local files and a log; nothing is delivered. Live delivery is unavailable. Offline regeneration and rule proposals require an exact recorded snapshot; unavailable inputs produce an error rather than invented results.
 
+Use a disposable clone (including `.git`) for exploratory rule/settings tests: approving a rule makes a local Git commit, and settings update tracked files. If reusing an editable install, confirm `python -c 'import agent.core; print(agent.core.__file__)'` points to that clone before changing anything.
+
 ```sh
 python -m pip install -e '.[dev,serve]'
 python -m pytest -q

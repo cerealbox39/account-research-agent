@@ -1,5 +1,6 @@
 """Plan sourced touches, draft with temperature-zero replay, and save sequence state."""
 import re
+from collections import defaultdict, deque
 
 import yaml
 
@@ -672,18 +673,20 @@ def keep_sequence_identities(planned, previous):
         channel = row["channel"]
         if row["route"] == "warm_intro" and row["kind"] == "intro_note" and channel == "whatsapp":
             channel = "email"
-        return row["contact"], row["route"], row["kind"], channel, row["recipient"], row["day"]
+        return row["contact"], row["route"], row["kind"], channel, row["recipient"]
 
-    prior = {identity(row): row for row in previous}
+    prior = defaultdict(deque)
+    for row in sorted(previous, key=lambda row: row["touch"]):
+        prior[identity(row)].append(row)
     reserved = {row["id"] for row in previous if row["status"] in DELIVERED_STATES}
     next_touch = {}
     for row in [*previous, *planned]:
         contact = row["contact"]
         next_touch[contact] = max(next_touch.get(contact, 1), row["touch"] + 1)
     unmatched = []
-    for row in planned:
-        match = prior.get(identity(row))
-        if match:
+    for row in sorted(planned, key=lambda row: row["touch"]):
+        if matches := prior.get(identity(row)):
+            match = matches.popleft()
             row.update(id=match["id"], touch=match["touch"])
             reserved.add(row["id"])
         else:

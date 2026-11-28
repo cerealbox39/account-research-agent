@@ -115,3 +115,17 @@ def test_template_copy_uses_one_fact_and_preserves_dry_run_checks(tmp_path, monk
     for row in drafted:
         checks = {check["id"]: check["result"] for check in core.run_checks(run_id, contact_ids=["c_james"], touch=row["touch"])}
         assert checks["sourced_claims"] == checks["verified_numbers"] == "pass"
+
+
+def test_rescheduled_email_follow_ups_keep_distinct_sent_touch_ids():
+    base = {"contact": "c_target", "route": "direct", "kind": "follow_up", "channel": "email", "recipient": "Target"}
+    previous = [
+        dict(base, id="d_c_target_03", touch=3, day=3, status="sent"),
+        dict(base, id="d_c_target_04", touch=4, day=7, status="scheduled"),
+    ]
+    planned = [
+        dict(base, id="d_c_target_02", touch=2, day=4),
+        dict(base, id="d_c_target_03", touch=3, day=9),
+    ]
+    drafts.keep_sequence_identities(planned, previous)
+    assert [(row["id"], row["day"]) for row in planned] == [("d_c_target_03", 4), ("d_c_target_04", 9)]

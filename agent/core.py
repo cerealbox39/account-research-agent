@@ -6,6 +6,7 @@ from .config import load_run_config, load_yaml, positioning_version, rules_versi
 from .contact_research import research_contacts
 from .contacts import add_contact, contact_summary, set_included, verify_contact
 from .evidence import evidence_summary, research_evidence
+from .exports import render_export
 from .run import load_trace, normalize_company, save_trace, start_trace
 from .sources import Exa, ResearchError, Snapshots, Spend
 
@@ -13,7 +14,7 @@ Record = dict[str, Any]
 
 __all__ = [
     "RunStepError", "search_accounts", "start_run", "load_trace", "save_trace", "company_summary",
-    "contact_summary", "add_contact", "set_included", "verify_contact", "evidence_summary",
+    "contact_summary", "add_contact", "set_included", "verify_contact", "evidence_summary", "export_run",
     "reroute", "edit_draft", "regenerate", "refresh_positioning", "approve_positioning",
     "run_checks", "send", "load_sequence", "record_outcome",
     "submit_feedback", "list_rules", "approve_rule", "edit_rule",
@@ -70,6 +71,10 @@ def start_run(
 
 def reroute(run_id: str, *, band: str | None = None, reason: str | None = None) -> Record:
     raise NotImplementedError("Chunk 05 — routing")
+
+
+def export_run(run_id: str, *, format: str = "md") -> str:
+    return render_export(load_trace(run_id), format)
 
 
 def edit_draft(

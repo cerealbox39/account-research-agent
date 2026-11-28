@@ -5,10 +5,12 @@ build chunk implements them — `agent run` still writes a full-shape trace.
 """
 import argparse
 import json
+import shutil
+import subprocess
 import sys
 
 from .config import ROOT
-from .core import RunStepError, company_summary, contact_summary, evidence_summary, get_settings, load_trace, start_run
+from .core import RunStepError, company_summary, contact_summary, evidence_summary, export_run, get_settings, load_trace, start_run
 
 PENDING = {
     "route": "build chunk 05 (routing) implements this",
@@ -100,12 +102,33 @@ def cmd_show(args):
         print(json.dumps(trace, indent=2, ensure_ascii=False))
 
 
+def copy_to_clipboard(content):
+    for command in (("pbcopy",), ("wl-copy",), ("xclip", "-selection", "clipboard"), ("clip.exe",)):
+        if not shutil.which(command[0]):
+            continue
+        try:
+            result = subprocess.run(command, input=content.encode("utf-8"), stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, timeout=3)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if result.returncode == 0:
+            return True
+    return False
+
+
 def cmd_export(args):
-    trace = load_trace(args.run_id)
+    format = "md" if args.format == "clipboard" else args.format
+    content = export_run(args.run_id, format=format)
     out = ROOT / "outbox" / args.run_id
     out.mkdir(parents=True, exist_ok=True)
-    path = out / f"export.{args.format if args.format != 'clipboard' else 'md'}"
-    path.write_text(json.dumps(trace, indent=2, ensure_ascii=False))
+    path = out / f"export.{format}"
+    path.write_bytes(content.encode("utf-8"))
+    if args.format == "clipboard":
+        if copy_to_clipboard(content):
+            print("Copied Markdown to clipboard")
+        else:
+            print(content, end="")
+            return
     print(f"exported: {path}")
 
 

@@ -65,6 +65,11 @@ def hard_limits(rules):
     return min(word_limits, default=90), banned
 
 
+def contains_banned_phrase(text, banned):
+    folded = text.casefold()
+    return any(phrase.casefold() in folded for phrase in banned)
+
+
 def validate_copy(text, subject, draft, limits, *, allowed_number_text):
     if not isinstance(text, str) or not text.strip() or redact(text) != text or not isinstance(subject, str) or redact(subject) != subject:
         raise ValueError("Draft must contain usable text without email addresses or phone numbers")
@@ -74,7 +79,7 @@ def validate_copy(text, subject, draft, limits, *, allowed_number_text):
         raise ValueError("Draft exceeds its word limit")
     if draft["channel"] == "linkedin" and len(text) > 300:
         raise ValueError("LinkedIn note exceeds 300 characters")
-    if any(phrase.casefold() in (text + "\n" + subject).casefold() for phrase in banned):
+    if contains_banned_phrase(text + "\n" + subject, banned):
         raise ValueError("Draft contains a banned phrase")
     if SECURITY_LEAD.search((subject + "\n" + text).strip()):
         raise ValueError("Security and regulation cannot lead a draft")
@@ -153,18 +158,17 @@ def proof_for(trace, focus, cards, snapshots):
 
 
 def linkedin_copy(greeting, claim, cta, offer):
-    for closing in ([offer, cta], [cta]) if offer else ([cta],):
-        lines = [greeting, claim, *closing]
-        rendered = "\n\n".join(lines)
+    def render(fact, proposed_offer):
+        return "\n\n".join(filter(None, [greeting, fact, proposed_offer, cta]))
+
+    for proposed_offer in (offer, "") if offer else ("",):
+        rendered = render(claim, proposed_offer)
         if len(rendered) <= 300:
             return rendered
-        if offer and len(closing) == 2:
-            continue
-        budget = 300 - len(greeting) - len(cta) - 7
-        excerpt = claim[:budget + 1].rsplit(" ", 1)[0]
-        if excerpt and len(excerpt) <= budget:
-            lines[1] = f"“{excerpt}…”"
-            return "\n\n".join(lines)
+    budget = 300 - (len(render("x", "")) - 1) - 3
+    excerpt = claim[:budget + 1].rsplit(" ", 1)[0]
+    if excerpt and len(excerpt) <= budget:
+        return render(f"“{excerpt}…”", "")
 
 
 def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, rules, settings, snapshots, spend, notes=()):
@@ -214,30 +218,32 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
         proof_claim = (facts[proof_id]["claim"] if proof_id in facts else "")
         proof_claim = re.sub(r"^\d{4}-\d{2}-\d{2}(?:T\d\d:\d\d)?\s*[—–:-]\s*", "", proof_claim)
         lines = outreach_lines(trace, row, language=settings["language"])
-        greeting = lines.get("greeting", BOILERPLATE["greeting"])
-        signoff = lines["signoff"]
-        if any(phrase.casefold() in signoff.casefold() for phrase in limits[1]):
-            signoff = ""
-        cta = (lines["short_cta"] if text.rstrip().endswith((lines["short_cta"], BOILERPLATE["short_cta"]))
-               else lines["cta"])
+        prefers_short = text.rstrip().endswith((lines["short_cta"], BOILERPLATE["short_cta"]))
+        lines.setdefault("greeting", BOILERPLATE["greeting"])
+        if slot["kind"] == "intro_note":
+            lines.setdefault("intro_ask", BOILERPLATE["intro_ask"])
+        allowed = {key: value for key, value in lines.items() if not contains_banned_phrase(value, limits[1])}
+        greeting, signoff, offer = (allowed.get(key, "") for key in ("greeting", "signoff", "offer"))
+        primary, alternate = ("short_cta", "cta") if prefers_short else ("cta", "short_cta")
+        cta = allowed.get(primary) or allowed.get(alternate, "")
         selected_subject = subject_text.strip()
         subject_text = ""
         if slot["channel"] == "linkedin":
-            text = linkedin_copy(greeting, claim, cta, lines["offer"] if settings["length"] == "standard" else "")
+            text = linkedin_copy(greeting, claim, cta, offer if settings["length"] == "standard" else "")
             if text is None:
                 continue
         elif slot["kind"] == "intro_note":
-            text = "\n\n".join(filter(None, [greeting, lines.get("intro_ask", BOILERPLATE["intro_ask"]),
-                                            lines.get("forward_ask"), lines.get("easy_out"), claim, signoff]))
+            text = "\n\n".join(filter(None, [greeting, allowed.get("intro_ask"),
+                                            allowed.get("forward_ask"), allowed.get("easy_out"), claim, signoff]))
         else:
-            text = "\n\n".join(filter(None, [greeting, proof_claim, claim, lines["offer"], cta, signoff]))
+            text = "\n\n".join(filter(None, [greeting, proof_claim, claim, offer, cta, signoff]))
         if slot["channel"] == "email":
             if settings["subject_mode"] == "templated":
-                subject_text = lines["short_cta"]
-            elif selected_subject and selected_subject in {claim, lines["offer"], lines["cta"], lines["short_cta"]}:
+                subject_text = allowed.get("short_cta") or offer or allowed.get("cta", "")
+            elif selected_subject in {claim, *(allowed[key] for key in ("offer", "cta", "short_cta") if key in allowed)}:
                 subject_text = selected_subject
             else:
-                subject_text = lines["offer"]
+                subject_text = offer or cta
         facts_used = [fact_id] + ([proof_id] if proof_claim else [])
         row.update(text=text, subject=subject_text, facts_used=facts_used, focus_signal=focus["id"],
                    icp_badge="strong" if proof else ("mid" if focus["tier"] == "top" else "weak"),

@@ -112,6 +112,35 @@ def test_regeneration_applies_settings_without_allowing_free_form_copy(tmp_path,
     assert "Ta có thể bàn về một đợt thử nghiệm không?" not in linkedin["text"]
 
 
+@pytest.mark.parametrize("banned, expected_subject", [
+    (["Open to a short scope?"], "Could we scope a pilot?"),
+    (["Open to a short scope?", "Would a short scope be useful?", "Could we scope a pilot?",
+      "Best,", "Hi James,", "Feel free to forward the separate blurb."], ""),
+])
+def test_regeneration_uses_only_unbanned_boilerplate(tmp_path, monkeypatch, banned, expected_subject):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    original_settings = drafts.settings_for()
+    monkeypatch.setattr(drafts, "settings_for", lambda: {**original_settings, "subject_mode": "templated"})
+    active = drafts.active_rules
+    existing = active((drafts.ROOT / "rules" / "rep-rules.md").read_text())
+    rules = {**existing, "hard": existing["hard"] + [f'Banned phrase: "{phrase}"' for phrase in banned]}
+    monkeypatch.setattr(drafts, "active_rules", lambda text: rules)
+    replay = drafts.model_json
+
+    def model_json(snapshots, spend, model, prompt, inputs):
+        return replay(snapshots, spend, model, prompt, {**inputs, "rules": existing, "settings": original_settings})
+
+    monkeypatch.setattr(drafts, "model_json", model_json)
+    regenerated = core.regenerate(run_id)
+    assert len(regenerated) == len(trace["drafts"])
+    assert all(row["subject"] == expected_subject for row in regenerated if row["channel"] == "email")
+    assert not any(phrase in row["text"] + "\n" + row["subject"] for phrase in banned for row in regenerated)
+    assert {row["id"]: row["text"] for row in core.load_trace(run_id)["drafts"]} == {
+        row["id"]: row["text"] for row in regenerated
+    }
+
+
 def test_positioning_proposal_requires_explicit_approval(tmp_path, monkeypatch):
     (tmp_path / "knowledge").mkdir()
     path = tmp_path / "knowledge" / "positioning.md"

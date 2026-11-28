@@ -10,6 +10,7 @@ The CLI's `agent loop "Meridian Bank" --offline` calls `start_run` to replay the
 |---|---|---|
 | `search_accounts(query, *, offline=False, max_spend=None)` | Company name or domain; returns ranked candidates `[{name, domain, url}]`. Additional start-screen metadata is not populated yet: display unknown rather than guessing. An exact domain can be picked directly. Offline name searches require a cached result. | **Implemented** · 02 |
 | `start_run(company, *, domain=None, offline=False, max_spend=None, view="ae")` | Optional picked domain, research USD cap, and `ae`, `sdr`, or `abm` view. Returns `(run_id, trace)` after saving. `RunStepError` exposes `run_id` and `step` for a failed, saved run. Runs through drafts for routed contacts regardless of signal strength (`brief_only` remains as a route classification but no longer suppresses drafting); `abm` view remains brief-only. | **Implemented** · 02–06; extended 07–08 |
+| `list_runs(*, limit: int \| None = None) -> list[dict]` | Local saved runs, most recently updated first. `GET /api/runs?limit=N` returns the same array. Omit the limit for all readable runs, or use zero for an empty list. | **Implemented** |
 | `evidence_summary(trace)` | Read the run's ranked `cards` (each with dated `sources`), `dropped`, `signal_score`, `drafts_enabled_by_default`, `verdict`, `lookalike`, public `tech_stack` lifecycle, supporting `regulatory_context`, `ai_footprint` (angle and dated sources), and `source_health` without fetching or changing the trace. A card is `top` when two or more independent sources agree; independent means distinct documents of different types, not distinct publishers, per SPEC.md (a job post plus an annual-report line counts as two). | **Implemented** · 04 |
 | `load_trace(run_id)`, `save_trace(trace)` | Read the named run's trace; save by `trace["run_id"]` and return `None`. | **Implemented** · 01 |
 | `export_run(run_id, *, format="md") -> str` | Render saved trace content as Markdown (`md`) or CSV (`csv`); returns the text without fetching, sending, or writing. Dated facts retain their source URL and event date. The CLI writes this text to `outbox/<id>/export.<format>`; `--format clipboard` additionally copies Markdown, or prints it if the clipboard is unavailable. | **Implemented** · 07 export only |
@@ -25,6 +26,10 @@ The trace adds `research_date` (ISO YYYY-MM-DD) and `inactive_evidence` (array).
 
 The existing `GET /api/runs/{run_id}` response exposes the partner list at `contacts.partner_evidence`; no new endpoint is required. The saved trace stores the same list in the additive top-level key `partner_evidence`. Older traces and traces that have not completed partner research return `[]`.
 
+**Run history:** Each row is `{run_id, company, domain, mode, view, updated_at, deal_band, route, signal_count, contact_count, draft_count}`. `updated_at` is the trace's last file-write time in UTC ISO 8601; ties sort by run ID. Counts describe the saved trace; valid partial runs are included and unreadable traces are skipped.
+
+**CRM:** `company_summary(trace).proprietary_info` (HTTP: `company.proprietary_info`) is a local note string or `null`, not a fact. `evidence_summary(trace)` (HTTP: `evidence`) adds `icp_strength` (`strong`, `mid`, or `weak`), and the existing `lookalike` is `{name, url, why, label, strength}` or `null`. Strong means a shared industry plus region or engineering work; one useful match is mid, and no match is weak. This label is independent of evidence recency and signal strength. An account is never matched to itself by a known name or alias.
+
 ```python
 class PartnerEvidence(TypedDict):
     id: str       # config/partners.yml partner ID
@@ -38,6 +43,8 @@ class PartnerEvidence(TypedDict):
 Completed research returns one entry per configured partner, sorted by ID. `confirmed-with-source` requires a dated public source that explicitly shows the partner serves or has served this account; all three evidence fields are populated. `possible-unconfirmed` means there is an account-specific lead but not enough evidence to confirm it; display it as “Possible, unconfirmed.” `none` means no account-specific lead was found, not that the partner has never worked with the account. The evidence fields are `null` for both non-confirmed statuses. General alliance announcements, unnamed customers, and names merely appearing on the same page do not establish a relationship.
 
 ## Drafts, checks, and sequence
+
+The draft picker uses the route, channel, touch, saved outcomes, and the contact's focus-specific CRM match. New drafts add `template_id` and `new_thread`; LinkedIn drafts may include a separate `linkedin_message` for manual copying. A strong match may lead with a metric only when it also matches the engineering work and the exact public quote and date can be verified. Missing proof falls back to the signal and pilot or the existing light-touch opener. Private CRM notes are never copied into model inputs or drafts. Older snapshots continue to replay their recorded copy and cadence when no matching template snapshot exists; replay never calls a provider.
 
 | Signature | Arguments and return | Status |
 |---|---|---|

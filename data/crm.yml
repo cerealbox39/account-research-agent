@@ -1,0 +1,67 @@
+# Local mock CRM. Use data/crm.local.yml for private notes; never commit them.
+accounts:
+  meridianbank.example:
+    proprietary_info: "Demo note: ask which team would own a small pilot."
+  uobgroup.com: &uob
+    profile:
+      industry: finance
+      region: singapore
+      source: https://www.uobgroup.com/uobgroup/newsroom/news-releases/2026/uobgroup-fy25-financial-results.page
+      event_date: '2026-02-24'
+  uob.com.sg: *uob
+
+# Public Devin customers from the supplied official-source research.
+# Order breaks ties between equally similar verified examples.
+customers:
+  - {name: Nubank, industry: finance, source: https://devin.ai/customers/nubank, work: bounded_migration, event_date: '2024-11-14', metric_anchor: '12x'}
+  - {name: Ramp, industry: finance, source: https://devin.ai/customers/ramp, work: tech_debt, event_date: '2025-03-25'}
+  - {name: AHEAD, industry: technology, source: https://devin.ai/customers/ahead}
+  - {name: ActiveCampaign, industry: technology, source: https://cognition.com/blog/aws-sca}
+  - {name: Airbyte, industry: technology, source: https://devin.ai/customers/airbyte, work: tech_debt}
+  - {name: AngelList, industry: finance, source: https://devin.ai/customers/angellist, work: bounded_migration}
+  - {name: Basis, industry: finance, source: https://devin.ai/customers/basis}
+  - {name: Bilt, industry: finance, source: https://devin.ai/customers/bilt}
+  - {name: Citi, industry: finance, source: https://www.citigroup.com/rcs/citigpa/storage/public/Earnings/Q32026/3q26-citigroup-earnings-transcript.pdf, aliases: [Citigroup]}
+  - {name: Comarch, industry: technology, source: https://devin.ai/customers/comarch, work: bounded_migration}
+  - {name: Compiled Health, industry: healthcare, source: https://devin.ai/customers/compiledhealth}
+  - {name: Común, industry: finance, source: https://devin.ai/customers/comun}
+  - {name: Crosby, industry: legal, source: https://devin.ai/customers/crosby}
+  - {name: Crossmint, industry: finance, source: https://devin.ai/customers/crossmint}
+  - {name: DeNA, industry: technology, source: https://cognition.com/blog/launching-in-japan}
+  - {name: EBANX, industry: finance, source: https://devin.ai/customers/ebanx}
+  - {name: Echo Global Logistics, industry: logistics, source: https://cognition.com/blog/aws-sca}
+  - {name: Eight Sleep, industry: consumer, source: https://devin.ai/customers/eight-sleep}
+  - {name: Endava, industry: technology, source: https://devin.ai/customers/endava}
+  - {name: Eon, industry: technology, source: https://devin.ai/customers/eon}
+  - {name: Evinova, industry: healthcare, source: https://devin.ai/customers/evinova}
+  - {name: Exa, industry: technology, source: https://devin.ai/customers/exa}
+  - {name: FE fundinfo, industry: finance, source: https://devin.ai/customers/fefundinfo, work: tech_debt}
+  - {name: Finch Legal, industry: legal, source: https://devin.ai/customers/finch}
+  - {name: GE Aerospace, industry: industrials, source: https://devin.ai/customers/geaerospace}
+  - {name: Gamma, source: https://devin.ai/customers}
+  - {name: Gap Inc., industry: retail, source: https://devin.ai/customers/gap}
+  - {name: Gumroad, industry: retail, source: https://devin.ai/customers/gumroad}
+  - {name: Hamming, industry: technology, source: https://devin.ai/customers/hamming, work: testing}
+  - {name: Hippo, industry: finance, source: https://devin.ai/customers/hippo}
+  - {name: Itaú Unibanco, industry: finance, source: https://devin.ai/customers/itau, aliases: [Itaú], work: bounded_migration, event_date: '2025-12-02', metric_anchor: '6x faster'}
+  - {name: Latent Health, industry: healthcare, source: https://devin.ai/customers/latent}
+  - {name: Linktree, industry: technology, source: https://devin.ai/customers/linktree}
+  - {name: Litera, industry: legal, source: https://devin.ai/customers/litera, work: testing}
+  - {name: Melius, industry: technology, source: https://devin.ai/customers/melius}
+  - {name: Mercedes-Benz, industry: automotive, source: https://cognition.com/blog/mercedes-benz-cognition, work: bounded_migration}
+  - {name: Mercor, industry: technology, source: https://devin.ai/customers/mercor}
+  - {name: Mizuho Securities, industry: finance, source: https://cognition.com/blog/launching-in-japan, region: japan}
+  - {name: Modal, industry: technology, source: https://devin.ai/customers/modal}
+  - {name: Natura, industry: consumer, source: https://cognition.com/blog/devin-comes-to-sao-paulo}
+  - {name: OCBC, industry: finance, source: https://cognition.com/blog/singapore, aliases: [OCBC Bank], region: singapore, work: testing}
+  - {name: Odyssey Logistics, industry: logistics, source: 'https://news.cognizant.com/2026-09-23-Cognizant-and-Cognition-put-autonomous-AI-engineering-into-production-at-Odyssey-Logistics,-with-a-37-percent-net-cost-saving', work: bounded_migration}
+  - {name: RV Tech, industry: automotive, source: https://devin.ai/customers/rvtech, work: testing}
+  - {name: Reducto, industry: technology, source: https://devin.ai/customers/reducto}
+  - {name: Ripple Treasury, industry: finance, source: https://devin.ai/customers/ripple, work: tech_debt}
+  - {name: Rohlik Group, industry: retail, source: https://devin.ai/customers/rohlikgroup}
+  - {name: Santander, industry: finance, source: https://cognition.com/blog/devin-comes-to-sao-paulo, aliases: [Banco Santander]}
+  - {name: Tavrn, industry: legal, source: https://devin.ai/customers/tavrn}
+  - {name: The Access Group, industry: technology, source: https://devin.ai/customers/access-group}
+  - {name: The Citation Group, source: https://devin.ai/customers/thecitationgroup}
+  - {name: WPP Enterprise Solutions, source: https://devin.ai/customers/wpp-enterprise-solutions}
+  - {name: Wayfair, industry: retail, source: https://devin.ai/customers/wayfair, work: bounded_migration}

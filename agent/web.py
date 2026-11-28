@@ -7,7 +7,7 @@ the optional web dependencies.
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -83,6 +83,10 @@ def create_app(backend=None, *, offline=False):
     @app.post("/api/companies")
     def companies(body: CompanySearch):
         return backend.search(body.q)
+
+    @app.get("/api/runs")
+    def runs(limit: int | None = Query(default=None, ge=0)):
+        return backend.runs(limit=limit)
 
     @app.post("/api/runs")
     def start(body: StartRun):

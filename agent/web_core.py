@@ -73,6 +73,10 @@ class CoreBackend:
         with self._lock:
             return self.core.load_trace(run_id)
 
+    def runs(self, *, limit=None):
+        with self._lock:
+            return self._call(self.core.list_runs, limit=limit)
+
     def get(self, run_id):
         with self._lock:
             trace = self.trace(run_id)

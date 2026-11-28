@@ -7,3 +7,5 @@ __pycache__/
 *.egg-info/
 /config/local-keys.yml
 /config/.local-keys.yml.*
+.env
+/data/crm.local.yml

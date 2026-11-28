@@ -1,0 +1,129 @@
+"""Local CRM notes and deterministic comparison to confirmed public customers."""
+import re
+from urllib.parse import urlsplit
+
+import yaml
+
+from .config import ROOT
+from .evidence_sources import iso_day
+from .sources import host, public_url, scope
+
+CASE_LABEL = "example — verify before use"
+OFFICIAL_HOSTS = {"devin.ai", "cognition.com", "www.citigroup.com", "news.cognizant.com"}
+WORK = {
+    "named_migration": "bounded_migration",
+    "legacy_stack_hiring": "tech_debt",
+    "dependency_maintenance": "tech_debt",
+}
+SECTORS = {
+    "finance": r"bank(?:ing|s)?|fintech|financial services|insurance",
+    "technology": r"software|tech(?:nology)?|artificial intelligence",
+    "retail": r"retail|e[- ]?commerce",
+    "logistics": r"logistics|freight|shipping",
+    "healthcare": r"health(?:care|tech)?|biotech|pharma(?:ceuticals)?",
+    "automotive": r"automotive|automaker",
+    "industrials": r"aerospace|industrials|industrial manufacturing",
+    "legal": r"legal|law",
+    "consumer": r"consumer goods|consumer hardware",
+}
+
+
+def _domain(trace):
+    return (trace.get("input", {}).get("domain") or "").strip().casefold().rstrip(".").removeprefix("www.")
+
+
+def _account(fixture, trace):
+    return (fixture.get("accounts") or {}).get(_domain(trace), {})
+
+
+def _read_fixture(name):
+    try:
+        data = yaml.safe_load((ROOT / "data" / name).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (UnicodeError, yaml.YAMLError):
+        raise ValueError(f"Cannot read data/{name}; check that it is readable YAML.") from None
+    if data is not None and not isinstance(data, dict):
+        raise ValueError(f"Expected a YAML mapping in data/{name}")
+    return data or {}
+
+
+def proprietary_info(trace):
+    account = _account(_read_fixture("crm.local.yml"), trace)
+    if "proprietary_info" not in account:
+        account = _account(_read_fixture("crm.yml"), trace)
+    value = account.get("proprietary_info")
+    return (value.strip() or None) if isinstance(value, str) else None
+
+
+def official_customer_url(value):
+    url = public_url(value)
+    return url if url and urlsplit(url).scheme == "https" and host(url) in OFFICIAL_HOSTS else None
+
+
+def match_customer(trace, cards):
+    fixture = _read_fixture("crm.yml")
+    customers = fixture.get("customers", ())
+    profile = _account(fixture, trace).get("profile", {})
+    if not public_url(profile.get("source")) or not iso_day(profile.get("event_date")):
+        profile = {}
+
+    sources = {row["id"]: row.get("url") for row in trace.get("sources", ())}
+    details = {}
+    for kind in ("industry", "hq"):
+        rows = (row for row in trace.get("facts", ()) if row.get("id", "").startswith(f"f_{kind}_")
+                and iso_day(row.get("event_date")) and public_url(sources.get(row.get("source")))
+                and scope(sources[row["source"]], _domain(trace))
+                and isinstance(row.get("value"), str))
+        latest = max(rows, key=lambda row: (row["event_date"], row["id"]), default={})
+        details[kind] = latest.get("value", "").casefold()
+    industry = next((key for key, pattern in SECTORS.items() if re.search(rf"\b(?:{pattern})\b", details["industry"])),
+                    None) if details["industry"] else profile.get("industry")
+    regions = {customer.get("region") for customer in customers} - {None}
+    region = next((key for key in sorted(regions) if re.search(rf"\b{re.escape(key)}\b", details["hq"])),
+                  None) if details["hq"] else profile.get("region")
+    work = {WORK[card["signal"]] for card in cards if card.get("signal") in WORK}
+    account = trace.get("input", {}).get("name") or ""
+
+    def name_key(name):
+        return " ".join(re.findall(r"\w+", name.casefold()))
+
+    best = None
+    score = 0
+    for customer in customers:
+        url = official_customer_url(customer.get("source"))
+        if not url or name_key(account) in {name_key(name) for name in [customer["name"], *customer.get("aliases", [])]}:
+            continue
+        same_industry = industry is not None and customer.get("industry") == industry
+        same_region = region is not None and customer.get("region") == region
+        same_work = customer.get("work") in work
+        rank = 4 if same_industry and same_work else 3 if same_industry and same_region else 2 if same_work else int(same_industry)
+        if rank > score:
+            score = rank
+            best = {
+                **customer, "url": url, "label": CASE_LABEL, "strength": "strong" if rank >= 3 else "mid",
+                "why": "Similarity based on " + " and ".join(
+                    label for matched, label in ((same_industry, "industry"), (same_region, "region"), (same_work, "engineering work"))
+                    if matched
+                ) + "; not evidence of a relationship.",
+                "same_work": same_work,
+            }
+    return best
+
+
+def lookalike_summary(match):
+    if not match:
+        return None
+    return {key: match[key] for key in ("name", "url", "why", "label", "strength")}
+
+
+def champion_moved(claim, name):
+    if not name or not re.search(rf"(?<!\w){re.escape(name)}(?!\w)", claim, re.I):
+        return False
+    for customer in _read_fixture("crm.yml").get("customers", ()):
+        if not official_customer_url(customer.get("source")):
+            continue
+        previous = re.escape(customer["name"])
+        if re.search(rf"\b(?:joins?|joined|moves?|moved)\b[^.!?]{{0,100}}\bfrom\s+{previous}(?!\w)", claim, re.I):
+            return True
+    return False

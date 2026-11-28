@@ -8,17 +8,18 @@ import json
 import shutil
 import subprocess
 import sys
+from importlib import import_module
 
 from .approval import REPLY_TAGS
-from .company import ACCOUNT_DETAILS
+from .company import ACCOUNT_DETAILS, search_company_candidates
 from .config import ROOT
 from .core import (
     RunStepError, approve_positioning, approve_rule, company_summary, contact_summary, edit_rule, evidence_summary, export_run, get_settings,
-    list_rules, load_sequence, load_trace, record_outcome, refresh_positioning, regenerate, reroute, run_checks, send, start_run, submit_feedback,
+    key_status, list_rules, load_sequence, load_trace, record_outcome, refresh_positioning, regenerate, reroute, run_checks, send, start_run, submit_feedback,
 )
 from .feedback import TAGS
 from .routing import BANNER
-from .sources import ResearchError
+from .sources import Exa, ResearchError, Snapshots, Spend
 from .trace import RULES_SECTIONS
 
 
@@ -372,6 +373,45 @@ def cmd_approve(args):
         return 1
 
 
+def cmd_doctor(_args):
+    python_ok = sys.version_info >= (3, 10)
+    print(f"Python: {'.'.join(map(str, sys.version_info[:3]))} (requires 3.10 or later)")
+    try:
+        keys = key_status()
+    except ValueError:
+        keys = {}
+        print("Provider settings: local key file cannot be read.")
+    for name, status in keys.items():
+        source = {"env": "environment", "local": "local settings", "missing": "not set"}[status["source"]]
+        print(f"{name}: {source}")
+    live_ready = all(keys.get(name, {}).get("present") for name in ("OPENAI_API_KEY", "EXA_API_KEY"))
+    print("Live research: required keys are set (not tested)." if live_ready
+          else "Live research: set an OpenAI-compatible provider key and an Exa key.")
+
+    snapshots = Snapshots(offline=True, root=ROOT)
+    offline_ready = python_ok
+    for company, domain in (("Meridian Bank", "meridianbank.example"), ("UOB", "uobgroup.com")):
+        try:
+            candidates, _ = search_company_candidates(company, Exa(snapshots, Spend(0)))
+            found = any(row["domain"] == domain for row in candidates)
+        except ResearchError:
+            found = False
+        print(f"Offline fixture for {company}: {'found' if found else 'missing or unreadable'}")
+        offline_ready = offline_ready and found
+    model_snapshots = any((ROOT / "snapshots" / "model").glob("*.json"))
+    print(f"Offline model snapshots: {'found' if model_snapshots else 'missing'}")
+    offline_ready = offline_ready and model_snapshots
+    try:
+        import_module(".web", __package__)
+        import_module("uvicorn")
+    except ImportError:
+        print('Web UI: optional dependencies missing. Run: pip install ".[serve]"')
+    else:
+        print("Web UI: serve dependencies are installed.")
+    print("Offline replay: ready." if offline_ready else "Offline replay: not ready.")
+    return 0 if offline_ready else 1
+
+
 def cmd_serve(args):
     try:
         from .web import serve
@@ -466,6 +506,9 @@ def main(argv=None):
     web.add_argument("--port", type=int, default=8000)
     web.add_argument("--offline", action="store_true", help="Replay local snapshots without API keys")
     web.set_defaults(func=cmd_serve)
+
+    doctor = sub.add_parser("doctor", help="Check local offline and live research readiness")
+    doctor.set_defaults(func=cmd_doctor)
 
     loop = sub.add_parser("loop")
     loop.add_argument("company")

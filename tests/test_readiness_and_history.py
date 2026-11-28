@@ -1,0 +1,67 @@
+import os
+
+from fastapi.testclient import TestClient
+
+from agent import cli, core, run
+from agent.web import create_app
+
+
+def test_doctor_status_only_and_optional_web(monkeypatch, capsys):
+    monkeypatch.setenv("OPENAI_API_KEY", "do-not-print-secret")
+    monkeypatch.delenv("EXA_API_KEY", raising=False)
+    monkeypatch.setattr(cli, "key_status", lambda: {
+        "OPENAI_API_KEY": {"present": True, "source": "env"},
+        "EXA_API_KEY": {"present": False, "source": "missing"},
+    })
+
+    def missing(*args):
+        raise ImportError
+
+    monkeypatch.setattr(cli, "import_module", missing)
+    assert cli.main(["doctor"]) == 0
+    output = capsys.readouterr().out
+    assert "do-not-print-secret" not in output
+    assert "OPENAI_API_KEY: environment" in output
+    assert "Offline fixture for Meridian Bank: found" in output
+    assert "Offline fixture for UOB: found" in output
+    assert "optional dependencies missing" in output
+    assert "Live research: set" in output
+    assert "Offline replay: ready" in output
+
+
+def test_doctor_missing_fixtures(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    assert cli.main(["doctor"]) == 1
+    output = capsys.readouterr().out
+    assert "Offline fixture for UOB: missing" in output
+    assert "Offline replay: not ready" in output
+
+
+def test_run_history_contract_and_limits(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    assert core.list_runs() == []
+    for run_id, timestamp in (("first", 10), ("second", 20)):
+        run.save_trace({
+            "run_id": run_id, "input": {"name": "Meridian", "domain": "meridianbank.example", "view": "ae"},
+            "mode": "offline", "route": {"name": "direct"}, "deal_size": {"band": "small"},
+            "evidence": [{}], "contacts": [{}, {}], "drafts": [{}, {}, {}],
+        })
+        os.utime(run.trace_path(run_id), (timestamp, timestamp))
+    bad = run.trace_path("broken")
+    bad.parent.mkdir()
+    bad.write_text("{")
+    linked = run.trace_path("linked")
+    linked.parent.mkdir()
+    linked.symlink_to(run.trace_path("second"))
+    rows = core.list_runs()
+    assert [row["run_id"] for row in rows] == ["second", "first"]
+    assert rows[0] == {
+        "run_id": "second", "company": "Meridian", "domain": "meridianbank.example", "mode": "offline", "view": "ae",
+        "updated_at": "1970-01-01T00:00:20Z", "deal_band": "small", "route": "direct",
+        "signal_count": 1, "contact_count": 2, "draft_count": 3,
+    }
+    client = TestClient(create_app(offline=True), base_url="http://localhost")
+    assert client.get("/api/runs").json() == rows
+    assert client.get("/api/runs?limit=1").json() == rows[:1]
+    assert client.get("/api/runs?limit=0").json() == []
+    assert client.get("/api/runs?limit=-1").status_code == 422

@@ -10,7 +10,7 @@ from .drafts import NUMBERS, active_rules
 from .evidence import evidence_facts
 from .evidence_sources import iso_day
 from .exports import markdown, spreadsheet_cell
-from .outreach_copy import BLURB_WORD_LIMIT, LOCALIZED_LINES, outreach_lines, split_intro
+from .outreach_copy import BLURB_WORD_LIMIT, LOCALIZED_LINES, email_word_limit, outreach_lines, split_intro
 from .rep_rules import banned_phrases, word_limit
 from .sources import public_url, redact, scope, stable_key
 
@@ -192,7 +192,11 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
                for sentence in SENTENCE.split(text) if sentence.strip()):
             generic.append(row["id"])
         first_email_words = len(text.split()) if row["kind"] == "first_email" else 0
-        if limit is not None and first_email_words > limit or any(phrase in (text + "\n" + subject).casefold() for phrase in banned):
+        template_limit = email_word_limit(row)
+        if (limit is not None and first_email_words > limit
+                or row["channel"] == "email" and not intro and template_limit is not None and len(text.split()) > template_limit
+                or row["channel"] == "whatsapp" and is_intro and len(" ".join(body).split()) > 60
+                or any(phrase in (text + "\n" + subject).casefold() for phrase in banned)):
             hard_errors.append(row["id"])
         if (limit is None and first_email_words > 90
                 or is_intro and len(" ".join(body).split()) >= BLURB_WORD_LIMIT

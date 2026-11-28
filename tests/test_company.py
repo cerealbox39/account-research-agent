@@ -201,3 +201,18 @@ def test_robots_follows_apex_www_redirect_and_enforces_policy(tmp_path, monkeypa
     assert site._fetch(f"https://{first}/private", "company.example")["status"] == "blocked"
     assert site._fetch(f"https://{first}/news", "company.example")["text"] == "Company news"
     assert requested == [f"https://{first}/robots.txt", f"https://{second}/robots.txt", f"https://{first}/news"]
+
+
+@pytest.mark.parametrize("content, finish", [('{"cut":', "length"), ("{}", "length"), ("[]", "stop")])
+def test_bad_model_response_still_records_billed_usage(tmp_path, monkeypatch, content, finish):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setattr(model, "json_request", lambda *args, **kwargs: {
+        "data": {"choices": [{"message": {"content": content}, "finish_reason": finish}],
+                 "usage": {"prompt_tokens": 500, "completion_tokens": 100}},
+    })
+    snapshots = sources.Snapshots(False, tmp_path)
+    spend = sources.Spend(1.0)
+    with pytest.raises(sources.ResearchError, match="complete JSON object"):
+        model.model_json(snapshots, spend, model.DEFAULT_MODEL, "test prompt", {})
+    assert (spend.tokens_in, spend.tokens_out, spend.cost) == (500, 100, pytest.approx(0.000135))
+    assert not (tmp_path / "snapshots" / "model").exists()

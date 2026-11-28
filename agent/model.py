@@ -33,18 +33,22 @@ def model_json(snapshots, spend, model, prompt, inputs):
         )
         if "data" not in reply:
             raise ResearchError(f"OpenAI extraction failed: {reply['reason']}")
+        data = reply["data"]
         try:
-            data = reply["data"]
-            result = json.loads(data["choices"][0]["message"]["content"])
-            if not isinstance(result, dict):
-                raise ValueError
             tokens_in, tokens_out = data["usage"]["prompt_tokens"], data["usage"]["completion_tokens"]
+            cost = round(tokens_in * input_rate + tokens_out * output_rate, 8)
+        except (KeyError, TypeError, ValueError):
+            raise ResearchError("OpenAI did not return valid token usage") from None
+        usage = {"tokens_in": tokens_in, "tokens_out": tokens_out, "cost_usd": cost}
+        try:
+            choice = data["choices"][0]
+            result = json.loads(choice["message"]["content"])
+            if not isinstance(result, dict) or choice.get("finish_reason") == "length":
+                raise ValueError
         except (KeyError, IndexError, TypeError, ValueError):
-            raise ResearchError("OpenAI did not return a valid JSON object and usage") from None
-        return source_result(
-            "ok", "Structured model response", data=result, tokens_in=tokens_in, tokens_out=tokens_out,
-            cost_usd=round(tokens_in * input_rate + tokens_out * output_rate, 8),
-        )
+            spend.add(usage)
+            raise ResearchError("OpenAI did not return a complete JSON object") from None
+        return source_result("ok", "Structured model response", data=result, **usage)
 
     record = snapshots.call("model", (model, prompt, inputs), live, reuse=True)
     if not record["cached"]:

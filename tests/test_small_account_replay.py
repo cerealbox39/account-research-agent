@@ -1,6 +1,6 @@
 import pytest
 
-from agent import approval, cli, core, drafts, run, sources
+from agent import approval, cli, core, drafts, positioning, run, sources
 
 ACCOUNT = "Ternwheel Logistics"
 DOMAIN = "ternwheel.example"
@@ -83,3 +83,38 @@ def test_small_account_offline_feedback_replay(tmp_path, monkeypatch, capsys, st
     assert (tmp_path / "runs" / run_id / "sent-log.yml").is_file()
     outcome, = core.list_rules(run_id=run_id)["outcomes"]
     assert outcome["example"] is True
+
+    assert_meridian_replays(start_from_search, approved["version"], initial["versions"]["positioning"])
+
+    (tmp_path / "snapshots").symlink_to(sources.ROOT / "snapshots", target_is_directory=True)
+    proposal = positioning.propose_positioning(offline=True, root=tmp_path)
+    applied = positioning.apply_positioning(proposal["id"], root=tmp_path)
+    assert applied["version"] == initial["versions"]["positioning"] + 1
+    assert_meridian_replays(start_from_search, approved["version"], applied["version"])
+
+
+def assert_meridian_replays(start_from_search, rules_version, positioning_version):
+    meridian, = core.search_accounts("Meridian Bank", offline=True)
+    meridian_options = {"domain": meridian["domain"] if start_from_search else None, "offline": True}
+    meridian_id, meridian_trace = core.start_run(meridian["name"], **meridian_options)
+    _, meridian_replay = core.start_run(meridian["name"], **meridian_options)
+    assert meridian_trace["versions"]["rules"] == rules_version
+    assert meridian_trace["versions"]["positioning"] == positioning_version
+    assert meridian_trace["route"]["name"] == "partner_or_warm_intro"
+    assert meridian_trace["drafts"] == meridian_replay["drafts"]
+    assert meridian_trace["rules_hash"] == meridian_replay["rules_hash"]
+    assert {draft["contact"] for draft in meridian_trace["drafts"]} == {"c_james", "c_linh"}
+    first_emails = [draft for draft in meridian_trace["drafts"] if draft["kind"] == "first_email"]
+    assert {draft["id"] for draft in first_emails} == {"d_c_james_01", "d_c_linh_05"}
+    for draft in first_emails:
+        assert draft["proof"]["published_metric"] is None
+        _, ask, claim, _, _ = draft["text"].split("\n\n")
+        assert ask == "Could we scope a pilot?"
+        assert claim in next(fact["quote"] for fact in meridian_trace["facts"] if fact["id"] == draft["facts_used"][0])
+        checks = core.run_checks(meridian_id, contact_ids=[draft["contact"]], touch=draft["touch"])
+        assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "pass"
+    intro, = [draft for draft in meridian_trace["drafts"] if draft["kind"] == "intro_note"]
+    assert "Would you feel comfortable introducing me to Linh Tran?" in intro["text"]
+    assert "Could we scope a pilot?" not in intro["text"]
+    checks = core.run_checks(meridian_id, contact_ids=[intro["contact"]], touch=intro["touch"])
+    assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "pass"

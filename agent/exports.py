@@ -3,6 +3,7 @@ import csv
 import io
 import re
 
+from .evidence import evidence_summary
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .sources import profile_url
 
@@ -32,11 +33,17 @@ def export_records(trace):
     sources = {row["id"]: row.get("url", "") for row in trace["sources"]}
     facts = {row["id"]: row for row in trace["facts"]}
     reference = recorded_research_date(trace)
+    evidence = evidence_summary(trace)
     yield "Account", "", trace["input"]["name"] or trace["input"]["domain"], [
         (key, trace["input"][key], "", "") for key in ("domain", "view") if trace["input"].get(key)
     ]
     for section, label in SECTIONS.items():
-        data = trace.get(section)
+        if section == "evidence":
+            data = [{key: value for key, value in card.items() if key != "sources"} for card in evidence["cards"]]
+        elif section == "inactive_evidence":
+            data = evidence["inactive_evidence"]
+        else:
+            data = trace.get(section)
         for row in ([data] if isinstance(data, dict) else data or []):
             key = row.get("id", "")
             title = next((row[field] for field in ("name", "signal", "subject", "type", "label")

@@ -3,7 +3,7 @@ import io
 
 import pytest
 
-from agent import cli, core, run
+from agent import cli, core, exports, run
 
 
 def test_offline_exports_are_byte_stable_and_keep_source_and_event_date(tmp_path, monkeypatch):
@@ -43,3 +43,24 @@ def test_cli_writes_shared_exports_and_prints_markdown_without_clipboard(tmp_pat
         assert (out / f"export.{actual}").read_bytes() == content.encode("utf-8")
         output = capsys.readouterr().out
         assert output == content if format == "clipboard" else output.startswith("exported:")
+
+
+def test_exports_put_rejected_saved_cards_in_context_not_ranked_evidence():
+    url = "https://example.test/migration"
+    trace = {
+        "input": {"name": "Example"},
+        "sources": [{"id": "report", "type": "annual_report", "url": url},
+                    {"id": "clock", "type": "evidence_clock", "fetched_at": "2026-11-28"}],
+        "facts": [{"id": "f_evidence_legacy", "source": "report", "claim": "Core ledger migration.",
+                   "event_date": "2025-11-27"}],
+        "evidence": [{"id": "e_named_migration", "signal": "named_migration", "facts": ["f_evidence_legacy"],
+                      "score": 12, "tier": "top"}],
+        "dropped_evidence": [],
+    }
+    rows = list(csv.DictReader(io.StringIO(exports.render_export(trace, "csv"))))
+    assert not any(row["section"] == "Evidence" for row in rows)
+    assert any(row["section"] == "Inactive evidence (context only)" and row["field"] == "claim (stale)"
+               and row["source_url"] == url and row["event_date"] == "2025-11-27" for row in rows)
+    markdown = exports.render_export(trace, "md")
+    assert "## Evidence\n" not in markdown
+    assert "## Inactive evidence (context only)" in markdown

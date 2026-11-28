@@ -4,11 +4,13 @@ Import from `agent.core`. The CLI and UI use the same local functions. `record` 
 
 ## Accounts, runs, and contacts
 
+The CLI's `agent loop "Meridian Bank" --offline` calls `start_run` to replay the pipeline through drafts using local snapshots. It does not approve or send drafts.
+
 | Signature | Arguments and return | Status |
 |---|---|---|
 | `search_accounts(query, *, offline=False, max_spend=None)` | Company name or domain; returns ranked candidates `[{name, domain, url}]`. Additional start-screen metadata is not populated yet: display unknown rather than guessing. An exact domain can be picked directly. Offline name searches require a cached result. | **Implemented** · 02 |
 | `start_run(company, *, domain=None, offline=False, max_spend=None, view="ae")` | Optional picked domain, research USD cap, and `ae`, `sdr`, or `abm` view. Returns `(run_id, trace)` after saving. `RunStepError` exposes `run_id` and `step` for a failed, saved run. Runs through drafts; ABM and low-evidence runs remain brief-only. | **Implemented** · 02–06; extended 07–08 |
-| `evidence_summary(trace)` | Read the run's ranked `cards` (each with dated `sources`), `dropped`, `signal_score`, `drafts_enabled_by_default`, `verdict`, `lookalike`, public `tech_stack` lifecycle, supporting `regulatory_context`, `ai_footprint` (angle and dated sources), and `source_health` without fetching or changing the trace. | **Implemented** · 04 |
+| `evidence_summary(trace)` | Read the run's ranked `cards` (each with dated `sources`), `dropped`, `signal_score`, `drafts_enabled_by_default`, `verdict`, `lookalike`, public `tech_stack` lifecycle, supporting `regulatory_context`, `ai_footprint` (angle and dated sources), and `source_health` without fetching or changing the trace. A card is `top` when two or more independent sources agree; independent means distinct documents of different types, not distinct publishers, per SPEC.md (a job post plus an annual-report line counts as two). | **Implemented** · 04 |
 | `load_trace(run_id)`, `save_trace(trace)` | Read the named run's trace; save by `trace["run_id"]` and return `None`. | **Implemented** · 01 |
 | `export_run(run_id, *, format="md") -> str` | Render saved trace content as Markdown (`md`) or CSV (`csv`); returns the text without fetching, sending, or writing. Dated facts retain their source URL and event date. The CLI writes this text to `outbox/<id>/export.<format>`; `--format clipboard` additionally copies Markdown, or prints it if the clipboard is unavailable. | **Implemented** · 07 export only |
 | `company_summary(trace)` | Returns `{account_details, deal_band, sections, what_we_dont_know, source_health}`. Use `account_details` for the brief header: `industry`, `hq_location`, `employee_count`, and `funding_stage`. Each is the latest dated `{value, claim, url, event_date}` or `null` (display Unknown or blank, including for older traces without these facts). Employee counts are integers; other values are strings. A funding stage is never inferred from industry or the absence of funding news. Other sections still map headings to lists of `{claim, url, event_date}`. | **Implemented** · 02 |
@@ -21,16 +23,54 @@ Import from `agent.core`. The CLI and UI use the same local functions. `record` 
 
 | Signature | Arguments and return | Status |
 |---|---|---|
+| `whatsapp_eligibility(run_id, contact_id)` | Read-only `{eligible: bool, reason: str \| null}`. The current plan must have an open (`draft` or `scheduled`) intro note for an eligible connector targeting this outreach contact. | **Implemented** · 06–07 |
+| `prepare_whatsapp_draft(run_id, contact_id)` | After the rep confirms WhatsApp is appropriate for the connector, switch the open intro note to WhatsApp, clearing the email subject. This replaces the email channel on the same step without sending anything. Raises `ValueError(reason)` using the same reason as eligibility. | **Implemented** · 06–07 |
 | `edit_draft(run_id, contact_id, channel, touch, *, text, subject=None, facts_used=None)` | Identify a draft by contact, channel, and one-based touch. Save edits and their diff against the original; return the updated draft record. Omitted optional fields are unchanged. | **Implemented** · 06 |
 | `regenerate(run_id, *, contact_id=None, focus_signal=None, use_notes=False)` | Regenerate all drafts or one contact. `focus_signal` is a ranked evidence ID for one contact; other drafts are kept. Uses current settings, positioning, and approved rules. `use_notes=True` adds My notes as context, not as evidence; new offline inputs require matching snapshots. | **Implemented** · 06, 08 |
 | `refresh_positioning(*, offline=False)`, `approve_positioning(proposal_id)` | Propose a positioning update, returning `{id, diff, status}` (`pending` or `no_changes`); explicitly approve a pending proposal and return `{version, status}`. Proposing does not change active positioning. A proposal cannot overwrite a changed base. | **Implemented** · 06 |
 | `run_checks(run_id, *, contact_ids=None, touch=None, recipient_emails=None)` | Check an explicit touch or the next open day for each selected contact (included contacts by default). Optional rep-pasted email map is keyed by contact ID, checked against the domain or its `config/run.yml` `domain_aliases` list, and never stored. Returns check rows `{id, result, detail}` with `result` of `pass`, `warn`, or `fail`. | **Implemented** · 07 |
-| `send(run_id, *, contact_ids=None, touch=None, send_mode="dry_run", acknowledged_warnings=(), approved=False, recipient_emails=None)` | Recheck the selected scope. Warning acknowledgements use check IDs; failures block and return empty outcomes and exports. Dry run delivers nothing and returns `{send_mode, checks, outcomes, exports}`, with Markdown/CSV paths in `exports`. LinkedIn and forwardable copy are never sent; they are marked and logged as `copy_ready`. Live is optional and not implemented. | **Implemented** · 07 (dry run) |
+| `send(run_id, *, contact_ids=None, touch=None, send_mode="dry_run", acknowledged_warnings=(), approved=False, recipient_emails=None)` | Recheck the selected scope. Warning acknowledgements use check IDs; failures block and return empty outcomes and exports. Dry run delivers nothing and returns `{send_mode, checks, outcomes, exports}`, with Markdown/CSV paths in `exports`. WhatsApp, LinkedIn, and forwardable copy are never sent; they are marked and logged as `copy_ready`. Live is optional and not implemented. | **Implemented** · 07 (dry run) |
 | `load_sequence(run_id, *, contact_id=None)` | Read saved `sequence.yml`; return step records with contact, day, channel, status, and optional send and reply fields. Initial status is `draft` on Day 0 and `scheduled` on later days. An intro with no permitted sourced ask appears as `blocked` with a `reason`, without a saved draft. | **Implemented** · 06; outcome updates · 07 |
 | `next_steps(run_id)` | Return `{contact_id: draft_id}` recommendations for all outreach contacts using the same next-day selection as checks/send, regardless of plan inclusion. Prefer the primary sequence; after a bounced intro leaves only blocked warm follow-ups, recommend the open direct backup. Completed or paused contacts have no recommendation. This does not approve or send anything. | **Implemented** · UI integration |
 | `record_outcome(run_id, contact_id, touch, *, status, reply_tag=None)` | Record a sent, replied, or bounced outcome on the selected touch. Reply tags are Interested, Not now, Wrong person, and Unsubscribe. Replies pause remaining steps (Unsubscribe stops them). Returns the outcome including any `suggested_referral` contact ID. | **Implemented** · 07 |
 
 Later warm-path touches cannot be sent or marked sent until the intro to the same connector is recorded as sent, opened, or replied. The day-zero forwardable blurb can still be prepared alongside the intro. If the connector changes, regeneration keeps the sent intro and gives the replacement its own touch. Per-touch instructions are matched to the assigned touch number before drafting.
+
+### WhatsApp contract
+
+WhatsApp is opt-in for the note to the warm connector, not a message to the buyer or an automatic sequence touch. Call `send` on that contact and touch before offering the text for manual copy. Mark the touch as `sent` with `record_outcome` only after the rep sends it manually. Regeneration retains the WhatsApp choice for the same intro, not for a different connector; changed copy needs approval again.
+
+```text
+whatsapp_eligibility(run_id: str, contact_id: str) -> {eligible: bool, reason: str | null}
+  eligible=true  -> reason=null
+  eligible=false -> reason is one of:
+    "Select a known outreach contact."
+    "WhatsApp requires an eligible warm connector for this contact."
+    "The current outreach plan does not use a warm intro."
+    "No open warm intro draft for the current connector; regenerate if the path changed."
+
+prepare_whatsapp_draft(run_id: str, contact_id: str) -> {
+  id: str, contact: str, channel: "whatsapp", touch: int, day: int,
+  route: "warm_intro", kind: "intro_note", recipient: str, label: str, collapsed: bool,
+  focus_signal: str, icp_badge: "strong" | "mid" | "weak",
+  icp_branch: "strong_case_study" | "signal_and_pilot",
+  text: str, subject: "", facts_used: list[str], offer: str, proof: null,
+  model_response_key: str, word_count: int, edit_diff: str,
+  original: {text: str, subject: "", facts_used: list[str]}
+}
+  Ineligible: raises ValueError(reason).
+  Missing run: both functions raise FileNotFoundError.
+
+send(run_id, contact_ids=[contact_id], touch=draft.touch, approved=True, acknowledged_warnings=...) -> {
+  send_mode: "dry_run",
+  checks: list[{id: str, result: "pass" | "warn" | "fail", detail: str}],
+  outcomes: list[{id: str, contact: str, touch: int, channel: "whatsapp",
+                  focus_signal: str, status: "copy_ready", send_mode: "dry_run"}],
+  exports: {md: str, csv: str} on success, or {} if blocked
+}
+  Failed check or unacknowledged warning: outcomes=[], exports={}.
+  Non-dry-run mode: raises ValueError("Only dry_run is available; no live mailbox is connected").
+```
 
 ### Exact non-claim lines at approval
 

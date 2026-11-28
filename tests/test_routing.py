@@ -78,6 +78,7 @@ def test_partner_needs_an_account_specific_record():
 
 @pytest.mark.parametrize("wording, expected", [
     ("Acme is not regulated by the MAS.", False),
+    ("Acme is not only regulated by the MAS but also by the OJK.", True),
     ("Acme is no longer directly licensed by the MAS.", False),
     ("Acme is regulated by the MAS.", True),
 ])

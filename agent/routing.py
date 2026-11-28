@@ -21,7 +21,7 @@ EMPLOYEES = re.compile(NUM + r"\s+(?:full.time\s+)?employees\b", re.I)
 ENGINEERS = re.compile(NUM + r"\s+(?:(?:software|technology|engineering) )?(?:engineers|engineering staff|technology staff)\b", re.I)
 REVENUE = re.compile(r"\b(?:total |annual |net )?revenues?(?: was| were| of|:)\s+(?:US\$\s*|USD\s*\$?\s*)" + NUM + r"\s*(billion|million)?\b", re.I)
 LICENSE = re.compile(r"\b(?:licensed|regulated) (?:by|as)\b", re.I)
-NEGATION = re.compile(r"\b(?:not|never|no longer|isn['’]t|aren['’]t|wasn['’]t|weren['’]t)(?:\s+\w+){0,3}\s*$", re.I)
+NEGATION = re.compile(r"\b(?:not(?!\s+only\b)|never|no longer|isn['’]t|aren['’]t|wasn['’]t|weren['’]t)(?:\s+\w+){0,3}\s*$", re.I)
 SI = re.compile(r"\b([A-Z][\w&.-]*(?:\s+[A-Z][\w&.-]*){0,4})\s+(?:is|was|has been)\s+(?:the|a)\s+(?:named\s+)?(?:systems integrator|delivery partner)\s+(?:on|for)\b")
 
 

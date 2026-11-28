@@ -1335,7 +1335,7 @@ async function readRoute() {
   const params = new URLSearchParams(location.hash.slice(1));
   const id = params.get('run');
   state.screen = params.get('screen') || 'start';
-  state.contact = params.get('contact') || state.contact;
+  const contact = params.get('contact');
   if (id && id !== runID()) {
     try { await loadRun(id); } catch (error) {
       state.view = null;
@@ -1344,6 +1344,7 @@ async function readRoute() {
       throw error;
     }
   }
+  if (contact && person(contact)) state.contact = contact;
   if (!state.view && !['start', 'settings'].includes(state.screen)) state.screen = 'start';
   render();
 }

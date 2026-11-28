@@ -151,3 +151,39 @@ def test_invalid_settings_errors_do_not_echo_contents(local_file):
     with pytest.raises(ValueError, match="Cannot read config/local-keys.yml") as error:
         core.key_status()
     assert "fake-malformed-value" not in str(error.value)
+
+
+@pytest.mark.parametrize("base_url", [
+    "http://models.example/v1", "http://localhost:8000/v1", "http://127.0.0.1:8000/v1",
+    "models.example/v1", "https://models.example:bad/v1", "https://user:fake-token@models.example/v1",
+    "https://models.example/v1#fragment",
+])
+def test_invalid_local_base_url_does_not_create_store(local_file, base_url):
+    with pytest.raises(ValueError) as error:
+        core.set_local_keys(OPENAI_BASE_URL=base_url, OPENAI_API_KEY="fake-openai")
+    assert str(error.value) == "OPENAI_BASE_URL must be an absolute HTTPS URL without credentials or a fragment"
+    assert not local_file.exists()
+
+
+@pytest.mark.parametrize("invalid_key, invalid_value, message", [
+    ("OPENAI_BASE_URL", "http://model.example/v1",
+     "OPENAI_BASE_URL must be an absolute HTTPS URL without credentials or a fragment"),
+    ("OPENAI_MODEL", "fake-unsupported-model",
+     "OPENAI_MODEL must be one of: gpt-4o-mini, openai/gpt-4o-mini, gemini-3.1-flash-lite"),
+])
+def test_invalid_openai_override_leaves_existing_store_unchanged(local_file, invalid_key, invalid_value, message):
+    core.set_local_keys(EXA_API_KEY="fake-saved-exa", OPENAI_MODEL="gemini-3.1-flash-lite")
+    before = local_file.read_bytes()
+    with pytest.raises(ValueError) as error:
+        core.set_local_keys(EXA_API_KEY="fake-updated-exa", **{invalid_key: invalid_value})
+    assert str(error.value) == message
+    assert local_file.read_bytes() == before
+
+
+def test_optional_openai_overrides_accept_valid_values_and_can_be_cleared(local_file):
+    base_url = "https://models.example/v1/?api-version=1"
+    core.set_local_keys(OPENAI_BASE_URL=base_url, OPENAI_MODEL="gpt-4o-mini")
+    assert core.local_key_settings() == {"OPENAI_BASE_URL": base_url, "OPENAI_MODEL": "gpt-4o-mini"}
+
+    core.set_local_keys(OPENAI_BASE_URL="", OPENAI_MODEL="")
+    assert core.local_key_settings() == {"OPENAI_BASE_URL": None, "OPENAI_MODEL": None}

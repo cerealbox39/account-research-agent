@@ -257,6 +257,7 @@ class PageParser(HTMLParser):
         self.url = url
         self.text = []
         self.links = set()
+        self.site_names = set()
         self.hidden = None
 
     def handle_starttag(self, tag, attrs):
@@ -274,6 +275,8 @@ class PageParser(HTMLParser):
             self.text.append(attrs["datetime"])
         if tag == "meta" and attrs.get("property") == "article:published_time" and attrs.get("content"):
             self.text.append(attrs["content"])
+        if tag == "meta" and attrs.get("property") == "og:site_name" and attrs.get("content"):
+            self.site_names.add(" ".join(attrs["content"].split()))
 
     def handle_endtag(self, tag):
         if tag == self.hidden:
@@ -394,6 +397,7 @@ class CompanySite:
                 return source_result("skipped", "Response exceeds the source size limit", url=url)
             content_type = headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
             links = []
+            metadata = {}
             if body.startswith(b"%PDF") or "application/pdf" in content_type:
                 try:
                     text = pdf_text(body)
@@ -409,8 +413,10 @@ class CompanySite:
                 parser.feed(body.decode("utf-8", errors="replace"))
                 text = " ".join(parser.text)
                 links = sorted(parser.links | {u for u in robots.site_maps() or [] if public_url(u)})
+                if len(parser.site_names) == 1:
+                    metadata["site_name"] = next(iter(parser.site_names))
             status, reason = ("ok", "Fetched directly") if text or links else ("empty", "No readable content")
-            return source_result(status, reason, url=url, text=text, links=links)
+            return source_result(status, reason, url=url, text=text, links=links, **metadata)
         return source_result("blocked", "Redirect limit reached")
 
     def fetch(self, url, domain, operation="company-http"):

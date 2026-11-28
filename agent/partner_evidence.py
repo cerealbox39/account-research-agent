@@ -1,10 +1,11 @@
 """Account-specific evidence for the configured partner list."""
 import re
 from typing import Literal, TypedDict
+from urllib.parse import urlsplit
 
 from .contact_research import DATES, event_date
 from .evidence_sources import iso_day
-from .sources import public_url, redact, scope
+from .sources import host, public_url, redact
 
 
 class PartnerEvidence(TypedDict):
@@ -56,17 +57,24 @@ def sentence_key(text):
 def detect_partner_evidence(account, pages, facts, config) -> list[PartnerEvidence]:
     domain = account["domain"]
     name = account["name"]
-    domain_input = name.removeprefix("https://").removeprefix("http://").removeprefix("www.").rstrip("/") == domain
+    domain_input = name.lower().removeprefix("https://").removeprefix("http://").removeprefix("www.").rstrip("/.") == domain
     rows = []
     dated_sentences = {}
     for source, day, text in facts:
         if (url := public_url(source.get("url"))) and source.get("status") == "ok":
             dated_sentences.setdefault((url, sentence_key(text)), set()).add(day)
     statements = []
+    site_names = set()
     for source, text in pages:
         url = public_url(source.get("url"))
         if url and source.get("status") == "ok":
             statements.extend((url, sentence) for sentence in SENTENCE.split(" ".join(text.split())) if sentence)
+            if (domain_input and host(url).removeprefix("www.") == domain and urlsplit(url).path in {"", "/"}
+                    and (site_name := source.get("site_name"))):
+                site_names.add(site_name)
+    names = {name, domain}
+    if len(site_names) == 1:
+        names.update(site_names)
 
     for partner in sorted(config["partners"], key=lambda row: row["id"]):
         key, label = partner["id"], partner["name"]
@@ -74,30 +82,20 @@ def detect_partner_evidence(account, pages, facts, config) -> list[PartnerEviden
                                 "source_url": None, "event_date": None, "summary": None}
         hits = []
         partner_pattern = name_pattern(label)
-        account_patterns = {}
-        for owned in (False, True):
-            names = {name, domain}
-            if domain_input and owned:
-                names.add(domain.split(".", 1)[0])
-            names = sorted(value for value in names if value and value.casefold() != label.casefold())
-            if names:
-                pattern = "|".join(name_pattern(value) for value in names)
-                account_patterns[owned] = (
-                    re.compile(rf"(?:{partner_pattern}.*(?:{pattern})|(?:{pattern}).*{partner_pattern})", re.I),
-                    relationship_pattern(partner_pattern, rf"(?:{pattern})", partner.get("kind")),
-                )
+        pattern = "|".join(name_pattern(value) for value in sorted(names) if value and value.casefold() != label.casefold())
+        mentions = re.compile(rf"(?:{partner_pattern}.*(?:{pattern})|(?:{pattern}).*{partner_pattern})", re.I)
+        relationship = relationship_pattern(partner_pattern, rf"(?:{pattern})", partner.get("kind"))
 
         if any(item.get("partner_id") == key and item.get("account_domain") == domain
                and public_url(item.get("source_url")) for item in config.get("partner_accounts", [])):
             row["status"] = "possible-unconfirmed"
 
         for url, sentence in statements:
-            patterns = account_patterns.get(scope(url, domain))
-            if not patterns or not patterns[0].search(sentence):
+            if not pattern or not mentions.search(sentence):
                 continue
             dates = dated_sentences.get((url, sentence_key(sentence)), ())
             fact_day = next(iter(dates)) if len(dates) == 1 else None
-            if patterns[1].fullmatch(sentence) and (day := fact_day or iso_day(event_date(sentence))):
+            if relationship.fullmatch(sentence) and (day := fact_day or iso_day(event_date(sentence))):
                 hits.append((day, url, redact(sentence)))
             elif not any(pattern.search(sentence) for pattern in (UNNAMED_CLIENTS, DENIAL, COGNITION_ALLIANCE)):
                 row["status"] = "possible-unconfirmed"

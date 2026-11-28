@@ -2,7 +2,9 @@ from datetime import date
 
 import pytest
 
+from agent import sources
 from agent.config import load_yaml
+from agent.contact_research import digest_pages
 from agent.core import contact_summary
 from agent.partner_evidence import detect_partner_evidence
 
@@ -12,8 +14,8 @@ SOURCE = {"url": "https://publisher.example/case-study", "status": "ok"}
 EVENT = date(2026, 5, 12)
 
 
-def evidence(pages, facts=()):
-    return {row["id"]: row for row in detect_partner_evidence(ACCOUNT, pages, facts, load_yaml("config/partners.yml"))}
+def evidence(pages, facts=(), *, account=ACCOUNT):
+    return {row["id"]: row for row in detect_partner_evidence(account, pages, facts, load_yaml("config/partners.yml"))}
 
 
 @pytest.mark.parametrize(("day", "statement"), [
@@ -68,6 +70,29 @@ def test_extracted_clause_cannot_confirm_when_full_source_sentence_denies_it():
     rows = evidence([(SOURCE, statement)], [(SOURCE, EVENT, clause)])
     assert rows["infosys"]["status"] != "confirmed-with-source"
     assert evidence([], [(SOURCE, EVENT, clause)])["infosys"]["status"] == "none"
+
+
+def test_domain_only_case_study_uses_name_from_official_homepage(tmp_path, monkeypatch):
+    account = {**ACCOUNT, "name": ACCOUNT["domain"]}
+    case = (SOURCE, "Infosys served Example Bank on 2026-05-12.")
+    assert evidence([case], account=account)["infosys"]["status"] == "none"
+    unrelated = {**SOURCE, "url": "https://other.example/", "site_name": "Example Bank"}
+    assert evidence([(unrelated, "An unrelated home page."), case], account=account)["infosys"]["status"] == "none"
+
+    homepage = "https://" + account["domain"] + "/"
+    snapshots = sources.Snapshots(False, tmp_path)
+    site = sources.CompanySite(snapshots)
+
+    def get(url):
+        if url.endswith("/robots.txt"):
+            return 200, {}, b"User-agent: *"
+        return 200, {"Content-Type": "text/html"}, b'<meta property="og:site_name" content="Example Bank"><p>Welcome.</p>'
+
+    monkeypatch.setattr(site, "_get", get)
+    source = site.fetch(homepage, account["domain"])
+    source["type"] = "company_site"
+    cached = digest_pages([source], sources.Snapshots(True, tmp_path), include_site_name=True)
+    assert evidence([cached[homepage], case], account=account)["infosys"]["status"] == "confirmed-with-source"
 
 
 def test_older_traces_have_no_partner_evidence():

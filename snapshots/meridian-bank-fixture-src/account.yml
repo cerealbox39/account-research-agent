@@ -44,9 +44,7 @@ partner_to_recruit:
     source: meridianbank.example/news/core-programme
     event_date: 2026-05-12
 why_now: >
-  The fictional FY2026 annual report names a multi-year core ledger migration,
-  careers ads are hiring COBOL and Java 8, and a September engineering post
-  describes a six-year-old interest-batch pipeline waiting on rewrite capacity.
+  Meridian still needs to rewrite the six-year-old Java batch job that posts interest.
 suggested_play: >
   A 30-day pilot on the Java 8 interest-posting batch service and its tests,
   reached through a warm intro: Maya Chen (existing connection) to Linh Tran

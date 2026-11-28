@@ -23,7 +23,8 @@ def test_meridian_cli_replays_dated_research_without_network(monkeypatch, tmp_pa
     for _ in range(2):
         assert cli.main(["run", "Meridian Bank", "--offline"]) == 0
         output = capsys.readouterr().out
-        assert "Non-obvious hook:" in output and "waiting on rewrite capacity" in output
+        assert "Non-obvious hook:" in output
+        assert "Meridian still needs to rewrite the six-year-old Java batch job that posts interest." in output
         assert "What we don't know:" in output
         assert "careers_site: blocked" in output
         run_id = output.splitlines()[0].split(": ", 1)[1]
@@ -38,6 +39,15 @@ def test_meridian_cli_replays_dated_research_without_network(monkeypatch, tmp_pa
     assert cli.main(["show", first["run_id"], "--step", "company"]) == 0
     summary = json.loads(capsys.readouterr().out)
     assert all(summary["sections"].values())
+    hook, = summary["sections"]["Non-obvious hook"]
+    assert hook == {
+        "claim": "Meridian still needs to rewrite the six-year-old Java batch job that posts interest.",
+        "url": "https://meridianbank.example/engineering/interest-batch",
+        "event_date": "2026-09-18",
+    }
+    source = next(row for row in first["sources"] if row.get("url") == hook["url"])
+    cached = sources.Snapshots(True).read_source(source["snapshot"])
+    assert f"{hook['event_date']} — {hook['claim']}" in cached["text"]
     for facts in summary["sections"].values():
         assert all(fact["url"].startswith("https://") and fact["event_date"] for fact in facts)
 

@@ -117,6 +117,7 @@ def test_regeneration_applies_settings_without_allowing_free_form_copy(tmp_path,
 
 
 @pytest.mark.parametrize("banned, expected_subject", [
+    ([], "Could we scope a pilot?"),
     (["Open to a short scope?"], "Could we scope a pilot?"),
     (["Open to a short scope?", "Would a short scope be useful?", "Could we scope a pilot?",
       "Best,", "Hi James,", "Feel free to forward the separate blurb."], ""),

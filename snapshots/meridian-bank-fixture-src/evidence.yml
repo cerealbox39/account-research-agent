@@ -21,7 +21,7 @@ evidence:
       - claim: Core ledger programme on the FY roadmap, with a delivery partner already named
         source: meridianbank.example/annual-report-2026.pdf
         event_date: 2026-09-03
-      - claim: Six-year-old Java interest-batch still waiting on rewrite capacity
+      - claim: Meridian still needs to rewrite the six-year-old Java batch job that posts interest.
         source: meridianbank.example/engineering/interest-batch
         event_date: 2026-09-18
     suggested_pilot: Same named-service pilot — a contained first step, not a rip-and-replace of the core

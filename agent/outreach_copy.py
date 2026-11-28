@@ -130,6 +130,10 @@ TEMPLATE_LINES = {
     "T11_champion_moved": {"cta": "If someone else owns this work, a pointer would help."},
     "T12_linkedin_connect_signal": {"cta": "Open to comparing notes?"},
 }
+LIGHT_TOUCH_FOLLOW_UP_LINES = {
+    "T02_email2_new_angle": {"offer": "Could I share a few questions to help scope that work?"},
+    "T09_email_give_first": {"offer": "I can send the public sources I found.", "cta": "No call needed."},
+}
 NEW_THREAD_TEMPLATES = {"T03_email3_better_offer", "T06_last_touch_referral"}
 PILOT_TASKS = {
     "named_migration": "one part of the migration",
@@ -205,10 +209,13 @@ def outreach_lines(trace, draft, *, language="en"):
         templates.update(ANGLE_BOILERPLATE[angle])
         templates.update(ANGLE_LOCALIZED_LINES.get(language, {}).get(angle, {}))
     template_id = draft.get("template_id")
-    if language == "en" and (angle == "pilot" or template_id in NEW_THREAD_TEMPLATES | {
+    if language == "en":
+        if angle == "pilot" or template_id in NEW_THREAD_TEMPLATES | {
             "T10_warm_intro_ask", "T11_champion_moved", "T12_linkedin_connect_signal"
-    }):
-        templates.update(TEMPLATE_LINES.get(template_id, {}))
+        }:
+            templates.update(TEMPLATE_LINES.get(template_id, {}))
+        else:
+            templates.update(LIGHT_TOUCH_FOLLOW_UP_LINES.get(template_id, {}))
     if language == "en" and angle == "pilot" and template_id in PILOT_TEMPLATES:
         cited = set(draft.get("facts_used", ()))
         task = next((PILOT_TASKS[card["signal"]] for card in trace.get("evidence", ())

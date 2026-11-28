@@ -4,7 +4,7 @@ import pytest
 
 from agent import core, crm, drafts, run
 from agent.config import load_yaml
-from agent.outreach_copy import TEMPLATE_LINES, pick_template
+from agent.outreach_copy import TEMPLATE_LINES, outreach_lines, pick_template
 
 
 def test_private_notes_and_uob_lookalike(tmp_path, monkeypatch):
@@ -166,3 +166,15 @@ def test_template_first_email_can_follow_an_approved_pilot_first_rule(tmp_path, 
     assert first["template_id"] and first["kind"] == "first_email" and not first["proof"]
     fact = drafts.evidence_facts(trace)[first["facts_used"][0]]["claim"]
     assert first["text"].index("Could we scope a pilot") < first["text"].index(drafts.fact_copy(fact))
+
+
+def test_light_touch_follow_ups_have_distinct_offers():
+    trace = {"contacts": []}
+    row = {"contact": "c_target", "recipient": "Target", "route": "direct", "kind": "follow_up",
+           "outreach_angle": "company_news"}
+    offers = [outreach_lines(trace, dict(row, template_id=template))["offer"] for template in (
+        "T01_email1_offer_signal", "T02_email2_new_angle", "T09_email_give_first",
+    )]
+    assert len(set(offers)) == 3
+    assert "public sources" in offers[2]
+    assert all("pilot" not in offer for offer in offers)

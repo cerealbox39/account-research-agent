@@ -27,6 +27,7 @@ const state = {
   sendMode: 'dry_run',
   recipients: {},
   selection: null,
+  notesDraft: null,
   candidates: [],
   query: '',
   searchVersion: 0,
@@ -156,6 +157,7 @@ function resetRunState() {
   state.channel = null;
   state.selection = null;
   state.report = 'summary';
+  state.notesDraft = null;
   state.sendMode = 'dry_run';
 }
 async function loadRun(id = runID()) {
@@ -624,7 +626,7 @@ function commentDialog() {
 
 function notepadHTML(mobile = false) {
   const latest = [...(state.view?.notes || [])].reverse().find(note => ['account', 'my_notes'].includes(note.section));
-  return `<form id="${mobile ? 'mobile-notes-form' : 'notes-form'}"><label class="field">Notepad<textarea name="text" aria-label="My notes" maxlength="10000" placeholder="What should we know?">${escape(latest?.text || '')}</textarea></label>${mobile ? '<div class="form-actions"><button class="primary" type="submit">Save note</button></div>' : '<button class="wide" type="submit">Save note</button>'}</form>`;
+  return `<form id="${mobile ? 'mobile-notes-form' : 'notes-form'}"><label class="field">Notepad<textarea name="text" aria-label="My notes" maxlength="10000" placeholder="What should we know?">${escape(state.notesDraft ?? latest?.text ?? '')}</textarea></label>${mobile ? '<div class="form-actions"><button class="primary" type="submit">Save note</button></div>' : '<button class="wide" type="submit">Save note</button>'}</form>`;
 }
 
 function mobileNotesDialog(comments = false) {
@@ -1182,6 +1184,7 @@ document.addEventListener('submit', async event => {
           author: 'Rep',
           text: data.get('text')
         });
+        state.notesDraft = null;
         render();
         if (form.id === 'mobile-notes-form') mobileNotesDialog();
         notice('Note saved in this run.');
@@ -1313,6 +1316,7 @@ document.addEventListener('submit', async event => {
   }, $('button[type="submit"]', form));
 });
 document.addEventListener('input', event => {
+  if (event.target.matches('#notes-form textarea, #mobile-notes-form textarea')) state.notesDraft = event.target.value;
   if (event.target.id === 'company-search') {
     state.query = event.target.value;
     clearTimeout(searchTimer);

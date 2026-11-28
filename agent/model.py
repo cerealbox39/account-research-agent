@@ -1,9 +1,10 @@
 """Temperature-zero structured outputs with exact snapshot keys."""
 import json
+import time
 from urllib.parse import urlsplit, urlunsplit
 
 from ._keys import _KeyStoreError, _resolve_key_group
-from .sources import MissingSnapshot, ResearchError, _check_required_live_keys, json_request, redact, source_result
+from .sources import ResearchError, _check_required_live_keys, json_request, redact, source_result, stable_key
 
 DEFAULT_MODEL = "gpt-4o-mini"
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
@@ -16,6 +17,7 @@ RATES = {
 INVALID_OPENAI_BASE_URL = "OPENAI_BASE_URL must be an absolute HTTPS URL without credentials or a fragment"
 INVALID_OPENAI_MODEL = "OPENAI_MODEL must be one of: " + ", ".join(RATES)
 MAX_COMPLETION_TOKENS = 2400
+TRANSIENT_ERRORS = {"HTTP 500", "HTTP 502", "HTTP 503", "HTTP 504"}
 
 
 def _openai_connection():
@@ -194,7 +196,19 @@ def response_format_for(prompt, inputs, schema=None):
     return {"type": "json_schema", "json_schema": schema} if schema else {"type": "json_object"}
 
 
+def model_snapshot_identity(snapshots, model, prompt, inputs):
+    inputs = redact(inputs)
+    key = stable_key(model, prompt, inputs)
+    if snapshots is not None and snapshots.offline:
+        for candidate in (model, *(alt for alt in RATES if alt != model)):
+            candidate_key = stable_key(candidate, prompt, inputs)
+            if (snapshots.root / "snapshots" / "model" / f"{candidate_key}.json").is_file():
+                return candidate, candidate_key
+    return model, key
+
+
 def model_json(snapshots, spend, model, prompt, inputs, *, schema=None):
+    model, _ = model_snapshot_identity(snapshots, model, prompt, inputs)
     inputs = redact(inputs)
     response_format = response_format_for(prompt, inputs, schema)
 
@@ -209,18 +223,21 @@ def model_json(snapshots, spend, model, prompt, inputs, *, schema=None):
         input_rate, output_rate = RATES[model]
         data = json.dumps(inputs, ensure_ascii=False, sort_keys=True)
         max_input = len((prompt + data).encode("utf-8")) + 64
-        spend.check(max_input * input_rate + MAX_COMPLETION_TOKENS * output_rate)
+        estimate = max_input * input_rate + MAX_COMPLETION_TOKENS * output_rate
         url = _completions_url(connection["OPENAI_BASE_URL"])
+        headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+        payload = {
+            "model": model, "temperature": 0, "response_format": response_format,
+            "max_completion_tokens": MAX_COMPLETION_TOKENS,
+            "messages": [{"role": "system", "content": prompt}, {"role": "user", "content": data}],
+        }
         try:
-            reply = json_request(
-                url,
-                headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-                payload={
-                    "model": model, "temperature": 0, "response_format": response_format,
-                    "max_completion_tokens": MAX_COMPLETION_TOKENS,
-                    "messages": [{"role": "system", "content": prompt}, {"role": "user", "content": data}],
-                },
-            )
+            for attempt in range(2):
+                spend.check(estimate)
+                reply = json_request(url, headers=headers, payload=payload)
+                if attempt or "data" in reply or reply["reason"] not in TRANSIENT_ERRORS:
+                    break
+                time.sleep(1)
         except ValueError:
             raise ResearchError("Unable to send the model request; check OPENAI_BASE_URL and OPENAI_API_KEY.") from None
         if "data" not in reply:
@@ -242,22 +259,7 @@ def model_json(snapshots, spend, model, prompt, inputs, *, schema=None):
             raise ResearchError("OpenAI did not return a complete JSON object") from None
         return source_result("ok", "Structured model response", data=result, **usage)
 
-    try:
-        record = snapshots.call("model", (model, prompt, inputs), live, reuse=True)
-    except MissingSnapshot:
-        if not snapshots.offline:
-            raise
-        record = None
-        for alt in RATES:
-            if alt == model:
-                continue
-            try:
-                record = snapshots.call("model", (alt, prompt, inputs), live, reuse=True)
-                break
-            except MissingSnapshot:
-                continue
-        if record is None:
-            raise
+    record = snapshots.call("model", (model, prompt, inputs), live, reuse=True)
     if not record["cached"]:
         spend.add(record)
     return record["data"]

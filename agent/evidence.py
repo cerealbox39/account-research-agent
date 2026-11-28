@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 import yaml
 
+from .company import evidence_date, source_date_clauses
 from .config import load_signals_config, load_yaml
 from .contact_research import DATES, add_source, digest_pages, event_date
 from .contacts import contact_summary
@@ -99,6 +100,24 @@ def dated_contexts(text):
             start = end
 
 
+def publication_contexts(text, published):
+    publication_days = {fact["event_date"] for fact in published}
+    publication_day = iso_day(next(iter(publication_days))) if len(publication_days) == 1 else None
+    for paragraph in re.split(r"\r?\n(?:[^\S\n]*\n)+", text):
+        day, passage = publication_day, []
+        for clause, dates in source_date_clauses(" ".join(paragraph.split())):
+            if dates:
+                if passage:
+                    yield day, "".join(passage).strip()
+                # Use the start of a year or month so partial dates cannot make evidence newer.
+                explicit = min(dates)
+                day = date.fromisoformat(explicit + {4: "-01-01", 7: "-01"}.get(len(explicit), ""))
+                passage = []
+            passage.append(clause)
+        if passage:
+            yield day, "".join(passage).strip()
+
+
 def collect_documents(trace, snapshots, spend):
     domain = trace["input"]["domain"]
     account = local_name(trace["input"]["name"] or domain)
@@ -121,19 +140,20 @@ def collect_documents(trace, snapshots, spend):
             else:
                 add_source(trace, "exa_contents", url, exa.contents(url))
     docs = []
-    for url, (source, text) in digest_pages(trace["sources"], snapshots).items():
+    for url, (source, raw_text) in digest_pages(trace["sources"], snapshots, preserve_paragraphs=True).items():
+        text = " ".join(raw_text.split())
         if not scope(url, domain) and not re.search(rf"(?<!\w){re.escape(account)}(?!\w)", local_name(text)):
             continue
         kind = document_kind(url, source)
-        contexts = list(dated_contexts(text))
+        dated = [f for f in trace["facts"] if f["source"] == source["id"] and iso_day(f["event_date"])]
+        published = [f for f in dated if f["quote"] in text and not evidence_date(f["event_date"], text)]
+        contexts = list(publication_contexts(raw_text, published) if published else dated_contexts(text))
         if contexts:
             docs.extend((url, kind, day, snippet, source) for day, snippet in contexts)
+        elif dated:
+            docs.extend((url, kind, iso_day(f["event_date"]), f["quote"], source) for f in dated)
         else:
-            dated = [f for f in trace["facts"] if f["source"] == source["id"] and iso_day(f["event_date"])]
-            if dated:
-                docs.extend((url, kind, iso_day(f["event_date"]), f["quote"], source) for f in dated)
-            else:
-                docs.append((url, kind, None, text, source))
+            docs.append((url, kind, None, text, source))
     if fixture:
         relative = "snapshots/meridian-bank-fixture-src/evidence.yml"
         try:

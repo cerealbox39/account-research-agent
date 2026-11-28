@@ -19,7 +19,7 @@ TRACE_KEYS = [
 
 # Sections produced by deterministic code/config only — never by the LLM.
 RULES_SECTIONS = [
-    "input", "mode", "versions", "deal_size", "paths", "route", "checks",
+    "input", "versions", "deal_size", "paths", "route", "checks",
     "dropped_evidence", "research_date", "inactive_evidence",
 ]
 
@@ -45,6 +45,8 @@ def canonicalize(obj):
 def rules_hash(trace):
     rules_part = {k: trace.get(k) for k in RULES_SECTIONS
                   if k in trace or k not in {"research_date", "inactive_evidence"}}
+    if isinstance(rules_part["versions"], dict):
+        rules_part["versions"] = {k: v for k, v in rules_part["versions"].items() if k != "model"}
     canon = canonicalize(rules_part)
     blob = json.dumps(canon, sort_keys=True, separators=(",", ":"), default=str)
     return "sha256:" + hashlib.sha256(blob.encode()).hexdigest()

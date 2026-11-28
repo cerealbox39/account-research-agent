@@ -266,6 +266,8 @@ class PageParser(HTMLParser):
             self.hidden = tag
         if self.hidden:
             return
+        if tag == "p":
+            self.text.append("\n\n")
         link = attrs.get("href")
         if tag in ("a", "link") and link:
             url = join_public_url(self.url, link)
@@ -281,6 +283,8 @@ class PageParser(HTMLParser):
     def handle_endtag(self, tag):
         if tag == self.hidden:
             self.hidden = None
+        elif not self.hidden and tag == "p":
+            self.text.append("\n\n")
 
     def handle_data(self, data):
         if not self.hidden and data.strip():
@@ -412,7 +416,7 @@ class CompanySite:
             else:
                 parser = PageParser(url)
                 parser.feed(body.decode("utf-8", errors="replace"))
-                text = " ".join(parser.text)
+                text = re.sub(r"[ \t]*(?:\n\n[ \t]*)+", "\n\n", " ".join(parser.text)).strip()
                 links = sorted(parser.links | {u for u in robots.site_maps() or [] if public_url(u)})
                 if homepage and host(url).removeprefix("www.") == domain and len(parser.site_names) == 1:
                     metadata["homepage_site_name"] = next(iter(parser.site_names))

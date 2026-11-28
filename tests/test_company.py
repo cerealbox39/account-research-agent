@@ -102,7 +102,7 @@ def test_first_party_is_read_before_discovery_and_linkedin_is_not_fetched(tmp_pa
     monkeypatch.setattr(sources.time, "sleep", lambda _: None)
     snapshots = sources.Snapshots(False, tmp_path)
     spend = sources.Spend(1.0)
-    rows, pages = company.collect_company_sources("acme.example", snapshots, sources.Exa(snapshots, spend), None)
+    rows, pages, publication_dates = company.collect_company_sources("acme.example", snapshots, sources.Exa(snapshots, spend), None)
     urls = [url for url, _ in called]
     assert urls[:4] == ["https://acme.example/robots.txt", "https://acme.example/newsroom",
                         "https://acme.example/investor-relations", "https://acme.example/"]
@@ -111,6 +111,7 @@ def test_first_party_is_read_before_discovery_and_linkedin_is_not_fetched(tmp_pa
     assert called[-1][1]["livecrawl"] == "never"
     assert any(row["status"] == "blocked" and "robots.txt" in row["reason"] for row in rows)
     assert "https://third-party.example/news" in pages
+    assert not publication_dates
     assert spend.cost == pytest.approx(0.007)
 
 
@@ -226,7 +227,7 @@ def test_live_research_uses_custom_endpoint_and_model(tmp_path, monkeypatch, bas
     monkeypatch.setenv("OPENAI_MODEL", model_id)
     monkeypatch.setattr(company, "account_domain", lambda *args: ("acme.example", None))
     monkeypatch.setattr(company, "collect_company_sources", lambda *args: (
-        [], {"https://acme.example/about": ("s1", "Example company")},
+        [], {"https://acme.example/about": ("s1", "Example company")}, {},
     ))
 
     def request(url, *, headers, payload):
@@ -296,6 +297,40 @@ def test_model_json_schema_and_offline_non_default_model_replay(tmp_path, monkey
         model.model_json(sources.Snapshots(True, tmp_path), sources.Spend(1), model.DEFAULT_MODEL, "uncached", {})
 
 
+@pytest.mark.parametrize(("failures", "attempts", "succeeds"), [
+    (["HTTP 503"], 2, True),
+    (["HTTP 503", "HTTP 503"], 2, False),
+    (["HTTP 401"], 1, False),
+    (["HTTP 429"], 1, False),
+])
+def test_model_retries_transient_server_failure_only_once(tmp_path, monkeypatch, failures, attempts, succeeds):
+    replies = iter([{"reason": reason} for reason in failures] + [{"data": {
+        "choices": [{"message": {"content": "{}"}}],
+        "usage": {"prompt_tokens": 40, "completion_tokens": 10},
+    }}])
+    requests = []
+
+    def request(url, *, headers, payload):
+        requests.append(payload)
+        return next(replies)
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setattr(model, "json_request", request)
+    monkeypatch.setattr(model.time, "sleep", lambda _: None)
+    snapshots = sources.Snapshots(False, tmp_path)
+    spend = sources.Spend(1)
+    args = ("gemini-3.1-flash-lite", "draft prompt", {"slots": []})
+    if succeeds:
+        assert model.model_json(snapshots, spend, *args) == {}
+        assert spend.tokens_in == 40 and spend.tokens_out == 10
+        assert len(list((tmp_path / "snapshots" / "model").glob("*.json"))) == 1
+    else:
+        with pytest.raises(sources.ResearchError, match=failures[-1]):
+            model.model_json(snapshots, spend, *args)
+        assert not list((tmp_path / "snapshots" / "model").glob("*.json"))
+    assert requests == [requests[0]] * attempts
+
+
 def test_unsourced_or_misquoted_facts_are_dropped(monkeypatch):
     url = "https://company.example/ir"
     supported = {"section": "pressure", "source_url": url, "event_date": "2026-09-03",
@@ -311,6 +346,26 @@ def test_unsourced_or_misquoted_facts_are_dropped(monkeypatch):
     )
     assert len(facts) == 1 and facts[0]["source"] == "s1"
     assert facts[0]["claim"] == supported["quote"]
+
+
+@pytest.mark.parametrize(("quote", "text", "expected"), [
+    ("Acme finished its migration on 2024-06-08.", "Acme finished its migration on 2024-06-08.", ["2024-06-08"]),
+    ("Acme finished its migration.", "Jun. 8, 2024 — Acme finished its migration.", ["2024-06-08"]),
+    ("Acme migrated between 2024-04-05 and 2024-06-08.",
+     "Acme migrated between 2024-04-05 and 2024-06-08.", []),
+    ("In 2021 Acme finished its migration.", "In 2021 Acme finished its migration.", []),
+])
+def test_publication_date_cannot_override_explicit_event_dates(monkeypatch, quote, text, expected):
+    url = "https://acme.example/ir"
+    publication_date = "2026-11-20"
+    monkeypatch.setattr(company, "model_json", lambda *args: {"facts": [{
+        "section": "pressure", "source_url": url, "event_date": publication_date, "quote": quote,
+    }]})
+    facts = company.extract_company_facts(
+        "acme.example", {url: ("s1", text)}, None, None, model.DEFAULT_MODEL,
+        publication_dates={url: publication_date},
+    )
+    assert [fact["event_date"] for fact in facts] == expected
 
 
 def test_account_details_require_dated_quotes_that_support_the_value(monkeypatch):
@@ -460,7 +515,7 @@ def test_domain_only_company_research_matches_the_quoted_domain_stem(monkeypatch
     day = "2025-12-31"
     _, trace = run.start_trace(raw, offline=True)
     monkeypatch.setattr(company, "collect_company_sources", lambda *args: (
-        [{"id": "s1", "url": url}], {url: ("s1", f"{day}. {quote}")},
+        [{"id": "s1", "url": url}], {url: ("s1", f"{day}. {quote}")}, {},
     ))
     monkeypatch.setattr(company, "model_json", lambda *args: {"facts": [
         {"section": "employees", "source_url": url, "event_date": day, "quote": quote, "value": 1200},
@@ -536,7 +591,7 @@ def test_xhtml_is_parsed_as_html_not_feed(tmp_path, monkeypatch):
     ))
     result = site.fetch("https://company.example/index.xml", "company.example")
     assert result["status"] == "ok"
-    assert result["text"] == "Company update News"
+    assert result["text"] == "Company update\n\nNews"
     assert result["links"] == ["https://company.example/news"]
 
 

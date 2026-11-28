@@ -211,6 +211,8 @@ class Shot:
 
 
 def record(name, scene, *, prepare=None):
+    if OUT.is_relative_to(ROOT.resolve()):
+        raise SystemExit(f"FOOTAGE_DIR must be outside the Account Cracker checkout: {OUT}")
     OUT.mkdir(parents=True, exist_ok=True)
     frames = OUT / "frames"
     frames.mkdir(exist_ok=True)

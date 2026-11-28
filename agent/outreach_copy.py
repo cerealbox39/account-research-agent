@@ -130,6 +130,14 @@ def person_name(value):
     return NAME_FORM.fullmatch(normalized) is not None
 
 
+def _fact_mentions_person(trace, fact_ids, name):
+    if not name or not fact_ids:
+        return False
+    pattern = re.compile(rf"(?<!\w){re.escape(name.strip())}(?!\w)", re.I)
+    wanted = set(fact_ids)
+    return any(fact["id"] in wanted and pattern.search(fact.get("claim", "")) for fact in trace.get("facts", ()))
+
+
 def outreach_lines(trace, draft, *, language="en"):
     angle = draft.get("outreach_angle") or "pilot"
     templates = {**BOILERPLATE, **LOCALIZED_LINES.get(language, {})}
@@ -164,7 +172,8 @@ def outreach_lines(trace, draft, *, language="en"):
                                 for row in trace["paths"]["partners"])
     lines = {key: templates[key] for key in ("signoff", "offer", "cta", "short_cta")}
     if "congrats" in templates and draft.get("facts_used"):
-        lines["congrats"] = templates["congrats"]
+        if angle != "new_role" or (target_sourced and _fact_mentions_person(trace, draft["facts_used"], target_name)):
+            lines["congrats"] = templates["congrats"]
     if recipient_sourced and person_name(recipient):
         lines["greeting"] = BOILERPLATE["greeting"].format(first_name=recipient.split()[0])
     if is_intro and not direct and recipient_sourced and target_sourced:

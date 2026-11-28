@@ -456,3 +456,44 @@ def test_congratulatory_warm_intro_passes_approval_checks(tmp_path, monkeypatch)
     assert "Congratulations on the recent funding." in intro["text"]
     checks = {c["id"]: c["result"] for c in core.run_checks(run_id, contact_ids=["c_linh"], touch=intro["touch"])}
     assert checks["sourced_claims"] == "pass"
+
+
+def test_new_role_congrats_not_sent_to_colleague_and_blocked_if_added(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    base_source = next(s for s in trace["sources"] if s.get("url") and "meridianbank.example" in s["url"])
+    role_fact = {
+        "id": "f_role_linh_only",
+        "claim": "Meridian Bank appointed Linh Tran as Chief Technology Officer.",
+        "quote": "Meridian Bank appointed Linh Tran as Chief Technology Officer.",
+        "source": base_source["id"],
+        "event_date": "2026-11-10",
+        "extracted_by": "rules",
+    }
+    trace["facts"].append(role_fact)
+    trace["evidence"] = [{
+        "id": "e_new_tech_eng_leader", "signal": "new_tech_eng_leader", "facts": [role_fact["id"]],
+        "independent_sources": 1, "score": 6, "tier": "mid", "contacts": ["c_linh"],
+        "why_it_matters": "New technology leadership.", "suggested_pilot": "Introduce Devin.",
+    }]
+    trace["route"] = {"name": "brief_only", "reason": "Not enough evidence to justify outreach now",
+                      "actions": ["review_evidence"], "cold_fallback": False}
+    core.save_trace(trace)
+    monkeypatch.setattr(
+        drafts, "model_json",
+        lambda _snaps, _spend, _model, _prompt, inputs: {
+            "drafts": {slot["id"]: {"text": "{{fact}}\n\n{{offer}}", "subject": ""} for slot in inputs["slots"]},
+        },
+    )
+    colleague = core.regenerate(run_id, contact_id="c_james")
+    assert colleague
+    assert colleague[0]["outreach_angle"] == "company_news"
+    assert "Congratulations on the new role." not in colleague[0]["text"]
+    # Even if a draft is tagged new_role for a non-appointee, approval blocks the wrong-person congrats line.
+    t = core.load_trace(run_id)
+    james_draft = next(d for d in t["drafts"] if d["contact"] == "c_james")
+    james_draft["outreach_angle"] = "new_role"
+    james_draft["text"] = james_draft["text"].replace("Hi James,\n\n", "Hi James,\n\nCongratulations on the new role.\n\n")
+    core.save_trace(t)
+    checks = {c["id"]: c["result"] for c in core.run_checks(run_id, contact_ids=["c_james"], touch=1)}
+    assert checks["sourced_claims"] == "fail"

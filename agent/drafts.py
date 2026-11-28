@@ -157,13 +157,22 @@ def company_news_facts(trace):
     return ordered
 
 
-def draft_signal_metadata(evidence, focus, *, has_facts):
+def draft_signal_metadata(evidence, focus, *, has_facts, target_name="", facts=None):
     strong_cutoff = bool(evidence["drafts_enabled_by_default"])
     if focus is not None:
         signal = focus["signal"]
         if signal == "new_tech_eng_leader":
-            angle = "new_role"
-            strength = "strong" if strong_cutoff else "weak"
+            pattern = re.compile(rf"(?<!\w){re.escape(target_name.strip())}(?!\w)", re.I) if target_name.strip() else None
+            mentions_target = bool(
+                pattern and facts
+                and any(key in facts and pattern.search(facts[key].get("claim", "")) for key in focus.get("facts", ()))
+            )
+            if mentions_target:
+                angle = "new_role"
+                strength = "strong" if strong_cutoff else "weak"
+            else:
+                angle = "company_news"
+                strength = "weak"
         elif signal == "funding":
             angle = "funding"
             strength = "strong" if strong_cutoff else "weak"
@@ -464,8 +473,11 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
             if demo and not wanted and cards:
                 wanted = "e_named_migration" if subject["id"] == "c_linh" else "e_legacy_stack_hiring"
             focus = next((row for row in cards if row["id"] == wanted), cards[0]) if cards else None
-            ordered = ordered_facts(cards, focus, evidence_facts(trace)) if focus else list(fallback_facts)
-            strength, strength_label, angle = draft_signal_metadata(evidence, focus, has_facts=bool(ordered))
+            all_facts = evidence_facts(trace)
+            ordered = ordered_facts(cards, focus, all_facts) if focus else list(fallback_facts)
+            strength, strength_label, angle = draft_signal_metadata(
+                evidence, focus, has_facts=bool(ordered), target_name=subject["name"], facts=all_facts,
+            )
             allow_generic = angle == "generic_opener"
             plan = list(slot_plan(trace, subject, settings["days"], ordered, allow_generic=allow_generic))
             if sent_claims:

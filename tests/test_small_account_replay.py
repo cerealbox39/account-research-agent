@@ -1,0 +1,85 @@
+import pytest
+
+from agent import approval, cli, core, drafts, run, sources
+
+ACCOUNT = "Ternwheel Logistics"
+DOMAIN = "ternwheel.example"
+FEEDBACK = "Put the pilot question before the supporting detail in direct first emails."
+
+
+@pytest.mark.parametrize("start_from_search", [False, True])
+def test_small_account_offline_feedback_replay(tmp_path, monkeypatch, capsys, start_from_search):
+    for relative in ("rules/rep-rules.md", "knowledge/positioning.md"):
+        target = tmp_path / relative
+        target.parent.mkdir()
+        target.write_bytes((core.ROOT / relative).read_bytes())
+    for module in (approval, core, drafts, run):
+        monkeypatch.setattr(module, "ROOT", tmp_path)
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline replay accessed the network"))
+
+    domain = None
+    if start_from_search:
+        candidate, = core.search_accounts(ACCOUNT, offline=True)
+        assert candidate == {"name": ACCOUNT, "domain": DOMAIN, "url": f"https://{DOMAIN}/"}
+        domain = candidate["domain"]
+
+    run_id, initial = core.start_run(ACCOUNT, domain=domain, offline=True)
+    assert initial["totals"]["cost_usd"] == 0
+    assert initial["deal_size"]["band"] == "small"
+    assert initial["deal_size"]["override"] is None
+    summary = core.company_summary(initial)
+    assert summary["account_details"]["employee_count"]["value"] == 86
+    assert summary["sections"]["Current pressure"]
+    inputs = {row["name"]: row for row in initial["deal_size"]["inputs"]}
+    assert {name: row["value"] for name, row in inputs.items()} == {"employees": 86, "engineers": 18}
+    source_urls = {row["id"]: row.get("url") for row in initial["sources"]}
+    assert all(source_urls[row["source"]] == f"https://{DOMAIN}/" and row["event_date"] for row in inputs.values())
+    assert initial["route"]["name"] == "direct"
+    contact, = initial["contacts"]
+    assert (contact["name"], contact["role_status"]) == ("Mara Ellis", "confirmed")
+    email, linkedin = initial["drafts"]
+    assert (email["channel"], linkedin["channel"]) == ("email", "linkedin")
+    assert email["focus_signal"] == linkedin["focus_signal"] == "e_named_migration"
+    assert email["text"] != linkedin["text"]
+
+    greeting, hook, ask, cta, signoff = email["text"].split("\n\n")
+    assert ask == "Could we scope a pilot?"
+    edited = "\n\n".join([greeting, ask, hook, cta, signoff])
+    core.edit_draft(run_id, contact["id"], "email", 1, text=edited)
+    candidate, = core.submit_feedback(run_id, contact_id=contact["id"], text=FEEDBACK)
+    assert (candidate["status"], candidate["kind"], candidate["text"]) == ("pending", "soft", FEEDBACK)
+    assert core.list_rules(run_id=run_id)["version"] == initial["versions"]["rules"]
+    approved = core.approve_rule(candidate["id"], run_id=run_id)
+    assert approved["version"] == initial["versions"]["rules"] + 1
+
+    regenerated, regenerated_linkedin = core.regenerate(run_id, contact_id=contact["id"])
+    assert regenerated["text"] == edited
+    assert regenerated["model_response_key"] != email["model_response_key"]
+    for field in ("facts_used", "focus_signal", "subject"):
+        assert regenerated[field] == email[field]
+    assert regenerated_linkedin["text"] == linkedin["text"]
+
+    replay_id, replay = core.start_run(ACCOUNT, domain=domain, offline=True)
+    second_id, second = core.start_run(ACCOUNT, domain=domain, offline=True)
+    assert replay_id != second_id
+    assert {key: value for key, value in replay.items() if key != "run_id"} == {
+        key: value for key, value in second.items() if key != "run_id"
+    }
+    assert replay["versions"]["rules"] == approved["version"]
+    assert replay["drafts"] == [regenerated, regenerated_linkedin]
+    assert cli.main(["diff-runs", replay_id, second_id]) == 0
+    diff = capsys.readouterr().out
+    assert "route: same" in diff and "drafts: same" in diff and "DIFFERS" not in diff
+
+    checks = core.run_checks(run_id, contact_ids=[contact["id"]], touch=1)
+    assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "pass"
+    assert all(row["result"] != "fail" for row in checks)
+    result = core.send(run_id, contact_ids=[contact["id"]], touch=1, approved=True,
+                       acknowledged_warnings=[row["id"] for row in checks if row["result"] == "warn"])
+    assert result["send_mode"] == "dry_run"
+    assert set(result["exports"]) == {"md", "csv"}
+    outbox = tmp_path / "outbox" / run_id
+    assert all((outbox / f"send-001.{format}").is_file() for format in result["exports"])
+    assert (tmp_path / "runs" / run_id / "sent-log.yml").is_file()
+    outcome, = core.list_rules(run_id=run_id)["outcomes"]
+    assert outcome["example"] is True

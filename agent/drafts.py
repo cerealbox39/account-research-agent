@@ -247,7 +247,10 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
             text = "\n\n".join(filter(None, [greeting, intro_ask,
                                             allowed.get("forward_ask"), allowed.get("easy_out"), claim, signoff]))
         else:
-            text = "\n\n".join(filter(None, [greeting, proof_claim, claim, offer, cta, signoff]))
+            body = [proof_claim, claim, offer]
+            if slot["kind"] == "first_email" and not spec["proof"] and text.index("{{offer}}") < text.index("{{fact}}"):
+                body = [offer, claim]
+            text = "\n\n".join(filter(None, [greeting, *body, cta, signoff]))
         if slot["channel"] == "email":
             subject_keys = ("short_cta", "offer", "cta") if settings["language"] == "vi" else ("offer", "cta")
             subjects = [allowed[key] for key in subject_keys if key in allowed]

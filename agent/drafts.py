@@ -418,7 +418,8 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
         prompt = INTRO_PROMPT if any(row["kind"] == "intro_note" for row in slots) else PROMPT
     if templates is not None:
         definitions = load_yaml("config/outreach-templates.yml")["templates"]
-        prompt += " Follow the supplied template guidance without adding claims or removing required placeholders."
+        prompt += (" Follow the supplied template guidance without adding claims or removing required placeholders."
+                   " Active rep rules may change the order of the offer and fact, but verified case studies still lead.")
         for spec in inputs["slots"]:
             template_id = templates[spec["id"]]
             spec.update(template_id=template_id, template_guidance=definitions[template_id]["guidance"])
@@ -504,7 +505,7 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
                 body = [congrats, claim, offer]
             else:
                 body = [proof_claim, claim, offer]
-                if (templates is None and slot["kind"] == "first_email" and not proof_claim and is_pilot
+                if (slot["kind"] == "first_email" and not proof_claim and is_pilot
                         and text.index("{{offer}}") < text.index("{{fact}}")):
                     body = [offer, claim]
             text = "\n\n".join(filter(None, [greeting, *body, cta, signoff]))

@@ -143,3 +143,26 @@ def test_rescheduled_email_follow_ups_keep_distinct_sent_touch_ids():
     ]
     drafts.keep_sequence_identities(planned, previous)
     assert [(row["id"], row["day"]) for row in planned] == [("d_c_target_03", 4), ("d_c_target_04", 9)]
+
+
+def test_template_first_email_can_follow_an_approved_pilot_first_rule(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    _, trace = core.start_run("Meridian Bank", offline=True)
+    trace["drafts"] = []
+    rule = "Put the pilot question before the supporting detail in direct first emails."
+    active = drafts.active_rules
+    monkeypatch.setattr(drafts, "active_rules", lambda text: {**active(text), "soft": [rule]})
+
+    def model(_snapshots, _spend, _model, prompt, inputs):
+        assert rule in inputs["rules"]["soft"]
+        assert "rep rules may change the order" in prompt
+        return {"drafts": {row["id"]: {
+            "text": ("{{proof}} " if row["proof"] else "") + "{{offer}} {{fact}}",
+            "subject": "",
+        } for row in inputs["slots"]}}
+
+    monkeypatch.setattr(drafts, "model_json", model)
+    first, *_ = drafts.research_drafts(trace, {"max_spend": 0}, contact_id="c_james")
+    assert first["template_id"] and first["kind"] == "first_email" and not first["proof"]
+    fact = drafts.evidence_facts(trace)[first["facts_used"][0]]["claim"]
+    assert first["text"].index("Could we scope a pilot") < first["text"].index(drafts.fact_copy(fact))

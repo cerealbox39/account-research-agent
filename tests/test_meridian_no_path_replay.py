@@ -7,7 +7,7 @@ from agent import approval, config, core, drafts, positioning, run, sources
 
 
 @pytest.fixture
-def no_path_demo(tmp_path, monkeypatch):
+def meridian_demo(tmp_path, monkeypatch):
     root = core.ROOT
     for directory in ("config", "knowledge", "rules"):
         shutil.copytree(root / directory, tmp_path / directory)
@@ -18,9 +18,10 @@ def no_path_demo(tmp_path, monkeypatch):
     monkeypatch.setattr(core, "propose_positioning", partial(positioning.propose_positioning, root=tmp_path))
     monkeypatch.setattr(core, "apply_positioning", partial(positioning.apply_positioning, root=tmp_path))
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline replay accessed the network"))
-    assert core.update_settings("connectors", {"connectors": []})["connectors"] == []
 
-    def start(positioned=False):
+    def start(positioned=False, *, warm=False):
+        if not warm:
+            assert core.update_settings("connectors", {"connectors": []})["connectors"] == []
         if positioned:
             proposal = core.refresh_positioning(offline=True)
             assert proposal["status"] == "pending"
@@ -50,8 +51,8 @@ def assert_checked_first_touch(run_id, contact_id):
 
 
 @pytest.mark.parametrize("positioned", [False, True])
-def test_meridian_no_path_runs_offline_through_send_and_feedback(no_path_demo, positioned):
-    run_id, initial = no_path_demo(positioned)
+def test_meridian_no_path_runs_offline_through_send_and_feedback(meridian_demo, positioned):
+    run_id, initial = meridian_demo(positioned)
     repeat_id, _ = core.start_run("Meridian Bank", offline=True)
     assert run_id != repeat_id
     assert tuple(data.replace(run_id.encode(), b"RUN_ID") for data in saved_artifacts(run_id)) == tuple(
@@ -92,9 +93,11 @@ def test_meridian_no_path_runs_offline_through_send_and_feedback(no_path_demo, p
 
 @pytest.mark.parametrize("contact_id", ["c_james", "c_linh"])
 @pytest.mark.parametrize("tag", ["don't lead with security", "weak evidence", "wrong angle", "wrong person"])
-@pytest.mark.parametrize("positioned", [False, True])
-def test_meridian_no_path_replays_approved_feedback_tags(no_path_demo, contact_id, tag, positioned):
-    run_id, initial = no_path_demo(positioned)
+@pytest.mark.parametrize(("positioned", "warm"), [(False, False), (True, False), (False, True)])
+def test_meridian_replays_approved_feedback_tags(meridian_demo, contact_id, tag, positioned, warm):
+    run_id, initial = meridian_demo(positioned, warm=warm)
+    assert initial["versions"]["positioning"] == (2 if positioned else 1)
+    assert initial["route"]["name"] == ("partner_or_warm_intro" if warm else "find_a_path")
     candidate, = core.submit_feedback(run_id, contact_id=contact_id, tags=[tag])
     assert core.approve_rule(candidate["id"], run_id=run_id)["version"] == 2
     regenerated = core.regenerate(run_id)
@@ -108,8 +111,8 @@ def test_meridian_no_path_replays_approved_feedback_tags(no_path_demo, contact_i
 
 
 @pytest.mark.parametrize("positioned", [False, True])
-def test_meridian_no_path_replays_linh_missing_role_before_feedback(no_path_demo, positioned):
-    run_id, initial = no_path_demo(positioned)
+def test_meridian_no_path_replays_linh_missing_role_before_feedback(meridian_demo, positioned):
+    run_id, initial = meridian_demo(positioned)
     assert initial["versions"]["rules"] == 1
     options = {"contact_id": "c_linh", "focus_signal": "e_missing_role"}
     regenerated = core.regenerate(run_id, **options)
@@ -124,8 +127,8 @@ def test_meridian_no_path_replays_linh_missing_role_before_feedback(no_path_demo
 @pytest.mark.parametrize(("contact_id", "focus_signal"), [
     ("c_linh", "e_missing_role"), ("c_james", "e_named_migration"),
 ])
-def test_meridian_no_path_replays_focus_switch_with_word_limit(no_path_demo, contact_id, focus_signal):
-    run_id, initial = no_path_demo(positioned=True)
+def test_meridian_no_path_replays_focus_switch_with_word_limit(meridian_demo, contact_id, focus_signal):
+    run_id, initial = meridian_demo(positioned=True)
     james = next(row for row in initial["drafts"] if row["id"] == "d_c_james_01")
     core.edit_draft(run_id, "c_james", "email", 1, text=james["text"].rsplit("\n\n", 1)[0])
     candidate, = core.submit_feedback(run_id, contact_id="c_james", tags=["too long"])

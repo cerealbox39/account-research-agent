@@ -1,7 +1,7 @@
 """Shared application API for the CLI and local UI."""
 from typing import Any, Iterable
 
-from .approval import append_outcomes, check_plan, outcome, save_sequence, write_dry_run
+from .approval import append_outcomes, canonical_domain, check_plan, outcome, save_sequence, write_dry_run
 from .company import company_summary, normalize_domain, research_company, search_company_candidates
 from .config import ROOT, load_run_config, load_yaml, positioning_version, rules_version
 from .contact_research import research_contacts
@@ -138,7 +138,9 @@ def run_checks(
 
 
 def account_aliases(trace):
-    return (load_run_config().get("domain_aliases") or {}).get(trace["input"]["domain"], [])
+    domain = canonical_domain(trace["input"]["domain"] or "")
+    return [alias for account, aliases in (load_run_config().get("domain_aliases") or {}).items()
+            if canonical_domain(account) == domain for alias in aliases]
 
 
 def send(

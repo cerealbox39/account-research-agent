@@ -55,23 +55,27 @@ def supported_text(draft, facts):
     return quotes, [line for line in allowed if line]
 
 
+def canonical_domain(value):
+    return value.strip().casefold().rstrip(".").removeprefix("www.")
+
+
 def matching_domain(trace, facts, emails, contacts, aliases):
     account = trace["input"]
-    domain = account.get("domain")
+    domain = canonical_domain(account.get("domain") or "")
     if not domain or account.get("domain_source") not in {"resolved", "given", "picked"}:
         return False
     known = any(scope(row["url"], domain) for row in facts.values())
     name = " ".join(re.findall(r"\w+", account.get("name", "").casefold()))
     names = {" ".join(re.findall(r"\w+", row["claim"].casefold()))
              for row in facts.values() if scope(row["url"], domain)}
-    match = (account.get("name", "").casefold().removeprefix("https://").removeprefix("http://").rstrip("/") == domain
+    match = (canonical_domain(account.get("name", "").casefold().removeprefix("https://").removeprefix("http://").rstrip("/")) == domain
              or any(name and f" {name} " in f" {value} " for value in names)
-             or any(row["domain"] == domain and row["name"].casefold() == account.get("name", "").casefold()
+             or any(canonical_domain(row["domain"]) == domain and row["name"].casefold() == account.get("name", "").casefold()
                     for row in account.get("candidates", [])))
-    allowed = {domain, *(value.casefold() for value in aliases)}
+    allowed = {domain, *(canonical_domain(value) for value in aliases)}
     return known and match and all(key in contacts and isinstance(value, str)
                                    and (email := EMAIL.fullmatch(value.strip()))
-                                   and email[1].casefold() in allowed for key, value in emails.items())
+                                   and canonical_domain(email[1]) in allowed for key, value in emails.items())
 
 
 def current_route(trace, draft):

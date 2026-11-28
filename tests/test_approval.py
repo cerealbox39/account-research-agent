@@ -136,3 +136,16 @@ def test_removed_connector_blocks_stale_warm_drafts(meridian, monkeypatch):
         result = core.send(meridian, **scope, acknowledged_warnings=warnings(before))
         assert not result["exports"]
         assert next(row for row in result["checks"] if row["id"] == "route_current")["result"] == "fail"
+
+
+def test_domain_check_normalizes_apex_and_www_in_trace_and_emails(meridian, monkeypatch):
+    trace = core.load_trace(meridian)
+    trace["input"]["domain"] = "www.meridianbank.example"
+    core.save_trace(trace)
+    monkeypatch.setattr(core, "load_run_config", lambda: {"domain_aliases": {
+        "meridianbank.example": ["www.meridian-alias.example"],
+    }})
+    for domain, expected in (("meridianbank.example", "pass"), ("WWW.meridianbank.example", "pass"),
+                             ("meridian-alias.example", "pass"), ("www.meridian-alias.example.other.test", "fail")):
+        checks = core.run_checks(meridian, contact_ids=["c_james"], touch=1, recipient_emails={"c_james": f"rep@{domain}"})
+        assert next(row for row in checks if row["id"] == "domain_match")["result"] == expected

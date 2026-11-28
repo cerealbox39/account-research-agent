@@ -65,6 +65,13 @@ MONTH_NAMES = (
 MONTH_NUMBERS = {
     name.casefold(): number for number, names in enumerate(MONTH_NAMES, 1) for name in names
 }
+MONTH_PATTERN = rf"(?:{'|'.join(MONTH_NUMBERS)})\.?"
+DAY_PATTERN = rf"\d{{1,2}}{ORDINAL}?"
+DATE_OR_CLAUSE_BREAK = re.compile(
+    rf"(?P<date>\b(?:\d{{4}}-\d{{2}}-\d{{2}}(?:\b|(?=T\d{{2}}:\d{{2}}))"
+    rf"|(?:{MONTH_PATTERN} {DAY_PATTERN},? \d{{4}}|{DAY_PATTERN} {MONTH_PATTERN} \d{{4}})\b))"
+    r"|[.!?;]\s+", re.I,
+)
 AS_OF_DATE = (
     rf"as of\s+(?P<as_of>\d{{4}}-\d{{2}}-\d{{2}}|[a-z]+\.?\s+\d{{1,2}}{ORDINAL}?,?\s+\d{{4}}"
     rf"|\d{{1,2}}{ORDINAL}?\s+[a-z]+\.?\s+\d{{4}}),\s+"
@@ -251,7 +258,7 @@ def company_headcount(quote, account_names, value):
     return max(matches, key=lambda match: bool(match["as_of"]), default=None)
 
 
-def parse_headcount_date(value):
+def parse_source_date(value):
     normalized = re.sub(rf"(?<=\d){ORDINAL}\b|[.,]", "", value, flags=re.I)
     try:
         if "-" in normalized:
@@ -261,6 +268,25 @@ def parse_headcount_date(value):
         return date(int(year), MONTH_NUMBERS[month.casefold()], int(day)).isoformat()
     except (KeyError, ValueError):
         return None
+
+
+def quote_event_dates(quote, text):
+    def dates(tokens):
+        return {day for token in tokens if token["date"] and (day := parse_source_date(token["date"]))}
+
+    if explicit := dates(DATE_OR_CLAUSE_BREAK.finditer(quote)):
+        return explicit
+    explicit, tokens, start = set(), [], 0
+    for token in DATE_OR_CLAUSE_BREAK.finditer(text):
+        if token["date"]:
+            tokens.append(token)
+        else:
+            if quote in text[start:token.end()]:
+                explicit.update(dates(tokens))
+            tokens, start = [], token.end()
+    if quote in text[start:]:
+        explicit.update(dates(tokens))
+    return explicit
 
 
 def account_detail_value(section, value, quote, *, account_name=None, aliases=()):
@@ -336,12 +362,18 @@ def extract_company_facts(domain, pages, snapshots, spend, model, *, account_nam
                 if not match:
                     continue
                 if match["as_of"]:
-                    event = parse_headcount_date(match["as_of"])
+                    event = parse_source_date(match["as_of"])
             else:
                 value = account_detail_value(section, value, quote, account_name=account_name, aliases=aliases)
                 if value is None:
                     continue
-        if not evidence_date(event, text) and (not event or event != publication_dates.get(url)):
+        if event and event == publication_dates.get(url):
+            explicit = quote_event_dates(quote, text)
+            if len(explicit) > 1:
+                continue
+            if explicit:
+                event = next(iter(explicit))
+        elif not evidence_date(event, text):
             continue
         fact_id = f"f_{section}_" + stable_key(quote, url, event)[:12]
         fact = {

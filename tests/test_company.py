@@ -348,6 +348,25 @@ def test_unsourced_or_misquoted_facts_are_dropped(monkeypatch):
     assert facts[0]["claim"] == supported["quote"]
 
 
+@pytest.mark.parametrize(("quote", "text", "expected"), [
+    ("Acme finished its migration on 2024-06-08.", "Acme finished its migration on 2024-06-08.", ["2024-06-08"]),
+    ("Acme finished its migration.", "Jun. 8, 2024 — Acme finished its migration.", ["2024-06-08"]),
+    ("Acme migrated between 2024-04-05 and 2024-06-08.",
+     "Acme migrated between 2024-04-05 and 2024-06-08.", []),
+])
+def test_publication_date_cannot_override_explicit_event_dates(monkeypatch, quote, text, expected):
+    url = "https://acme.example/ir"
+    publication_date = "2026-11-20"
+    monkeypatch.setattr(company, "model_json", lambda *args: {"facts": [{
+        "section": "pressure", "source_url": url, "event_date": publication_date, "quote": quote,
+    }]})
+    facts = company.extract_company_facts(
+        "acme.example", {url: ("s1", text)}, None, None, model.DEFAULT_MODEL,
+        publication_dates={url: publication_date},
+    )
+    assert [fact["event_date"] for fact in facts] == expected
+
+
 def test_account_details_require_dated_quotes_that_support_the_value(monkeypatch):
     url = "https://company.example/about"
     day = "2026-09-03"

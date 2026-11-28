@@ -198,18 +198,17 @@ def evidence_date(value, text):
     return value == event.isoformat() and bool(re.search(rf"\b(?:{iso}|{written})", text, re.I))
 
 
-def company_subject(account_name, *, prefix=""):
+def company_subject(account_names, *, prefix=""):
     names = [r"we", r"(?:the|our)\s+(?:company|group)"]
-    if account_name:
-        names.append(re.escape(account_name))
+    names.extend(re.escape(name) for name in account_names if name)
     return SENTENCE_START + prefix + "(?:" + "|".join(names) + ")"
 
 
-def company_headcount(quote, account_name, value):
+def company_headcount(quote, account_names, value):
     if type(value) is not int or value <= 0:
         return None
     pattern = (
-        rf"{company_subject(account_name, prefix=rf'(?:{AS_OF_DATE})?')}\s+(?:currently\s+)?"
+        rf"{company_subject(account_names, prefix=rf'(?:{AS_OF_DATE})?')}\s+(?:currently\s+)?"
         rf"(?:(?:has|have|had)\s+(?P<headcount>{COUNT})\s+(?:employees|staff)"
         rf"|employs?\s+(?P<employed>{COUNT})\s+(?:people|employees|staff))"
         r"(?:\s+(?:worldwide|globally))?\s*(?=$|[.!?](?:\s|$))"
@@ -231,18 +230,18 @@ def parse_headcount_date(value):
     return None
 
 
-def account_detail_value(section, value, quote, *, account_name=None):
+def account_detail_value(section, value, quote, *, account_name=None, aliases=()):
+    account_names = (account_name, *aliases)
     if section == "employees":
-        return value if company_headcount(quote, account_name, value) else None
+        return value if company_headcount(quote, account_names, value) else None
     if not isinstance(value, str) or not value.strip():
         return None
     if section == "hq":
         location = rf"{re.escape(value)}(?!\w)"
         possessors = [r"the|our|its"]
-        if account_name:
-            possessors.append(rf"{re.escape(account_name)}['’]s")
+        possessors.extend(rf"{re.escape(name)}['’]s" for name in account_names if name)
         hq_location = rf"{SENTENCE_START}(?:(?:{'|'.join(possessors)})\s+)?{HQ_LOCATION}"
-        company_hq = rf"{company_subject(account_name)}(?:\s+[^.!?;:]+?\s+and)?\s+(?:is|are)\s+headquartered\s+in\s+"
+        company_hq = rf"{company_subject(account_names)}(?:\s+[^.!?;:]+?\s+and)?\s+(?:is|are)\s+headquartered\s+in\s+"
         if re.search(rf"(?:{hq_location}|{company_hq}){location}", quote, re.I):
             return value
         return None
@@ -260,9 +259,9 @@ def extract_company_facts(domain, pages, snapshots, spend, model, *, account_nam
     input_domain = normalize_company(account_name)[1] if account_name else None
     domain_stem = None
     if input_domain:
-        if input_domain.removeprefix("www.") == domain and domain.count(".") == 1:
+        account_name = domain if input_domain.removeprefix("www.") == domain else None
+        if account_name and domain.count(".") == 1:
             domain_stem = domain.split(".")[0]
-        account_name = None
     facts = {}
     for item in extracted:
         if not isinstance(item, dict):
@@ -275,18 +274,16 @@ def extract_company_facts(domain, pages, snapshots, spend, model, *, account_nam
         if not isinstance(quote, str) or not quote.strip() or quote not in text or quote != redact(quote):
             continue
         if section in ACCOUNT_DETAILS:
-            subject = account_name
-            if domain_stem and scope(url, domain):
-                subject = domain_stem
+            aliases = (domain_stem,) if domain_stem and scope(url, domain) else ()
             value = item.get("value")
             if section == "employees":
-                match = company_headcount(quote, subject, value)
+                match = company_headcount(quote, (account_name, *aliases), value)
                 if not match:
                     continue
                 if match["as_of"]:
                     event = parse_headcount_date(match["as_of"])
             else:
-                value = account_detail_value(section, value, quote, account_name=subject)
+                value = account_detail_value(section, value, quote, account_name=account_name, aliases=aliases)
                 if value is None:
                     continue
         if not evidence_date(event, text):

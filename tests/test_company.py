@@ -325,6 +325,10 @@ def test_employee_count_uses_the_quoted_as_of_date_instead_of_publication(monkey
 
 @pytest.mark.parametrize(("raw", "source_host", "quote", "expected"), [
     ("exampleco.com", "exampleco.com", "ExampleCo has 1,200 employees.", 1200),
+    ("Booking.com", "booking.com", "Booking.com has 1,200 employees.", 1200),
+    ("Booking.com", "booking.com", "Booking has 1,200 employees.", 1200),
+    ("Booking.com", "publisher.example", "Booking.com has 1,200 employees.", 1200),
+    ("Booking.com", "booking.com", "Booking.com's retail division has 1,200 employees.", None),
     ("https://www.exampleco.com/", "exampleco.com", "ExampleCo has 1,200 employees.", 1200),
     ("exampleco.com", "exampleco.com", "ExampleCo Retail has 1,200 employees.", None),
     ("exampleco.com", "exampleco.com", "OtherCo has 1,200 employees.", None),

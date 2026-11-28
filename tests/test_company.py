@@ -266,6 +266,13 @@ def test_company_details_tie_values_to_the_company_wide_claim(section, value, qu
     assert company.account_detail_value(section, value, quote, account_name="ExampleCo") == expected
 
 
+@pytest.mark.parametrize("separator", [" ", "\u00a0", "\u202f"])
+def test_company_headcount_accepts_space_grouped_thousands(separator):
+    quote = f"The company has 14{separator}200 employees."
+    assert company.account_detail_value("employees", 14200, quote) == 14200
+    assert company.account_detail_value("employees", 14, quote) is None
+
+
 def test_html_and_feeds_skip_malformed_absolute_links():
     base = "https://company.example/"
     parser = sources.PageParser(base)

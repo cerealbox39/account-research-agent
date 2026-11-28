@@ -44,7 +44,7 @@ HQ_LOCATION = re.compile(
     r"(?:headquarters?|head office|principal executive offices?|hq)"
     r"(?:\s+(?:is|are)\s+(?:located\s+)?(?:in|at)\s+|\s*:\s*)", re.I,
 )
-COUNT = r"\d+(?:,\d{3})*"
+COUNT = r"\d+(?:[, \u00a0\u202f]\d{3})*"
 
 
 def normalize_domain(value):
@@ -211,7 +211,7 @@ def company_headcounts(quote, account_name):
 def account_detail_value(section, value, quote, *, account_name=None):
     if section == "employees":
         if (type(value) is int and value > 0
-                and any(token.replace(",", "") == str(value) for token in company_headcounts(quote, account_name))):
+                and any(re.sub(r"[,\s]", "", token) == str(value) for token in company_headcounts(quote, account_name))):
             return value
         return None
     if not isinstance(value, str) or not value.strip():

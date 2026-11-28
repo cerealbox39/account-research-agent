@@ -210,7 +210,7 @@ def request(url, *, headers=None, payload=None, public_only=False):
     body = json.dumps(payload).encode() if payload is not None else None
     req = Request(url, data=body, headers=headers or {})
     try:
-        with build_opener(NoRedirect()).open(req, timeout=15) as reply:
+        with build_opener(NoRedirect()).open(req, timeout=60 if payload is not None else 15) as reply:
             return reply.status, reply.headers, reply.read(MAX_BYTES + 1)
     except HTTPError as exc:
         return exc.code, exc.headers, b""

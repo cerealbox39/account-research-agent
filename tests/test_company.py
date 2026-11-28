@@ -234,7 +234,7 @@ def test_live_research_uses_custom_endpoint_and_model(tmp_path, monkeypatch, bas
         assert headers["Authorization"] == "Bearer provider-token"
         assert payload["model"] == model_id
         assert payload["temperature"] == 0
-        assert payload["response_format"] == {"type": "json_object"}
+        assert payload["response_format"] == {"type": "json_schema", "json_schema": model.FACTS_SCHEMA}
         return {"data": {
             "choices": [{"message": {"content": '{"facts": []}'}}],
             "usage": {"prompt_tokens": 500, "completion_tokens": 100},
@@ -257,6 +257,43 @@ def test_model_rejects_invalid_endpoint_before_sending_data(tmp_path, monkeypatc
     monkeypatch.setattr(model, "json_request", lambda *a, **kw: pytest.fail("Unexpected model request"))
     with pytest.raises(sources.ResearchError, match="OPENAI_BASE_URL must be an absolute HTTPS URL"):
         model.model_json(sources.Snapshots(False, tmp_path), sources.Spend(1), model.DEFAULT_MODEL, "prompt", {})
+
+
+def test_model_json_schema_and_offline_non_default_model_replay(tmp_path, monkeypatch):
+    schema = {
+        "name": "contacts_response",
+        "schema": {
+            "type": "object",
+            "properties": {"contacts": {"type": "array", "items": {"type": "object"}}},
+            "required": ["contacts"],
+        },
+    }
+    captured = []
+
+    def request(url, *, headers, payload):
+        captured.append(payload)
+        return {"data": {
+            "choices": [{"message": {"content": '{"contacts": []}'}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 20, "completion_tokens": 5},
+        }}
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setattr(model, "json_request", request)
+    args = ("fixed prompt", {"account": "example.com"})
+    live_out = model.model_json(
+        sources.Snapshots(False, tmp_path), sources.Spend(1), "gemini-3.1-flash-lite", *args, schema=schema,
+    )
+    assert live_out == {"contacts": []}
+    assert captured[0]["response_format"] == {"type": "json_schema", "json_schema": schema}
+
+    monkeypatch.delenv("OPENAI_API_KEY")
+    offline_out = model.model_json(
+        sources.Snapshots(True, tmp_path), sources.Spend(1), model.DEFAULT_MODEL, *args, schema=schema,
+    )
+    assert offline_out == {"contacts": []}
+    assert len(captured) == 1
+    with pytest.raises(sources.MissingSnapshot):
+        model.model_json(sources.Snapshots(True, tmp_path), sources.Spend(1), model.DEFAULT_MODEL, "uncached", {})
 
 
 def test_unsourced_or_misquoted_facts_are_dropped(monkeypatch):

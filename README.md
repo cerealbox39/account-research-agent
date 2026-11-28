@@ -54,9 +54,13 @@ export OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
 export OPENAI_MODEL=gemini-3.1-flash-lite
 ```
 
-The agent still sends `temperature: 0` and `response_format: {"type": "json_object"}`. Google documents schema-based structured output for the [Gemini Developer endpoint](https://ai.google.dev/gemini-api/docs/openai#structured-output) and `json_object` for its [Cloud compatibility endpoint](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/migrate/openai/overview#supported-parameters). The exact request has not been verified against the Developer endpoint with a key. Google's [newest free-tier Flash](https://ai.google.dev/gemini-api/docs/pricing), `gemini-3.8-flash`, is not supported here because it [drops temperature control](https://ai.google.dev/gemini-api/docs/changelog).
+The agent sends `temperature: 0` and uses `response_format: {"type": "json_schema", ...}` for structured pipeline calls (company facts, contacts, evidence wording, drafts, and feedback), falling back to `{"type": "json_object"}` only for unschematized callers. Live testing against the [Gemini Developer endpoint](https://ai.google.dev/gemini-api/docs/openai#structured-output) confirmed `gemini-3.1-flash-lite` accepts `temperature: 0` without error, while `json_object` alone failed on Gemini (returning a top-level JSON array on contact extraction instead of `{"contacts": [...]}` and failing company fact extraction on Grab); passing an explicit `json_schema` enforces the top-level object. Hosted inference is not guaranteed bit-identical across live calls even at `temperature: 0` (and free-tier capacity can return transient HTTP 503s), so reproducible replays rely on cached snapshots. Google's [newest free-tier Flash](https://ai.google.dev/gemini-api/docs/pricing), `gemini-3.8-flash`, is not supported here because it [drops temperature control](https://ai.google.dev/gemini-api/docs/changelog).
 
 Use only non-sensitive, non-confidential, non-personal data with the free tier; see [Google's data terms](https://ai.google.dev/gemini-api/terms). The agent estimates model spend using the published paid text rates even when inference is free.
+
+### Real-account offline snapshot
+
+Run `agent run "Grab" --offline` (or search for **Grab** in the offline web UI) to replay a cached live run against a real public company (`grab.com`), recorded once with PII stripped and replayed without API keys or network access.
 
 ### GitHub Models (retired)
 

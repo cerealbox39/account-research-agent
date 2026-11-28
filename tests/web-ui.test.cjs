@@ -37,6 +37,10 @@ test('unreadable provider settings leave the offline start screen available with
   assert.match(html, /Saved provider settings could not be read/);
   assert.match(html, /offline demo/);
   assert.doesNotMatch(html, /type="password"|Not added/);
+  run('state.settings.offline = false');
+  const liveHTML = run('renderProviderSettings()');
+  assert.match(liveHTML, /restart with agent serve --offline/);
+  assert.doesNotMatch(liveHTML, /You can still use the offline demo/);
 });
 
 test('first-run setup is optional and disappears once both required keys are present', () => {

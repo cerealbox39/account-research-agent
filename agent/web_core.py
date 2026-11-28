@@ -88,6 +88,7 @@ class CoreBackend:
                 "trace": trace,
                 "company": self.core.company_summary(trace),
                 "contacts": self.core.contact_summary(trace),
+                "evidence": self.core.evidence_summary(trace) if hasattr(self.core, "evidence_summary") else {},
                 "panel_order": self.core.load_panel_order(),
                 "sequence": optional("load_sequence", [], run_id=run_id),
                 "notes": optional("list_research_notes", [], run_id=run_id),

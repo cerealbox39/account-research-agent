@@ -61,6 +61,27 @@ def test_offline_missing_new_settings_snapshot_does_not_overwrite_text(tmp_path,
     assert core.load_trace(run_id)["drafts"] == trace["drafts"]
 
 
+def test_regeneration_omits_a_signoff_banned_by_an_active_hard_rule(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    assert any("Best," in row["text"] for row in trace["drafts"])
+    active = drafts.active_rules
+    existing = active((drafts.ROOT / "rules" / "rep-rules.md").read_text())
+    monkeypatch.setattr(drafts, "active_rules", lambda text: {**active(text), "hard": ['Banned phrase: "Best,"']})
+    replay = drafts.model_json
+
+    def model_json(snapshots, spend, model, prompt, inputs):
+        return replay(snapshots, spend, model, prompt, {**inputs, "rules": existing})
+
+    monkeypatch.setattr(drafts, "model_json", model_json)
+    regenerated = core.regenerate(run_id)
+    assert len(regenerated) == len(trace["drafts"])
+    assert all("Best," not in row["text"] for row in regenerated)
+    assert {row["id"]: row["text"] for row in core.load_trace(run_id)["drafts"]} == {
+        row["id"]: row["text"] for row in regenerated
+    }
+
+
 def test_positioning_proposal_requires_explicit_approval(tmp_path, monkeypatch):
     (tmp_path / "knowledge").mkdir()
     path = tmp_path / "knowledge" / "positioning.md"

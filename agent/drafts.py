@@ -185,6 +185,7 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
     if not isinstance(result, dict) or set(result) != {row["id"] for row in slots}:
         raise ResearchError("Draft model did not return exactly the requested touch slots")
     key = "sha256:" + stable_key(model, PROMPT, redact(inputs))
+    limits = hard_limits(rules)
     output = []
     for slot, spec in zip(slots, inputs["slots"]):
         choice = result[slot["id"]]
@@ -207,6 +208,9 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
         proof_claim = re.sub(r"^\d{4}-\d{2}-\d{2}(?:T\d\d:\d\d)?\s*[—–:-]\s*", "", proof_claim)
         lines = outreach_lines(trace, row)
         greeting = lines.get("greeting", BOILERPLATE["greeting"])
+        signoff = lines["signoff"]
+        if any(phrase.casefold() in signoff.casefold() for phrase in limits[1]):
+            signoff = ""
         cta = lines["short_cta"] if text.rstrip().endswith(lines["short_cta"]) else lines["cta"]
         subject_text = ""
         if slot["channel"] == "linkedin":
@@ -214,11 +218,11 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
             if text is None:
                 continue
         elif slot["kind"] == "intro_note":
-            text = "\n\n".join([greeting, lines.get("intro_ask", BOILERPLATE["intro_ask"]),
-                               BOILERPLATE["forward_ask"], BOILERPLATE["easy_out"], claim, lines["signoff"]])
+            text = "\n\n".join(filter(None, [greeting, lines.get("intro_ask", BOILERPLATE["intro_ask"]),
+                                            BOILERPLATE["forward_ask"], BOILERPLATE["easy_out"], claim, signoff]))
             subject_text = lines["offer"]
         else:
-            text = "\n\n".join(filter(None, [greeting, proof_claim, claim, lines["offer"], cta, lines["signoff"]]))
+            text = "\n\n".join(filter(None, [greeting, proof_claim, claim, lines["offer"], cta, signoff]))
             if slot["channel"] == "email":
                 subject_text = lines["offer"]
         facts_used = [fact_id] + ([proof_id] if proof_claim else [])
@@ -228,7 +232,7 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
                    offer=focus["suggested_pilot"], proof=proof if spec["proof"] else None, model_response_key=key,
                    original={"text": text, "subject": subject_text, "facts_used": facts_used}, edit_diff="")
         try:
-            row["word_count"] = validate_copy(text, subject_text, row, hard_limits(rules),
+            row["word_count"] = validate_copy(text, subject_text, row, limits,
                                                allowed_number_text="\n".join([claim, proof_claim]))
         except ValueError as exc:
             raise ResearchError(f"Draft {slot['id']}: {exc}") from exc

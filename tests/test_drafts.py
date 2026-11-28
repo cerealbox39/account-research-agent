@@ -82,6 +82,36 @@ def test_regeneration_omits_a_signoff_banned_by_an_active_hard_rule(tmp_path, mo
     }
 
 
+def test_regeneration_applies_settings_without_allowing_free_form_copy(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    run_id, _ = core.start_run("Meridian Bank", offline=True)
+    settings = {**drafts.settings_for(), "language": "vi", "length": "standard", "tone": "brief",
+                "instructions": {"1": "Use the fact for the subject and choose the short CTA."}}
+    monkeypatch.setattr(drafts, "settings_for", lambda: settings)
+
+    def model_json(*args):
+        inputs = args[-1]
+        assert inputs["settings"] == settings
+        return {"drafts": {row["id"]: {
+            "text": ("{{proof}} " if row["proof"] else "") + "{{fact}} {{offer}} Open to a short scope?",
+            "subject": row["fact"]["claim"],
+        } for row in inputs["slots"]}}
+
+    monkeypatch.setattr(drafts, "model_json", model_json)
+    email, linkedin, _ = core.regenerate(run_id, contact_id="c_james")
+    assert "Bạn muốn trao đổi nhanh không?" in email["text"]
+    assert "Ta có thể bàn về một đợt thử nghiệm không?" in linkedin["text"]
+    assert email["subject"] in email["text"]
+    for touch in (1, 2):
+        checks = core.run_checks(run_id, contact_ids=["c_james"], touch=touch)
+        assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "pass"
+
+    settings.update(subject_mode="templated", length="short")
+    email, linkedin, _ = core.regenerate(run_id, contact_id="c_james")
+    assert email["subject"] == "Bạn muốn trao đổi nhanh không?"
+    assert "Ta có thể bàn về một đợt thử nghiệm không?" not in linkedin["text"]
+
+
 def test_positioning_proposal_requires_explicit_approval(tmp_path, monkeypatch):
     (tmp_path / "knowledge").mkdir()
     path = tmp_path / "knowledge" / "positioning.md"

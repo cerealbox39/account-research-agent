@@ -6,7 +6,7 @@ import yaml
 
 from agent import approval, cli, core, drafts, routing, run, sources
 from agent.evidence import evidence_facts
-from agent.outreach_copy import BOILERPLATE
+from agent.outreach_copy import BOILERPLATE, LOCALIZED_LINES
 
 
 @pytest.fixture
@@ -188,6 +188,24 @@ def test_only_reviewed_non_claim_lines_can_be_exempt():
         "intro_ask": "Would you feel comfortable introducing me to {intro_person}?",
         "forward_ask": "Feel free to forward the separate blurb.",
         "easy_out": "No pressure if the timing isn't right.",
+    }
+    assert LOCALIZED_LINES == {
+        "id": {
+            "offer": "Boleh kita bahas uji coba?",
+            "cta": "Apakah pembahasan singkat akan membantu?",
+            "short_cta": "Mau membahasnya sebentar?",
+            "intro_ask": "Apakah Anda bersedia memperkenalkan saya kepada {intro_person}?",
+            "forward_ask": "Silakan teruskan pesan terpisah ini.",
+            "easy_out": "Tidak apa-apa jika waktunya kurang tepat.",
+        },
+        "vi": {
+            "offer": "Ta có thể bàn về một đợt thử nghiệm không?",
+            "cta": "Một cuộc trao đổi ngắn có hữu ích không?",
+            "short_cta": "Bạn muốn trao đổi nhanh không?",
+            "intro_ask": "Bạn có thể giới thiệu tôi với {intro_person} không?",
+            "forward_ask": "Bạn có thể chuyển tiếp lời nhắn riêng.",
+            "easy_out": "Nếu chưa tiện thì không sao.",
+        },
     }
 
 

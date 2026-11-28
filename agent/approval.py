@@ -10,7 +10,7 @@ from .drafts import NUMBERS, active_rules
 from .evidence import evidence_facts
 from .evidence_sources import iso_day
 from .exports import markdown, spreadsheet_cell
-from .outreach_copy import outreach_lines
+from .outreach_copy import LOCALIZED_LINES, outreach_lines
 from .rep_rules import banned_phrases, word_limit
 from .sources import public_url, redact, scope, stable_key
 
@@ -117,9 +117,11 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
         quotes = supported_text(row, facts)
         text, subject = row["text"], row["subject"]
         fixed = outreach_lines(trace, row)
+        translated = [outreach_lines(trace, row, language=language) for language in LOCALIZED_LINES]
         body = [line for line in text.replace("\r\n", "\n").split("\n") if line.strip()]
         mapped = [mapped_line(line, quotes) for line in body]
-        allowed = set(fixed.values())
+        allowed = {value for variant in [fixed, *translated] for value in variant.values()}
+        fixed_subjects = {variant[key] for variant in [fixed, *translated] for key in ("offer", "cta", "short_cta")}
         greeting, signoff = fixed.get("greeting"), fixed["signoff"]
         signed_off = False
         unsupported = False
@@ -133,7 +135,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
                 or any(key not in facts for key in row["facts_used"]) or not any(mapped)
                 or redact(text) != text or redact(subject) != subject
                 or unsupported
-                or subject and subject != fixed["offer"] and not mapped_line(subject, quotes)):
+                or subject and subject not in fixed_subjects and not mapped_line(subject, quotes)):
             claim_errors.append(row["id"])
         if set(NUMBERS.findall(text + "\n" + subject)) - set(NUMBERS.findall("\n".join(quotes))):
             number_errors.append(row["id"])

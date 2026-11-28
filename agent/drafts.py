@@ -152,16 +152,19 @@ def proof_for(trace, focus, cards, snapshots):
     return proof
 
 
-def linkedin_copy(greeting, claim, cta):
-    lines = [greeting, claim, cta]
-    rendered = "\n\n".join(lines)
-    if len(rendered) <= 300:
-        return rendered
-    budget = 300 - len(greeting) - len(cta) - 7
-    excerpt = claim[:budget + 1].rsplit(" ", 1)[0]
-    if excerpt and len(excerpt) <= budget:
-        lines[1] = f"“{excerpt}…”"
-        return "\n\n".join(lines)
+def linkedin_copy(greeting, claim, cta, offer):
+    for closing in ([offer, cta], [cta]) if offer else ([cta],):
+        lines = [greeting, claim, *closing]
+        rendered = "\n\n".join(lines)
+        if len(rendered) <= 300:
+            return rendered
+        if offer and len(closing) == 2:
+            continue
+        budget = 300 - len(greeting) - len(cta) - 7
+        excerpt = claim[:budget + 1].rsplit(" ", 1)[0]
+        if excerpt and len(excerpt) <= budget:
+            lines[1] = f"“{excerpt}…”"
+            return "\n\n".join(lines)
 
 
 def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, rules, settings, snapshots, spend, notes=()):
@@ -191,10 +194,15 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
         choice = result[slot["id"]]
         text = choice.get("text") if isinstance(choice, dict) else None
         subject_text = choice.get("subject", "") if isinstance(choice, dict) else ""
+        fact_id, claim = slot["fact"]
+        if isinstance(subject_text, str) and subject_text.strip() == spec["fact"]["claim"]:
+            subject_text = claim
+        unsourced_subject = subject_text.strip() if isinstance(subject_text, str) and subject_text.strip() != claim else ""
         required = ["fact", "offer"] + (["proof"] if spec["proof"] else [])
         without_slots = SLOTS.sub("", text or "") if isinstance(text, str) else ""
         if (not isinstance(text, str) or sorted(SLOTS.findall(text)) != sorted(required) or not isinstance(subject_text, str)
-                or NUMBERS.search(without_slots + subject_text) or re.search(r"https?://", without_slots + subject_text, re.I)):
+                or NUMBERS.search(without_slots + unsourced_subject)
+                or re.search(r"https?://", without_slots + unsourced_subject, re.I)):
             raise ResearchError(f"Draft {slot['id']} must use each sourced slot once and cannot add numbers or links")
         if spec["proof"] and text.index("{{proof}}") > text.index("{{fact}}"):
             raise ResearchError(f"Draft {slot['id']} must lead with the case study")
@@ -202,28 +210,33 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
                                              or subject["title"].casefold() not in text.casefold()):
             raise ResearchError(f"Draft {slot['id']} must name the intro target and title")
         row = {name: value for name, value in slot.items() if name != "fact"}
-        fact_id, claim = slot["fact"]
         proof_id = proof.get("fact_id") if spec["proof"] else None
         proof_claim = (facts[proof_id]["claim"] if proof_id in facts else "")
         proof_claim = re.sub(r"^\d{4}-\d{2}-\d{2}(?:T\d\d:\d\d)?\s*[—–:-]\s*", "", proof_claim)
-        lines = outreach_lines(trace, row)
+        lines = outreach_lines(trace, row, language=settings["language"])
         greeting = lines.get("greeting", BOILERPLATE["greeting"])
         signoff = lines["signoff"]
         if any(phrase.casefold() in signoff.casefold() for phrase in limits[1]):
             signoff = ""
-        cta = lines["short_cta"] if text.rstrip().endswith(lines["short_cta"]) else lines["cta"]
+        cta = (lines["short_cta"] if text.rstrip().endswith((lines["short_cta"], BOILERPLATE["short_cta"]))
+               else lines["cta"])
+        selected_subject = subject_text.strip()
         subject_text = ""
         if slot["channel"] == "linkedin":
-            text = linkedin_copy(greeting, claim, cta)
+            text = linkedin_copy(greeting, claim, cta, lines["offer"] if settings["length"] == "standard" else "")
             if text is None:
                 continue
         elif slot["kind"] == "intro_note":
             text = "\n\n".join(filter(None, [greeting, lines.get("intro_ask", BOILERPLATE["intro_ask"]),
-                                            BOILERPLATE["forward_ask"], BOILERPLATE["easy_out"], claim, signoff]))
-            subject_text = lines["offer"]
+                                            lines.get("forward_ask"), lines.get("easy_out"), claim, signoff]))
         else:
             text = "\n\n".join(filter(None, [greeting, proof_claim, claim, lines["offer"], cta, signoff]))
-            if slot["channel"] == "email":
+        if slot["channel"] == "email":
+            if settings["subject_mode"] == "templated":
+                subject_text = lines["short_cta"]
+            elif selected_subject and selected_subject in {claim, lines["offer"], lines["cta"], lines["short_cta"]}:
+                subject_text = selected_subject
+            else:
                 subject_text = lines["offer"]
         facts_used = [fact_id] + ([proof_id] if proof_claim else [])
         row.update(text=text, subject=subject_text, facts_used=facts_used, focus_signal=focus["id"],

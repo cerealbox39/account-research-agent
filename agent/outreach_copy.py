@@ -15,6 +15,24 @@ BOILERPLATE = {
     "forward_ask": "Feel free to forward the separate blurb.",
     "easy_out": "No pressure if the timing isn't right.",
 }
+LOCALIZED_LINES = {
+    "id": {
+        "offer": "Boleh kita bahas uji coba?",
+        "cta": "Apakah pembahasan singkat akan membantu?",
+        "short_cta": "Mau membahasnya sebentar?",
+        "intro_ask": "Apakah Anda bersedia memperkenalkan saya kepada {intro_person}?",
+        "forward_ask": "Silakan teruskan pesan terpisah ini.",
+        "easy_out": "Tidak apa-apa jika waktunya kurang tepat.",
+    },
+    "vi": {
+        "offer": "Ta có thể bàn về một đợt thử nghiệm không?",
+        "cta": "Một cuộc trao đổi ngắn có hữu ích không?",
+        "short_cta": "Bạn muốn trao đổi nhanh không?",
+        "intro_ask": "Bạn có thể giới thiệu tôi với {intro_person} không?",
+        "forward_ask": "Bạn có thể chuyển tiếp lời nhắn riêng.",
+        "easy_out": "Nếu chưa tiện thì không sao.",
+    },
+}
 NAME_FORM = re.compile(r"(?:L\.|L+)(?:[ ’'\-](?:L\.|L+))*")
 
 
@@ -24,7 +42,8 @@ def person_name(value):
     return NAME_FORM.fullmatch(normalized) is not None
 
 
-def outreach_lines(trace, draft):
+def outreach_lines(trace, draft, *, language="en"):
+    templates = {**BOILERPLATE, **LOCALIZED_LINES.get(language, {})}
     contacts = {row["id"]: row for row in trace["contacts"]}
     target = contacts.get(draft["contact"], {})
     recipient = draft["recipient"]
@@ -51,11 +70,11 @@ def outreach_lines(trace, draft):
     else:
         recipient_sourced = any(row["name"] == recipient and row["status"] == "confirmed" and dated_path(row)
                                 for row in trace["paths"]["partners"])
-    lines = {key: BOILERPLATE[key] for key in ("signoff", "offer", "cta", "short_cta")}
+    lines = {key: templates[key] for key in ("signoff", "offer", "cta", "short_cta")}
     if recipient_sourced and person_name(recipient):
         lines["greeting"] = BOILERPLATE["greeting"].format(first_name=recipient.split()[0])
     if is_intro and not direct and recipient_sourced and target_sourced:
-        lines["intro_ask"] = BOILERPLATE["intro_ask"].format(intro_person=target_name)
-        lines["forward_ask"] = BOILERPLATE["forward_ask"]
-        lines["easy_out"] = BOILERPLATE["easy_out"]
+        lines["intro_ask"] = templates["intro_ask"].format(intro_person=target_name)
+        lines["forward_ask"] = templates["forward_ask"]
+        lines["easy_out"] = templates["easy_out"]
     return lines

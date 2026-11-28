@@ -33,7 +33,9 @@ Import from `agent.core`. The CLI and UI use the same local functions. `record` 
 
 Draft generation and `run_checks` share the fixed templates in `agent/outreach_copy.py`. Ordinary copy may use `Hi <first name>,` as its greeting, `Best,` as its sign-off, `Could we scope a pilot?` as the offer or subject, and `Would a short scope be useful?` or `Open to a short scope?` as the call to action. Intro notes may also use `Would you feel comfortable introducing me to <intro person>?`, `Feel free to forward the separate blurb.`, and `No pressure if the timing isn't right.`.
 
-These exact lines make no claims about the prospect. Only names can fill the placeholders, from the sourced contact or the recorded warm path (including a rep-confirmed connector); unresolved names block Send. The exemption does not cover altered lines or appended text after the sign-off. Every other line, question, and subject must match the draft's dated, URL-backed fact text; a quoted LinkedIn excerpt may match the start of that fact. The saved original is used for edit diffs, not as evidence. `send` runs the same checks and cannot override a failure.
+These exact lines make no claims about the prospect. Fixed Indonesian and Vietnamese versions cover the offer, CTA, and intro lines; sourced facts remain verbatim. In AI subject mode, the model can select a sourced fact or approved offer/CTA line; templated mode uses the fixed short CTA. Tone and per-touch instructions can guide model choices within that vocabulary, not add arbitrary copy. Standard-length LinkedIn notes can include the offer when it fits.
+
+Only names can fill the placeholders, from the sourced contact or the recorded warm path (including a rep-confirmed connector); unresolved names block Send. The exemption does not cover altered lines or appended text after the sign-off. Every other line, question, and subject must match the draft's dated, URL-backed fact text; a quoted LinkedIn excerpt may match the start of that fact. The saved original is used for edit diffs, not as evidence. `send` runs the same checks and cannot override a failure.
 
 ## Feedback, rules, and research notes
 

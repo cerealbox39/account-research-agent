@@ -1304,15 +1304,19 @@ blockquote {
 .selection-tools {
   position: fixed;
   z-index: 30;
-  padding: 5px;
+  padding: 7px;
   border-radius: 99px;
   background: #fff;
   box-shadow: 0 8px 30px #202b3620
 }
 
 .selection-tools button {
-  font-size: 11px;
-  padding: 8px 13px
+  font-size: 12px;
+  padding: 10px 16px
+}
+
+.selection-tools button+button {
+  margin-left: 6px
 }
 
 .comment-flash {
@@ -1350,6 +1354,103 @@ dialog::backdrop {
 
 dialog.wide-dialog {
   width: min(760px, calc(100vw - 32px))
+}
+
+dialog.selection-dialog {
+  position: fixed;
+  margin: 0;
+  inset: var(--selection-top, 16px) auto auto var(--selection-left, 16px);
+  width: min(380px, calc(100vw - 32px));
+  max-height: var(--selection-max-height, calc(100dvh - 32px));
+  padding: 24px
+}
+
+dialog.selection-dialog::backdrop {
+  background: transparent;
+  backdrop-filter: none
+}
+
+.selection-dialog h2 {
+  font-size: 18px
+}
+
+.selection-dialog>.panel-head {
+  margin-bottom: 15px
+}
+
+.selection-dialog blockquote {
+  border: 0;
+  padding: 0;
+  margin: 0 0 18px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+  overflow-wrap: anywhere
+}
+
+.selection-dialog .field {
+  font-size: 11px
+}
+
+.selection-dialog textarea {
+  min-height: 90px
+}
+
+.type-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  border: 0;
+  padding: 0;
+  margin: 0 0 19px
+}
+
+.type-chips label {
+  position: relative;
+  cursor: pointer
+}
+
+.type-chips input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0
+}
+
+.type-chips span {
+  display: block;
+  border-radius: 99px;
+  padding: 8px 12px;
+  font-size: 11px;
+  background: var(--soft)
+}
+
+.type-chips input:checked+span {
+  background: var(--blue);
+  color: #fff
+}
+
+.type-chips input:focus-visible+span {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px
+}
+
+@media(max-width:760px) {
+  dialog.selection-dialog {
+    inset: auto 16px var(--sheet-bottom, 16px);
+    width: auto;
+    padding: 22px;
+    animation: sheet-in .22s ease-out
+  }
+}
+
+@keyframes sheet-in {
+  from { opacity: 0; transform: translateY(calc(100% + 20px)) }
+  to { opacity: 1; transform: translateY(0) }
+}
+
+@media(prefers-reduced-motion:reduce) {
+  dialog.selection-dialog { animation: none }
 }
 
 dialog>.panel-head {

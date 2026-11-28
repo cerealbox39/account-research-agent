@@ -39,6 +39,7 @@ const state = {
 let noticeTimer;
 let searchTimer;
 let lastHash = '';
+let selectionAnchor = null;
 
 function safeURL(value) {
   try {
@@ -296,7 +297,12 @@ function railHTML() {
 }
 
 function renderEvidence() {
-  return `<section class="panel" id="evidence"><div class="panel-head"><h2>Evidence to act on</h2><span class="small muted">Ranked by the core</span></div>${evidence().length ? evidence().map((card,index) => `<article class="row evidence-row"><span class="num">${String(index+1).padStart(2,'0')}</span><div class="row-body"><h3>${escape(label(card.signal))}</h3><p data-commentable data-section="evidence:${escape(card.id)}">${escape(card.why_it_matters)}</p>${(card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean).map(fact => sourceForFact(fact)).join('')}<details><summary>Suggested pilot · People · Supporting claims</summary><div class="detail-body"><p>${escape(card.suggested_pilot)}</p><p>${escape((card.contacts || []).map(id => person(id)?.name || id).join(' · '))}</p>${(card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean).map(fact => claimHTML(fact, 'detail')).join('')}</div></details></div>${tag(`${label(card.tier)}${card.independent_sources ? ` · ${card.independent_sources} sources` : ''}`,card.tier === 'top' ? 'green' : '')}</article>`).join('') : '<p class="empty">No strong, sourced evidence found.</p>'}<details><summary>Dropped evidence</summary><ul class="plain-list detail-body">${(state.view.evidence?.dropped || trace().dropped_evidence || []).map(item => `<li><strong>${escape(label(item.signal))}</strong><br>${escape(item.reason)}</li>`).join('') || '<li>Nothing dropped.</li>'}</ul></details></section>`;
+  return `<section class="panel" id="evidence"><div class="panel-head"><h2>Evidence to act on</h2><span class="small muted">Ranked by the core</span></div>${evidence().length ? evidence().map((card,index) => `<article class="row evidence-row"><span class="num">${String(index+1).padStart(2,'0')}</span><div class="row-body"><h3>${escape(label(card.signal))}</h3><p data-commentable data-section="evidence:${escape(card.id)}">${escape(card.why_it_matters)}</p>${(card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean).map(fact => sourceForFact(fact)).join('')}<details><summary>Suggested pilot · People · Supporting claims</summary><div class="detail-body"><p data-commentable data-section="evidence:${escape(card.id)}">${escape(card.suggested_pilot)}</p><p>${escape((card.contacts || []).map(id => person(id)?.name || id).join(' · '))}</p>${(card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean).map(fact => claimHTML(fact, 'detail')).join('')}</div></details></div>${tag(`${label(card.tier)}${card.independent_sources ? ` · ${card.independent_sources} sources` : ''}`,card.tier === 'top' ? 'green' : '')}</article>`).join('') : '<p class="empty">No strong, sourced evidence found.</p>'}<details><summary>Dropped evidence</summary><ul class="plain-list detail-body">${(state.view.evidence?.dropped || trace().dropped_evidence || []).map(item => `<li><strong>${escape(label(item.signal))}</strong><br>${escape(item.reason)}</li>`).join('') || '<li>Nothing dropped.</li>'}</ul></details></section>`;
+}
+
+function summaryClaimHTML(row, section) {
+  const fact = (trace().facts || []).find(item => item.claim === row.claim);
+  return fact ? claimHTML(fact, section) : `<p class="claim" data-commentable data-section="${escape(section)}">${escape(row.claim)}${source(row.url,row.event_date)}</p>`;
 }
 
 function renderResearch() {
@@ -311,15 +317,12 @@ function renderResearch() {
   const strong = evidence().filter(card => card.tier === 'top').length;
   let content;
   if (state.report === 'detail') {
-    content = Object.entries(sections).map(([name, rows]) => `<section class="panel report-section"><div class="panel-head"><h2>${escape(name)}</h2></div>${rows.length ? rows.map(row => {
-      const fact = (trace().facts || []).find(item => item.claim === row.claim);
-      return fact ? claimHTML(fact, 'detail') : `<p class="claim">${escape(row.claim)}${source(row.url,row.event_date)}</p>`;
-    }).join('') : '<p class="empty">No dated source found.</p>'}</section>`).join('');
+    content = Object.entries(sections).map(([name, rows]) => `<section class="panel report-section"><div class="panel-head"><h2>${escape(name)}</h2></div>${rows.length ? rows.map(row => summaryClaimHTML(row, 'detail')).join('') : '<p class="empty">No dated source found.</p>'}</section>`).join('');
   } else if (state.report === 'evidence') content = renderEvidence();
   else if (state.report === 'sources') content = sourcesTable();
   else content =
-    `<div class="metrics"><div class="metric"><div class="eyebrow">Deal band</div><strong>${escape(band.band || 'Unknown')}</strong><div class="small">${escape(band.known_inputs ?? 0)} inputs known · placeholder model</div></div><div class="metric"><div class="eyebrow">Buying signals</div><strong>${strong ? 'Strong' : evidence().length ? 'Some' : 'Unknown'}</strong><div class="small">${strong} top signals · ${evidence().length - strong} supporting</div></div><div class="metric"><div class="eyebrow">Research</div><strong>${(trace().facts || []).length}</strong><div class="small">Sourced facts · no enrichment</div></div></div><article class="panel"><div class="panel-head"><span class="eyebrow">The way in</span>${tag(label(trace().route?.name || 'Not routed'), trace().route?.name === 'unrouted' ? '' : 'green')}</div><div class="hook" data-commentable data-section="summary" ${hookFact ? `data-fact-id="${escape(hookFact.id)}"` : ''}>${escape(hook?.claim || summary.verdict || 'Review the evidence before choosing a route.')}</div>${hook ? source(hook.url,hook.event_date) : ''}<p class="summary-verdict" style="margin-top:13px">${escape(summary.verdict || '')}</p>${firstCard ? `<div class="separate"><div class="eyebrow">Suggested play</div><p class="claim" data-commentable data-section="suggested-play" style="margin-top:10px">${escape(firstCard.suggested_pilot)}</p></div>` : ''}</article>${renderEvidence()}<section class="panel"><h2>What we don’t know</h2><ul class="plain-list" style="margin-top:12px">${(company.what_we_dont_know || []).map(gap => `<li>${escape(gap)}</li>`).join('')}</ul><details><summary>Company overview · Tech stack · ICP context</summary><div class="detail-body">${Object.entries(sections).map(([name,rows]) => `<h3>${escape(name)}</h3>${rows.map(row=>`<p class="claim">${escape(row.claim)}${source(row.url,row.event_date)}</p>`).join('') || '<p>No dated source found.</p>'}`).join('')}<h3>Tech lifecycle</h3>${(summary.tech_stack || []).map(row=>`<p>${escape(row.claim)}${source(row.url,row.event_date)}</p>`).join('') || '<p>No confirmed lifecycle data.</p>'}<h3>AI footprint</h3><p>${escape(summary.ai_footprint?.angle || 'Not enough to say')}</p></div></details></section>`;
-  return `${accountHeading('View contacts','view-contacts')}<div class="layout">${railHTML()}<section id="research-content">${content}<div class="report-help"><span>Highlight information to add a pinned comment.</span><button data-action="research-feedback">Send research feedback</button></div></section></div>`;
+    `<div class="metrics"><div class="metric"><div class="eyebrow">Deal band</div><strong>${escape(band.band || 'Unknown')}</strong><div class="small">${escape(band.known_inputs ?? 0)} inputs known · placeholder model</div></div><div class="metric"><div class="eyebrow">Buying signals</div><strong>${strong ? 'Strong' : evidence().length ? 'Some' : 'Unknown'}</strong><div class="small">${strong} top signals · ${evidence().length - strong} supporting</div></div><div class="metric"><div class="eyebrow">Research</div><strong>${(trace().facts || []).length}</strong><div class="small">Sourced facts · no enrichment</div></div></div><article class="panel"><div class="panel-head"><span class="eyebrow">The way in</span>${tag(label(trace().route?.name || 'Not routed'), trace().route?.name === 'unrouted' ? '' : 'green')}</div><div class="hook" data-commentable data-section="summary" ${hookFact ? `data-fact-id="${escape(hookFact.id)}"` : ''}>${escape(hook?.claim || summary.verdict || 'Review the evidence before choosing a route.')}</div>${hook ? source(hook.url,hook.event_date) : ''}<p class="summary-verdict" data-commentable data-section="verdict" style="margin-top:13px">${escape(summary.verdict || '')}</p>${firstCard ? `<div class="separate"><div class="eyebrow">Suggested play</div><p class="claim" data-commentable data-section="suggested-play" style="margin-top:10px">${escape(firstCard.suggested_pilot)}</p></div>` : ''}</article>${renderEvidence()}<section class="panel"><h2>What we don’t know</h2><ul class="plain-list" style="margin-top:12px">${(company.what_we_dont_know || []).map(gap => `<li data-commentable data-section="unknowns">${escape(gap)}</li>`).join('')}</ul><details><summary>Company overview · Tech stack · ICP context</summary><div class="detail-body">${Object.entries(sections).map(([name,rows]) => `<h3>${escape(name)}</h3>${rows.map(row=>summaryClaimHTML(row, 'overview')).join('') || '<p>No dated source found.</p>'}`).join('')}<h3>Tech lifecycle</h3>${(summary.tech_stack || []).map(row=>summaryClaimHTML(row, 'tech-stack')).join('') || '<p>No confirmed lifecycle data.</p>'}<h3>AI footprint</h3><p data-commentable data-section="ai-footprint">${escape(summary.ai_footprint?.angle || 'Not enough to say')}</p></div></details></section>`;
+  return `${accountHeading('View contacts','view-contacts')}<div class="layout">${railHTML()}<section id="research-content">${content}<p class="report-help">Highlight information to add a note or send feedback.</p></section></div>`;
 }
 
 function renderContacts() {
@@ -565,26 +568,47 @@ function renderTrace() {
   return `${accountHeading()}<section class="panel"><div class="panel-head"><h2>Saved trace</h2><a href="/api/runs/${encodeURIComponent(runID())}/trace" download>Download JSON ↗</a></div><pre>${escape(JSON.stringify(trace(),null,2))}</pre></section>`;
 }
 
-function openDialog(title, body, wide = false) {
+function openDialog(title, body, wide = false, selection = false) {
   const dialog = $('#dialog');
   if (dialog.open) dialog.close();
-  dialog.className = wide ? 'wide-dialog' : '';
+  dialog.className = selection ? 'selection-dialog' : wide ? 'wide-dialog' : '';
   dialog.innerHTML =
     `<div class="panel-head"><h2 id="dialog-title">${escape(title)}</h2><button class="icon" data-action="close-dialog" aria-label="Close dialog">×</button></div><p id="dialog-notice" role="alert" hidden></p>${body}`;
   dialog.showModal();
+  if (selection) positionSelectionDialog();
 }
 
 function closeDialog() {
   $('#dialog').close();
 }
 
+function positionSelectionDialog() {
+  const dialog = $('#dialog');
+  if (!dialog.open || !dialog.classList.contains('selection-dialog')) return;
+  const viewport = window.visualViewport;
+  const height = viewport?.height || innerHeight;
+  const top = viewport?.offsetTop || 0;
+  dialog.style.setProperty('--selection-max-height', `${Math.max(180, height - 32)}px`);
+  dialog.style.setProperty('--sheet-bottom', `${Math.max(16, innerHeight - height - top + 16)}px`);
+  if (innerWidth <= 760) return;
+  const rect = selectionAnchor || {left: 16, bottom: 16};
+  dialog.style.setProperty('--selection-left', `${Math.max(16, Math.min(rect.left, innerWidth - dialog.offsetWidth - 16))}px`);
+  dialog.style.setProperty('--selection-top', `${Math.max(16, Math.min(rect.bottom + 10, innerHeight - dialog.offsetHeight - 16))}px`);
+}
+
 function commentDialog() {
   if (!state.selection?.quote) return;
-  openDialog('Add comment',
-    `<blockquote>${escape(state.selection.quote)}</blockquote><form id="comment-form"><label class="field">Comment<textarea name="text" required maxlength="10000" placeholder="What should we know?"></textarea></label><div class="form-actions"><button type="button" data-action="close-dialog">Cancel</button><button class="primary" type="submit">Save comment</button></div></form>`
-    );
+  openDialog('Add note',
+    `<blockquote>“${escape(state.selection.quote)}”</blockquote><form id="comment-form"><label class="field">Your note<textarea name="text" required maxlength="10000" placeholder="Add context for your outreach"></textarea></label><div class="form-actions"><button type="button" data-action="close-dialog">Cancel</button><button class="primary" type="submit">Save note</button></div></form>`, false, true);
   $('#selection-tools').hidden = true;
-  $('#comment-form textarea').focus();
+  $('#comment-form textarea').focus({preventScroll: true});
+}
+
+function researchFeedbackDialog() {
+  if (!state.selection?.quote) return;
+  openDialog('Research feedback',
+    `<blockquote>“${escape(state.selection.quote)}”</blockquote><form id="research-feedback-form"><fieldset class="type-chips" aria-label="Feedback type">${['outdated', 'wrong', 'missing', 'suggestion'].map(kind => `<label><input type="radio" name="kind" value="${kind}" ${kind === 'outdated' ? 'checked' : ''}><span>${escape(label(kind))}</span></label>`).join('')}</fieldset><label class="field">Correction · optional<textarea name="text" maxlength="10000" placeholder="What should change?"></textarea></label><label class="field">Source URL · optional<input name="source_url" type="url" placeholder="https://"></label><div class="form-actions"><button type="button" data-action="close-dialog">Cancel</button><button class="primary" type="submit">Queue feedback</button></div></form>`, false, true);
+  $('#selection-tools').hidden = true;
 }
 
 function renderComments() {
@@ -659,7 +683,11 @@ function captureSelection(event) {
     .parentElement).closest('[data-commentable]');
   const end = (range.endContainer.nodeType === Node.ELEMENT_NODE ? range.endContainer : range.endContainer
     .parentElement).closest('[data-commentable]');
-  if (!start || start !== end || !$('#main').contains(start)) return;
+  if (!start || start !== end || !$('#main').contains(start)) {
+    $('#selection-tools').hidden = true;
+    state.selection = null;
+    return;
+  }
   state.selection = {
     quote: selection.toString().trim(),
     section: start.dataset.section || 'summary',
@@ -667,11 +695,12 @@ function captureSelection(event) {
   };
   const rects = range.getClientRects();
   const rect = rects[rects.length - 1] || range.getBoundingClientRect();
+  selectionAnchor = range.getBoundingClientRect();
   const toolbar = $('#selection-tools');
   toolbar.hidden = false;
-  toolbar.style.left = `${Math.max(10,Math.min(rect.right-80,innerWidth-145))}px`;
+  toolbar.style.left = `${Math.max(10,Math.min(rect.left,innerWidth-toolbar.offsetWidth-10))}px`;
   // Above the selection keeps phone selection handles free.
-  toolbar.style.top = `${Math.max(8,Math.min(rect.top-48,innerHeight-58))}px`;
+  toolbar.style.top = `${Math.max(8,Math.min(rect.top-toolbar.offsetHeight-8,innerHeight-toolbar.offsetHeight-10))}px`;
 }
 
 function jumpToComment(id) {
@@ -848,9 +877,7 @@ document.addEventListener('click', async event => {
           );
         break;
       case 'research-feedback':
-        openDialog('Research feedback',
-          `<form id="research-feedback-form"><div class="form-row"><label class="field">Issue<select name="kind"><option value="outdated">Outdated</option><option value="wrong">Wrong</option><option value="missing">Missing</option><option value="suggestion">Suggestion</option></select></label><label class="field">Section<input name="section" value="${escape(state.selection?.section || state.report)}" required></label></div>${state.selection?.quote ? `<blockquote>${escape(state.selection.quote)}</blockquote>` : ''}<label class="field">Feedback<textarea name="text" required maxlength="10000"></textarea></label><label class="field">Source URL (optional)<input name="source_url" type="url" placeholder="https://"></label><div class="form-actions"><button class="primary" type="submit">Queue review</button></div></form>`
-          );
+        researchFeedbackDialog();
         break;
       case 'panel-order':
         showPanelOrder();
@@ -1127,19 +1154,18 @@ document.addEventListener('submit', async event => {
         notice('Queued locally for the GTM engineer. No message sent.');
         break;
       case 'research-feedback-form':
+        if (!state.selection?.quote) throw new Error('Highlight the information to review first.');
         await action('research-feedback', {
+          ...state.selection,
           kind: data.get('kind'),
-          section: data.get('section'),
           text: data.get('text'),
-          ...(state.selection ? {
-            quote: state.selection.quote,
-            fact_id: state.selection.fact_id
-          } : {}),
           ...(data.get('source_url') ? {
             source_url: data.get('source_url')
           } : {})
         });
         closeDialog();
+        state.selection = null;
+        window.getSelection()?.removeAllRanges();
         render();
         notice('Research review queued.');
         break;
@@ -1251,6 +1277,24 @@ document.addEventListener('input', event => {
     updateSendGate();
   }
 });
+// Keep the chosen excerpt when pressing a selection action with a mouse.
+$('#selection-tools').addEventListener('mousedown', event => event.preventDefault());
+$('#dialog').addEventListener('click', event => {
+  const dialog = $('#dialog');
+  if (event.target !== dialog || !dialog.classList.contains('selection-dialog')) return;
+  const rect = dialog.getBoundingClientRect();
+  if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom)
+    closeDialog();
+});
+$('#dialog').addEventListener('close', () => {
+  if ($('#dialog').open || !$('#dialog').classList.contains('selection-dialog')) return;
+  state.selection = null;
+  selectionAnchor = null;
+  window.getSelection()?.removeAllRanges();
+  $('#selection-tools').hidden = true;
+});
+window.visualViewport?.addEventListener('resize', positionSelectionDialog);
+window.visualViewport?.addEventListener('scroll', positionSelectionDialog);
 document.addEventListener('mouseup', captureSelection);
 document.addEventListener('touchend', event => setTimeout(() => captureSelection(event), 150), {
   passive: true
@@ -1277,6 +1321,7 @@ window.addEventListener('scroll', () => {
 });
 window.addEventListener('resize', () => {
   $('#selection-tools').hidden = true;
+  positionSelectionDialog();
 });
 async function readRoute() {
   const params = new URLSearchParams(location.hash.slice(1));

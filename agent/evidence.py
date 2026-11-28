@@ -274,13 +274,29 @@ def evidence_facts(trace):
             for fact in trace["facts"] if sources.get(fact["source"], {}).get("url")}
 
 
+def evidence_reference(trace, rules, offline):
+    clocks = [iso_day(row.get("fetched_at")) for row in trace["sources"] if row["type"] == "evidence_clock"]
+    if clocks and clocks[0]:
+        return clocks[0]
+    if offline and trace["input"]["domain"] == "meridianbank.example":
+        reference = iso_day(rules["offline_reference_date"])
+    else:
+        days = [day for row in trace["sources"] if (day := iso_day(row.get("fetched_at")))]
+        if offline and not days:
+            raise MissingSnapshot("Offline evidence needs a recorded research date")
+        reference = max(days) if days else date.today()
+    add_source(trace, "evidence_clock", None, {"status": "ok", "reason": "Evidence scoring reference date",
+                                               "fetched_at": reference.isoformat()})
+    return reference
+
+
 def research_evidence(trace, config, max_spend=None, *, root=None):
     snapshots = Snapshots(trace["mode"] == "offline", **({"root": root} if root is not None else {}))
     spend = Spend(config["max_spend"] if max_spend is None else max_spend)
     spend.add(trace["totals"])
     rules = load_signals_config()
     trace["versions"]["signals_config"] = str(rules["version"])
-    reference = iso_day(rules["offline_reference_date"]) if snapshots.offline else date.today()
+    reference = evidence_reference(trace, rules, snapshots.offline)
     try:
         docs, links = collect_documents(trace, snapshots, spend)
         profile = profile_for(docs)

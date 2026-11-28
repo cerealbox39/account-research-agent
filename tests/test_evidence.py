@@ -28,6 +28,19 @@ def test_manifest_snapshot_stores_redacted_text_not_base64(tmp_path, monkeypatch
         evidence_sources.read_api({"sources": []}, sources.Snapshots(True, tmp_path), "github", url)
 
 
+def test_offline_evidence_reference_matches_the_recorded_run():
+    trace = {"input": {"domain": "example.test"}, "sources": [
+        {"id": "s1", "type": "company_site", "fetched_at": "2026-10-10T09:00:00+00:00"},
+    ]}
+    rules = load_signals_config()
+    assert evidence.evidence_reference(trace, rules, False) == date(2026, 10, 10)
+    trace["sources"][0]["fetched_at"] = "2026-11-28T09:00:00+00:00"
+    assert evidence.evidence_reference(trace, rules, True) == date(2026, 10, 10)
+    assert evidence.evidence_reference({"input": trace["input"], "sources": [
+        {"id": "s2", "type": "company_site", "fetched_at": "2026-10-09T09:00:00+00:00"},
+    ]}, rules, True) == date(2026, 10, 9)
+
+
 def test_meridian_offline_evidence(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline used the network"))

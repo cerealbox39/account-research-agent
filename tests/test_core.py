@@ -133,7 +133,7 @@ def test_interactive_loop_never_sends_without_explicit_approval(offline_loop, an
 
 
 def test_interactive_loop_hard_check_blocks_send(offline_loop):
-    status, output, trace = offline_loop("c_linh\n4\ny\ny\ny\n")
+    status, output, trace = offline_loop("c_linh\n3\ny\ny\ny\n")
 
     assert status == 1
     assert "FAIL sequence: Send the warm intro before later steps" in output.out

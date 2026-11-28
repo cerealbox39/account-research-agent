@@ -490,9 +490,9 @@ function renderSendLog() {
   return `<article class="panel"><h2>After-send log</h2>${outcomes.length ? outcomes.map(outcome=>`<div class="row"><div class="row-body"><h3>${escape(person(contactId(outcome))?.name || contactId(outcome))}</h3><p>${escape(label(outcome.channel || ''))}${outcome.touch ? ` · Step ${escape(outcome.touch)}` : ''} · ${escape(label(outcome.send_mode || outcome.mode || ''))}</p><p>${escape(outcome.detail || outcome.reason || '')}</p></div>${tag(label(outcome.reply_tag || outcome.status))}</div>`).join('') : '<p class="empty">Nothing sent by this run yet.</p>'}</article>`;
 }
 
- function renderFeedback() {
-   const rules = state.view.rules || {};
-   const tags = ['Too long', 'Wrong person', 'Weak evidence', 'Wrong angle', 'Don’t lead with security'];
+function renderFeedback() {
+  const rules = state.view.rules || {};
+  const tags = ['Too long', 'Wrong person', 'Weak evidence', 'Wrong angle', 'Don’t lead with security'];
   const activeRules = rules.rules || [];
   const candidateRows = (rules.candidates || trace().rule_candidates || []).map(rule => {
     const applied = rule.status === 'approved' && activeRules.some(active => active.id === rule.rule_id && active.enabled !== false);

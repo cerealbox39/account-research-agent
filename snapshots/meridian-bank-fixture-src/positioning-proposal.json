@@ -1,0 +1,5 @@
+{
+  "id": "8821df2fbff2a785a075",
+  "diff": "--- before\n+++ after\n@@ -1,4 +1,4 @@\n-# Positioning (version 1 — draft)\n+# Positioning (version 2 — draft)\n \n Copy this to `knowledge/positioning.md` in the app repo after a human has approved it. Source notes: `../../03-sources/POSITIONING.md`.\n \n@@ -7,3 +7,7 @@\n Lead with a named, bounded piece of work and a short pilot. Security and regulation support the pitch; they never headline a draft. Use only public customers and published metrics from official pages, and label metrics \"example — verify before use\" until verified at send time.\n \n Do not invent customers, quotes or numbers. Do not claim a Cognition–Accenture partnership. Do not claim Cognition FDEs are embedded at Infosys.\n+\n+## Public source updates for review\n+\n+- 2026-11-20 — 2026-11-20 — Fictional Meridian demo wording for review: put the proposed pilot scope in the first paragraph. (https://docs.devin.ai/release-notes)\n",
+  "status": "pending"
+}

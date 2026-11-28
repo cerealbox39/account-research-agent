@@ -1,4 +1,8 @@
+import json
+from functools import partial
+
 import pytest
+import yaml
 
 from agent import cli, core, drafts, positioning, run, sources
 
@@ -193,3 +197,31 @@ def test_positioning_proposal_requires_explicit_approval(tmp_path, monkeypatch):
     assert fixture in path.read_text(encoding="utf-8")
     with pytest.raises(ValueError, match="no longer pending"):
         positioning.apply_positioning(review["id"], root=tmp_path)
+
+
+def test_offline_positioning_cli_replays_pending_proposal(tmp_path, monkeypatch, capsys):
+    relative = "knowledge/positioning.md"
+    path = tmp_path / relative
+    path.parent.mkdir()
+    active = (drafts.ROOT / relative).read_bytes()
+    path.write_bytes(active)
+    for url, domain in positioning.PUBLIC_PAGES:
+        snapshot = f"snapshots/company-http/{sources.stable_key(url, domain)}.json"
+        cached = tmp_path / snapshot
+        cached.parent.mkdir(parents=True, exist_ok=True)
+        cached.write_bytes((drafts.ROOT / snapshot).read_bytes())
+    response = json.loads((drafts.ROOT / "snapshots/meridian-bank-fixture-src/positioning-proposal.json").read_text())
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline positioning used the network"))
+    monkeypatch.setattr(core, "propose_positioning", partial(positioning.propose_positioning, root=tmp_path))
+    monkeypatch.setattr(core, "apply_positioning", partial(positioning.apply_positioning, root=tmp_path))
+
+    assert cli.main(["refresh-positioning", "--offline"]) == 0
+    assert capsys.readouterr().out == f"Positioning proposal: {response['id']} (pending approval)\n{response['diff']}"
+    assert core.refresh_positioning(offline=True) == response
+    assert path.read_bytes() == active
+    proposal = tmp_path / "runs" / "positioning-proposals" / f"{response['id']}.yml"
+    assert yaml.safe_load(proposal.read_text())["status"] == "pending"
+
+    assert cli.main(["refresh-positioning", "--approve", response["id"]]) == 0
+    assert capsys.readouterr().out == "Approved positioning v2\n"
+    assert "Fictional Meridian demo wording" in path.read_text()

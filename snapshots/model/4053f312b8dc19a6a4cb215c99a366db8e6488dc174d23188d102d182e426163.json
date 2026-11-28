@@ -1,0 +1,23 @@
+{
+  "status": "ok",
+  "reason": "Fictional Meridian fixture",
+  "data": {
+    "drafts": {
+      "d_c_james_01": {
+        "subject": "Could we scope a pilot?",
+        "text": "{{proof}}\n\n{{fact}}\n\n{{offer}}\n\nWould a short scope be useful?"
+      },
+      "d_c_james_02": {
+        "subject": "",
+        "text": "{{fact}}\n\n{{offer}}\n\nOpen to a short scope?"
+      },
+      "d_c_james_03": {
+        "subject": "Could we scope a pilot?",
+        "text": "{{fact}}\n\n{{offer}}\n\nWould a short scope be useful?"
+      }
+    }
+  },
+  "tokens_in": 0,
+  "tokens_out": 0,
+  "cost_usd": 0.0
+}

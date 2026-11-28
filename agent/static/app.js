@@ -421,7 +421,8 @@ function checkSummary() {
 }
 
 function canSend(ignorePending = false) {
-  return state.sendMode === 'dry_run' && selected().length > 0 && state.checks?.length >= 6 &&
+  const ids = state.approval.contact_ids || selected().map(contact => contact.id);
+  return state.sendMode === 'dry_run' && ids.length > 0 && state.checks?.length >= 6 &&
     state.checks.every(check => check.result === 'pass' || check.result === 'warn' && state.warnings.has(check.id)) &&
     state.approved && (ignorePending || !state.busy.has('send'));
 }

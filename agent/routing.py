@@ -11,6 +11,7 @@ from .contact_research import digest_pages, event_date
 from .contacts import name_key
 from .evidence import evidence_summary
 from .evidence_sources import iso_day
+from .partner_evidence import detect_partner_evidence
 from .sources import MissingSnapshot, Snapshots, profile_url, public_url, redact, scope, stable_key
 
 BANNER = "thresholds are placeholder assumptions"
@@ -49,14 +50,11 @@ def estimate(inputs, config, override=None):
             "confidence": confidence, "override": override, "config_version": str(config["version"])}
 
 
-def dated_claims(trace, snapshots):
+def dated_facts(trace):
     sources = {row["id"]: row for row in trace["sources"] if row.get("url")}
     for fact in trace["facts"]:
         if (source := sources.get(fact["source"])) and (day := iso_day(fact["event_date"])):
             yield source, day, fact["claim"]
-    for _, (source, text) in digest_pages(trace["sources"], snapshots).items():
-        if day := iso_day(event_date(text)):
-            yield source, day, text
 
 
 def estimate_inputs(trace, snapshots, claims):
@@ -240,16 +238,23 @@ def research_route(trace, config=None, max_spend=None, *, band=None, reason=None
         raise ValueError("A band is required with an override reason")
     snapshots = Snapshots(trace["mode"] == "offline", root=root)
     use_saved = reuse and trace["pipeline_status"].get("route") == "complete"
-    claims = [] if use_saved else list(dated_claims(trace, snapshots))
+    claims = []
+    partner_config = load_yaml("config/partners.yml")
     if use_saved:
         inputs = {row["name"]: {key: value for key, value in row.items() if key not in {"name", "pts"}}
                   for row in trace["deal_size"]["inputs"]}
     else:
+        facts = list(dated_facts(trace))
+        pages = list(digest_pages(trace["sources"], snapshots).values())
+        claims = facts + [(source, day, text) for source, text in pages if (day := iso_day(event_date(text)))]
+        trace["partner_evidence"] = detect_partner_evidence(
+            trace["input"], facts + [(source, None, text) for source, text in pages], partner_config,
+        )
         inputs = estimate_inputs(trace, snapshots, claims)
     deal = estimate(inputs, rules, override)
     evidence = evidence_summary(trace)
     reference = iso_day(load_signals_config()["offline_reference_date"]) if snapshots.offline else date.today()
-    partners, recruits = partner_paths(trace, claims, load_yaml("config/partners.yml"))
+    partners, recruits = partner_paths(trace, claims, partner_config)
     if use_saved:
         recruits = trace["paths"]["partner_to_recruit"]
     target = next(iter(sorted((row for row in trace["contacts"] if row["centre"] != "connector" and row["include_in_plan"]),

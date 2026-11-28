@@ -19,6 +19,8 @@ def test_meridian_routes_and_reuses_saved_research(tmp_path, monkeypatch, capsys
     assert [row["name"] for row in trace["paths"]["partner_to_recruit"]] == ["Northstar Digital"]
     mission_plus, = [row for row in trace["paths"]["partners"] if row["id"] == "mission-plus"]
     assert mission_plus == {"id": "mission-plus", "name": "Mission+", "status": "possible, unconfirmed"}
+    assert core.contact_summary(trace)["partner_evidence"] == trace["partner_evidence"]
+    assert {row["status"] for row in trace["partner_evidence"]} == {"none"}
     assert trace["route"]["name"] == "partner_or_warm_intro"
     assert trace["route"]["cold_fallback"] and "cold_backup_collapsed" in trace["route"]["actions"]
     monkeypatch.setattr(routing, "digest_pages", lambda *a, **kw: pytest.fail("Reroute opened replaced source snapshots"))
@@ -31,6 +33,7 @@ def test_meridian_routes_and_reuses_saved_research(tmp_path, monkeypatch, capsys
     assert after["route"]["name"] == "direct"
     assert after["paths"]["partner_to_recruit"] == trace["paths"]["partner_to_recruit"]
     assert all(after[key] == trace[key] for key in ("sources", "facts", "evidence", "contacts", "drafts"))
+    assert after["partner_evidence"] == trace["partner_evidence"]
 
 
 def test_small_and_large_without_path_and_low_evidence():

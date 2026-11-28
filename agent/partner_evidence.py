@@ -1,0 +1,99 @@
+"""Account-specific evidence for the configured partner list."""
+import re
+from typing import Literal, TypedDict
+
+from .contact_research import DATES, event_date
+from .evidence_sources import iso_day
+from .sources import public_url, redact, scope
+
+
+class PartnerEvidence(TypedDict):
+    id: str
+    partner: str
+    status: Literal["confirmed-with-source", "possible-unconfirmed", "none"]
+    source_url: str | None
+    event_date: str | None
+    summary: str | None
+
+
+SENTENCE = re.compile(r"(?<=[.!?])\s+")
+UNNAMED_CLIENTS = re.compile(
+    r"\b(?:(?:unnamed|undisclosed|unidentified) (?:end )?(?:clients?|customers?|banks?)"
+    r"|(?:its|their|across|without naming) (?:end )?(?:clients?|customers?)|top \d+ (?:global )?banks)\b", re.I,
+)
+DENIAL = re.compile(r"\b(?:does not|did not|never|no longer) (?:serve[ds]?|use[ds]?|provide[ds]?|deliver(?:ed|s)?)\b", re.I)
+COGNITION_ALLIANCE = re.compile(
+    r"\bCognition\b.*\b(?:partnership|partnering|collaboration|alliance)\b"
+    r"|\b(?:partnership|partnering|collaboration|alliance)\b.*\bCognition\b", re.I,
+)
+DATE_PREFIX = rf"(?:{DATES.pattern}\s*[:–—-]\s*)?"
+DATE_SUFFIX = rf"(?:\s+(?:on|since|as of) {DATES.pattern})?"
+
+
+def name_pattern(name):
+    return rf"(?<![\w+]){re.escape(name)}(?![\w+])"
+
+
+def relationship_pattern(partner, account, kind):
+    services = r"(?:(?:consulting|technology|engineering|moderni[sz]ation|integration|managed) )?services"
+    role = r"(?:the |a )?(?:named )?(?:systems integrator|delivery partner|service provider)"
+    delivers = (
+        rf"(?:serves|served|(?:provides|provided|delivers|delivered) {services} (?:to|for)|"
+        rf"(?:is|was|has been) {role} for|(?:implemented|deployed|built) "
+        r"(?:[\w-]+ ){0,5}(?:platform|system|application|software|infrastructure) for)"
+    )
+    receives = rf"(?:is|was) served by|receives {services} from|received {services} from"
+    if kind == "technology":
+        receives += r"|uses|used"
+    return re.compile(rf"{DATE_PREFIX}(?:{partner} {delivers} {account}|{account} (?:{receives}) {partner})"
+                      rf"{DATE_SUFFIX}[.!]?", re.I)
+
+
+def detect_partner_evidence(account, claims, config) -> list[PartnerEvidence]:
+    domain = account["domain"]
+    name = account["name"]
+    domain_input = name.removeprefix("https://").removeprefix("http://").removeprefix("www.").rstrip("/") == domain
+    rows = []
+    statements = []
+    for source, day, text in claims:
+        url = public_url(source.get("url"))
+        if url and source.get("status") == "ok":
+            sentences = SENTENCE.split(" ".join(text.split()))
+            statements.extend((url, day if len(sentences) == 1 else None, sentence) for sentence in sentences if sentence)
+
+    for partner in sorted(config["partners"], key=lambda row: row["id"]):
+        key, label = partner["id"], partner["name"]
+        row: PartnerEvidence = {"id": key, "partner": label, "status": "none",
+                                "source_url": None, "event_date": None, "summary": None}
+        hits = []
+        partner_pattern = name_pattern(label)
+        account_patterns = {}
+        for owned in (False, True):
+            names = {name, domain}
+            if domain_input and owned:
+                names.add(domain.split(".", 1)[0])
+            names = sorted(value for value in names if value and value.casefold() != label.casefold())
+            if names:
+                pattern = "|".join(name_pattern(value) for value in names)
+                account_patterns[owned] = (
+                    re.compile(rf"(?:{partner_pattern}.*(?:{pattern})|(?:{pattern}).*{partner_pattern})", re.I),
+                    relationship_pattern(partner_pattern, rf"(?:{pattern})", partner.get("kind")),
+                )
+
+        if any(item.get("partner_id") == key and item.get("account_domain") == domain
+               and public_url(item.get("source_url")) for item in config.get("partner_accounts", [])):
+            row["status"] = "possible-unconfirmed"
+
+        for url, fact_day, sentence in statements:
+            patterns = account_patterns.get(scope(url, domain))
+            if not patterns or not patterns[0].search(sentence):
+                continue
+            if patterns[1].fullmatch(sentence) and (day := fact_day or iso_day(event_date(sentence))):
+                hits.append((day, url, redact(sentence)))
+            elif not any(pattern.search(sentence) for pattern in (UNNAMED_CLIENTS, DENIAL, COGNITION_ALLIANCE)):
+                row["status"] = "possible-unconfirmed"
+        if hits:
+            day, url, summary = min(hits, key=lambda hit: (-hit[0].toordinal(), hit[1], hit[2]))
+            row.update(status="confirmed-with-source", source_url=url, event_date=day.isoformat(), summary=summary)
+        rows.append(row)
+    return rows

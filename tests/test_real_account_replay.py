@@ -25,6 +25,8 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
     assert first["mode"] == "offline"
     assert first["facts"]
     assert first["contacts"]
+    assert core.contact_summary(first)["partner_evidence"] == first["partner_evidence"]
+    assert {row["status"] for row in first["partner_evidence"]} == {"none"}
     source_urls = {src["id"]: src.get("url") for src in first["sources"]}
     assert any("uob.com.sg" in (url or "") for url in source_urls.values())
     for fact in first["facts"]:
@@ -39,3 +41,4 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
     )
     assert by_domain["facts"]
     assert by_domain["contacts"]
+    assert by_domain["partner_evidence"] == first["partner_evidence"]

@@ -492,7 +492,8 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
                 settings, snapshots, spend, notes, blocked_steps=blocked_steps,
                 signal_strength=strength, signal_strength_label=strength_label, outreach_angle=angle,
             ))
-        trace["drafts"] = [row for row in trace["drafts"] if contact_id and row["contact"] != contact_id] + new
+        trace["drafts"] = [{**LEGACY_DRAFT_DEFAULTS, **row} for row in trace["drafts"]
+                           if contact_id and row["contact"] != contact_id] + new
     finally:
         trace["totals"] = {"tokens_in": spend.tokens_in, "tokens_out": spend.tokens_out, "cost_usd": round(spend.cost, 8)}
     return new
@@ -582,7 +583,7 @@ def write_sequence(path, trace, send_mode, *, blocked_steps=(), changed_copy_ids
         previous = existing.get(row["id"], {})
         status = previous.get("status")
         if status in DELIVERED_STATES:
-            row = previous
+            row = {**LEGACY_DRAFT_DEFAULTS, **previous}
         elif draft.get("status") == "blocked":
             row.update(status="blocked", reason=draft["reason"])
         elif (status not in (None, "draft", "scheduled", "blocked")

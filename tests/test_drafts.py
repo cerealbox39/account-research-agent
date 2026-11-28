@@ -407,11 +407,27 @@ def test_regenerate_preserves_pre_upgrade_drafts_without_signal_strength_fields(
         for key in ("signal_strength", "signal_strength_label", "outreach_angle"):
             draft.pop(key, None)
     core.save_trace(trace)
+    seq_path = tmp_path / "runs" / run_id / "sequence.yml"
+    seq_doc = yaml.safe_load(seq_path.read_text(encoding="utf-8"))
+    for step in seq_doc["steps"]:
+        for key in ("signal_strength", "signal_strength_label", "outreach_angle"):
+            step.pop(key, None)
+        if step["contact"] == "c_james" and step["touch"] == 1:
+            step["status"] = "sent"
+    seq_path.write_text(yaml.safe_dump(seq_doc, sort_keys=False, allow_unicode=True), encoding="utf-8")
     regenerated = core.regenerate(run_id, contact_id="c_linh")
     assert regenerated
+    saved_trace = core.load_trace(run_id)
+    assert all(
+        row["signal_strength"] == "strong"
+        and row["signal_strength_label"] == "Strong signal"
+        and row["outreach_angle"] == "pilot"
+        for row in saved_trace["drafts"]
+    )
     steps = core.load_sequence(run_id)
     james_steps = [step for step in steps if step["contact"] == "c_james"]
     assert james_steps
+    assert any(step["status"] == "sent" for step in james_steps)
     assert all(
         step["signal_strength"] == "strong"
         and step["signal_strength_label"] == "Strong signal"

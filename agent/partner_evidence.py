@@ -23,7 +23,7 @@ UNNAMED_CLIENTS = re.compile(
 )
 DENIAL = re.compile(
     r"\b(?:(?:does not|did not|never|no longer) (?:serve[ds]?|use[ds]?|provide[ds]?|deliver(?:ed|s)?)"
-    r"|(?:built|deployed|implemented) (?:no|not|nothing|neither)|(?:not true|false) that)\b", re.I,
+    r"|(?:built|deployed|implemented) (?:no|not|nothing|neither)(?!-)|(?:not true|false) that)\b", re.I,
 )
 COGNITION_ALLIANCE = re.compile(
     r"\bCognition\b.*\b(?:partnership|partnering|collaboration|alliance)\b"

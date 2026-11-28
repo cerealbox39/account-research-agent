@@ -22,6 +22,7 @@ def evidence(pages, facts=(), *, account=ACCOUNT):
     (EVENT, "Infosys provided technology services to Example Bank."),
     (None, "2026-05-12 — Infosys deployed a payments platform for Example Bank."),
     (None, "Example Bank was served by Infosys on 12 May 2026."),
+    (None, "Infosys deployed no-code software for Example Bank on 2026-05-12."),
 ])
 def test_partner_evidence_confirms_only_an_explicit_dated_relationship(day, statement):
     facts = [(SOURCE, day, statement)] if day else []

@@ -30,6 +30,10 @@ class Action(BaseModel):
     data: dict[str, Any] = Field(default_factory=dict)
 
 
+class CompanySearch(BaseModel):
+    q: str = Field(default="", max_length=300)
+
+
 def create_app(backend=None, *, offline=False):
     if backend is None:
         from .web_core import CoreBackend
@@ -76,11 +80,9 @@ def create_app(backend=None, *, offline=False):
             status_code=502,
         )
 
-    @app.get("/api/companies")
-    def companies(q: str = ""):
-        if len(q) > 300:
-            raise HTTPException(400, "Search is too long")
-        return backend.search(q)
+    @app.post("/api/companies")
+    def companies(body: CompanySearch):
+        return backend.search(body.q)
 
     @app.post("/api/runs")
     def start(body: StartRun):

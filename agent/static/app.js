@@ -260,7 +260,9 @@ async function searchCompanies() {
   state.searchController = new AbortController();
   if ($('#search-results')) $('#search-results').innerHTML = '<p class="empty progress">Finding accounts…</p>';
   try {
-    const results = await api(`/api/companies?q=${encodeURIComponent(query)}`, {
+    const results = await api('/api/companies', {
+      method: 'POST',
+      data: {q: query},
       signal: state.searchController.signal
     });
     if (version !== state.searchVersion || state.screen !== 'start') return;

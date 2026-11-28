@@ -70,9 +70,21 @@ def test_blank_input_does_not_start_a_run(client):
 
 
 def test_search_does_not_start_research(client):
-    response = client.get("/api/companies", params={"q": "Meridian"})
+    response = client.post("/api/companies", json={"q": "Meridian"})
     assert response.status_code == 200
     assert client.app.state.backend.calls == [("search", "Meridian")]
+
+
+def test_cross_site_navigation_cannot_spend_search_quota(client):
+    assert client.get("/api/companies?q=Meridian").status_code == 405
+    assert not client.app.state.backend.calls
+
+
+def test_cross_origin_search_cannot_spend_search_quota(client):
+    response = client.post("/api/companies", json={"q": "Meridian"},
+                           headers={"origin": "https://another-site.example"})
+    assert response.status_code == 403
+    assert not client.app.state.backend.calls
 
 
 def test_picking_candidate_preserves_domain_and_view(client):

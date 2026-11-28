@@ -1,0 +1,39 @@
+{
+  "status": "ok",
+  "reason": "Fictional cached Meridian draft wording",
+  "data": {
+    "drafts": {
+      "d_c_linh_01": {
+        "subject": "Could we scope a pilot?",
+        "text": "Hi Maya,\n\nWould you feel comfortable introducing me to Linh Tran, Core Modernisation Lead? Feel free to forward the separate blurb. No pressure if the timing isn't right.\n\n{{fact}}\n\n{{offer}}"
+      },
+      "d_c_linh_02": {
+        "subject": "",
+        "text": "Hi Linh,\n\n{{proof}}\n\n{{fact}}\n\n{{offer}}\n\nWould a short scope be useful?"
+      },
+      "d_c_linh_03": {
+        "subject": "",
+        "text": "Hi Maya,\n\n{{fact}}\n\n{{offer}}\n\nOpen to a short scope?"
+      },
+      "d_c_linh_04": {
+        "subject": "Would a short scope be useful?",
+        "text": "Hi Maya,\n\n{{fact}}\n\n{{offer}}\n\nWould a short scope be useful?"
+      },
+      "d_c_linh_05": {
+        "subject": "Could we scope a pilot?",
+        "text": "Hi Linh,\n\n{{proof}}\n\n{{fact}}\n\n{{offer}}\n\nWould a short scope be useful?"
+      },
+      "d_c_linh_06": {
+        "subject": "",
+        "text": "Hi Linh,\n\n{{fact}}\n\n{{offer}}\n\nOpen to a short scope?"
+      },
+      "d_c_linh_07": {
+        "subject": "Would a short scope be useful?",
+        "text": "Hi Linh,\n\n{{fact}}\n\n{{offer}}\n\nWould a short scope be useful?"
+      }
+    }
+  },
+  "cost_usd": 0,
+  "tokens_in": 0,
+  "tokens_out": 0
+}

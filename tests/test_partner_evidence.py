@@ -67,6 +67,10 @@ def test_negated_partner_work_is_only_possible_even_with_a_dated_fact(statement)
     "Infosys is deploying Devin at undisclosed clients, while Example Bank publishes its earnings.",
     "LTM is deploying Devin across its clients including the top 5 global banks. Example Bank publishes its earnings.",
     "LTM is deploying Devin at unnamed banks, while Example Bank publishes its earnings.",
+    "Example Bank looks ahead to the next quarter.",
+    "example bank hired ahead to deploy software.",
+    "Example Bank reported higher LTM revenue.",
+    "Example Bank delivered strong LTM revenue.",
 ])
 def test_partner_evidence_ignores_unrelated_or_unnamed_client_announcements(statement):
     rows = evidence([(SOURCE, statement)], [(SOURCE, EVENT, statement)])
@@ -78,6 +82,16 @@ def test_partner_evidence_requires_a_public_source():
     source = {**SOURCE, "url": "https://www.linkedin.com/company/infosys/"}
     rows = evidence([(source, "Infosys served Example Bank.")], [(source, EVENT, "Infosys served Example Bank.")])
     assert rows["infosys"]["status"] == "none"
+
+
+@pytest.mark.parametrize(("partner_id", "statement", "status"), [
+    ("ahead", "AHEAD delivered consulting services to Example Bank on 2026-05-12.", "confirmed-with-source"),
+    ("ltm", "LTM served Example Bank on 2026-05-12.", "confirmed-with-source"),
+    ("ltm", "Example Bank partnered with LTM to explore new systems.", "possible-unconfirmed"),
+    ("ltm", "ltm served Example Bank on 2026-05-12.", "none"),
+])
+def test_short_partner_names_are_case_sensitive_and_ltm_needs_relationship_context(partner_id, statement, status):
+    assert evidence([(SOURCE, statement)])[partner_id]["status"] == status
 
 
 def test_extracted_clause_cannot_confirm_when_full_source_sentence_denies_it():

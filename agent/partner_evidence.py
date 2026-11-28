@@ -31,10 +31,20 @@ COGNITION_ALLIANCE = re.compile(
 )
 DATE_PREFIX = rf"(?:(?P<leading_date>{DATES.pattern})\s*[:–—-]\s*)?"
 DATE_SUFFIX = rf"(?:\s+(?:on|since|as of) (?P<service_date>{DATES.pattern}))?"
+LTM_DELIVERY = re.compile(
+    r"\b(?:(?-i:LTM) (?:to |has |is |was )?(?:serves?|served|deliver\w*|deploy\w*|provid\w*|"
+    r"implement\w*|built|builds?|partner\w*|collaborat\w*)|"
+    r"(?:partner\w*|collaborat\w*) with (?-i:LTM)|(?:served by|services from) (?-i:LTM))\b", re.I,
+)
 
 
 def name_pattern(name):
     return rf"(?<![\w+]){re.escape(name)}(?![\w+])"
+
+
+def partner_name_pattern(name):
+    pattern = name_pattern(name)
+    return rf"(?-i:{pattern})" if len(name) <= 5 and name.isalpha() and name.isupper() else pattern
 
 
 def relationship_pattern(partner, account, kind):
@@ -89,7 +99,7 @@ def detect_partner_evidence(account, pages, facts, config) -> list[PartnerEviden
         row: PartnerEvidence = {"id": key, "partner": label, "status": "none",
                                 "source_url": None, "event_date": None, "summary": None}
         hits = []
-        partner_pattern = name_pattern(label)
+        partner_pattern = partner_name_pattern(label)
         pattern = "|".join(name_pattern(value) for value in sorted(names) if value and value.casefold() != label.casefold())
         mentions = re.compile(rf"(?:{partner_pattern}.*(?:{pattern})|(?:{pattern}).*{partner_pattern})", re.I)
         relationship = relationship_pattern(partner_pattern, rf"(?:{pattern})", partner.get("kind"))
@@ -109,7 +119,8 @@ def detect_partner_evidence(account, pages, facts, config) -> list[PartnerEviden
                 if day:
                     hits.append((day, url, redact(sentence)))
                     continue
-            if not any(pattern.search(sentence) for pattern in (UNNAMED_CLIENTS, COGNITION_ALLIANCE)):
+            if (label != "LTM" or LTM_DELIVERY.search(sentence)) and not any(
+                    pattern.search(sentence) for pattern in (UNNAMED_CLIENTS, COGNITION_ALLIANCE)):
                 row["status"] = "possible-unconfirmed"
         if hits:
             day, url, summary = min(hits, key=lambda hit: (-hit[0].toordinal(), hit[1], hit[2]))

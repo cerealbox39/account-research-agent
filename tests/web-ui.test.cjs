@@ -14,6 +14,72 @@ function browser(data = {}) {
   return code => vm.runInContext(code, context);
 }
 
+function partnerContacts(partners) {
+  const run = browser();
+  run(`state.view = ${JSON.stringify({
+    trace: {input: {name: 'Meridian Bank'}, contacts: []},
+    contacts: {partner_evidence: partners},
+  })};`);
+  return run('renderContacts()');
+}
+
+test('Contacts shows a compact empty state rather than inventing partner relationships', () => {
+  const html = partnerContacts([
+    {id:'example', partner:'Example Consulting', status:'none', source_url:null, event_date:null, summary:null},
+  ]);
+  assert.match(html, /Partner evidence/);
+  assert.match(html, /No public sources in this research confirm a partner working with Meridian Bank\./);
+  assert.doesNotMatch(html, /Example Consulting|Confirmed with source|View source/);
+  assert.ok(html.indexOf('Partner evidence') > html.indexOf('No email or phone enrichment.'));
+});
+
+test('legacy or incomplete research does not pretend that partner research found nothing', () => {
+  for (const partners of [undefined, []]) {
+    const html = partnerContacts(partners);
+    assert.match(html, /Partner evidence is not available for this saved research\./);
+    assert.doesNotMatch(html, /No public sources|Confirmed with source|View source/);
+  }
+});
+
+test('confirmed partner evidence keeps its source, event day and escaped source sentence', () => {
+  const html = partnerContacts([
+    {id:'example', partner:'Example & Consulting', status:'confirmed-with-source',
+      source_url:'https://example.com/work?a=1&b=2', event_date:'2026-06-14',
+      summary:'The partner delivered <platform> work for this account.'},
+  ]);
+  assert.match(html, /Example &amp; Consulting/);
+  assert.match(html, /Confirmed with source/);
+  assert.match(html, /href="https:\/\/example\.com\/work\?a=1&amp;b=2" target="_blank" rel="noopener noreferrer"/);
+  assert.match(html, /<time datetime="2026-06-14">14 June 2026<\/time>/);
+  assert.match(html, /The partner delivered &lt;platform&gt; work for this account\./);
+  assert.doesNotMatch(html, /<platform>|Possible, not confirmed/);
+});
+
+test('possible partner leads stay explicitly unconfirmed without invented evidence fields', () => {
+  const html = partnerContacts([
+    {id:'example', partner:'Example Technology', status:'possible-unconfirmed', source_url:null, event_date:null, summary:null},
+    {id:'other', partner:'No evidence partner', status:'none', source_url:null, event_date:null, summary:null},
+  ]);
+  assert.match(html, /Example Technology/);
+  assert.match(html, /Possible, not confirmed/);
+  assert.match(html, /A possible link was found, but the work is not confirmed by a dated public source\./);
+  assert.doesNotMatch(html, /Confirmed with source|View source|<time|No evidence partner/);
+});
+
+test('missing metadata and unsafe source URLs never become fabricated links or dates', () => {
+  for (const source_url of [null, 'javascript:alert(1)', 'data:text/html,hello', '//example.com',
+    'https://example-user:example-password@example.com/release',
+    'https://example-user@example.com/release', 'https://:example-password@example.com/release']) {
+    const html = partnerContacts([
+      {id:'example', partner:'<img onerror=alert(1)>', status:'confirmed-with-source',
+        source_url, event_date:null, summary:null},
+    ]);
+    assert.match(html, /&lt;img onerror=alert\(1\)&gt;/);
+    assert.match(html, /Source unavailable\./);
+    assert.doesNotMatch(html, /<a |<time|Invalid Date|<img |null|undefined/);
+  }
+});
+
 test('provider setup shows presence and source but never credential values', () => {
   const run = browser();
   run(`state.settings = {key_status:{OPENAI_API_KEY:{present:true,source:'env'},EXA_API_KEY:{present:true,source:'local'}}};`);
@@ -344,4 +410,56 @@ test('source-date selections retain quote offsets across rendered whitespace', (
   assert.equal(result.end.offset,10);
   assert.equal(run("quoteRange(element,'Banking2026-10-121')"),null);
   assert.equal(run("quoteRange(element,'Insurance 2026-10-12')"),null);
+});
+
+test('persistent header search renders only on loaded account screens and resets on run switch', () => {
+  const run = browser({clearTimeout() {}});
+  assert.equal(run('renderHeaderSearch()'), '');
+  run("state.view={trace:{run_id:'r1',input:{name:'Meridian Bank'}}}; state.screen='start'");
+  assert.equal(run('renderHeaderSearch()'), '');
+  run("state.screen='research'");
+  const resting = run('renderHeaderSearch()');
+  assert.match(resting, /id="header-search-form"/);
+  assert.match(resting, /id="header-company-search"/);
+  assert.match(resting, /Search another company…/);
+  assert.match(resting, /id="header-search-results"[^>]*hidden/);
+  run("state.headerQuery='uob'; state.headerDropdownOpen=true; state.headerCandidates=[{name:'UOB',domain:'uobgroup.com'}]");
+  const withResults = run('renderHeaderSearch()');
+  assert.match(withResults, /data-action="header-start-run"/);
+  assert.match(withResults, /UOB/);
+  assert.match(withResults, /uobgroup\.com/);
+  assert.doesNotMatch(withResults, /id="header-search-results"[^>]*hidden/);
+  run('resetRunState()');
+  assert.equal(run('state.headerQuery'), '');
+  assert.equal(run('state.headerCandidates.length'), 0);
+  assert.equal(run('state.headerSearchOpen'), false);
+  assert.equal(run('state.headerDropdownOpen'), false);
+});
+
+test('header search results reflect loading, empty, and error states cleanly', () => {
+  const run = browser();
+  run("state.headerSearchStatus='loading'");
+  assert.match(run('renderHeaderSearchResults()'), /Finding accounts…/);
+  run("state.headerSearchStatus='empty'");
+  assert.match(run('renderHeaderSearchResults()'), /No cached match/);
+  run("state.headerSearchStatus='error'; state.headerSearchError='Offline cache miss'");
+  assert.match(run('renderHeaderSearchResults()'), /Offline cache miss/);
+});
+
+test('header search skips duplicate API requests when resubmitting an unchanged query', async () => {
+  let calls = 0;
+  const run = browser({
+    AbortController,
+    fetch: async () => {
+      calls += 1;
+      return {ok: true, json: async () => [{name: 'UOB', domain: 'uobgroup.com'}]};
+    },
+  });
+  run("state.view={trace:{run_id:'r1'}}; state.screen='research'; updateHeaderSearchUI=()=>{}; state.headerQuery='UOB'");
+  await run('searchHeaderCompanies()');
+  assert.equal(calls, 1);
+  run('state.headerDropdownOpen = false');
+  await run('searchHeaderCompanies()');
+  assert.equal(calls, 1);
+  assert.equal(run('state.headerDropdownOpen'), true);
 });

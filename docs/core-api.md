@@ -1,6 +1,6 @@
 # Shared core API
 
-Import from `agent.core`. The CLI and UI use the same local functions. `record` means a JSON-compatible dictionary, and `trace` is the existing `runs/<id>/trace.json` record. The top-level trace keys are unchanged.
+Import from `agent.core`. The CLI and UI use the same local functions. `record` means a JSON-compatible dictionary (`Record` in type annotations), and `trace` is the existing `runs/<id>/trace.json` record.
 
 ## Accounts, runs, and contacts
 
@@ -14,10 +14,24 @@ The CLI's `agent loop "Meridian Bank" --offline` calls `start_run` to replay the
 | `load_trace(run_id)`, `save_trace(trace)` | Read the named run's trace; save by `trace["run_id"]` and return `None`. | **Implemented** · 01 |
 | `export_run(run_id, *, format="md") -> str` | Render saved trace content as Markdown (`md`) or CSV (`csv`); returns the text without fetching, sending, or writing. Dated facts retain their source URL and event date. The CLI writes this text to `outbox/<id>/export.<format>`; `--format clipboard` additionally copies Markdown, or prints it if the clipboard is unavailable. | **Implemented** · 07 export only |
 | `company_summary(trace)` | Returns `{account_details, deal_band, sections, what_we_dont_know, source_health}`. Use `account_details` for the brief header: `industry`, `hq_location`, `employee_count`, and `funding_stage`. Each is the latest dated `{value, claim, url, event_date}` or `null` (display Unknown or blank, including for older traces without these facts). Employee counts are integers; other values are strings. A funding stage is never inferred from industry or the absence of funding news. Other sections still map headings to lists of `{claim, url, event_date}`. | **Implemented** · 02 |
-| `contact_summary(trace)` | Returns `{buying_centres, missing_roles, direct_reports}`: grouped contact records, missing role labels, and predicted child IDs keyed by manager ID. | **Implemented** · 03 |
+| `contact_summary(trace: Record) -> Record` | Returns `{buying_centres, missing_roles, direct_reports, partner_evidence}`: grouped contact records, missing role labels, predicted child IDs keyed by manager ID, and saved account-specific partner evidence. | **Implemented** · 03; extended with partner evidence |
 | `add_contact(trace, name, title, url=None, *, connector=False)` | Adds a rep-supplied role, initially predicted; returns the contact. No email or phone. | **Implemented** · 03 |
 | `set_included(trace, contact_id, included)`, `verify_contact(trace, contact_id)` | Change plan selection (boolean) or mark a known role rep-confirmed; return the updated contact. These and `add_contact` mutate the passed trace; call `save_trace` to persist. | **Implemented** · 03 |
 | `reroute(run_id, *, band=None, reason=None)` | Reuse saved research and current connector settings without fetching or regenerating. An explicit `small`, `medium`, `large`, or `unknown` override requires a reason and is logged as REP in `deal_size.override`. Returns saved `{name, reason, actions, cold_fallback}`. | **Implemented** · 05 |
+
+The existing `GET /api/runs/{run_id}` response exposes the list at `contacts.partner_evidence`; no new endpoint is required. The saved trace stores the same list in the additive top-level key `partner_evidence`. Older traces and traces that have not completed partner research return `[]`.
+
+```python
+class PartnerEvidence(TypedDict):
+    id: str       # config/partners.yml partner ID
+    partner: str  # config/partners.yml display name
+    status: Literal["confirmed-with-source", "possible-unconfirmed", "none"]
+    source_url: str | None
+    event_date: str | None  # YYYY-MM-DD
+    summary: str | None     # one line, grounded in the cited source
+```
+
+Completed research returns one entry per configured partner, sorted by ID. `confirmed-with-source` requires a dated public source that explicitly shows the partner serves or has served this account; all three evidence fields are populated. `possible-unconfirmed` means there is an account-specific lead but not enough evidence to confirm it; display it as “Possible, unconfirmed.” `none` means no account-specific lead was found, not that the partner has never worked with the account. The evidence fields are `null` for both non-confirmed statuses. General alliance announcements, unnamed customers, and names merely appearing on the same page do not establish a relationship.
 
 ## Drafts, checks, and sequence
 

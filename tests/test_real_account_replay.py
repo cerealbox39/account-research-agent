@@ -2,6 +2,7 @@
 import json
 
 from agent import core, run, sources
+from agent.config import load_yaml
 
 
 def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
@@ -34,6 +35,10 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
     assert first["mode"] == "offline"
     assert first["facts"]
     assert first["contacts"]
+    assert core.contact_summary(first)["partner_evidence"] == first["partner_evidence"]
+    assert {row["id"]: row["status"] for row in first["partner_evidence"]} == {
+        row["id"]: "none" for row in load_yaml("config/partners.yml")["partners"]
+    }
     source_urls = {src["id"]: src.get("url") for src in first["sources"]}
     assert any("uob.com.sg" in (url or "") for url in source_urls.values())
     for fact in first["facts"]:
@@ -48,3 +53,4 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
     )
     assert by_domain["facts"]
     assert by_domain["contacts"]
+    assert by_domain["partner_evidence"] == first["partner_evidence"]

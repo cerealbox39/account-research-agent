@@ -81,6 +81,17 @@ class Snapshots:
             path.write_text(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
         return {**record, "snapshot": relative, "cached": cached}
 
+    def read_source(self, relative):
+        path = self.root / relative
+        if not path.resolve().is_relative_to((self.root / "snapshots").resolve()):
+            raise ResearchError("Source snapshot is outside snapshots/")
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            raise MissingSnapshot(f"Missing source snapshot: {relative}") from None
+        except ValueError:
+            raise ResearchError(f"Invalid source snapshot: {relative}") from None
+
 
 def host(url):
     return (urlsplit(url).hostname or "").lower().rstrip(".")
@@ -91,18 +102,23 @@ def linkedin(url):
     return name == "linkedin.com" or name.endswith(".linkedin.com") or name == "lnkd.in" or name.endswith(".lnkd.in")
 
 
-def public_url(url):
+def profile_url(url):
     if not isinstance(url, str) or re.search(r"\s|[\\\[\]]", url):
         return None
     try:
         parsed = urlsplit(url)
         if parsed.scheme not in ("http", "https") or not host(url) or parsed.username or parsed.password:
             return None
-        if linkedin(url) or redact(url) != url:
+        if redact(url) != url:
             return None
         return urlunsplit(parsed._replace(fragment=""))
     except ValueError:
         return None
+
+
+def public_url(url):
+    url = profile_url(url)
+    return url if url and not linkedin(url) else None
 
 
 def scope(url, domain):
@@ -343,7 +359,7 @@ class Exa:
         self.snapshots = snapshots
         self.spend = spend
 
-    def _run(self, endpoint, payload, estimate):
+    def _run(self, endpoint, payload, estimate, *, people=False):
         def live():
             key = os.environ.get("EXA_API_KEY")
             if not key:
@@ -358,7 +374,13 @@ class Exa:
                     raise ResearchError("Exa rejected EXA_API_KEY")
                 return reply
             data = reply["data"]
-            results = [row for row in data.get("results", []) if public_url(row.get("url"))]
+            if people:
+                results = [
+                    {"title": row["title"], "url": url} for row in data.get("results", [])
+                    if isinstance(row.get("title"), str) and (url := profile_url(row.get("url")))
+                ]
+            else:
+                results = [row for row in data.get("results", []) if public_url(row.get("url"))]
             cost = data.get("costDollars", {}).get("total")
             status, reason = ("ok", "Results returned") if results else ("empty", "No results returned")
             if not results and endpoint == "contents":
@@ -385,3 +407,7 @@ class Exa:
             return source_result("skipped", "URL excluded from automated fetching")
         payload = {"urls": [url], "text": {"maxCharacters": 12000}, "livecrawl": "never"}
         return self._run("contents", payload, 0.001)
+
+    def people(self, query):
+        payload = {"query": query, "type": "auto", "category": "people", "numResults": 6}
+        return self._run("search", payload, 0.007, people=True)

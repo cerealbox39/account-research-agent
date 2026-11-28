@@ -9,6 +9,8 @@ import sys
 
 from .company import company_summary, research_company
 from .config import ROOT, load_run_config
+from .contact_research import research_contacts
+from .contacts import contact_summary
 from .run import start_trace, load_trace, save_trace
 from .sources import ResearchError
 
@@ -30,19 +32,20 @@ def cmd_run(args):
         max_spend=max_spend, view=getattr(args, "view", "ae"),
     )
     trace["pipeline_status"] = {
-        "company": "pending", "contacts": "stub — chunk 03",
+        "company": "pending", "contacts": "pending",
         "evidence": "stub — chunk 04", "route": "stub — chunk 05",
         "drafts": "stub — chunk 06", "checks": "stub — chunk 07",
         "send": "stub — chunk 07", "feedback": "stub — chunk 08",
     }
-    try:
-        research_company(trace, cfg, max_spend)
-    except ResearchError as exc:
-        trace["pipeline_status"]["company"] = str(exc)
-        save_trace(trace)
-        print(f"Company research failed ({run_id}): {exc}", file=sys.stderr)
-        return 1
-    trace["pipeline_status"]["company"] = "complete"
+    for step, research in (("company", research_company), ("contacts", research_contacts)):
+        try:
+            research(trace, cfg, max_spend)
+        except ResearchError as exc:
+            trace["pipeline_status"][step] = str(exc)
+            save_trace(trace)
+            print(f"{step.capitalize()} research failed ({run_id}): {exc}", file=sys.stderr)
+            return 1
+        trace["pipeline_status"][step] = "complete"
     save_trace(trace)
     print(f"run_id: {run_id}")
     print(f"mode: {trace['mode']}  send_mode: {cfg['send_mode']} (dry run delivers nothing)")
@@ -59,6 +62,24 @@ def cmd_run(args):
     print("\nSource health:")
     for source in summary["source_health"]:
         print(f"- {source['type']}: {source['status']} — {source['reason']} ({source.get('url', 'no URL')})")
+    contacts = contact_summary(trace)
+    names = {row["id"]: row["name"] for row in trace["contacts"]}
+    print("\nBuying centres:")
+    for label, rows in contacts["buying_centres"].items():
+        if rows:
+            print(f"{label}:")
+        for row in rows:
+            selection = "included" if row["include_in_plan"] else "not included"
+            print(f"- #{row['rank']} {row['name']} — {row['title']} ({row['role_status']}; {selection})")
+            print(f"  {row['reason']}")
+            if row["profile_url"]:
+                print(f"  Open source/profile: {row['profile_url']}")
+            if row["reports_to"]:
+                print(f"  Reports to: {names[row['reports_to']]} (predicted from title hierarchy)")
+    if contacts["missing_roles"]:
+        print("\nMissing roles:")
+        for title in contacts["missing_roles"]:
+            print(f"- {title}: no named lead identified")
 
 
 def cmd_show(args):

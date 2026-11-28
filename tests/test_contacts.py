@@ -18,6 +18,21 @@ def test_reporting_clues_require_the_target_vacancy_employer():
     }
 
 
+@pytest.mark.parametrize("suffix", [" Footer copyright 2026-11-01", " Navigation breadcrumb" * 18 + " Copyright 2026-11-01"])
+def test_unrelated_page_date_does_not_confirm_role(monkeypatch, suffix):
+    url = "https://acme.example/leadership"
+    monkeypatch.setattr(contact_research, "model_json", lambda *a, **kw: {"contacts": [
+        {"source_url": url, "name": "Amelia Test", "title": "Chief Information Officer"},
+    ]})
+    text = "Amelia Test, Chief Information Officer." + suffix
+    rows = contact_research.document_contacts(
+        {url: ({"type": "leadership"}, text)}, "acme.example", {"acme"}, None, None, "test",
+        contact_research.hierarchy(),
+    )
+    assert rows[0]["role_status"] == "predicted"
+    assert "event date not published" in rows[0]["reason"]
+
+
 def test_meridian_graph_replays_the_named_fixture(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline contacted the network"))

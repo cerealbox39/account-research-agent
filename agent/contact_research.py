@@ -25,6 +25,7 @@ REPORTS = re.compile(r"\breports? to\s+(?:the\s+)?([^.;,]{2,100}?)(?=\s+(?:and|w
 DATES = re.compile(
     r"\b(?:\d{4}-\d{2}-\d{2}|\d{1,2} [A-Z][a-z]+ \d{4}|[A-Z][a-z]+ \d{1,2},? \d{4})\b", re.I,
 )
+CLAIM_BREAK = re.compile(r"[.!?;]\s+|\b(?:copyright|footer|last (?:updated|modified))\b|©", re.I)
 
 
 def event_date(text):
@@ -151,6 +152,12 @@ def metadata_contact(hit, account_keys, clues, config):
     return contact_record(matched[1], title, "predicted", reason, hit.get("url"), config=config)
 
 
+def role_claim_date(text, start, end):
+    before = re.split(CLAIM_BREAK, text[max(0, start - 160):start])[-1]
+    after = re.split(CLAIM_BREAK, text[end:end + 160], maxsplit=1)[0]
+    return event_date(before + text[start:end] + after)
+
+
 def document_contacts(pages, domain, account_keys, snapshots, spend, model, config):
     candidates = [{"url": url, "text": contact_excerpt(text)} for url, (_, text) in sorted(pages.items())]
     if not candidates:
@@ -167,14 +174,20 @@ def document_contacts(pages, domain, account_keys, snapshots, spend, model, conf
         if not isinstance(url, str) or url not in pages or not name or not title:
             continue
         source, text = pages[url]
-        evidence = next((text[max(0, m.start() - 160):m.end() + 160]
-                         for m in re.finditer(re.escape(name), text, re.I)
-                         if title.casefold() in text[max(0, m.start() - 100):m.end() + 100].casefold()), "")
-        if not evidence:
+        claim = None
+        for match in re.finditer(re.escape(name), text, re.I):
+            offset = max(0, match.start() - 100)
+            title_match = re.search(re.escape(title), text[offset:match.end() + 100], re.I)
+            if title_match:
+                claim = (min(match.start(), offset + title_match.start()), max(match.end(), offset + title_match.end()))
+                break
+        if not claim:
             continue
+        start, end = claim
+        evidence = text[max(0, start - 160):end + 160]
         if not scope(url, domain) and not any(key in employer_key(evidence) for key in account_keys):
             continue
-        day = event_date(evidence) or event_date(text)
+        day = role_claim_date(text, start, end)
         careers = source["type"] == "careers_site" or CAREERS.search(url)
         confirmed = bool(day and not careers)
         reason = f"{'Listed by source' if confirmed else 'Role clue only'} [{url} · {day or 'event date not published'}]."

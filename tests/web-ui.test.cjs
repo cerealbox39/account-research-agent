@@ -71,3 +71,14 @@ test('rejected candidates are read-only while pending ones remain actionable', (
   run("state.view.rules.candidates[0].status = 'pending'");
   assert.match(run('renderFeedback()'), /data-action="approve-rule"/);
 });
+
+test('delivered steps do not offer editing in the sequence view', () => {
+  const run = browser();
+  run(`state.contact='james';state.view={rules:{},sequence:[
+    {contact:'james',channel:'email',touch:1,status:'sent'}
+  ],trace:{contacts:[{id:'james',name:'James'}],drafts:[
+    {id:'draft',contact:'james',touch:1,channel:'email',text:'Approved copy.'}
+  ]}}`);
+  const edit = run('renderSequence()').match(/<button[^>]*data-action="edit-draft"[^>]*>/)[0];
+  assert.match(edit, /disabled/);
+});

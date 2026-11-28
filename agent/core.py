@@ -2,7 +2,7 @@
 from functools import partial
 from typing import Any, Iterable, Literal, TypedDict
 
-from ._keys import _NAMES, _resolve_keys, _write_local_keys
+from ._keys import _NAMES, _read_local_keys, _resolve_keys, _write_local_keys
 from .approval import (
     OPEN, append_outcomes, canonical_domain, check_plan, current_route, outcome, outcome_entry,
     save_sequence, select_steps, warm_connectors, write_dry_run,
@@ -429,12 +429,14 @@ def set_local_keys(**keys: str) -> None:
 
 
 def key_status() -> dict[str, KeyStatus]:
-    return {name: {"present": source != "missing", "source": source}
-            for name, (_, source) in _resolve_keys(*_NAMES).items()}
+    local = _read_local_keys()
+    return {name: {"present": source != "missing", "source": source, "local": bool(local.get(name))}
+            for name, (_, source) in _resolve_keys(*_NAMES, local=local).items()}
 
 
 def local_key_settings() -> dict[str, str | None]:
-    raise NotImplementedError
+    local = _read_local_keys()
+    return {name: local.get(name) or None for name in ("OPENAI_BASE_URL", "OPENAI_MODEL")}
 
 
 def load_panel_order() -> list[str]:

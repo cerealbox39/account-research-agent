@@ -21,7 +21,7 @@ def local_file(tmp_path, monkeypatch):
 
 
 def test_local_keys_save_partial_updates_and_return_status_only(local_file, monkeypatch):
-    assert core.key_status() == {name: {"present": False, "source": "missing"} for name in NAMES}
+    assert core.key_status() == {name: {"present": False, "source": "missing", "local": False} for name in NAMES}
     assert not local_file.exists()
     assert core.set_local_keys(OPENAI_API_KEY="fake-local-openai") is None
     assert core.set_local_keys(EXA_API_KEY="fake-local-exa", SEC_USER_AGENT="Fake Contact") is None
@@ -34,13 +34,32 @@ def test_local_keys_save_partial_updates_and_return_status_only(local_file, monk
     monkeypatch.setenv("EXA_API_KEY", "")
     status = core.key_status()
     assert status == {
-        "OPENAI_API_KEY": {"present": True, "source": "env"},
-        "OPENAI_BASE_URL": {"present": False, "source": "missing"},
-        "OPENAI_MODEL": {"present": False, "source": "missing"},
-        "EXA_API_KEY": {"present": True, "source": "local"},
-        "SEC_USER_AGENT": {"present": True, "source": "local"},
+        "OPENAI_API_KEY": {"present": True, "source": "env", "local": True},
+        "OPENAI_BASE_URL": {"present": False, "source": "missing", "local": False},
+        "OPENAI_MODEL": {"present": False, "source": "missing", "local": False},
+        "EXA_API_KEY": {"present": True, "source": "local", "local": True},
+        "SEC_USER_AGENT": {"present": True, "source": "local", "local": True},
     }
     assert "fake-" not in json.dumps(status)
+
+
+def test_local_key_settings_prefill_only_saved_url_and_model(local_file, monkeypatch):
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://env.example/v1")
+    monkeypatch.setenv("OPENAI_MODEL", "openai/gpt-4o-mini")
+    assert core.local_key_settings() == {"OPENAI_BASE_URL": None, "OPENAI_MODEL": None}
+    assert core.key_status()["OPENAI_MODEL"] == {"present": True, "source": "env", "local": False}
+
+    core.set_local_keys(OPENAI_BASE_URL="https://local.example/v1", OPENAI_MODEL="gemini-3.1-flash-lite",
+                        OPENAI_API_KEY="fake-local-openai", EXA_API_KEY="fake-local-exa", SEC_USER_AGENT="Fake Contact")
+    status = core.key_status()
+    assert status["OPENAI_BASE_URL"] == status["OPENAI_MODEL"] == {"present": True, "source": "env", "local": True}
+    assert core.local_key_settings() == {
+        "OPENAI_BASE_URL": "https://local.example/v1", "OPENAI_MODEL": "gemini-3.1-flash-lite",
+    }
+
+    core.set_local_keys(OPENAI_MODEL="")
+    assert core.local_key_settings()["OPENAI_MODEL"] is None
+    assert core.key_status()["OPENAI_MODEL"] == {"present": True, "source": "env", "local": False}
 
 
 def test_live_provider_clients_use_local_settings_with_environment_override(local_file, monkeypatch):

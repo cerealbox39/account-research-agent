@@ -23,9 +23,10 @@ PHONE = re.compile(
     r"(?<![\w./-])(?:\+\d{1,3}[ .-]?)?"
     r"(?:\(\d{2,4}\)[ .-]?|\d{2,4}[ .-])\d{3,4}[ .-]\d{3,4}(?![\w./-])"
     r"|(?<![\w./-])\+\d(?:[ .()\d-]*\d){6,14}(?![\w./-])"
-    r"|(?<![\w./-])\d{4}[ .-]\d{4}(?![\w./-])"
+    r"|(?<![\w./-])\d{3,4}[ .-]\d{4}(?![\w./-])"
     r"|(?<![\w./-])\d{7,15}(?![\w./-])"
 )
+DATE_OR_YEARS = re.compile(r"\d{4}-\d{2}-\d{2}|[12]\d{3}[ .-][12]\d{3}")
 
 
 class ResearchError(RuntimeError):
@@ -42,7 +43,7 @@ def redact(value):
         clean = EMAIL.sub("[redacted]", text)
         clean = re.sub(r"\btel:\+?[\d ().-]+", "[redacted]", clean, flags=re.I)
         clean = PHONE.sub(
-            lambda m: m[0] if re.fullmatch(r"(?:19|20)\d{2}-(?:\d{2}-\d{2}|(?:19|20)\d{2})", m[0]) else "[redacted]",
+            lambda m: m[0] if DATE_OR_YEARS.fullmatch(m[0]) else "[redacted]",
             clean,
         )
         return clean if clean != text else value

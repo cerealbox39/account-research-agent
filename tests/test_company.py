@@ -174,3 +174,9 @@ def test_html_and_feeds_skip_malformed_absolute_links():
 def test_evidence_date_matches_iso_timestamp():
     assert company.evidence_date("2026-03-01", "Published 2026-03-01T09:00+08:00")
     assert not company.evidence_date("2026-03-01", "Reference 2026-03-01Topic")
+
+
+def test_redaction_covers_local_phone_formats_without_losing_dates_or_years():
+    assert sources.redact("Call 555-1234 or 6123 4567; published 2026-03-01, years 2025-2026, 2027.") == (
+        "Call [redacted] or [redacted]; published 2026-03-01, years 2025-2026, 2027."
+    )

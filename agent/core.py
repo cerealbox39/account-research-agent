@@ -2,12 +2,18 @@
 from functools import partial
 from typing import Any, Iterable
 
-from .approval import append_outcomes, canonical_domain, check_plan, outcome, outcome_entry, save_sequence, select_steps, write_dry_run
+from .approval import (
+    OPEN, append_outcomes, canonical_domain, check_plan, current_route, outcome, outcome_entry,
+    save_sequence, select_steps, warm_connectors, write_dry_run,
+)
 from .company import company_summary, normalize_domain, research_company, search_company_candidates
 from .config import ROOT, load_run_config, load_yaml, positioning_version, rules_version
 from .contact_research import research_contacts
 from .contacts import add_contact, contact_summary, set_included, verify_contact
-from .drafts import DELIVERED_STATES, edit_saved_draft, read_sequence, research_drafts, settings_for, write_draft_settings, write_sequence
+from .drafts import (
+    DELIVERED_STATES, edit_saved_draft, read_sequence, research_drafts, settings_for, use_whatsapp_copy,
+    write_draft_settings, write_sequence,
+)
 from .evidence import evidence_summary, research_evidence
 from .exports import render_export
 from .feedback import PANEL_ORDER, approve_research, comment, outcome_metrics, propose_rules, queue_research, research_items, write_panel_order
@@ -22,7 +28,8 @@ Record = dict[str, Any]
 __all__ = [
     "RunStepError", "search_accounts", "start_run", "load_trace", "save_trace", "company_summary",
     "contact_summary", "add_contact", "set_included", "verify_contact", "evidence_summary", "export_run",
-    "reroute", "edit_draft", "regenerate", "refresh_positioning", "approve_positioning",
+    "reroute", "whatsapp_eligibility", "prepare_whatsapp_draft", "edit_draft", "regenerate",
+    "refresh_positioning", "approve_positioning",
     "run_checks", "send", "load_sequence", "next_steps", "record_outcome",
     "submit_feedback", "list_rules", "approve_rule", "edit_rule",
     "list_research_notes", "add_research_comment", "list_research_feedback", "submit_research_feedback",
@@ -91,6 +98,41 @@ def export_run(run_id: str, *, format: str = "md") -> str:
     return render_export(load_trace(run_id), format)
 
 
+def _whatsapp_ineligibility(trace: Record, contact_id: str) -> str | None:
+    if not any(row["id"] == contact_id and row["centre"] != "connector" for row in trace["contacts"]):
+        return "Select a known outreach contact."
+    if not warm_connectors(trace, contact_id):
+        return "WhatsApp requires an eligible warm connector for this contact."
+    if trace["route"]["name"] != "partner_or_warm_intro":
+        return "The current outreach plan does not use a warm intro."
+    return None
+
+
+def whatsapp_eligibility(run_id: str, contact_id: str) -> Record:
+    reason = _whatsapp_ineligibility(load_trace(run_id), contact_id)
+    return {"eligible": reason is None, "reason": reason}
+
+
+def prepare_whatsapp_draft(run_id: str, contact_id: str) -> Record:
+    trace = load_trace(run_id)
+    if reason := _whatsapp_ineligibility(trace, contact_id):
+        raise ValueError(reason)
+    path = trace_path(run_id).with_name("sequence.yml")
+    steps = read_sequence(path)
+    open_steps = {row["id"]: row for row in steps if row["status"] in OPEN}
+    draft = next((row for row in trace["drafts"] if row["contact"] == contact_id and row["id"] in open_steps
+                  and row["route"] == "warm_intro" and row["kind"] == "intro_note"
+                  and row["channel"] in {"email", "whatsapp"} and current_route(trace, row)), None)
+    if draft is None:
+        raise ValueError("No open warm intro draft for the current connector; regenerate if the path changed.")
+    if draft["channel"] != "whatsapp":
+        use_whatsapp_copy(draft)
+        open_steps[draft["id"]]["channel"] = "whatsapp"
+        save_trace(trace)
+        save_sequence(path, trace, load_run_config()["send_mode"], steps)
+    return draft
+
+
 def edit_draft(
     run_id: str, contact_id: str, channel: str, touch: int, *, text: str,
     subject: str | None = None, facts_used: Iterable[str] | None = None,
@@ -116,6 +158,10 @@ def regenerate(
     notes = [{key: row[key] for key in ("section", "quote", "text")} for row in research_items(trace, "research_note")] if use_notes else ()
     drafts = research_drafts(trace, config, contact_id=contact_id, focus_signal=focus_signal, notes=notes,
                             blocked_steps=blocked_steps, previous_steps=steps if history else ())
+    whatsapp_steps = {(row["id"], row["recipient"]) for row in steps if row["channel"] == "whatsapp"}
+    for row in drafts:
+        if (row["id"], row["recipient"]) in whatsapp_steps and row["route"] == "warm_intro" and row["kind"] == "intro_note":
+            use_whatsapp_copy(row)
     if history:
         trace["drafts"] = [row for row in trace["drafts"] if row["id"] not in history] + list(history.values())
         drafts = [row for row in drafts if row["id"] not in history]

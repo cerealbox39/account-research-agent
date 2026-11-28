@@ -235,6 +235,74 @@ def test_whatsapp_requires_a_warm_intro_and_an_eligible_connector(meridian, touc
         assert not result["exports"] and not result["outcomes"]
 
 
+def test_prepare_whatsapp_reuses_the_open_intro_and_only_approves_copy(meridian):
+    contact_id = "c_linh"
+    scope = {"contact_ids": [contact_id], "touch": 1}
+    assert core.whatsapp_eligibility(meridian, contact_id) == {"eligible": True, "reason": None}
+    before = core.load_trace(meridian)
+    intro = next(row for row in before["drafts"] if row["id"] == "d_c_linh_01")
+    draft = core.prepare_whatsapp_draft(meridian, contact_id)
+    assert (draft["id"], draft["touch"], draft["recipient"]) == (intro["id"], intro["touch"], "Maya Chen")
+    assert (draft["channel"], draft["subject"], draft["text"], draft["facts_used"]) == (
+        "whatsapp", "", intro["text"], intro["facts_used"],
+    )
+    after = core.load_trace(meridian)
+    assert after.keys() == before.keys() and draft.keys() == intro.keys()
+    assert after["drafts"] == [draft if row["id"] == draft["id"] else row for row in before["drafts"]]
+    assert core.prepare_whatsapp_draft(meridian, contact_id) == draft
+    with pytest.raises(ValueError, match="do not have a subject"):
+        core.edit_draft(meridian, contact_id, "whatsapp", 1, text=draft["text"], subject="A subject")
+
+    checks = core.run_checks(meridian, **scope)
+    result = core.send(meridian, **scope, approved=True, acknowledged_warnings=warnings(checks))
+    assert [(row["channel"], row["status"]) for row in result["outcomes"]] == [("whatsapp", "copy_ready")]
+    with Path(result["exports"]["csv"]).open() as export:
+        copied, = csv.DictReader(export)
+    assert (copied["contact"], copied["channel"], copied["subject"], copied["body"]) == (
+        "Maya Chen", "whatsapp", "", draft["text"],
+    )
+    later = core.run_checks(meridian, contact_ids=[contact_id], touch=3)
+    assert next(row["result"] for row in later if row["id"] == "sequence") == "fail"
+    with pytest.raises(ValueError, match="No open warm intro"):
+        core.prepare_whatsapp_draft(meridian, contact_id)
+    recorded = core.record_outcome(meridian, contact_id, 1, status="sent")
+    assert (recorded["channel"], recorded["status"]) == ("whatsapp", "sent")
+    later = core.run_checks(meridian, contact_ids=[contact_id], touch=3)
+    assert next(row["result"] for row in later if row["id"] == "sequence") == "pass"
+
+
+def test_whatsapp_disables_cold_contacts_and_rechecks_a_removed_connector(meridian):
+    for contact_id, reason in (("c_james", "eligible warm connector"), ("unknown", "known outreach contact")):
+        eligibility = core.whatsapp_eligibility(meridian, contact_id)
+        assert not eligibility["eligible"] and reason in eligibility["reason"]
+        with pytest.raises(ValueError, match=reason):
+            core.prepare_whatsapp_draft(meridian, contact_id)
+
+    core.prepare_whatsapp_draft(meridian, "c_linh")
+    trace = core.load_trace(meridian)
+    trace["paths"]["connectors"] = []
+    core.save_trace(trace)
+    assert not core.whatsapp_eligibility(meridian, "c_linh")["eligible"]
+    scope = {"contact_ids": ["c_linh"], "touch": 1}
+    result = core.send(meridian, **scope, approved=True, acknowledged_warnings=warnings(core.run_checks(meridian, **scope)))
+    assert next(row["result"] for row in result["checks"] if row["id"] == "whatsapp_warm") == "fail"
+    assert not result["exports"] and not result["outcomes"]
+
+
+def test_regenerate_keeps_the_whatsapp_choice_and_does_not_repeat_a_sent_intro(meridian):
+    draft = core.prepare_whatsapp_draft(meridian, "c_linh")
+    for sent in (False, True):
+        if sent:
+            core.record_outcome(meridian, "c_linh", draft["touch"], status="sent")
+        core.regenerate(meridian, contact_id="c_linh", focus_signal="e_missing_role")
+        intro, = [row for row in core.load_sequence(meridian, contact_id="c_linh") if row["kind"] == "intro_note"]
+        assert (intro["id"], intro["channel"], intro["status"]) == (
+            draft["id"], "whatsapp", "sent" if sent else "draft",
+        )
+        saved = next(row for row in core.load_trace(meridian)["drafts"] if row["id"] == draft["id"])
+        assert saved["subject"] == ""
+
+
 def test_later_warm_steps_require_a_sent_intro(meridian):
     contact = {"contact_ids": ["c_linh"]}
     ack = ["swap_the_name", "role_status"]

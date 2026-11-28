@@ -65,6 +65,8 @@ def test_negated_partner_work_is_only_possible_even_with_a_dated_fact(statement)
     "Infosys and Cognition announced a global partnership at Example Bank's summit.",
     "Infosys is deploying Devin for its clients in banking. Example Bank publishes its earnings.",
     "Infosys is deploying Devin at undisclosed clients, while Example Bank publishes its earnings.",
+    "LTM is deploying Devin across its clients including the top 5 global banks. Example Bank publishes its earnings.",
+    "LTM is deploying Devin at unnamed banks, while Example Bank publishes its earnings.",
 ])
 def test_partner_evidence_ignores_unrelated_or_unnamed_client_announcements(statement):
     rows = evidence([(SOURCE, statement)], [(SOURCE, EVENT, statement)])

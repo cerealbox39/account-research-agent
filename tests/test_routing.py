@@ -20,7 +20,9 @@ def test_meridian_routes_and_reuses_saved_research(tmp_path, monkeypatch, capsys
     mission_plus, = [row for row in trace["paths"]["partners"] if row["id"] == "mission-plus"]
     assert mission_plus == {"id": "mission-plus", "name": "Mission+", "status": "possible, unconfirmed"}
     assert core.contact_summary(trace)["partner_evidence"] == trace["partner_evidence"]
-    assert {row["status"] for row in trace["partner_evidence"]} == {"none"}
+    assert {row["id"]: row["status"] for row in trace["partner_evidence"]} == {
+        row["id"]: "none" for row in load_yaml("config/partners.yml")["partners"]
+    }
     assert trace["route"]["name"] == "partner_or_warm_intro"
     assert trace["route"]["cold_fallback"] and "cold_backup_collapsed" in trace["route"]["actions"]
     monkeypatch.setattr(routing, "digest_pages", lambda *a, **kw: pytest.fail("Reroute opened replaced source snapshots"))

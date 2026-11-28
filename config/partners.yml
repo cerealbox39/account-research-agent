@@ -30,5 +30,28 @@ partners:
     announced: 2026-11-19
     kind: si
     url: https://www.mission.plus/blog/mission-plus-partners-with-cognition
+  - id: ltm
+    name: LTM
+    announced: 2026-07-28
+    kind: si
+    url: https://cognition.com/blog/ltm-cognition-partnership
+    notes: "Formerly LTIMindtree. Unnamed client deployments do not establish a specific account relationship."
+  - id: endava
+    name: Endava
+    announced: 2026-02-18
+    kind: si
+    url: https://www.endava.com/who-we-are/newsroom/endava-expands-cognition-agentic-ai-partnership
+  - id: ahead
+    name: AHEAD
+    announced: null
+    kind: si
+    url: https://devin.ai/partners
+    related: https://devin.ai/customers/ahead
+    notes: "Partner listing and joint offering are undated. The related customer story is dated 2026-06-22."
+  - id: uls-consulting
+    name: ULS Consulting
+    announced: 2026-04-09
+    kind: si
+    url: https://cognition.com/blog/launching-in-japan
 partner_accounts: []   # fill only with public evidence that a partner serves a named account
 # Accenture is not a verified Cognition partner. Do not add it.

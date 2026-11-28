@@ -270,13 +270,15 @@ def rank_cards(trace, groups, dropped, reference, profile, rules):
     for signal, matches in sorted(groups.items()):
         if not matches:
             continue
-        score = max(weighted_score(signal, profile, (reference - day).days, rules,
-                                   security=bool(re.search(r"\b(?:ciso|chief information security officer)\b", text, re.I)))
-                    for _, _, day, text, _ in matches)
-        if score < rules["minimum_card_score"]:
+        scored = [(weighted_score(signal, profile, (reference - row[2]).days, rules,
+                                  security=bool(re.search(r"\b(?:ciso|chief information security officer)\b", row[3], re.I))), row)
+                  for row in matches]
+        current = [(score, row) for score, row in scored if score >= rules["minimum_card_score"]]
+        if not current:
             dropped[signal] = "Too old, weak, or not weighted for this evidence profile"
             continue
-        independent = independent_matches(matches)
+        score = max(score for score, _ in current)
+        independent = independent_matches([row for _, row in current])
         # First-party files from distinct document classes can corroborate,
         # but multiple mirrors or ATS boards are just one hiring source.
         count = sum(kind != "jobs" for _, kind, *_ in independent) + int(any(row[1] == "jobs" for row in independent))

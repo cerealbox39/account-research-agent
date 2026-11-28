@@ -83,6 +83,16 @@ def test_signals_on_one_page_use_their_nearby_dates(monkeypatch):
                      "2026-11-08 — Hiring a Staff Platform Engineer.": "2026-11-08"}
 
 
+def test_expired_evidence_does_not_corroborate_current_signal():
+    current = ("https://example.test/jobs/cobol", "jobs", date(2026, 11, 15), "Hiring COBOL engineers.", {"id": "current"})
+    expired = ("https://example.test/report", "filing", date(2020, 1, 1), "COBOL in the report.", {"id": "expired"})
+    trace = {"facts": [], "contacts": []}
+    cards = evidence.rank_cards(trace, {"legacy_stack_hiring": [current, expired]}, {}, date(2026, 11, 28),
+                                "legacy_enterprise", load_signals_config())
+    assert cards[0]["tier"] == "mid" and cards[0]["independent_sources"] == 1
+    assert [fact["source"] for fact in trace["facts"]] == ["current"]
+
+
 def test_meridian_offline_evidence(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline used the network"))

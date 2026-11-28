@@ -123,13 +123,40 @@ def test_only_inactive_signals_leave_the_run_brief_only(tmp_path, monkeypatch):
          "Meridian Bank announced a billing system migration.", {"id": "future", "type": "evidence_page"}),
     ], set()))
     monkeypatch.setattr(evidence, "model_json", lambda *a, **kw: pytest.fail("Inactive evidence reached the model"))
+    monkeypatch.setattr(
+        drafts, "model_json",
+        lambda _snaps, _spend, _model, _prompt, inputs: {
+            "drafts": {
+                slot["id"]: {"text": "{{fact}}\n\n{{offer}}", "subject": ""}
+                for slot in inputs["slots"]
+            },
+        },
+    )
     run_id, trace = core.start_run("Meridian Bank", offline=True)
     summary = core.evidence_summary(trace)
     assert trace["research_date"] == "2026-11-28"
     assert {row["recency"] for row in summary["inactive_evidence"]} == {"stale", "undated", "future"}
     assert not summary["cards"] and summary["signal_score"] == 0 and not summary["drafts_enabled_by_default"]
-    assert trace["route"]["name"] == "brief_only" and not trace["drafts"]
+    assert trace["route"]["name"] == "brief_only"
+    assert trace["drafts"]
+    assert all(row["signal_strength_label"] == "Light-touch opener" for row in trace["drafts"])
+    assert all("core ledger migration" not in row["text"] and "billing system migration" not in row["text"]
+               for row in trace["drafts"])
     assert "claim (undated)" in core.export_run(run_id)
+
+
+def test_clean_evidence_snippet_strips_markdown_and_job_board_chrome():
+    raw = (
+        "I’m interested # Group Business Technology Intern ## Singapore "
+        "Application generator Turn this role into an interview — resume. "
+        "Get past ATS filters Generate application ### Job summary UOB seeks an intern."
+    )
+    cleaned = evidence.clean_evidence_snippet(raw)
+    assert "#" not in cleaned
+    for noise in ("I’m interested", "Application generator", "Get past ATS filters", "Generate application"):
+        assert noise not in cleaned
+    assert "Group Business Technology Intern" in cleaned
+    assert "UOB seeks an intern." in cleaned
 
 
 def test_stale_saved_card_and_company_hook_cannot_trigger():

@@ -279,3 +279,122 @@ def test_offline_positioning_cli_replays_pending_proposal(tmp_path, monkeypatch,
     assert core.load_sequence(run_id) == core.load_sequence(repeat_id)
     regenerated = core.regenerate(run_id, contact_id="c_linh", focus_signal="e_missing_role")
     assert regenerated and {row["focus_signal"] for row in regenerated} == {"e_missing_role"}
+
+
+def test_signal_strength_and_angles_cover_pilot_new_role_funding_news_and_generic(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    # 1. Strong migration signal -> pilot
+    assert all(
+        row["signal_strength"] == "strong"
+        and row["signal_strength_label"] == "Strong signal"
+        and row["outreach_angle"] == "pilot"
+        for row in trace["drafts"]
+    )
+    seq = core.load_sequence(run_id)
+    assert all(
+        step["signal_strength"] == "strong"
+        and step["signal_strength_label"] == "Strong signal"
+        and step["outreach_angle"] == "pilot"
+        for step in seq
+    )
+
+    def stub_model(_snaps, _spend, _model, _prompt, inputs):
+        angle = inputs.get("angle")
+        template = "{{offer}}" if angle == "generic_opener" else "{{fact}}\n\n{{offer}}"
+        return {"drafts": {slot["id"]: {"text": template, "subject": ""} for slot in inputs["slots"]}}
+
+    monkeypatch.setattr(drafts, "model_json", stub_model)
+
+    # 2. Sourced new_tech_eng_leader -> new_role congrats angle
+    base_source = next(s for s in trace["sources"] if s.get("url") and "meridianbank.example" in s["url"])
+    role_fact = {
+        "id": "f_role_change_1",
+        "claim": "Meridian Bank appointed Linh Tran as Chief Technology Officer.",
+        "quote": "Meridian Bank appointed Linh Tran as Chief Technology Officer.",
+        "source": base_source["id"],
+        "event_date": "2026-11-10",
+        "extracted_by": "rules",
+    }
+    trace["facts"].append(role_fact)
+    trace["evidence"] = [{
+        "id": "e_new_tech_eng_leader", "signal": "new_tech_eng_leader", "facts": [role_fact["id"]],
+        "independent_sources": 1, "score": 6, "tier": "mid", "contacts": ["c_linh"],
+        "why_it_matters": "New technology leadership.", "suggested_pilot": "Introduce Devin.",
+    }]
+    trace["route"] = {"name": "brief_only", "reason": "Not enough evidence to justify outreach now",
+                      "actions": ["review_evidence"], "cold_fallback": False}
+    core.save_trace(trace)
+    role_drafts = core.regenerate(run_id, contact_id="c_linh")
+    assert role_drafts
+    assert role_drafts[0]["outreach_angle"] == "new_role"
+    assert role_drafts[0]["signal_strength"] == "weak"
+    assert role_drafts[0]["signal_strength_label"] == "Light-touch opener"
+    assert role_drafts[0]["icp_branch"] == "light_touch_opener"
+    assert "Congratulations on the new role." in role_drafts[0]["text"]
+    role_checks = {c["id"]: c["result"] for c in core.run_checks(run_id, contact_ids=["c_linh"], touch=1)}
+    assert role_checks["sourced_claims"] == "pass"
+
+    # 3. Sourced funding -> funding congrats angle
+    funding_fact = {
+        "id": "f_funding_1",
+        "claim": "Meridian Bank closed a Series B funding round.",
+        "quote": "Meridian Bank closed a Series B funding round.",
+        "source": base_source["id"],
+        "event_date": "2026-11-12",
+        "extracted_by": "rules",
+    }
+    trace = core.load_trace(run_id)
+    trace["facts"].append(funding_fact)
+    trace["evidence"] = [{
+        "id": "e_funding", "signal": "funding", "facts": [funding_fact["id"]],
+        "independent_sources": 1, "score": 6, "tier": "mid", "contacts": ["c_linh"],
+        "why_it_matters": "Recent funding.", "suggested_pilot": "Introduce Devin.",
+    }]
+    core.save_trace(trace)
+    funding_drafts = core.regenerate(run_id, contact_id="c_linh")
+    assert funding_drafts
+    assert funding_drafts[0]["outreach_angle"] == "funding"
+    assert funding_drafts[0]["signal_strength"] == "weak"
+    assert funding_drafts[0]["signal_strength_label"] == "Light-touch opener"
+    assert "Congratulations on the recent funding." in funding_drafts[0]["text"]
+    funding_checks = {c["id"]: c["result"] for c in core.run_checks(run_id, contact_ids=["c_linh"], touch=1)}
+    assert funding_checks["sourced_claims"] == "pass"
+
+    # 4. No cards and no current non-regulation facts -> generic_opener
+    trace = core.load_trace(run_id)
+    trace["evidence"] = []
+    trace["facts"] = [
+        {
+            "id": "f_regulation_only",
+            "claim": "MAS Notice FSM-N05 (supporting context only).",
+            "quote": "MAS Notice FSM-N05 (supporting context only).",
+            "source": base_source["id"],
+            "event_date": "2026-10-01",
+            "extracted_by": "rules",
+        },
+    ]
+    core.save_trace(trace)
+    generic_drafts = core.regenerate(run_id, contact_id="c_linh")
+    assert len(generic_drafts) == 1
+    gd = generic_drafts[0]
+    assert gd["outreach_angle"] == "generic_opener"
+    assert gd["signal_strength"] == "none"
+    assert gd["signal_strength_label"] == "Light-touch opener"
+    assert gd["focus_signal"] is None
+    assert gd["facts_used"] == []
+    assert "Congratulations" not in gd["text"]
+    generic_checks = {c["id"]: c["result"] for c in core.run_checks(run_id, contact_ids=["c_linh"], touch=1)}
+    assert generic_checks["sourced_claims"] == "pass"
+    assert generic_checks["swap_the_name"] == "warn"
+
+    # Adding an unsourced claim to generic_opener fails sourced_claims
+    core.edit_draft(run_id, "c_linh", "email", 1, text=gd["text"] + "\n\nCongrats on your Series C.")
+    edited_checks = {c["id"]: c["result"] for c in core.run_checks(run_id, contact_ids=["c_linh"], touch=1)}
+    assert edited_checks["sourced_claims"] == "fail"
+
+    # 5. ABM view remains brief-only
+    trace = core.load_trace(run_id)
+    trace["input"]["view"] = "abm"
+    core.save_trace(trace)
+    assert core.regenerate(run_id, contact_id="c_linh") == []

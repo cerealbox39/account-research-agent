@@ -27,14 +27,42 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
     assert bare["mode"] == "offline"
     assert bare["facts"]
     assert bare["contacts"]
+    assert bare["route"]["name"] == "brief_only"
+    assert bare["drafts"]
+    for draft in bare["drafts"]:
+        assert draft["signal_strength"] == "weak"
+        assert draft["signal_strength_label"] == "Light-touch opener"
+        assert draft["outreach_angle"] == "company_news"
+        assert draft["focus_signal"] is None
+        assert draft["icp_branch"] == "light_touch_opener"
+        assert draft["text"] == sources.redact(draft["text"])
+        assert draft["subject"] == sources.redact(draft["subject"])
 
-    _, first = core.start_run("UOB", domain="uob.com.sg", offline=True)
+    first_id, first = core.start_run("UOB", domain="uob.com.sg", offline=True)
     _, second = core.start_run("UOB", domain="uob.com.sg", offline=True)
 
     assert json.dumps({**first, "run_id": "X"}, sort_keys=True) == json.dumps({**second, "run_id": "X"}, sort_keys=True)
     assert first["mode"] == "offline"
     assert first["facts"]
     assert first["contacts"]
+    assert first["route"]["name"] == "brief_only"
+    assert first["drafts"]
+    for draft in first["drafts"]:
+        assert draft["signal_strength"] == "weak"
+        assert draft["signal_strength_label"] == "Light-touch opener"
+        assert draft["outreach_angle"] == "company_news"
+        assert draft["focus_signal"] is None
+        assert draft["icp_branch"] == "light_touch_opener"
+        assert draft["text"] == sources.redact(draft["text"])
+        assert draft["subject"] == sources.redact(draft["subject"])
+    checks = {row["id"]: row["result"] for row in core.run_checks(first_id)}
+    assert checks["sourced_claims"] == "pass"
+    assert checks["verified_numbers"] == "pass"
+    assert "fail" not in checks.values()
+    for row in first["inactive_evidence"]:
+        assert "#" not in row["claim"]
+        for noise in ("I’m interested", "I'm interested", "Application generator", "Get past ATS filters", "Generate application"):
+            assert noise not in row["claim"]
     assert core.contact_summary(first)["partner_evidence"] == first["partner_evidence"]
     assert {row["id"]: row["status"] for row in first["partner_evidence"]} == {
         row["id"]: "none" for row in load_yaml("config/partners.yml")["partners"]
@@ -53,4 +81,5 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
     )
     assert by_domain["facts"]
     assert by_domain["contacts"]
+    assert by_domain["drafts"]
     assert by_domain["partner_evidence"] == first["partner_evidence"]

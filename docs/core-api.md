@@ -9,7 +9,7 @@ The CLI's `agent loop "Meridian Bank" --offline` calls `start_run` to replay the
 | Signature | Arguments and return | Status |
 |---|---|---|
 | `search_accounts(query, *, offline=False, max_spend=None)` | Company name or domain; returns ranked candidates `[{name, domain, url}]`. Additional start-screen metadata is not populated yet: display unknown rather than guessing. An exact domain can be picked directly. Offline name searches require a cached result. | **Implemented** · 02 |
-| `start_run(company, *, domain=None, offline=False, max_spend=None, view="ae")` | Optional picked domain, research USD cap, and `ae`, `sdr`, or `abm` view. Returns `(run_id, trace)` after saving. `RunStepError` exposes `run_id` and `step` for a failed, saved run. Runs through drafts; ABM and low-evidence runs remain brief-only. | **Implemented** · 02–06; extended 07–08 |
+| `start_run(company, *, domain=None, offline=False, max_spend=None, view="ae")` | Optional picked domain, research USD cap, and `ae`, `sdr`, or `abm` view. Returns `(run_id, trace)` after saving. `RunStepError` exposes `run_id` and `step` for a failed, saved run. Runs through drafts for routed contacts regardless of signal strength (`brief_only` remains as a route classification but no longer suppresses drafting); `abm` view remains brief-only. | **Implemented** · 02–06; extended 07–08 |
 | `evidence_summary(trace)` | Read the run's ranked `cards` (each with dated `sources`), `dropped`, `signal_score`, `drafts_enabled_by_default`, `verdict`, `lookalike`, public `tech_stack` lifecycle, supporting `regulatory_context`, `ai_footprint` (angle and dated sources), and `source_health` without fetching or changing the trace. A card is `top` when two or more independent sources agree; independent means distinct documents of different types, not distinct publishers, per SPEC.md (a job post plus an annual-report line counts as two). | **Implemented** · 04 |
 | `load_trace(run_id)`, `save_trace(trace)` | Read the named run's trace; save by `trace["run_id"]` and return `None`. | **Implemented** · 01 |
 | `export_run(run_id, *, format="md") -> str` | Render saved trace content as Markdown (`md`) or CSV (`csv`); returns the text without fetching, sending, or writing. Dated facts retain their source URL and event date. The CLI writes this text to `outbox/<id>/export.<format>`; `--format clipboard` additionally copies Markdown, or prints it if the clipboard is unavailable. | **Implemented** · 07 export only |
@@ -74,8 +74,11 @@ whatsapp_eligibility(run_id: str, contact_id: str) -> {eligible: bool, reason: s
 prepare_whatsapp_draft(run_id: str, contact_id: str) -> {
   id: str, contact: str, channel: "whatsapp", touch: int, day: int,
   route: "warm_intro", kind: "intro_note", recipient: str, label: str, collapsed: bool,
-  focus_signal: str, icp_badge: "strong" | "mid" | "weak",
-  icp_branch: "strong_case_study" | "signal_and_pilot",
+  focus_signal: str | null, icp_badge: "strong" | "mid" | "weak",
+  icp_branch: "strong_case_study" | "signal_and_pilot" | "light_touch_opener",
+  signal_strength: "strong" | "weak" | "none",
+  signal_strength_label: "Strong signal" | "Light-touch opener",
+  outreach_angle: "pilot" | "new_role" | "funding" | "company_news" | "generic_opener",
   text: str, subject: "", facts_used: list[str], offer: str, proof: null,
   model_response_key: str, word_count: int, edit_diff: str,
   original: {text: str, subject: "", facts_used: list[str]}
@@ -93,6 +96,20 @@ send(run_id, contact_ids=[contact_id], touch=draft.touch, approved=True, acknowl
   Failed check or unacknowledged warning: outcomes=[], exports={}.
   Non-dry-run mode: raises ValueError("Only dry_run is available; no live mailbox is connected").
 ```
+
+### Draft signal strength and outreach angles
+
+Drafts always generate for routed contacts (except `view="abm"` or unvalidated legacy traces predating the 12-month recency rule). `trace["route"]["name"]` can still classify a run as `brief_only` and `evidence_summary(trace)["drafts_enabled_by_default"]` stays `signal_score >= outreach_cutoff`, but neither suppresses drafting.
+
+Every draft in `trace["drafts"]` and every step in `sequence.yml` (`load_sequence` / `GET /api/runs/{run_id}`) includes these additive fields (older traces without them default to `"strong"` / `"Strong signal"` / `"pilot"`):
+
+- `signal_strength`: `"strong" | "weak" | "none"`
+- `signal_strength_label`: `"Strong signal" | "Light-touch opener"`
+- `outreach_angle`: `"pilot" | "new_role" | "funding" | "company_news" | "generic_opener"`
+- `focus_signal`: `str | null` (`null` when no ranked evidence card exists)
+- `icp_branch`: `"strong_case_study" | "signal_and_pilot" | "light_touch_opener"`
+
+Angle selection is deterministic RULES based on current sourced evidence: strong migration/modernization/hiring cards above cutoff use `pilot`; sourced `new_tech_eng_leader` cards use `new_role`; sourced `funding` cards use `funding`; weak cards or current non-regulation company facts use `company_news`; accounts with no current non-regulation facts use `generic_opener` (`facts_used: []`). Congratulatory lines are only permitted when backed by a sourced occasion fact. Pre-send checks are unchanged (warnings require acknowledgement; failures block Send); a `generic_opener` passes `sourced_claims` only when every line matches the exact non-claim boilerplate and triggers a `swap_the_name` warning. The upcoming outreach-templates upgrade will refine/subsume these angles.
 
 ### Exact non-claim lines at approval
 

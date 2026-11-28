@@ -333,6 +333,29 @@ def evidence_reference(trace, rules, offline):
     return reference
 
 
+SCRAPED_BOILERPLATE = re.compile(
+    r"(?:"
+    r"\bI['’]m interested\b"
+    r"|\bApplication generator(?:\s+Turn this role into an interview[^.]*\.)?"
+    r"|\bGet past ATS filters\b"
+    r"|\bGenerate application\b"
+    r"|\bJobs in [A-Za-z ]+, straight from employers\.?(?:\s*·\s*[\d,]+\+?\s*live jobs)?"
+    r"|\b\d+\s+open roles\s+Apply\b"
+    r")",
+    re.I,
+)
+MARKDOWN_HEADING = re.compile(r"(?:^|\s)#{1,6}\s+")
+MARKDOWN_LINK = re.compile(r"\[([^\]]+)\]\(https?://[^)]+\)")
+
+
+def clean_evidence_snippet(text):
+    cleaned = MARKDOWN_LINK.sub(r"\1", text)
+    cleaned = MARKDOWN_HEADING.sub(" ", cleaned)
+    cleaned = SCRAPED_BOILERPLATE.sub(" ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned
+
+
 def inactive_signals(groups, reference):
     rows = {}
     for signal, matches in groups.items():
@@ -340,7 +363,7 @@ def inactive_signals(groups, reference):
             recency = signal_recency(day, reference)
             if recency != "current":
                 event = day.isoformat() if day else None
-                claim = redact(" ".join(text.split()))[:700]
+                claim = redact(clean_evidence_snippet(text))[:700]
                 key = stable_key(signal, url, event, claim)[:12]
                 rows[key] = {"id": "inactive_" + key, "signal": signal, "claim": claim, "url": url,
                              "event_date": event, "recency": recency}

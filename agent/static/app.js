@@ -519,9 +519,10 @@ function renderSettings() {
   const settings = state.settings;
   const config = settings.run || {};
   const drafts = settings.drafts || {};
-  const connectorRows = settings.connectors?.connectors || [];
+  const connectorRows = (settings.connectors?.connectors || []).map(row => ({...row,
+    path_type: row.path_type === 'current_colleague' ? 'colleague' : row.path_type}));
   const pathTypes = {former_teammate:'Former teammate', customer:'Customer', investor:'Investor',
-    partner:'Partner', current_colleague:'Current colleague', moved_champion:'Moved champion',
+    partner:'Partner', colleague:'Current colleague', moved_champion:'Moved champion',
     alumni:'Alumni', connection:'Connection'};
   return `<section class="compact">
     <div class="heading"><div><h1>Settings</h1><p class="subtitle">Local preferences. Routing and signal thresholds are placeholders.</p></div></div>

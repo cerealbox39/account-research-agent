@@ -171,6 +171,12 @@ def test_warm_intro_falls_back_then_blocks_if_no_ask_is_permitted(tmp_path, monk
     step = next(row for row in core.load_sequence(run_id) if row["id"] == intro_id)
     assert step["status"] == "blocked"
     assert not core.send(run_id, **scope, acknowledged_warnings=["swap_the_name"])["exports"]
+    for touch in (3, 4):
+        follow_up = core.send(run_id, contact_ids=["c_linh"], touch=touch,
+                              acknowledged_warnings=["swap_the_name", "role_status"])
+        assert not follow_up["exports"] and not follow_up["outcomes"]
+        assert next(row["result"] for row in follow_up["checks"] if row["id"] == "sequence") == "fail"
+    assert not run.trace_path(run_id).with_name("sent-log.yml").exists()
     core.regenerate(run_id, contact_id="c_james")
     assert step in core.load_sequence(run_id)
     blocked_run, _ = core.start_run("Meridian Bank", offline=True)

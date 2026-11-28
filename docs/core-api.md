@@ -29,6 +29,8 @@ Import from `agent.core`. The CLI and UI use the same local functions. `record` 
 | `load_sequence(run_id, *, contact_id=None)` | Read saved `sequence.yml`; return step records with contact, day, channel, status, and optional send and reply fields. Initial status is `draft` on Day 0 and `scheduled` on later days. An intro with no permitted sourced ask appears as `blocked` with a `reason`, without a saved draft. | **Implemented** · 06; outcome updates · 07 |
 | `record_outcome(run_id, contact_id, touch, *, status, reply_tag=None)` | Record a sent, replied, or bounced outcome on the selected touch. Reply tags are Interested, Not now, Wrong person, and Unsubscribe. Replies pause remaining steps (Unsubscribe stops them). Returns the outcome including any `suggested_referral` contact ID. | **Implemented** · 07 |
 
+Later warm-path touches cannot be sent or marked sent until the intro to the same connector is recorded as sent, opened, or replied. The day-zero forwardable blurb can still be prepared alongside the intro.
+
 ### Exact non-claim lines at approval
 
 Draft generation and `run_checks` share the fixed templates in `agent/outreach_copy.py`. Ordinary copy may use `Hi <first name>,` as its greeting, `Best,` as its sign-off, `Could we scope a pilot?` as the offer or subject, and `Would a short scope be useful?` or `Open to a short scope?` as the call to action. An intro note must include either `Would you feel comfortable introducing me to <intro person>?` or `Could you introduce me to <intro person>?`. It may also use `Feel free to forward the separate blurb.` and `No pressure if the timing isn't right.`.

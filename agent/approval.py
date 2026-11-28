@@ -104,6 +104,14 @@ def current_route(trace, draft):
     return bool(names) if draft["channel"] == "forwardable" else draft.get("recipient") in names
 
 
+def awaits_warm_intro(step, steps):
+    return step["route"] == "warm_intro" and step["day"] > 0 and not any(
+        intro["kind"] == "intro_note" and intro["route"] == "warm_intro"
+        and intro["contact"] == step["contact"] and intro["recipient"] == step["recipient"]
+        and intro["status"] in {"sent", "opened", "replied"} for intro in steps
+    )
+
+
 def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
     drafts, contacts, by_id = select_steps(trace, steps, contact_ids, touch)
     facts = {key: fact for key, fact in evidence_facts(trace).items()
@@ -157,6 +165,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
     available = bool(drafts) and all(by_id.get(row["id"], {}).get("status") in OPEN for row in drafts)
     if contact_ids is not None:
         available &= set(contact_ids) == {row["contact"] for row in drafts}
+    waiting = [row["id"] for row in drafts if awaits_warm_intro(row, steps)]
 
     def result(key, status, detail):
         return {"id": key, "result": status, "detail": detail}
@@ -180,7 +189,9 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
         result("length", "warn" if long else "pass", "Length limit exceeded: " + ", ".join(long) if long else "Within length limits"),
         result("hard_rules", "fail" if hard_errors else "pass",
                "Active hard rule violated: " + ", ".join(hard_errors) if hard_errors else "Active hard rules satisfied"),
-        result("sequence", "pass" if available else "fail", "Only open, unsent sequence steps can be sent"),
+        result("sequence", "pass" if available and not waiting else "fail",
+               "Send the warm intro before later steps: " + ", ".join(waiting) if waiting
+               else "Only open, unsent sequence steps can be sent"),
         result("route_current", "pass" if all(current_route(trace, row) for row in drafts) else "fail",
                "Warm drafts must use a current path; regenerate if routing changed"),
     ]
@@ -230,6 +241,8 @@ def outcome(trace, steps, contact, touch, status, reply_tag, send_mode):
     allowed = OPEN | {"copy_ready"} if status == "sent" else {"sent", "opened"}
     if step["status"] not in allowed:
         raise ValueError("That sequence step cannot transition to the requested outcome")
+    if status == "sent" and awaits_warm_intro(step, steps):
+        raise ValueError("Send the warm intro before later steps")
     step["status"] = status
     record = outcome_entry(step, status, send_mode)
     if tag:

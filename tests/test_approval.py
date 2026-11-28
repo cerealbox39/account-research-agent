@@ -159,6 +159,24 @@ def test_warm_dry_run_logs_both_email_and_copy_ready_blurb(meridian):
     assert [(row["channel"], row["status"]) for row in log] == [("email", "sent"), ("forwardable", "copy_ready")]
 
 
+def test_later_warm_steps_require_a_sent_intro(meridian):
+    contact = {"contact_ids": ["c_linh"]}
+    ack = ["swap_the_name", "role_status"]
+    for touch in (3, 4):
+        result = core.send(meridian, **contact, touch=touch, acknowledged_warnings=ack)
+        assert not result["exports"] and not result["outcomes"]
+        assert next(row["result"] for row in result["checks"] if row["id"] == "sequence") == "fail"
+        with pytest.raises(ValueError, match="Send the warm intro"):
+            core.record_outcome(meridian, "c_linh", touch, status="sent")
+    assert not run.trace_path(meridian).with_name("sent-log.yml").exists()
+
+    intro = core.send(meridian, **contact, touch=1, acknowledged_warnings=ack)
+    assert [row["status"] for row in intro["outcomes"]] == ["sent"]
+    for touch, status in ((3, "copy_ready"), (4, "sent")):
+        result = core.send(meridian, **contact, touch=touch, acknowledged_warnings=ack)
+        assert [row["status"] for row in result["outcomes"]] == [status]
+
+
 @pytest.mark.parametrize("rule", ['Banned phrase: "would a short scope be useful?"', "Keep first emails under 25 words."])
 def test_approved_hard_rules_block_saved_drafts_even_with_acknowledgement(meridian, rule, tmp_path, monkeypatch):
     (tmp_path / "rules").mkdir()

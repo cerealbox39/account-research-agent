@@ -309,6 +309,41 @@ def test_whatsapp_disables_cold_contacts_and_rechecks_a_removed_connector(meridi
     assert not result["exports"] and not result["outcomes"]
 
 
+@pytest.mark.parametrize("change", ["text", "facts_used"])
+def test_editing_whatsapp_copy_requires_reapproval_only_when_contents_change(meridian, change):
+    contact_id = "c_linh"
+    draft = core.prepare_whatsapp_draft(meridian, contact_id)
+    touch = draft["touch"]
+    scope = {"contact_ids": [contact_id], "touch": touch}
+    approved = core.send(meridian, **scope, approved=True, acknowledged_warnings=warnings(core.run_checks(meridian, **scope)))
+    assert [row["status"] for row in approved["outcomes"]] == ["copy_ready"]
+    before = core.load_sequence(meridian)
+
+    core.edit_draft(meridian, contact_id, "whatsapp", touch, text=draft["text"], subject="", facts_used=draft["facts_used"])
+    assert core.load_sequence(meridian) == before
+
+    text, facts = draft["text"], draft["facts_used"]
+    if change == "text":
+        text = text.replace("\n\nNo pressure if the timing isn't right.", "")
+        assert text != draft["text"]
+    else:
+        extra_fact = next(key for key in evidence_facts(core.load_trace(meridian)) if key not in facts)
+        facts = [*facts, extra_fact]
+    core.edit_draft(meridian, contact_id, "whatsapp", touch, text=text, facts_used=facts)
+    assert core.load_sequence(meridian) == [
+        {**row, "status": "draft"} if row["id"] == draft["id"] else row for row in before
+    ]
+
+    refreshed = core.send(meridian, **scope, approved=True, acknowledged_warnings=warnings(core.run_checks(meridian, **scope)))
+    assert [row["status"] for row in refreshed["outcomes"]] == ["copy_ready"]
+    with Path(refreshed["exports"]["csv"]).open() as export:
+        copied, = csv.DictReader(export)
+    assert (copied["body"], copied["source_ids"]) == (text, ", ".join(facts))
+    core.record_outcome(meridian, contact_id, touch, status="sent")
+    with pytest.raises(ValueError, match="Cannot edit a delivered sequence step"):
+        core.edit_draft(meridian, contact_id, "whatsapp", touch, text=draft["text"])
+
+
 def test_regenerated_whatsapp_copy_requires_approval_when_the_text_changes(meridian):
     draft = core.prepare_whatsapp_draft(meridian, "c_linh")
     scope = {"contact_ids": ["c_linh"], "touch": draft["touch"]}

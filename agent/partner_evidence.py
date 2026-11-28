@@ -22,7 +22,10 @@ UNNAMED_CLIENTS = re.compile(
     r"\b(?:(?:unnamed|undisclosed|unidentified) (?:end )?(?:clients?|customers?|banks?)"
     r"|(?:its|their|across|without naming) (?:end )?(?:clients?|customers?)|top \d+ (?:global )?banks)\b", re.I,
 )
-DENIAL = re.compile(r"\b(?:does not|did not|never|no longer) (?:serve[ds]?|use[ds]?|provide[ds]?|deliver(?:ed|s)?)\b", re.I)
+DENIAL = re.compile(
+    r"\b(?:(?:does not|did not|never|no longer) (?:serve[ds]?|use[ds]?|provide[ds]?|deliver(?:ed|s)?)"
+    r"|(?:built|deployed|implemented) (?:no|not|nothing|neither)|(?:not true|false) that)\b", re.I,
+)
 COGNITION_ALLIANCE = re.compile(
     r"\bCognition\b.*\b(?:partnership|partnering|collaboration|alliance)\b"
     r"|\b(?:partnership|partnering|collaboration|alliance)\b.*\bCognition\b", re.I,
@@ -91,13 +94,13 @@ def detect_partner_evidence(account, pages, facts, config) -> list[PartnerEviden
             row["status"] = "possible-unconfirmed"
 
         for url, sentence in statements:
-            if not pattern or not mentions.search(sentence):
+            if not pattern or not mentions.search(sentence) or DENIAL.search(sentence):
                 continue
             dates = dated_sentences.get((url, sentence_key(sentence)), ())
             fact_day = next(iter(dates)) if len(dates) == 1 else None
             if relationship.fullmatch(sentence) and (day := fact_day or iso_day(event_date(sentence))):
                 hits.append((day, url, redact(sentence)))
-            elif not any(pattern.search(sentence) for pattern in (UNNAMED_CLIENTS, DENIAL, COGNITION_ALLIANCE)):
+            elif not any(pattern.search(sentence) for pattern in (UNNAMED_CLIENTS, COGNITION_ALLIANCE)):
                 row["status"] = "possible-unconfirmed"
         if hits:
             day, url, summary = min(hits, key=lambda hit: (-hit[0].toordinal(), hit[1], hit[2]))

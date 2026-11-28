@@ -47,6 +47,7 @@ def test_partner_evidence_keeps_account_specific_leads_unconfirmed(statement):
 @pytest.mark.parametrize("statement", [
     "Infosys provided technology services to Other Bank.",
     "Infosys did not serve Example Bank.",
+    "Infosys built no payments platform for Example Bank.",
     "Infosys and Cognition are partnering in financial services without naming clients.",
     "Infosys and Cognition announced a global partnership at Example Bank's summit.",
     "Infosys is deploying Devin for its clients in banking. Example Bank publishes its earnings.",
@@ -68,7 +69,7 @@ def test_extracted_clause_cannot_confirm_when_full_source_sentence_denies_it():
     clause = "Infosys served Example Bank."
     statement = "2026-05-12 — It is not true that " + clause
     rows = evidence([(SOURCE, statement)], [(SOURCE, EVENT, clause)])
-    assert rows["infosys"]["status"] != "confirmed-with-source"
+    assert rows["infosys"]["status"] == "none"
     assert evidence([], [(SOURCE, EVENT, clause)])["infosys"]["status"] == "none"
 
 

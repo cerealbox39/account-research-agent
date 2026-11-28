@@ -323,6 +323,21 @@ def test_employee_count_uses_the_quoted_as_of_date_instead_of_publication(monkey
     }
 
 
+@pytest.mark.parametrize("written_date", ["December 31st, 2025", "31st Dec. 2025"])
+def test_employee_count_as_of_date_accepts_ordinals(monkeypatch, written_date):
+    url = "https://exampleco.com/about"
+    quote = f"As of {written_date}, we had 1,200 employees."
+    report = "2026-03-01"
+    monkeypatch.setattr(company, "model_json", lambda *args: {"facts": [
+        {"section": "employees", "source_url": url, "event_date": report, "quote": quote, "value": 1200},
+    ]})
+    facts = company.extract_company_facts(
+        "exampleco.com", {url: ("s1", f"Published {report}. {quote}")}, None, None, model.DEFAULT_MODEL,
+    )
+    fact, = facts
+    assert fact["event_date"] == "2025-12-31"
+
+
 @pytest.mark.parametrize(("raw", "source_host", "quote", "expected"), [
     ("exampleco.com", "exampleco.com", "ExampleCo has 1,200 employees.", 1200),
     ("Booking.com", "booking.com", "Booking.com has 1,200 employees.", 1200),

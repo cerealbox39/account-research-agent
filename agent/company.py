@@ -47,9 +47,10 @@ HQ_LOCATION = (
     r"(?:\s+(?:is|are)\s+(?:located\s+)?(?:in|at)\s+|\s*:\s*)"
 )
 COUNT = r"\d+(?:[, \u00a0\u202f]\d{3})*"
+ORDINAL = r"(?:st|nd|rd|th)"
 AS_OF_DATE = (
-    r"as of\s+(?P<as_of>\d{4}-\d{2}-\d{2}|[a-z]+\.?\s+\d{1,2},?\s+\d{4}"
-    r"|\d{1,2}\s+[a-z]+\.?\s+\d{4}),\s+"
+    rf"as of\s+(?P<as_of>\d{{4}}-\d{{2}}-\d{{2}}|[a-z]+\.?\s+\d{{1,2}}{ORDINAL}?,?\s+\d{{4}}"
+    rf"|\d{{1,2}}{ORDINAL}?\s+[a-z]+\.?\s+\d{{4}}),\s+"
 )
 
 
@@ -192,7 +193,7 @@ def evidence_date(value, text):
     except ValueError:
         return False
     month = rf"(?:{event:%B}|{event:%b})\.?"
-    day = rf"0?{event.day}(?:st|nd|rd|th)?"
+    day = rf"0?{event.day}{ORDINAL}?"
     iso = re.escape(event.isoformat()) + r"(?:\b|(?=T\d{2}:\d{2}))"
     written = rf"(?:{month} {day},? {event.year}|{day} {month} {event.year})\b"
     return value == event.isoformat() and bool(re.search(rf"\b(?:{iso}|{written})", text, re.I))
@@ -221,7 +222,7 @@ def company_headcount(quote, account_names, value):
 
 
 def parse_headcount_date(value):
-    normalized = re.sub(r"[.,]", "", value)
+    normalized = re.sub(rf"(?<=\d){ORDINAL}\b|[.,]", "", value, flags=re.I)
     for fmt in ("%Y-%m-%d", "%B %d %Y", "%b %d %Y", "%d %B %Y", "%d %b %Y"):
         try:
             return datetime.strptime(normalized, fmt).date().isoformat()

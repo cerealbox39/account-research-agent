@@ -2,6 +2,7 @@
 from functools import partial
 from typing import Any, Iterable, Literal, TypedDict
 
+from ._keys import _NAMES, _resolve_keys, _write_local_keys
 from .approval import (
     OPEN, append_outcomes, canonical_domain, check_plan, current_route, outcome, outcome_entry,
     save_sequence, select_steps, warm_connectors, write_dry_run,
@@ -423,11 +424,12 @@ def update_settings(section: str, changes: Record) -> Record:
 
 
 def set_local_keys(**keys: str) -> None:
-    raise NotImplementedError
+    _write_local_keys(keys)
 
 
 def key_status() -> dict[str, KeyStatus]:
-    raise NotImplementedError
+    return {name: {"present": source != "missing", "source": source}
+            for name, (_, source) in _resolve_keys(*_NAMES).items()}
 
 
 def load_panel_order() -> list[str]:

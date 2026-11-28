@@ -35,13 +35,15 @@ agent show <run_id> --step company
 
 Meridian Bank is fictional. `agent loop "Meridian Bank" --offline` replays recorded source and model responses without network access or API keys. In a terminal it continues from research and drafts to human approval, dry-run send, outcome logging, and feedback. With non-terminal input it stops after saving drafts, as `agent run` does. The company brief links each extracted fact to its source and event date and reports unavailable sources separately.
 
-To set up live research, use **Settings** in the local web UI to save your API keys. Settings stores them in the gitignored `config/local-keys.yml`; keep that file private. For CLI-only setup, you can set the same names as environment variables instead or edit the local YAML file directly. A nonempty environment variable overrides the corresponding saved value.
+To set up live research, use **Settings** in the local web UI to save your API keys. Settings stores them in the gitignored `config/local-keys.yml`; keep that file private. For CLI-only setup, you can set the same names as environment variables instead or edit the local YAML file directly. Environment credentials take precedence over saved credentials.
 
 - `EXA_API_KEY` (required): key for search and indexed content.
 - `OPENAI_API_KEY` (required): bearer token for the provider you configure.
 - `OPENAI_BASE_URL` (optional): trusted HTTPS OpenAI-compatible API base, default `https://api.openai.com/v1`. The agent appends `/chat/completions` to the path.
 - `OPENAI_MODEL` (optional): model ID for new live runs, overriding `model` in `config/run.yml` (default `gpt-4o-mini`). The spend cap uses estimated rates for `gpt-4o-mini`, `openai/gpt-4o-mini`, and `gemini-3.1-flash-lite`; other model IDs need a configured rate. Provider charges may differ from the estimate.
 - `SEC_USER_AGENT` (optional): override the contact configured in `config/run.yml` with your own name or organisation and contact email for SEC requests.
+
+Keep your OpenAI settings together: an environment `OPENAI_API_KEY` uses only environment URL and model overrides; a saved key uses only saved overrides. Missing overrides fall back to the defaults above, not to the other source.
 
 Offline runs do not require keys and ignore both environment and local provider settings. Snapshots still match on model ID, prompt, and inputs, not the provider URL.
 

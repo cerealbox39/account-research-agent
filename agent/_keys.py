@@ -63,3 +63,12 @@ def _resolve_keys(*names: str) -> dict[str, tuple[str | None, _Source]]:
         name: (value, "env") if value else (local[name], "local") if local.get(name) else (None, "missing")
         for name, value in env.items()
     }
+
+
+def _resolve_key_group(credential: str, *names: str) -> dict[str, str | None]:
+    names = (credential, *names)
+    values = {name: os.environ.get(name) for name in names}
+    if values[credential]:
+        return values
+    local = _read_local_keys()
+    return {name: local.get(name) if local.get(credential) else None for name in names}

@@ -77,6 +77,30 @@ def test_live_provider_clients_use_local_settings_with_environment_override(loca
     assert sources.Edgar(snapshots).filing("https://www.sec.gov/Archives/filing.htm")["status"] == "ok"
 
 
+@pytest.mark.parametrize("use_env_key", [True, False])
+def test_openai_request_uses_only_settings_from_its_keys_source(local_file, monkeypatch, use_env_key):
+    core.set_local_keys(
+        OPENAI_API_KEY="fake-local-key", OPENAI_BASE_URL="https://local.example/v1",
+        OPENAI_MODEL="openai/gpt-4o-mini",
+    )
+    if use_env_key:
+        monkeypatch.setenv("OPENAI_API_KEY", "fake-env-key")
+        expected = ("https://api.openai.com/v1/chat/completions", "Bearer fake-env-key", "gpt-4o-mini")
+    else:
+        monkeypatch.setenv("OPENAI_BASE_URL", "https://env.example/v1")
+        monkeypatch.setenv("OPENAI_MODEL", "gemini-3.1-flash-lite")
+        expected = ("https://local.example/v1/chat/completions", "Bearer fake-local-key", "openai/gpt-4o-mini")
+
+    def request(url, *, headers, payload):
+        assert (url, headers["Authorization"], payload["model"]) == expected
+        return {"data": {"choices": [{"message": {"content": "{}"}}],
+                         "usage": {"prompt_tokens": 1, "completion_tokens": 1}}}
+
+    monkeypatch.setattr(model, "json_request", request)
+    snapshots = sources.Snapshots(False, local_file.parent.parent)
+    assert model.model_json(snapshots, sources.Spend(1), model.configured_model(None, offline=False), "prompt", {}) == {}
+
+
 @pytest.mark.parametrize("with_bad_store", [False, True])
 def test_offline_replay_never_reads_keys(local_file, monkeypatch, tmp_path, with_bad_store):
     if with_bad_store:

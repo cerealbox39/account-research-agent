@@ -54,13 +54,17 @@ def _live_keys(*names):
 
 def _required_live_keys(*names):
     keys = _live_keys(*names)
+    _check_required_live_keys(keys, *names)
+    return keys
+
+
+def _check_required_live_keys(keys, *names):
     missing = [name for name in names if not keys[name]]
     if missing:
         raise ResearchError(
             f"Missing keys for live mode: {', '.join(missing)}. "
             "Set them in the Settings UI, in config/local-keys.yml, or as environment variables."
         )
-    return keys
 
 
 def redact(value):

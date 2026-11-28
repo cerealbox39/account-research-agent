@@ -2,7 +2,8 @@
 import json
 from urllib.parse import urlsplit, urlunsplit
 
-from .sources import ResearchError, _live_keys, _required_live_keys, json_request, redact, source_result
+from ._keys import _KeyStoreError, _resolve_key_group
+from .sources import ResearchError, _check_required_live_keys, json_request, redact, source_result
 
 DEFAULT_MODEL = "gpt-4o-mini"
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
@@ -15,16 +16,23 @@ RATES = {
 MAX_COMPLETION_TOKENS = 2400
 
 
+def _openai_connection():
+    try:
+        return _resolve_key_group("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL")
+    except _KeyStoreError as exc:
+        raise ResearchError(str(exc)) from None
+
+
 def configured_model(config_model, *, offline):
-    if not offline and (override := _live_keys("OPENAI_MODEL")["OPENAI_MODEL"]):
+    if not offline and (override := _openai_connection()["OPENAI_MODEL"]):
         if override not in RATES:
             raise ResearchError("No spend rates configured for the selected OPENAI_MODEL")
         return override
     return config_model or DEFAULT_MODEL
 
 
-def completions_url():
-    base_url = _live_keys("OPENAI_BASE_URL")["OPENAI_BASE_URL"] or DEFAULT_BASE_URL
+def _completions_url(base_url):
+    base_url = base_url or DEFAULT_BASE_URL
     error = "OPENAI_BASE_URL must be an absolute HTTPS URL without credentials or a fragment"
     try:
         parts = urlsplit(base_url)
@@ -41,14 +49,16 @@ def model_json(snapshots, spend, model, prompt, inputs):
     inputs = redact(inputs)
 
     def live():
-        key = _required_live_keys("OPENAI_API_KEY")["OPENAI_API_KEY"]
+        connection = _openai_connection()
+        _check_required_live_keys(connection, "OPENAI_API_KEY")
+        key = connection["OPENAI_API_KEY"]
         if model not in RATES:
             raise ResearchError("No spend rates configured for the selected OpenAI model")
         input_rate, output_rate = RATES[model]
         data = json.dumps(inputs, ensure_ascii=False, sort_keys=True)
         max_input = len((prompt + data).encode("utf-8")) + 64
         spend.check(max_input * input_rate + MAX_COMPLETION_TOKENS * output_rate)
-        url = completions_url()
+        url = _completions_url(connection["OPENAI_BASE_URL"])
         try:
             reply = json_request(
                 url,

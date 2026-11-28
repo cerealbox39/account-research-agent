@@ -162,8 +162,9 @@ def evidence_date(value, text):
         return False
     month = rf"(?:{event:%B}|{event:%b})\.?"
     day = rf"0?{event.day}(?:st|nd|rd|th)?"
-    dates = (re.escape(event.isoformat()), rf"{month} {day},? {event.year}", rf"{day} {month} {event.year}")
-    return value == event.isoformat() and bool(re.search(r"\b(?:" + "|".join(dates) + r")\b", text, re.I))
+    iso = re.escape(event.isoformat()) + r"(?:\b|(?=T\d{2}:\d{2}))"
+    written = rf"(?:{month} {day},? {event.year}|{day} {month} {event.year})\b"
+    return value == event.isoformat() and bool(re.search(rf"\b(?:{iso}|{written})", text, re.I))
 
 
 def extract_company_facts(domain, pages, snapshots, spend, model):

@@ -169,3 +169,8 @@ def test_html_and_feeds_skip_malformed_absolute_links():
                 '<a href="https://company.example:notaport/path">Bad</a><a href="/news">News</a>')
     assert parser.links == {base + "news"}
     assert sources.feed_links(b"<root><loc>https://[broken</loc><loc>/news</loc></root>", base) == [base + "news"]
+
+
+def test_evidence_date_matches_iso_timestamp():
+    assert company.evidence_date("2026-03-01", "Published 2026-03-01T09:00+08:00")
+    assert not company.evidence_date("2026-03-01", "Reference 2026-03-01Topic")

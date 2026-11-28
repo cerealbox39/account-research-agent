@@ -145,11 +145,11 @@ def edit_draft(
            and row["status"] in DELIVERED_STATES for row in steps):
         raise ValueError("Cannot edit a delivered sequence step; choose an unsent step")
     row, changed = edit_saved_draft(trace, contact_id, channel, touch, text, subject, facts_used)
-    save_trace(trace)
     if changed and channel == "whatsapp" and any(step["id"] == row["id"] and step["status"] == "copy_ready" for step in steps):
         blocked_steps = [step for step in steps if step["status"] == "blocked"]
         write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, load_run_config()["send_mode"],
                        blocked_steps=blocked_steps, changed_copy_ids={row["id"]})
+    save_trace(trace)
     return row
 
 

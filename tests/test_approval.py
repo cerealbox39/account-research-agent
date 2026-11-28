@@ -344,6 +344,34 @@ def test_editing_whatsapp_copy_requires_reapproval_only_when_contents_change(mer
         core.edit_draft(meridian, contact_id, "whatsapp", touch, text=draft["text"])
 
 
+def test_whatsapp_edit_does_not_save_new_copy_if_reopening_fails(meridian, monkeypatch):
+    contact_id = "c_linh"
+    draft = core.prepare_whatsapp_draft(meridian, contact_id)
+    touch = draft["touch"]
+    scope = {"contact_ids": [contact_id], "touch": touch}
+    result = core.send(meridian, **scope, approved=True, acknowledged_warnings=warnings(core.run_checks(meridian, **scope)))
+    assert [row["status"] for row in result["outcomes"]] == ["copy_ready"]
+    text = draft["text"].replace("\n\nNo pressure if the timing isn't right.", "")
+    assert text != draft["text"]
+
+    def fail_write(*args, **kwargs):
+        raise OSError("Sequence file is not writable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(core, "write_sequence", fail_write)
+        with pytest.raises(OSError, match="Sequence file is not writable"):
+            core.edit_draft(meridian, contact_id, "whatsapp", touch, text=text)
+
+    step = next(row for row in core.load_sequence(meridian, contact_id=contact_id) if row["id"] == draft["id"])
+    assert step["status"] == "copy_ready"
+    saved = next(row for row in core.load_trace(meridian)["drafts"] if row["id"] == draft["id"])
+    assert saved["text"] == draft["text"]
+
+    core.edit_draft(meridian, contact_id, "whatsapp", touch, text=text)
+    step = next(row for row in core.load_sequence(meridian, contact_id=contact_id) if row["id"] == draft["id"])
+    assert step["status"] == "draft"
+
+
 def test_regenerated_whatsapp_copy_requires_approval_when_the_text_changes(meridian):
     draft = core.prepare_whatsapp_draft(meridian, "c_linh")
     scope = {"contact_ids": ["c_linh"], "touch": draft["touch"]}

@@ -6,6 +6,11 @@ from agent import cli, contact_research, run, sources
 from agent.contacts import add_contact, contact_summary, set_included, verify_contact
 
 
+def test_event_date_accepts_iso_timestamp():
+    assert contact_research.event_date("Appointed 2026-03-01T09:00") == "2026-03-01"
+    assert contact_research.event_date("Appointed 2026-03-01T09:00, began 2026-04-01T08:30Z") is None
+
+
 def test_reporting_clues_require_the_target_vacancy_employer():
     unrelated = "https://jobs.example/jobs/otherco"
     target = "https://jobs.example/jobs/acme"

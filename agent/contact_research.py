@@ -23,7 +23,8 @@ ROLE_TEXT = re.compile(
 )
 REPORTS = re.compile(r"\breports? to\s+(?:the\s+)?([^.;,]{2,100}?)(?=\s+(?:and|who)\b|[.;,]|$)", re.I)
 DATES = re.compile(
-    r"\b(?:\d{4}-\d{2}-\d{2}|\d{1,2} [A-Z][a-z]+ \d{4}|[A-Z][a-z]+ \d{1,2},? \d{4})\b", re.I,
+    r"\b(?:\d{4}-\d{2}-\d{2}(?:\b|(?=T\d{2}:\d{2}))"
+    r"|(?:\d{1,2} [A-Z][a-z]+ \d{4}|[A-Z][a-z]+ \d{1,2},? \d{4})\b)", re.I,
 )
 CLAIM_BREAK = re.compile(r"[.!?;]\s+|\b(?:copyright|footer|last (?:updated|modified))\b|©", re.I)
 

@@ -1,6 +1,6 @@
 """Shared application API for the CLI and local UI."""
 from functools import partial
-from typing import Any, Iterable
+from typing import Any, Iterable, Literal, TypedDict
 
 from .approval import (
     OPEN, append_outcomes, canonical_domain, check_plan, current_route, outcome, outcome_entry,
@@ -25,6 +25,12 @@ from .sources import Exa, ResearchError, Snapshots, Spend
 
 Record = dict[str, Any]
 
+
+class KeyStatus(TypedDict):
+    present: bool
+    source: Literal["env", "local", "missing"]
+
+
 __all__ = [
     "RunStepError", "search_accounts", "start_run", "load_trace", "save_trace", "company_summary",
     "contact_summary", "add_contact", "set_included", "verify_contact", "evidence_summary", "export_run",
@@ -34,7 +40,7 @@ __all__ = [
     "submit_feedback", "list_rules", "approve_rule", "edit_rule",
     "list_research_notes", "add_research_comment", "list_research_feedback", "submit_research_feedback",
     "approve_research_feedback", "get_settings", "update_settings", "load_panel_order", "save_panel_order",
-    "reset_panel_order",
+    "reset_panel_order", "set_local_keys", "key_status",
 ]
 
 
@@ -414,6 +420,14 @@ def update_settings(section: str, changes: Record) -> Record:
     if section == "rep_prefs" and set(changes) == {"panel_order"}:
         return {"panel_order": save_panel_order(changes["panel_order"])}
     raise ValueError(f"Settings section is read-only or unsupported: {section}")
+
+
+def set_local_keys(**keys: str) -> None:
+    raise NotImplementedError
+
+
+def key_status() -> dict[str, KeyStatus]:
+    raise NotImplementedError
 
 
 def load_panel_order() -> list[str]:

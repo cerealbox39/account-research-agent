@@ -55,6 +55,9 @@ class Core:
     def load_sequence(self, run_id, *, contact_id=None):
         raise NotImplementedError("Sequence is not implemented")
 
+    def next_steps(self, run_id):
+        return {}
+
     def list_research_notes(self, run_id):
         raise NotImplementedError("Notes are not implemented")
 

@@ -91,6 +91,7 @@ class CoreBackend:
                 "evidence": self.core.evidence_summary(trace) if hasattr(self.core, "evidence_summary") else {},
                 "panel_order": self.core.load_panel_order(),
                 "sequence": optional("load_sequence", [], run_id=run_id),
+                "next_steps": self.core.next_steps(run_id),
                 "notes": optional("list_research_notes", [], run_id=run_id),
                 "research_feedback": optional("list_research_feedback", [], run_id=run_id),
                 "rules": optional("list_rules", {"rules": [], "candidates": []}, run_id=run_id),

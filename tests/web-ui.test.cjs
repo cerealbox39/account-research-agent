@@ -16,13 +16,15 @@ function browser(data = {}) {
 
 test('warm follow-up takes precedence over a collapsed cold backup', () => {
   const run = browser();
-  run(`state.view = {sequence: [
+  run(`state.view = {next_steps:{linh:'follow-up'},sequence: [
     {id:'intro', contact:'linh', status:'sent', collapsed:false},
     {id:'forwardable', contact:'linh', status:'copy_ready', collapsed:false},
     {id:'cold', contact:'linh', status:'draft', collapsed:true},
     {id:'follow-up', contact:'linh', status:'scheduled', collapsed:false}
   ]};`);
   assert.equal(run("nextStep('linh').id"), 'follow-up');
+  run("state.view.next_steps.linh = 'cold'");
+  assert.equal(run("nextStep('linh').id"), 'cold');
   run("state.view.sequence = [{id:'cold',contact:'james',status:'draft',collapsed:true}]");
   assert.equal(run("nextStep('james').id"), 'cold');
 });

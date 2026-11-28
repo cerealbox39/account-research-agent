@@ -21,6 +21,26 @@ def warnings(checks):
     return [row["id"] for row in checks if row["result"] == "warn"]
 
 
+@pytest.mark.parametrize("bounced", [False, True])
+def test_next_steps_respect_warm_success_bounce_and_completion(meridian, bounced):
+    scope = {"contact_ids": ["c_linh"]}
+    for touch in (1, 2):
+        checks = core.run_checks(meridian, **scope, touch=touch)
+        assert core.send(meridian, **scope, touch=touch, approved=True,
+                         acknowledged_warnings=warnings(checks))["exports"]
+    if bounced:
+        core.record_outcome(meridian, "c_linh", 1, status="bounced")
+    checks = core.run_checks(meridian, **scope)
+    assert next(row for row in checks if row["id"] == "sequence")["result"] == "pass"
+    assert core.next_steps(meridian)["c_linh"] == ("d_c_linh_05" if bounced else "d_c_linh_03")
+    if not bounced:
+        for touch in (3, 4):
+            checks = core.run_checks(meridian, **scope, touch=touch)
+            assert core.send(meridian, **scope, touch=touch, approved=True,
+                             acknowledged_warnings=warnings(checks))["exports"]
+        assert "c_linh" not in core.next_steps(meridian)  # Do not start a cold backup after warm completion.
+
+
 @pytest.mark.parametrize("outcome", [None, "replied", "bounced"])
 def test_delivered_draft_cannot_rewrite_approval_history(meridian, outcome):
     scope = {"contact_ids": ["c_james"], "touch": 1}

@@ -2,7 +2,7 @@
 from functools import partial
 from typing import Any, Iterable
 
-from .approval import append_outcomes, canonical_domain, check_plan, outcome, outcome_entry, save_sequence, write_dry_run
+from .approval import append_outcomes, canonical_domain, check_plan, outcome, outcome_entry, save_sequence, select_steps, write_dry_run
 from .company import company_summary, normalize_domain, research_company, search_company_candidates
 from .config import ROOT, load_run_config, load_yaml, positioning_version, rules_version
 from .contact_research import research_contacts
@@ -23,7 +23,7 @@ __all__ = [
     "RunStepError", "search_accounts", "start_run", "load_trace", "save_trace", "company_summary",
     "contact_summary", "add_contact", "set_included", "verify_contact", "evidence_summary", "export_run",
     "reroute", "edit_draft", "regenerate", "refresh_positioning", "approve_positioning",
-    "run_checks", "send", "load_sequence", "record_outcome",
+    "run_checks", "send", "load_sequence", "next_steps", "record_outcome",
     "submit_feedback", "list_rules", "approve_rule", "edit_rule",
     "list_research_notes", "add_research_comment", "list_research_feedback", "submit_research_feedback",
     "approve_research_feedback", "get_settings", "update_settings", "load_panel_order", "save_panel_order",
@@ -198,6 +198,17 @@ def send(
 def load_sequence(run_id: str, *, contact_id: str | None = None) -> list[Record]:
     rows = read_sequence(trace_path(run_id).with_name("sequence.yml"))
     return [row for row in rows if contact_id is None or row["contact"] == contact_id]
+
+
+def next_steps(run_id: str) -> dict[str, str]:
+    """Recommend each contact's next draft using the same selection as checks/send."""
+    trace = load_trace(run_id)
+    contacts = [row["id"] for row in trace["contacts"] if row["centre"] != "connector"]
+    rows, _, _ = select_steps(trace, load_sequence(run_id), contacts, None)
+    result = {}
+    for row in rows:
+        result.setdefault(row["contact"], row["id"])
+    return result
 
 
 def record_outcome(run_id: str, contact_id: str, touch: int, *, status: str, reply_tag: str | None = None) -> Record:

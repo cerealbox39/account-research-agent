@@ -353,9 +353,7 @@ function routeBanner() {
 
 function nextStep(id) {
   const steps = sequenceFor(id);
-  const primary = steps.filter(step => !step.collapsed);
-  const visible = primary.length ? primary : steps;
-  return visible.find(step => ['draft', 'scheduled'].includes(step.status)) || visible[0];
+  return steps.find(step => step.id === state.view.next_steps?.[id]) || steps.find(step => !step.collapsed) || steps[0];
 }
 
 function renderOutreach() {

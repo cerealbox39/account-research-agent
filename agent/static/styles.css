@@ -1361,6 +1361,11 @@ dialog.selection-dialog {
   padding: 24px
 }
 
+.mobile-notes-button { display: none }
+.mobile-notes-button svg { width: 19px; height: 19px }
+.notes-dialog .wide { width: 100%; margin-top: 14px }
+.notes-dialog textarea { font-size: 16px; min-height: 140px }
+
 dialog.selection-dialog::backdrop {
   background: transparent;
   backdrop-filter: none
@@ -1437,6 +1442,22 @@ dialog.selection-dialog::backdrop {
     width: auto;
     padding: 22px;
     animation: sheet-in .22s ease-out
+  }
+  .rail .my-notes-panel { display: none }
+  .mobile-notes-button:not([hidden]) {
+    display: grid;
+    place-items: center;
+    position: fixed;
+    right: 20px;
+    bottom: max(20px, env(safe-area-inset-bottom));
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 50%;
+    background: #fff;
+    color: #0064c7;
+    box-shadow: 0 5px 26px #26384626;
+    z-index: 30
   }
 }
 

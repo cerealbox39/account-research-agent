@@ -217,6 +217,7 @@ function renderChrome() {
   $('#footer').innerHTML = state.view && state.screen !== 'start' ?
     `<span>${escape(trace().input?.name)}${trace().input?.domain?.endsWith('.example') ? ' · Fictional demo' : ''}</span><span>Routing thresholds are placeholders.</span><span>${escape(trace().mode || '')} research · $${Number(trace().totals?.cost_usd || 0).toFixed(4)} actual cost</span>` :
     '<span>Account Cracker · Local</span><span>No login. No enrichment.</span>';
+  $('#mobile-notes-button').hidden = !state.view || state.screen !== 'research';
 }
 
 function render() {
@@ -288,11 +289,10 @@ function claimHTML(fact, section, className = '') {
 
 function railHTML() {
   const notes = state.view.notes || [];
-  const latest = [...notes].reverse().find(note => ['account', 'my_notes'].includes(note.section));
   const sources = trace().sources || [];
   const panels = {
     section_nav: `<section class="rail-section"><div class="rail-head"><span class="eyebrow">In this report</span><button class="icon" data-action="panel-order" aria-label="Reorder panels">≡</button></div><nav class="rail-nav" aria-label="Research sections">${[['summary','Summary'],['detail','Detailed report'],['evidence','Evidence'],['sources','Source health']].map(([id,text])=>`<button data-action="report-section" data-section="${id}" class="${state.report === id ? 'selected' : ''}">${text}</button>`).join('')}</nav></section>`,
-    my_notes: `<section class="rail-section"><div class="rail-head"><h3>My notes</h3><button class="icon" data-action="focus-notes" aria-label="Edit my notes">✎</button></div><form id="notes-form"><label class="field">Notepad<textarea name="text" aria-label="My notes" maxlength="10000" placeholder="What should we know?">${escape(latest?.text || '')}</textarea></label><button class="wide" type="submit">Save note</button></form><button class="wide" data-action="view-comments">View comments${notes.length ? ` · ${notes.length}` : ''}</button>${unavailable('list_research_notes') ? '<p class="note-hint">Notes are awaiting the shared core.</p>' : ''}</section>`,
+    my_notes: `<section class="rail-section my-notes-panel"><div class="rail-head"><h3>My notes</h3><button class="icon" data-action="focus-notes" aria-label="Edit my notes">✎</button></div>${notepadHTML()}<button class="wide" data-action="view-comments">View comments${notes.length ? ` · ${notes.length}` : ''}</button>${unavailable('list_research_notes') ? '<p class="note-hint">Notes are awaiting the shared core.</p>' : ''}</section>`,
     source_health: `<section class="rail-section"><div class="eyebrow">Source health</div><div class="source-status"><span>Public sources</span><span class="green">${sources.filter(item => item.status === 'ok').length} available</span></div><div class="source-status"><span>Blocked / skipped</span><span>${sources.filter(item => item.status !== 'ok').length}</span></div><button class="wide" data-action="navigate" data-screen="sources">View sources</button></section>`,
   };
   return `<aside class="rail">${(state.view.panel_order || ['section_nav','my_notes','source_health']).map(id => panels[id] || '').join('')}</aside>`;
@@ -611,11 +611,29 @@ function commentDialog() {
   $('#comment-form textarea').focus({preventScroll: true});
 }
 
+function notepadHTML(mobile = false) {
+  const latest = [...(state.view?.notes || [])].reverse().find(note => ['account', 'my_notes'].includes(note.section));
+  return `<form id="${mobile ? 'mobile-notes-form' : 'notes-form'}"><label class="field">Notepad<textarea name="text" aria-label="My notes" maxlength="10000" placeholder="What should we know?">${escape(latest?.text || '')}</textarea></label>${mobile ? '<div class="form-actions"><button class="primary" type="submit">Save note</button></div>' : '<button class="wide" type="submit">Save note</button>'}</form>`;
+}
+
+function mobileNotesDialog(comments = false) {
+  const count = state.view?.notes?.length || 0;
+  openDialog(comments ? 'Comments' : 'My notes', comments ?
+    `<button data-action="mobile-notes">‹ My notes</button>${commentsHTML()}` :
+    `${notepadHTML(true)}<button class="wide" data-action="view-comments">View comments${count ? ` · ${count}` : ''}</button>`, false, true);
+  $('#dialog').classList.add('notes-dialog');
+}
+
 function researchFeedbackDialog() {
   if (!state.selection?.quote) return;
   openDialog('Research feedback',
     `<blockquote>“${escape(state.selection.quote)}”</blockquote><form id="research-feedback-form"><fieldset class="type-chips" aria-label="Feedback type">${['outdated', 'wrong', 'missing', 'suggestion'].map(kind => `<label><input type="radio" name="kind" value="${kind}" ${kind === 'outdated' ? 'checked' : ''}><span>${escape(label(kind))}</span></label>`).join('')}</fieldset><label class="field">Correction · optional<textarea name="text" maxlength="10000" placeholder="What should change?"></textarea></label><label class="field">Source URL · optional<input name="source_url" type="url" placeholder="https://"></label><div class="form-actions"><button type="button" data-action="close-dialog">Cancel</button><button class="primary" type="submit">Queue feedback</button></div></form>`, false, true);
   $('#selection-tools').hidden = true;
+}
+
+function commentsHTML() {
+  const notes = state.view?.notes || [];
+  return `${notes.map(note=>`<button class="comment-item" data-action="jump-comment" data-id="${escape(note.id)}"><time datetime="${escape(note.timestamp)}">${escape(timestamp(note.timestamp))}</time><p>${escape(note.text)}</p>${note.quote ? `<blockquote>“${escape(note.quote)}”</blockquote>` : tag('My notes')}<span class="small" style="color:var(--blue)">${note.quote ? 'Jump to comment ↗' : 'View note ↗'}</span></button>`).join('') || '<p class="empty">No comments yet. Highlight information on the report to add one.</p>'}`;
 }
 
 function renderComments() {
@@ -624,7 +642,7 @@ function renderComments() {
   document.body.classList.toggle('comments-open', state.commentsOpen);
   const notes = state.view?.notes || [];
   sidebar.innerHTML =
-    `<div class="panel-head"><h2>Comments <span class="muted small">${notes.length}</span></h2><button class="icon" data-action="close-comments" aria-label="Close comments">×</button></div>${notes.map(note=>`<button class="comment-item" data-action="jump-comment" data-id="${escape(note.id)}"><time datetime="${escape(note.timestamp)}">${escape(timestamp(note.timestamp))}</time><p>${escape(note.text)}</p>${note.quote ? `<blockquote>“${escape(note.quote)}”</blockquote>` : tag('My notes')}<span class="small" style="color:var(--blue)">${note.quote ? 'Jump to comment ↗' : 'View note ↗'}</span></button>`).join('') || '<p class="empty">No comments yet. Highlight information on the report to add one.</p>'}`;
+    `<div class="panel-head"><h2>Comments <span class="muted small">${notes.length}</span></h2><button class="icon" data-action="close-comments" aria-label="Close comments">×</button></div>${commentsHTML()}`;
 }
 
 function quoteRange(element, quote) {
@@ -713,10 +731,12 @@ function captureSelection(event) {
 function jumpToComment(id) {
   const note = state.view.notes.find(item => item.id === id);
   if (!note) return;
+  if ($('#dialog').open && $('#dialog').classList.contains('notes-dialog')) closeDialog();
   if (!note.quote) {
     state.screen = 'research';
     state.commentsOpen = false;
     render();
+    if (innerWidth <= 760) return mobileNotesDialog();
     $('#notes-form textarea')?.scrollIntoView({
       block: 'center',
       behavior: 'smooth'
@@ -856,9 +876,20 @@ document.addEventListener('click', async event => {
         });
         break;
       case 'focus-notes':
+        if (innerWidth <= 760) {
+          mobileNotesDialog();
+          break;
+        }
         $('#notes-form textarea')?.focus();
         break;
+      case 'mobile-notes':
+        mobileNotesDialog();
+        break;
       case 'view-comments':
+        if (innerWidth <= 760) {
+          mobileNotesDialog(true);
+          break;
+        }
         state.commentsOpen = true;
         renderComments();
         $('#comments button')?.focus();
@@ -1133,6 +1164,7 @@ document.addEventListener('submit', async event => {
         await searchCompanies();
         break;
       case 'notes-form':
+      case 'mobile-notes-form':
         await action('comment', {
           quote: trace().input?.name || trace().input?.domain,
           section: 'account',
@@ -1140,6 +1172,7 @@ document.addEventListener('submit', async event => {
           text: data.get('text')
         });
         render();
+        if (form.id === 'mobile-notes-form') mobileNotesDialog();
         notice('Note saved in this run.');
         break;
       case 'comment-form':

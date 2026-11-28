@@ -201,11 +201,12 @@ def company_subject(account_name):
 
 def company_headcounts(quote, account_name):
     pattern = (
-        rf"{company_subject(account_name)}\s+(?:currently\s+)?(?:has|have)\s+"
-        rf"({COUNT})\s+(?:employees|staff)"
+        rf"{company_subject(account_name)}\s+(?:currently\s+)?"
+        rf"(?:(?:has|have)\s+({COUNT})\s+(?:employees|staff)"
+        rf"|employs?\s+({COUNT})\s+(?:people|employees|staff))"
         r"(?:\s+(?:worldwide|globally))?\s*(?=$|[.!?](?:\s|$))"
     )
-    return re.findall(pattern, quote, re.I)
+    return [headcount or employed for headcount, employed in re.findall(pattern, quote, re.I)]
 
 
 def account_detail_value(section, value, quote, *, account_name=None):

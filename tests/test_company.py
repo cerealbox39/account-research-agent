@@ -273,6 +273,16 @@ def test_company_headcount_accepts_space_grouped_thousands(separator):
     assert company.account_detail_value("employees", 14, quote) is None
 
 
+@pytest.mark.parametrize(("quote", "expected"), [
+    ("We employ 8,500 people worldwide.", 8500),
+    ("The company employs 8,500 people.", 8500),
+    ("We employ 8,500 people in the retail division.", None),
+    ("The retail division employs 8,500 people worldwide.", None),
+])
+def test_company_headcount_accepts_company_wide_employ_statements(quote, expected):
+    assert company.account_detail_value("employees", 8500, quote) == expected
+
+
 def test_html_and_feeds_skip_malformed_absolute_links():
     base = "https://company.example/"
     parser = sources.PageParser(base)

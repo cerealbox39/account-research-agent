@@ -110,10 +110,21 @@ def contact_excerpt(text):
     return " … ".join(text[a:b] for a, b in windows)[:6000]
 
 
-def reporting_clues(pages, config):
+def vacancy_employer(text, domain, account_name):
+    names = {domain, account_name} - {None, ""}
+    identity = "|".join(re.escape(name) for name in sorted(names, key=lambda name: (-len(name), name)))
+    return bool(identity and re.search(
+        rf"(?:\b(?:employer|hiring organization|company)\s*:\s*(?:{identity})(?=\s*(?:[.;,|—–]|$))"
+        rf"|(?<![\w.-])(?:{identity})\s+(?:is hiring|is recruiting|seeks|has an opening)\b)", text, re.I,
+    ))
+
+
+def reporting_clues(pages, config, domain, account_name):
     by_role = {}
     for url, (row, text) in pages.items():
         if row["type"] != "careers_site" and not CAREERS.search(url):
+            continue
+        if not scope(url, domain) and not vacancy_employer(text, domain, account_name):
             continue
         for match in REPORTS.finditer(text):
             title = match[1].strip()
@@ -209,7 +220,7 @@ def research_contacts(trace, config, max_spend=None, *, root=None):
         account_keys = {employer_key(domain.split(".")[0]), employer_key(trace["input"]["name"])} - {""}
         try:
             pages, hits = collect_sources(trace, snapshots, spend)
-            clues = reporting_clues(pages, rules)
+            clues = reporting_clues(pages, rules, domain, trace["input"]["name"])
             candidates = document_contacts(pages, domain, account_keys, snapshots, spend, trace["versions"]["model"], rules)
             candidates += [row for hit in hits if (row := metadata_contact(hit, account_keys, clues, rules))]
         finally:

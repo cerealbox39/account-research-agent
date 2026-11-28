@@ -6,6 +6,18 @@ from agent import cli, contact_research, run, sources
 from agent.contacts import add_contact, contact_summary, set_included, verify_contact
 
 
+def test_reporting_clues_require_the_target_vacancy_employer():
+    unrelated = "https://jobs.example/jobs/otherco"
+    target = "https://jobs.example/jobs/acme"
+    pages = {
+        unrelated: ({"type": "exa_contents"}, "2026-11-20 — Otherco is hiring. We work with Acme. Role reports to Head of Platform Engineering."),
+        target: ({"type": "exa_contents"}, "2026-11-10 — Acme is hiring. Role reports to Head of Platform Engineering."),
+    }
+    assert contact_research.reporting_clues(pages, contact_research.hierarchy(), "acme.example", "Acme") == {
+        "platform_lead": ("Head of Platform Engineering", target, "2026-11-10"),
+    }
+
+
 def test_meridian_graph_replays_the_named_fixture(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline contacted the network"))

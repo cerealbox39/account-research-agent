@@ -5,6 +5,7 @@ from datetime import date
 from urllib.parse import urlsplit
 
 from .model import DEFAULT_MODEL, model_json
+from .run import normalize_company
 from .sources import CompanySite, Edgar, Exa, ResearchError, Snapshots, Spend, host, public_url, redact, scope, stable_key
 
 SECTIONS = {
@@ -243,6 +244,12 @@ def extract_company_facts(domain, pages, snapshots, spend, model, *, account_nam
     extracted = model_json(snapshots, spend, model, EXTRACT_PROMPT, inputs).get("facts")
     if not isinstance(extracted, list):
         raise ResearchError("Company extraction must return a facts array")
+    input_domain = normalize_company(account_name)[1] if account_name else None
+    domain_stem = None
+    if input_domain:
+        if input_domain.removeprefix("www.") == domain and domain.count(".") == 1:
+            domain_stem = domain.split(".")[0]
+        account_name = None
     facts = {}
     for item in extracted:
         if not isinstance(item, dict):
@@ -262,7 +269,10 @@ def extract_company_facts(domain, pages, snapshots, spend, model, *, account_nam
             "extracted_by": "llm", "quote": quote,
         }
         if section in ACCOUNT_DETAILS:
-            value = account_detail_value(section, item.get("value"), quote, account_name=account_name)
+            subject = account_name
+            if domain_stem and scope(url, domain):
+                subject = domain_stem
+            value = account_detail_value(section, item.get("value"), quote, account_name=subject)
             if value is None:
                 continue
             fact["value"] = value

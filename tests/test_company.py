@@ -304,6 +304,31 @@ def test_company_hq_accepts_the_named_accounts_possessive(quote, expected):
     assert company.account_detail_value("hq", "London", quote, account_name="ExampleCo") == expected
 
 
+@pytest.mark.parametrize(("raw", "source_host", "quote", "expected"), [
+    ("exampleco.com", "exampleco.com", "ExampleCo has 1,200 employees.", 1200),
+    ("https://www.exampleco.com/", "exampleco.com", "ExampleCo has 1,200 employees.", 1200),
+    ("exampleco.com", "exampleco.com", "ExampleCo Retail has 1,200 employees.", None),
+    ("exampleco.com", "exampleco.com", "OtherCo has 1,200 employees.", None),
+    ("exampleco.com", "publisher.example", "ExampleCo has 1,200 employees.", None),
+])
+def test_domain_only_company_research_matches_the_quoted_domain_stem(monkeypatch, raw, source_host, quote, expected):
+    from agent import run
+
+    url = f"https://{source_host}/about"
+    day = "2025-12-31"
+    _, trace = run.start_trace(raw, offline=True)
+    monkeypatch.setattr(company, "collect_company_sources", lambda *args: (
+        [{"id": "s1", "url": url}], {url: ("s1", f"{day}. {quote}")},
+    ))
+    monkeypatch.setattr(company, "model_json", lambda *args: {"facts": [
+        {"section": "employees", "source_url": url, "event_date": day, "quote": quote, "value": 1200},
+    ]})
+    company.research_company(trace, {"max_spend": 1})
+    detail = company.company_summary(trace)["account_details"]["employee_count"]
+    assert detail == ({"value": expected, "claim": quote, "url": url, "event_date": day} if expected else None)
+    assert trace["input"]["name"] == raw
+
+
 def test_html_and_feeds_skip_malformed_absolute_links():
     base = "https://company.example/"
     parser = sources.PageParser(base)

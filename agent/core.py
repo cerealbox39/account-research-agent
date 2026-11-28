@@ -2,7 +2,7 @@
 from functools import partial
 from typing import Any, Iterable, Literal, TypedDict
 
-from ._keys import _NAMES, _resolve_keys, _write_local_keys
+from ._keys import _NAMES, _read_local_keys, _resolve_keys, _write_local_keys
 from .approval import (
     OPEN, append_outcomes, canonical_domain, check_plan, current_route, outcome, outcome_entry,
     save_sequence, select_steps, warm_connectors, write_dry_run,
@@ -30,6 +30,7 @@ Record = dict[str, Any]
 class KeyStatus(TypedDict):
     present: bool
     source: Literal["env", "local", "missing"]
+    local: bool
 
 
 __all__ = [
@@ -41,7 +42,7 @@ __all__ = [
     "submit_feedback", "list_rules", "approve_rule", "edit_rule",
     "list_research_notes", "add_research_comment", "list_research_feedback", "submit_research_feedback",
     "approve_research_feedback", "get_settings", "update_settings", "load_panel_order", "save_panel_order",
-    "reset_panel_order", "set_local_keys", "key_status",
+    "reset_panel_order", "set_local_keys", "key_status", "local_key_settings",
 ]
 
 
@@ -428,8 +429,14 @@ def set_local_keys(**keys: str) -> None:
 
 
 def key_status() -> dict[str, KeyStatus]:
-    return {name: {"present": source != "missing", "source": source}
-            for name, (_, source) in _resolve_keys(*_NAMES).items()}
+    local = _read_local_keys()
+    return {name: {"present": source != "missing", "source": source, "local": bool(local.get(name))}
+            for name, (_, source) in _resolve_keys(*_NAMES, local=local).items()}
+
+
+def local_key_settings() -> dict[str, str | None]:
+    local = _read_local_keys()
+    return {name: local.get(name) or None for name in ("OPENAI_BASE_URL", "OPENAI_MODEL")}
 
 
 def load_panel_order() -> list[str]:

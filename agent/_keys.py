@@ -56,9 +56,10 @@ def _write_local_keys(keys: dict[str, str]) -> None:
                 pass
 
 
-def _resolve_keys(*names: str) -> dict[str, tuple[str | None, _Source]]:
+def _resolve_keys(*names: str, local: dict[str, str] | None = None) -> dict[str, tuple[str | None, _Source]]:
     env = {name: os.environ.get(name) for name in names}
-    local = _read_local_keys() if any(not value for value in env.values()) else {}
+    if local is None:
+        local = _read_local_keys() if any(not value for value in env.values()) else {}
     return {
         name: (value, "env") if value else (local[name], "local") if local.get(name) else (None, "missing")
         for name, value in env.items()

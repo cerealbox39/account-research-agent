@@ -8,7 +8,8 @@ const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({
   '"': '&quot;',
   "'": '&#39;'
 } [character]));
-const label = value => String(value ?? '').replaceAll('_', ' ').replaceAll('-', ' ');
+const capitalize = value => String(value ?? '').replace(/\S/u, character => character.toLocaleUpperCase());
+const label = value => capitalize(String(value ?? '').replaceAll('_', ' ').replaceAll('-', ' '));
 const tag = (text, color = '') => `<span class="tag ${escape(color)}">${escape(text)}</span>`;
 const icon =
   '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 3.5h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-6l-4.5 3v-3H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1Z"/></svg>';
@@ -254,7 +255,8 @@ function render() {
 }
 
 function renderStart() {
-  return `<section class="start"><div class="eyebrow">Your next account</div><h1>Find the work.<br>Find the way in.</h1><p class="intro">Research, buying centres and a grounded outreach plan.</p><form id="search-form" class="search-form" role="search"><input id="company-search" name="query" aria-label="Company name or domain" autocomplete="off" maxlength="300" placeholder="Company name or domain" value="${escape(state.query)}" required><button class="primary" type="submit">Search</button></form><div id="search-results" class="search-results" aria-live="polite">${renderCandidates()}</div><p class="search-hint">Try Meridian Bank for the fictional demo.</p></section>`;
+  const needsSetup = ['OPENAI_API_KEY', 'EXA_API_KEY'].some(name => !state.settings.key_status?.[name]?.present);
+  return `<section class="start"><div class="eyebrow">Your next account</div><h1>Find the work.<br>Find the way in.</h1><p class="intro">Research, buying centres and a grounded outreach plan.</p><form id="search-form" class="search-form" role="search"><input id="company-search" name="query" aria-label="Company name or domain" autocomplete="off" maxlength="300" placeholder="Company name or domain" value="${escape(state.query)}" required><button class="primary" type="submit">Search</button></form><div id="search-results" class="search-results" aria-live="polite">${renderCandidates()}</div><p class="search-hint">Try Meridian Bank for the fictional demo.</p>${needsSetup ? `<article class="panel first-run-setup"><h2>Ready to research live accounts?</h2><p>Add your Gemini and Exa keys in Settings. The offline demo doesn’t need keys.</p><button type="button" data-action="navigate" data-screen="settings">Set up live research ↗</button></article>` : ''}</section>`;
 }
 
 function renderCandidates() {
@@ -576,6 +578,56 @@ function connectorFields() {
   });
 }
 
+const providerDefaults = {
+  OPENAI_BASE_URL: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+  OPENAI_MODEL: 'gemini-3.1-flash-lite',
+};
+
+function providerValue(name) {
+  return state.settings.local_key_settings?.[name] || providerDefaults[name] || '';
+}
+
+function providerKeys(data) {
+  return Object.fromEntries([...data.entries()].filter(([name, value]) => {
+    return String(value).trim() && (!Object.hasOwn(providerDefaults, name) || value !== providerValue(name));
+  }));
+}
+
+function providerField(name, text, placeholder, type = 'password') {
+  const status = state.settings.key_status?.[name];
+  const localProvider = Object.hasOwn(providerDefaults, name);
+  const badge = localProvider ? (status?.local ? 'Saved on this computer' : 'Not saved locally') :
+    ({env:'Set in environment', local:'Saved on this computer', missing:'Not added'}[status?.source] || 'Not added');
+  const environmentKey = type === 'password' && status?.source === 'env';
+  const value = localProvider ? ` value="${escape(providerValue(name))}"` : '';
+  const environmentNote = localProvider && status?.source === 'env' ? '<span class="note-hint">An environment value is also set. The value shown here is for a local key.</span>' : '';
+  return `<label class="field"><span class="provider-label">${escape(text)} ${tag(badge, (localProvider ? status?.local : status?.present) ? 'green' : '')}</span><input name="${name}" type="${type}" autocomplete="off" spellcheck="false" placeholder="${escape(environmentKey ? 'Managed by your environment' : placeholder)}"${value} ${environmentKey ? 'disabled' : ''}>${environmentKey ? '<span class="note-hint">The environment key takes priority. No replacement is saved here.</span>' : ''}${environmentNote}</label>`;
+}
+
+function renderProviderSettings() {
+  return `<article class="panel provider-setup"><div class="panel-head"><h2>Research tools</h2></div>
+    <p class="small muted">Add your keys for live account research. They’re saved on this computer.</p>
+    ${state.settings.offline ? '<p class="note-hint">This session uses the offline demo. Saved keys are used when you start a live session.</p>' : ''}
+    <form id="provider-keys-form" class="detail-body">
+      ${providerField('OPENAI_API_KEY', 'Gemini API key', 'Paste your Gemini API key')}
+      ${providerField('EXA_API_KEY', 'Exa API key', 'Paste your Exa API key')}
+      <details><summary>Optional provider settings</summary><div class="detail-body">
+        <p class="note-hint">The endpoint and model shown here belong to a local key. An environment key uses its environment settings instead.</p>
+        ${providerField('OPENAI_BASE_URL', 'Provider endpoint', 'https://generativelanguage.googleapis.com/v1beta/openai/', 'url')}
+        ${providerField('OPENAI_MODEL', 'Model', 'gemini-3.1-flash-lite', 'text')}
+        ${providerField('SEC_USER_AGENT', 'SEC contact identification', 'Your name and email', 'text')}
+      </div></details>
+      <p class="note-hint">Leave a field blank to keep its current setting. API keys stay hidden. Environment keys take priority.</p>
+      <p class="note-hint">Saving a Gemini key also saves the shown endpoint and model if they haven’t been saved on this computer. Existing local values are kept.</p>
+      <div class="form-actions"><button class="primary" type="submit">Save keys</button></div>
+    </form></article>`;
+}
+
+function storedTone(value) {
+  const original = state.settings.drafts?.tone || 'conversational';
+  return value === capitalize(original) ? original : value;
+}
+
 function renderSettings() {
   const settings = state.settings;
   const config = settings.run || {};
@@ -587,10 +639,11 @@ function renderSettings() {
     alumni:'Alumni', connection:'Connection'};
   return `<section class="compact">
     <div class="heading"><div><h1>Settings</h1><p class="subtitle">Local preferences. Routing and signal thresholds are placeholders.</p></div></div>
+    ${renderProviderSettings()}
     <article class="panel"><h2>Draft preferences</h2>
       <form id="settings-form" class="detail-body">
         <div class="form-row">
-          <label class="field">Tone<input name="tone" required value="${escape(drafts.tone || 'conversational')}"></label>
+          <label class="field">Tone<input name="tone" required value="${escape(capitalize(drafts.tone || 'conversational'))}"></label>
           <label class="field">Length<select name="length">${['short','standard'].map(value=>`<option value="${value}" ${drafts.length === value ? 'selected' : ''}>${label(value)}</option>`).join('')}</select></label>
         </div>
         <div class="form-row">
@@ -1348,6 +1401,17 @@ document.addEventListener('submit', async event => {
         render();
         notice('Rule version saved.');
         break;
+      case 'provider-keys-form': {
+        const keys = providerKeys(data);
+        try {
+          await setting({operation:'local-keys', keys});
+        } finally {
+          $$('input[type="password"]', form).forEach(input => { input.value = ''; });
+        }
+        render();
+        notice('Provider settings saved. API keys stay hidden.');
+        break;
+      }
       case 'settings-form': {
         const instructions = {...(state.settings.drafts?.instructions || {})};
         for (const touch of [1,2,3]) {
@@ -1356,7 +1420,7 @@ document.addEventListener('submit', async event => {
           else delete instructions[String(touch)];
         }
         await setting({section:'drafts',changes:{
-          tone:data.get('tone'), length:data.get('length'), language:data.get('language'),
+          tone:storedTone(data.get('tone')), length:data.get('length'), language:data.get('language'),
           subject_mode:data.get('subject_mode'),
           days:String(data.get('days')).split(',').map(day=>Number(day.trim())),
           instructions,

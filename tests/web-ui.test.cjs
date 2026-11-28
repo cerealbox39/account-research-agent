@@ -14,6 +14,76 @@ function browser(data = {}) {
   return code => vm.runInContext(code, context);
 }
 
+test('provider setup shows presence and source but never credential values', () => {
+  const run = browser();
+  run(`state.settings = {key_status:{OPENAI_API_KEY:{present:true,source:'env'},EXA_API_KEY:{present:true,source:'local'}}};`);
+  const html = run('renderSettings()');
+  assert.match(html, /Gemini API key/);
+  assert.doesNotMatch(html, /OpenAI API key/);
+  assert.match(html, /Set in environment/);
+  assert.match(html, /Saved on this computer/);
+  assert.match(html, /name="OPENAI_API_KEY" type="password"[^>]+disabled/);
+  assert.match(html, /No replacement is saved here/);
+  assert.doesNotMatch(html, /type="password"[^>]*\bvalue=/);
+  assert.match(html, /Optional provider settings/);
+});
+
+test('first-run setup is optional and disappears once both required keys are present', () => {
+  const run = browser();
+  assert.match(run('renderStart()'), /Ready to research live accounts/);
+  assert.match(run('renderStart()'), /offline demo doesn’t need keys/);
+  assert.match(run('renderStart()'), /id="search-form"/);
+  run(`state.settings.key_status = {OPENAI_API_KEY:{present:true,source:'local'},EXA_API_KEY:{present:true,source:'env'}};`);
+  assert.doesNotMatch(run('renderStart()'), /Ready to research live accounts/);
+});
+
+test('provider prefill includes only non-secret local settings and unchanged defaults are not posted', () => {
+  const run = browser();
+  let html = run('renderProviderSettings()');
+  assert.match(html, /name="OPENAI_BASE_URL"[^>]*value="https:\/\/generativelanguage.googleapis.com\/v1beta\/openai\/"/);
+  assert.match(html, /name="OPENAI_MODEL"[^>]*value="gemini-3.1-flash-lite"/);
+  assert.equal(run(`JSON.stringify(providerKeys(new Map([
+    ['OPENAI_API_KEY','dummy-key'],['EXA_API_KEY',''],
+    ['OPENAI_BASE_URL',providerValue('OPENAI_BASE_URL')],['OPENAI_MODEL',providerValue('OPENAI_MODEL')]
+  ])))`), '{"OPENAI_API_KEY":"dummy-key"}');
+  run(`state.settings = {local_key_settings:{OPENAI_BASE_URL:'https://local.example/v1',OPENAI_MODEL:'saved-model'},
+    key_status:{OPENAI_BASE_URL:{present:true,source:'env',local:true}}};`);
+  html = run('renderProviderSettings()');
+  assert.match(html, /name="OPENAI_BASE_URL"[^>]*value="https:\/\/local.example\/v1"/);
+  assert.match(html, /name="OPENAI_MODEL"[^>]*value="saved-model"/);
+  assert.doesNotMatch(html, /name="(?:OPENAI_API_KEY|EXA_API_KEY|SEC_USER_AGENT)"[^>]*\bvalue=/);
+  assert.equal(run(`JSON.stringify(providerKeys(new Map([['OPENAI_MODEL','edited-model'],['OPENAI_BASE_URL','']])))`),
+    '{"OPENAI_MODEL":"edited-model"}');
+});
+
+test('all dynamic choice labels are capitalized without changing stored values', () => {
+  const run = browser();
+  run(`state.settings = {drafts:{tone:'conversational',length:'short'},connectors:{connectors:[{path_type:'custom_connection'}]}};`);
+  const html = run('renderSettings()');
+  for (const option of html.matchAll(/<option[^>]*>([^<]+)<\/option>/g)) {
+    assert.equal(option[1][0], option[1][0].toUpperCase());
+  }
+  assert.match(html, /<option value="short" selected>Short<\/option>/);
+  assert.match(html, /<option value="custom_connection" selected>Custom connection<\/option>/);
+  assert.match(html, /name="tone" required value="Conversational"/);
+  assert.equal(run("storedTone('Conversational')"), 'conversational');
+  assert.equal(run("storedTone('A warmer tone')"), 'A warmer tone');
+  assert.equal(run("label('named_migration')"), 'Named migration');
+  assert.equal(run("label('outdated')"), 'Outdated');
+  assert.equal(run("label('English')"), 'English');
+});
+
+test('focus signal dropdown and feedback radios capitalize their displayed choices only', () => {
+  const run = browser({document:{querySelector:()=>({hidden:false})}});
+  run(`state.contact='james';state.view={rules:{},sequence:[],
+    evidence:{cards:[{id:'signal-id',signal:'named_migration'}]},
+    trace:{contacts:[{id:'james',name:'James'}],drafts:[]}};`);
+  assert.match(run('renderSequence()'), /<option value="signal-id">Named migration<\/option>/);
+  run(`state.selection={quote:'Quoted claim'};openDialog=(title,html)=>{globalThis.dialogHTML=html;};researchFeedbackDialog();`);
+  assert.match(run('dialogHTML'), /name="kind" value="outdated" checked><span>Outdated<\/span>/);
+  assert.match(run('dialogHTML'), /name="kind" value="suggestion" ><span>Suggestion<\/span>/);
+});
+
 test('warm follow-up takes precedence over a collapsed cold backup', () => {
   const run = browser();
   run(`state.view = {next_steps:{linh:'follow-up'},sequence: [

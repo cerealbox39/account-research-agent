@@ -136,12 +136,40 @@ class CoreBackend:
         )
 
     def settings(self):
-        return self.core.get_settings()
+        return {**self.core.get_settings(), "key_status": self.core.key_status(),
+                "local_key_settings": self.core.local_key_settings(), "offline": self.offline}
+
+    def _save_local_keys(self, *, keys):
+        names = {"OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SEC_USER_AGENT"}
+        if not isinstance(keys, dict) or any(name not in names or not isinstance(value, str)
+                                             for name, value in keys.items()):
+            raise ValueError("Supply only supported provider settings as text.")
+        keys = {name: value.strip() for name, value in keys.items() if value.strip()}
+        status = self.core.key_status()
+        # Do not store a replacement for a credential owned by the environment.
+        for name in ("OPENAI_API_KEY", "EXA_API_KEY"):
+            if status[name]["source"] == "env":
+                keys.pop(name, None)
+        if "OPENAI_API_KEY" in keys:
+            defaults = {
+                "OPENAI_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai/",
+                "OPENAI_MODEL": "gemini-3.1-flash-lite",
+            }
+            # Use local presence, including values shadowed by the environment:
+            # Core pairs a local credential only with local connection settings.
+            for name, value in defaults.items():
+                if not status[name]["local"]:
+                    keys.setdefault(name, value)
+        if keys:
+            self._call(self.core.set_local_keys, **keys)
+        return self.core.key_status()
 
     def save_settings(self, data):
         with self._lock:
             data = dict(data)
             operation = data.pop("operation", "update")
+            if operation == "local-keys":
+                return self._call(self._save_local_keys, **data)
             if operation == "update":
                 return self._call(self.core.update_settings, **data)
             if operation == "panel-order":

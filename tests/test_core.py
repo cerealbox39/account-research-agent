@@ -30,6 +30,31 @@ def test_cli_run_uses_shared_entry_point(tmp_path, monkeypatch):
     assert calls == [(("Meridian Bank",), {"offline": True, "view": "sdr", "domain": None, "max_spend": None})]
 
 
+def test_cli_loop_replays_full_pipeline_without_network(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.delenv("EXA_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline contacted the network"))
+
+    run_ids, traces = [], []
+    for _ in range(2):
+        assert cli.main(["loop", "Meridian Bank", "--offline"]) == 0
+        output = capsys.readouterr().out
+        run_id = output.splitlines()[0].removeprefix("run_id: ")
+        assert "mode: offline  send_mode: dry_run" in output
+        trace = run.load_trace(run_id)
+        assert trace["mode"] == "offline"
+        for step in ("company", "contacts", "evidence", "route", "drafts"):
+            assert trace["pipeline_status"][step] == "complete"
+        assert trace["drafts"] and core.load_sequence(run_id)
+        assert not trace["approvals"] and not trace["outcomes"]
+        run_ids.append(trace.pop("run_id"))
+        traces.append(trace)
+
+    assert run_ids[0] != run_ids[1]
+    assert traces[0] == traces[1]
+
+
 def test_settings_read_shared_config_and_reject_invalid_writes():
     order = core.load_panel_order()
     assert order == core.get_settings("rep_prefs")["panel_order"]

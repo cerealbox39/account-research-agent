@@ -28,6 +28,28 @@ test('inactive evidence is labeled and kept out of ranked evidence', () => {
   assert.doesNotMatch(html, /evidence-row/);
 });
 
+test('the research report shows regulatory context with recency without ranking it', () => {
+  const run = browser();
+  run(`state.report = 'evidence';
+    state.view = {
+      company: {sections: {}},
+      trace: {
+        input: {name: 'Meridian Bank'},
+        facts: [{id:'f_regulation_fixture', source:'s1', claim:'MAS Notice FSM-N05 (supporting context only).', event_date:'2024-05-10'}],
+        sources: [{id:'s1', url:'https://www.mas.gov.sg/regulation'}]
+      },
+      evidence: {cards: [], regulatory_context: [
+        {claim:'MAS Notice FSM-N05 (supporting context only).', url:'https://www.mas.gov.sg/regulation', event_date:'2024-05-10', recency:'stale'}
+      ]}
+    };`);
+  const html = run('renderResearch()');
+  assert.match(html, /Regulatory context \(context only\)/);
+  assert.match(html, /MAS Notice FSM-N05/);
+  assert.match(html, /www\.mas\.gov\.sg · 2024-05-10 · Stale/);
+  assert.doesNotMatch(html, /evidence-row/);
+  assert.equal(run('evidence().length'), 0);
+});
+
 test('provider setup shows presence and source but never credential values', () => {
   const run = browser();
   run(`state.settings = {key_status:{OPENAI_API_KEY:{present:true,source:'env'},EXA_API_KEY:{present:true,source:'local'}}};`);

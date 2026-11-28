@@ -8,7 +8,7 @@ import json
 import sys
 
 from .config import ROOT
-from .core import RunStepError, company_summary, contact_summary, get_settings, load_trace, start_run
+from .core import RunStepError, company_summary, contact_summary, evidence_summary, get_settings, load_trace, start_run
 
 PENDING = {
     "route": "build chunk 05 (routing) implements this",
@@ -63,6 +63,31 @@ def cmd_run(args):
         print("\nMissing roles:")
         for title in contacts["missing_roles"]:
             print(f"- {title}: no named lead identified")
+    evidence = evidence_summary(trace)
+    print(f"\nEvidence (priors, not learned): {evidence['verdict']}")
+    names = {row["id"]: row["name"] for row in trace["contacts"]}
+    for card in evidence["cards"]:
+        print(f"- {card['signal']} — {card['tier']} ({card['score']}, {card['independent_sources']} independent sources)")
+        print(f"  {card['why_it_matters']} Pilot: {card['suggested_pilot']}")
+        for fact in card["sources"]:
+            print(f"  {fact['claim']} [{fact['url']} · {fact['event_date']}]")
+        if card["contacts"]:
+            print("  Related contacts: " + ", ".join(names[key] for key in card["contacts"] if key in names))
+    for heading, rows in (("Public lifecycle", evidence["tech_stack"]), ("Supporting regulation", evidence["regulatory_context"])):
+        for fact in rows:
+            print(f"{heading}: {fact['claim']} [{fact['url']} · {fact['event_date']}]")
+    print(f"AI-tool footprint: {evidence['ai_footprint']['angle']}")
+    for fact in evidence["ai_footprint"]["sources"]:
+        print(f"  {fact['claim']} [{fact['url']} · {fact['event_date']}]")
+    if evidence["lookalike"]:
+        match = evidence["lookalike"]
+        print(f"Public lookalike: {match['name']} — {match['why']} [{match['url']}; {match['label']}]")
+    if evidence["dropped"]:
+        print("Dropped, and why:")
+        for row in evidence["dropped"]:
+            print(f"- {row['signal']}: {row['reason']}")
+    if not evidence["drafts_enabled_by_default"]:
+        print("Drafts are off by default.")
 
 
 def cmd_show(args):

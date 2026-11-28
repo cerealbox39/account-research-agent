@@ -5,6 +5,7 @@ from .company import company_summary, normalize_domain, research_company, search
 from .config import load_run_config, load_yaml, positioning_version, rules_version
 from .contact_research import research_contacts
 from .contacts import add_contact, contact_summary, set_included, verify_contact
+from .evidence import evidence_summary, research_evidence
 from .run import load_trace, normalize_company, save_trace, start_trace
 from .sources import Exa, ResearchError, Snapshots, Spend
 
@@ -12,7 +13,7 @@ Record = dict[str, Any]
 
 __all__ = [
     "RunStepError", "search_accounts", "start_run", "load_trace", "save_trace", "company_summary",
-    "contact_summary", "add_contact", "set_included", "verify_contact",
+    "contact_summary", "add_contact", "set_included", "verify_contact", "evidence_summary",
     "reroute", "edit_draft", "regenerate", "refresh_positioning", "approve_positioning",
     "run_checks", "send", "load_sequence", "record_outcome",
     "submit_feedback", "list_rules", "approve_rule", "edit_rule",
@@ -51,11 +52,11 @@ def start_run(
     run_id, trace = start_trace(company, domain=domain, offline=offline, max_spend=max_spend, view=view)
     trace["pipeline_status"] = {
         "company": "pending", "contacts": "pending",
-        "evidence": "stub — chunk 04", "route": "stub — chunk 05",
+        "evidence": "pending", "route": "stub — chunk 05",
         "drafts": "stub — chunk 06", "checks": "stub — chunk 07",
         "send": "stub — chunk 07", "feedback": "stub — chunk 08",
     }
-    for step, research in (("company", research_company), ("contacts", research_contacts)):
+    for step, research in (("company", research_company), ("contacts", research_contacts), ("evidence", research_evidence)):
         try:
             research(trace, config, max_spend)
         except ResearchError as exc:

@@ -3,11 +3,13 @@ import csv
 import io
 import re
 
+from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .sources import profile_url
 
 FIELDS = ("section", "id", "record", "field", "value", "source_url", "event_date")
 SECTIONS = {
     "facts": "Sourced facts", "contacts": "Contacts", "evidence": "Evidence",
+    "inactive_evidence": "Inactive evidence (context only)",
     "dropped_evidence": "Dropped evidence", "drafts": "Drafts", "checks": "Checks",
     "approvals": "Approvals", "outcomes": "Outcomes", "feedback": "Feedback",
     "rule_candidates": "Rule candidates", "deal_size": "Deal size", "route": "Route",
@@ -29,6 +31,7 @@ def flatten(value, field=""):
 def export_records(trace):
     sources = {row["id"]: row.get("url", "") for row in trace["sources"]}
     facts = {row["id"]: row for row in trace["facts"]}
+    reference = recorded_research_date(trace)
     yield "Account", "", trace["input"]["name"] or trace["input"]["domain"], [
         (key, trace["input"][key], "", "") for key in ("domain", "view") if trace["input"].get(key)
     ]
@@ -41,7 +44,12 @@ def export_records(trace):
             if section == "facts":
                 url, day = sources.get(row["source"], ""), row.get("event_date", "")
                 if url and day:
-                    yield label, key, title, [("claim", row["claim"], url, day)]
+                    status = signal_recency(iso_day(day), reference)
+                    field = f"claim ({status})" if status not in {"current", "unknown"} else "claim"
+                    yield label, key, title, [(field, row["claim"], url, day)]
+                continue
+            if section == "inactive_evidence":
+                yield label, key, title, [(f"claim ({row['recency']})", row["claim"], row["url"], row["event_date"] or "undated")]
                 continue
             parts = [(field, value, "", "") for field, value in flatten(row) if field != "id"]
             if section in {"evidence", "drafts"}:

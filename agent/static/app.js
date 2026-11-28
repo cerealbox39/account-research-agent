@@ -71,9 +71,10 @@ function link(value, text, className = '') {
     `<span class="${escape(className)}">${escape(text)}</span>`;
 }
 
-function source(value, date) {
+function source(value, date, recency) {
   const url = safeURL(value);
-  return url ? link(url, `${new URL(url).hostname}${date ? ` · ${date}` : ''}`, 'source') : '';
+  const status = recency && recency !== 'current' ? ` · ${label(recency)}` : '';
+  return url ? link(url, `${new URL(url).hostname}${date ? ` · ${date}` : ''}${status}`, 'source') : '';
 }
 const trace = () => state.view?.trace || {};
 const runID = () => trace().run_id;
@@ -428,13 +429,13 @@ async function searchCompanies() {
   }
 }
 
-function sourceForFact(fact) {
+function sourceForFact(fact, recency = fact.recency) {
   const record = (trace().sources || []).find(item => item.id === fact.source);
-  return source(record?.url, fact.event_date);
+  return source(record?.url, fact.event_date, recency);
 }
 
-function claimHTML(fact, section, className = '') {
-  return `<div class="claim ${className}" data-commentable data-fact-id="${escape(fact.id)}" data-section="${escape(section)}"><p>${escape(fact.claim)}</p><div>${sourceForFact(fact)}</div></div>`;
+function claimHTML(fact, section, className = '', recency) {
+  return `<div class="claim ${className}" data-commentable data-fact-id="${escape(fact.id)}" data-section="${escape(section)}"><p>${escape(fact.claim)}</p><div>${sourceForFact(fact, recency)}</div></div>`;
 }
 
 function railHTML() {
@@ -449,12 +450,14 @@ function railHTML() {
 }
 
 function renderEvidence() {
-  return `<section class="panel" id="evidence"><div class="panel-head"><h2>Evidence to act on</h2><span class="small muted">Ranked by the core</span></div>${evidence().length ? evidence().map((card,index) => `<article class="row evidence-row"><span class="num">${String(index+1).padStart(2,'0')}</span><div class="row-body"><h3>${escape(label(card.signal))}</h3><p data-commentable data-section="evidence:${escape(card.id)}">${escape(card.why_it_matters)}</p>${(card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean).map(fact => sourceForFact(fact)).join('')}<details><summary>Suggested pilot · People · Supporting claims</summary><div class="detail-body"><p data-commentable data-section="evidence:${escape(card.id)}">${escape(card.suggested_pilot)}</p><p>${escape((card.contacts || []).map(id => person(id)?.name || id).join(' · '))}</p>${(card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean).map(fact => claimHTML(fact, `evidence:${card.id}`)).join('')}</div></details></div>${tag(`${label(card.tier)}${card.independent_sources ? ` · ${card.independent_sources} sources` : ''}`,card.tier === 'top' ? 'green' : '')}</article>`).join('') : '<p class="empty">No strong, sourced evidence found.</p>'}<details><summary>Dropped evidence</summary><ul class="plain-list detail-body">${(state.view.evidence?.dropped || trace().dropped_evidence || []).map(item => `<li><strong>${escape(label(item.signal))}</strong><br>${escape(item.reason)}</li>`).join('') || '<li>Nothing dropped.</li>'}</ul></details></section>`;
+  const context = state.view.evidence?.inactive_evidence || trace().inactive_evidence || [];
+  const inactive = context.length ? `<details><summary>Inactive evidence (context only)</summary><div class="detail-body">${context.map(row => summaryClaimHTML(row, 'inactive-evidence')).join('')}</div></details>` : '';
+  return `<section class="panel" id="evidence"><div class="panel-head"><h2>Evidence to act on</h2><span class="small muted">Ranked by the core</span></div>${evidence().length ? evidence().map((card,index) => `<article class="row evidence-row"><span class="num">${String(index+1).padStart(2,'0')}</span><div class="row-body"><h3>${escape(label(card.signal))}</h3><p data-commentable data-section="evidence:${escape(card.id)}">${escape(card.why_it_matters)}</p>${(card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean).map(fact => sourceForFact(fact)).join('')}<details><summary>Suggested pilot · People · Supporting claims</summary><div class="detail-body"><p data-commentable data-section="evidence:${escape(card.id)}">${escape(card.suggested_pilot)}</p><p>${escape((card.contacts || []).map(id => person(id)?.name || id).join(' · '))}</p>${(card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean).map(fact => claimHTML(fact, `evidence:${card.id}`)).join('')}</div></details></div>${tag(`${label(card.tier)}${card.independent_sources ? ` · ${card.independent_sources} sources` : ''}`,card.tier === 'top' ? 'green' : '')}</article>`).join('') : '<p class="empty">No strong, sourced evidence found.</p>'}${inactive}<details><summary>Dropped evidence</summary><ul class="plain-list detail-body">${(state.view.evidence?.dropped || trace().dropped_evidence || []).map(item => `<li><strong>${escape(label(item.signal))}</strong><br>${escape(item.reason)}</li>`).join('') || '<li>Nothing dropped.</li>'}</ul></details></section>`;
 }
 
 function summaryClaimHTML(row, section) {
   const fact = (trace().facts || []).find(item => item.claim === row.claim);
-  return fact ? claimHTML(fact, section) : `<p class="claim" data-commentable data-section="${escape(section)}">${escape(row.claim)}${source(row.url,row.event_date)}</p>`;
+  return fact ? claimHTML(fact, section, '', row.recency) : `<div class="claim" data-commentable data-section="${escape(section)}"><p>${escape(row.claim)}</p>${source(row.url, row.event_date, row.recency)}</div>`;
 }
 
 function renderResearch() {

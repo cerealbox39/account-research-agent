@@ -14,6 +14,20 @@ function browser(data = {}) {
   return code => vm.runInContext(code, context);
 }
 
+test('inactive evidence is labeled and kept out of ranked evidence', () => {
+  const run = browser();
+  run(`state.view = {evidence: {cards: [], inactive_evidence: [
+    {claim:'Old migration', url:'https://example.test/report', event_date:'2025-01-01', recency:'stale'},
+    {claim:'Undated job post', url:'https://example.test/jobs', event_date:null, recency:'undated'}
+  ]}};`);
+  const html = run('renderEvidence()');
+  assert.match(html, /No strong, sourced evidence found/);
+  assert.match(html, /Inactive evidence \(context only\)/);
+  assert.match(html, /2025-01-01 · Stale/);
+  assert.match(html, /example\.test · Undated/);
+  assert.doesNotMatch(html, /evidence-row/);
+});
+
 test('provider setup shows presence and source but never credential values', () => {
   const run = browser();
   run(`state.settings = {key_status:{OPENAI_API_KEY:{present:true,source:'env'},EXA_API_KEY:{present:true,source:'local'}}};`);

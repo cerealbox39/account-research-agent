@@ -19,6 +19,15 @@ from .core import (
 from .feedback import TAGS
 from .routing import BANNER
 from .sources import ResearchError
+from .trace import RULES_SECTIONS
+
+
+def print_claim(fact, prefix="- "):
+    date = fact.get("event_date") or "no event date"
+    status = fact.get("recency")
+    label = f" · {status}" if status and status != "current" else ""
+    print(f"{prefix}{fact['claim']} [{fact['url']} · {date}{label}]")
+
 
 def start_and_print_run(args, *, send_mode=None):
     try:
@@ -33,6 +42,7 @@ def start_and_print_run(args, *, send_mode=None):
         send_mode = get_settings("run")["send_mode"]
     print(f"run_id: {run_id}")
     print(f"mode: {trace['mode']}  send_mode: {send_mode} (dry run delivers nothing)")
+    print(f"Research date: {trace['research_date']}")
     print(f"trace: runs/{run_id}/trace.json")
     summary = company_summary(trace)
     print("\nKey account details:")
@@ -45,7 +55,7 @@ def start_and_print_run(args, *, send_mode=None):
     for title, facts in summary["sections"].items():
         print(f"\n{title}:")
         for fact in facts:
-            print(f"- {fact['claim']} [{fact['url']} · {fact['event_date']}]")
+            print_claim(fact)
     print("\nWhat we don't know:")
     for gap in summary["what_we_dont_know"]:
         print(f"- {gap}")
@@ -82,10 +92,14 @@ def start_and_print_run(args, *, send_mode=None):
             print("  Related contacts: " + ", ".join(names[key] for key in card["contacts"] if key in names))
     for heading, rows in (("Public lifecycle", evidence["tech_stack"]), ("Supporting regulation", evidence["regulatory_context"])):
         for fact in rows:
-            print(f"{heading}: {fact['claim']} [{fact['url']} · {fact['event_date']}]")
+            print_claim(fact, prefix=f"{heading}: ")
     print(f"AI-tool footprint: {evidence['ai_footprint']['angle']}")
     for fact in evidence["ai_footprint"]["sources"]:
-        print(f"  {fact['claim']} [{fact['url']} · {fact['event_date']}]")
+        print_claim(fact, prefix="  ")
+    if evidence["inactive_evidence"]:
+        print("Inactive evidence (context only):")
+        for fact in evidence["inactive_evidence"]:
+            print_claim(fact, prefix=f"- {fact['signal']}: ")
     if evidence["lookalike"]:
         match = evidence["lookalike"]
         print(f"Public lookalike: {match['name']} — {match['why']} [{match['url']}; {match['label']}]")
@@ -306,7 +320,7 @@ def cmd_diff_runs(args):
         if key in ("run_id",):
             continue
         if a.get(key) != b.get(key):
-            section = "RULES" if key in ("input", "mode", "versions", "deal_size", "paths", "route", "checks", "dropped_evidence") else "AI/mixed"
+            section = "RULES" if key in RULES_SECTIONS else "AI/mixed"
             print(f"{key}: DIFFERS [{section}]")
         else:
             print(f"{key}: same")

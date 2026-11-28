@@ -6,6 +6,7 @@ correct end to end.
 """
 import re
 import time
+from datetime import date
 from pathlib import Path
 
 from .config import ROOT, load_run_config, load_routing_config, rules_version, positioning_version
@@ -72,6 +73,8 @@ def start_trace(raw_input, domain=None, offline=False, max_spend=None, view="ae"
         "rule_candidates": [],
         "totals": {"tokens_in": 0, "tokens_out": 0, "cost_usd": 0.0},
     }
+    if mode == "live":
+        trace["research_date"] = date.today().isoformat()
     run_dir = ROOT / "runs" / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
     write_trace(trace, run_dir / "trace.json")

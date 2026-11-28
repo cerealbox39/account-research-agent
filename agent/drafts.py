@@ -325,13 +325,15 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
     rules, settings = active_rules(rules_text), settings_for()
     _, banned = hard_limits(rules)
     trace["versions"].update(positioning=document_version(positioning), rules=document_version(rules_text))
-    cards = evidence_summary(trace)["cards"]
+    evidence = evidence_summary(trace)
+    cards = evidence["cards"]
     if focus_signal is not None and (not contact_id or not any(row["id"] == focus_signal for row in cards)):
         raise ValueError("Select one ranked evidence ID for one contact")
     known = [row for row in trace["contacts"] if row["centre"] != "connector"]
     if contact_id and not any(row["id"] == contact_id for row in known):
         raise ValueError("Unknown outreach contact")
-    if trace["input"]["view"] == "abm" or trace["route"]["name"] == "brief_only" or not cards:
+    if (trace["input"]["view"] == "abm" or trace["route"]["name"] == "brief_only"
+            or not evidence["drafts_enabled_by_default"]):
         trace["drafts"] = [row for row in trace["drafts"] if contact_id and row["contact"] != contact_id]
         return []
     demo = trace["input"]["domain"] == "meridianbank.example" and trace["mode"] == "offline"

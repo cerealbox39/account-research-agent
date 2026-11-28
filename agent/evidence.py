@@ -10,7 +10,9 @@ import yaml
 from .config import load_signals_config, load_yaml
 from .contact_research import DATES, add_source, digest_pages, event_date
 from .contacts import contact_summary
-from .evidence_sources import ats_jobs, github_versions, iso_day, lifecycle, linked_boards_and_repos
+from .evidence_sources import (
+    ats_jobs, github_versions, iso_day, lifecycle, linked_boards_and_repos, recorded_research_date, signal_recency,
+)
 from .model import model_json
 from .sources import CompanySite, Exa, MissingSnapshot, ResearchError, Snapshots, Spend, host, public_url, redact, scope, stable_key
 
@@ -127,7 +129,10 @@ def collect_documents(trace, snapshots, spend):
             docs.extend((url, kind, day, snippet, source) for day, snippet in contexts)
         else:
             dated = [f for f in trace["facts"] if f["source"] == source["id"] and iso_day(f["event_date"])]
-            docs.extend((url, kind, iso_day(f["event_date"]), f["quote"], source) for f in dated)
+            if dated:
+                docs.extend((url, kind, iso_day(f["event_date"]), f["quote"], source) for f in dated)
+            else:
+                docs.append((url, kind, None, text, source))
     if fixture:
         relative = "snapshots/meridian-bank-fixture-src/evidence.yml"
         try:
@@ -191,14 +196,12 @@ def independent_matches(matches):
     return distinct
 
 
-def classify(trace, docs, reference, profile, rules):
+def classify(trace, docs, reference):
     groups, dropped = defaultdict(list), {}
     modern = []
     missing = contact_summary(trace)["missing_roles"]
     for row in docs:
         url, kind, day, text, source = row
-        if day > reference:
-            continue
         job = kind == "jobs"
         if job and LEGACY.search(text) and (source["type"] == "ats_job" or HIRING.search(text)):
             groups["legacy_stack_hiring"].append(row)
@@ -215,12 +218,16 @@ def classify(trace, docs, reference, profile, rules):
         if APPOINTMENT.search(text) and LEADER.search(text):
             groups["new_tech_eng_leader"].append(row)
         if TOOLS.search(text) and ADOPTION.search(text):
-            register_fact(trace, source, day, text, "aitool", anchor=TOOLS)
+            if signal_recency(day, reference) == "current":
+                register_fact(trace, source, day, text, "aitool", anchor=TOOLS)
+            else:
+                groups["ai_footprint"].append(row)
     groups["named_migration"] += modern
     # A filing about the same core stack can corroborate hiring. A generic
     # migration or another posting for the same job cannot.
     hiring = groups["legacy_stack_hiring"]
-    if any(re.search(r"\bcore[- ](?:systems|banking|ledger)\b", row[3], re.I) for row in hiring):
+    if any(signal_recency(row[2], reference) == "current"
+           and re.search(r"\bcore[- ](?:systems|banking|ledger)\b", row[3], re.I) for row in hiring):
         hiring.extend(row for row in modern if row[1] == "filing" and re.search(r"\bcore[- ](?:systems|banking|ledger)\b", row[3], re.I))
     if not groups["funding"]:
         dropped["generic_funding_news"] = "No dated public funding announcement found in this run"
@@ -231,7 +238,7 @@ def classify(trace, docs, reference, profile, rules):
 
 def append_context(trace, snapshots, links, docs, groups, reference):
     for url, day, system, package, version, dependency in github_versions(trace, snapshots, links):
-        if day > reference or not isinstance(dependency, dict):
+        if not isinstance(dependency, dict):
             continue
         if not (dependency.get("isDeprecated") or dependency.get("advisoryKeys")):
             continue
@@ -239,7 +246,7 @@ def append_context(trace, snapshots, links, docs, groups, reference):
         text = f"Public {system} manifest pins {package} {version}."
         groups["dependency_maintenance"].append((url, "manifest", day, text, source))
     for pattern, product, version in ((r"\bjava\s*8\b", "oracle-jdk", "8"), (r"\bangularjs\b", "angularjs", "1.8")):
-        if not any(re.search(pattern, row[3], re.I) and row[2] <= reference for row in docs):
+        if not any(row[2] and row[2] <= reference and re.search(pattern, row[3], re.I) for row in docs):
             continue
         url, release = lifecycle(trace, snapshots, product, version)
         day = iso_day(release.get("eolFrom"))
@@ -258,7 +265,7 @@ def append_context(trace, snapshots, links, docs, groups, reference):
         market = {"SG": "Singapore", "ID": "Indonesia", "VN": "Vietnam"}.get(rule.get("market"))
         day = iso_day(rule.get("in_force"))
         if (market and rule.get("sector") == "banks" and rule.get("status") == "in_force" and day and day <= reference
-                and any(scope(row[0], trace["input"]["domain"]) and row[2] <= reference
+                and any(scope(row[0], trace["input"]["domain"]) and row[2] and row[2] <= reference
                         and re.search(rf"\b{market}\b", row[3], re.I) and re.search(r"\bbank(?:ing)?\b", row[3], re.I)
                         for row in docs)):
             source = add_source(trace, "regulation", rule["url"], {"status": "ok", "reason": "Curated in-force regulation; support only"})
@@ -272,7 +279,10 @@ def rank_cards(trace, groups, dropped, reference, profile, rules):
             continue
         scored = [(weighted_score(signal, profile, (reference - row[2]).days, rules,
                                   security=bool(re.search(r"\b(?:ciso|chief information security officer)\b", row[3], re.I))), row)
-                  for row in matches]
+                  for row in matches if signal_recency(row[2], reference) == "current"]
+        if not scored:
+            dropped[signal] = "No evidence dated within 12 months of the research date"
+            continue
         current = [(score, row) for score, row in scored if score >= rules["minimum_card_score"]]
         if not current:
             dropped[signal] = "Too old, weak, or not weighted for this evidence profile"
@@ -308,19 +318,33 @@ def evidence_facts(trace):
 
 
 def evidence_reference(trace, rules, offline):
-    clocks = [iso_day(row.get("fetched_at")) for row in trace["sources"] if row["type"] == "evidence_clock"]
-    if clocks and clocks[0]:
-        return clocks[0]
-    if offline and trace["input"]["domain"] == "meridianbank.example":
-        reference = iso_day(rules["offline_reference_date"])
-    else:
-        days = [day for row in trace["sources"] if (day := iso_day(row.get("fetched_at")))]
-        if offline and not days:
-            raise MissingSnapshot("Offline evidence needs a recorded research date")
-        reference = max(days) if days else date.today()
-    add_source(trace, "evidence_clock", None, {"status": "ok", "reason": "Evidence scoring reference date",
-                                               "fetched_at": reference.isoformat()})
+    reference = recorded_research_date(trace)
+    if reference is None:
+        if offline and trace["input"]["domain"] == "meridianbank.example":
+            reference = iso_day(rules["offline_reference_date"])
+        else:
+            days = [day for row in trace["sources"] if (day := iso_day(row.get("fetched_at")))]
+            if offline and not days:
+                raise MissingSnapshot("Offline evidence needs a recorded research date")
+            reference = max(days) if days else date.today()
+    if not any(row["type"] == "evidence_clock" for row in trace["sources"]):
+        add_source(trace, "evidence_clock", None, {"status": "ok", "reason": "Evidence scoring reference date",
+                                                   "fetched_at": reference.isoformat()})
     return reference
+
+
+def inactive_signals(groups, reference):
+    rows = {}
+    for signal, matches in groups.items():
+        for url, _, day, text, _ in matches:
+            recency = signal_recency(day, reference)
+            if recency != "current":
+                event = day.isoformat() if day else None
+                claim = redact(" ".join(text.split()))[:700]
+                key = stable_key(signal, url, event, claim)[:12]
+                rows[key] = {"id": "inactive_" + key, "signal": signal, "claim": claim, "url": url,
+                             "event_date": event, "recency": recency}
+    return [rows[key] for key in sorted(rows)]
 
 
 def research_evidence(trace, config, max_spend=None, *, root=None):
@@ -330,11 +354,13 @@ def research_evidence(trace, config, max_spend=None, *, root=None):
     rules = load_signals_config()
     trace["versions"]["signals_config"] = str(rules["version"])
     reference = evidence_reference(trace, rules, snapshots.offline)
+    trace["research_date"] = reference.isoformat()
     try:
         docs, links = collect_documents(trace, snapshots, spend)
-        profile = profile_for(docs)
-        groups, dropped = classify(trace, docs, reference, profile, rules)
+        profile = profile_for([row for row in docs if signal_recency(row[2], reference) == "current"])
+        groups, dropped = classify(trace, docs, reference)
         append_context(trace, snapshots, links, docs, groups, reference)
+        trace["inactive_evidence"] = inactive_signals(groups, reference)
         cards = rank_cards(trace, groups, dropped, reference, profile, rules)
         trace["dropped_evidence"] = [{"signal": key, "reason": reason} for key, reason in sorted(dropped.items())]
         facts = evidence_facts(trace)
@@ -376,13 +402,26 @@ def public_lookalike(cards):
 
 def evidence_summary(trace):
     facts = evidence_facts(trace)
-    cards = [{**card, "sources": [facts[key] for key in card["facts"] if key in facts]} for card in ranked(trace["evidence"])]
-    tech_stack = [row for key, row in facts.items() if key.startswith("f_lifecycle_")]
-    regulation = [row for key, row in facts.items() if key.startswith("f_regulation_")]
-    tools = [row for key, row in facts.items() if key.startswith("f_aitool_")]
+    reference = recorded_research_date(trace)
+    statuses = {key: signal_recency(iso_day(row["event_date"]), reference) for key, row in facts.items()}
+    cards, inactive = [], list(trace.get("inactive_evidence", []))
+    for card in ranked(trace["evidence"]):
+        sourced = [key for key in card["facts"] if key in facts]
+        # Old saved cards cannot be rescored without their original matching
+        # inputs. Do not reuse their score or wording if they mix in stale facts.
+        if len(sourced) != len(card["facts"]) or not sourced or any(statuses[key] != "current" for key in sourced):
+            inactive.extend({"id": f"inactive_{card['id']}_{key}", "signal": card["signal"],
+                             **facts[key], "recency": statuses[key]}
+                            for key in sourced if statuses[key] != "current")
+            continue
+        cards.append({**card, "sources": [facts[key] for key in sourced]})
+    tech_stack, regulation, tools = (
+        [{**row, "recency": statuses[key]} for key, row in facts.items() if key.startswith(prefix)]
+        for prefix in ("f_lifecycle_", "f_regulation_", "f_aitool_")
+    )
     angle = "not enough to say"
-    if tools:
-        text = " ".join(row["claim"] for row in tools)
+    text = " ".join(row["claim"] for row in tools if row["recency"] == "current")
+    if text:
         if re.search(r"\b(?:no pilot|not accepting (?:new|additional) tools)\b", text, re.I):
             angle = "skip"
         elif re.search(r"\b(?:replacing|retiring|seeking a replacement for)\b", text, re.I) and any(
@@ -393,7 +432,7 @@ def evidence_summary(trace):
     score = max((card["score"] for card in cards if card["signal"] != "missing_role"), default=0)
     cutoff = load_signals_config()["outreach_cutoff"]
     return {
-        "cards": cards, "dropped": trace["dropped_evidence"], "signal_score": score,
+        "cards": cards, "dropped": trace["dropped_evidence"], "inactive_evidence": inactive, "signal_score": score,
         "drafts_enabled_by_default": score >= cutoff,
         "verdict": ("Evidence supports outreach." if score >= cutoff else
                     "Not enough evidence to justify outreach now. A dated, specific migration or maintenance need would help."),

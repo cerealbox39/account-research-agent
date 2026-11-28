@@ -3,6 +3,7 @@ import re
 from datetime import date
 from urllib.parse import urlsplit
 
+from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .model import configured_model, model_json
 from .run import normalize_company
 from .sources import (
@@ -334,12 +335,20 @@ def company_summary(trace):
     sources = {source["id"]: source for source in trace["sources"]}
     sections = {title: [] for title in SECTIONS.values()}
     details = {key: None for key, _ in ACCOUNT_DETAILS.values()}
+    reference = recorded_research_date(trace)
     for fact in trace["facts"]:
         category = fact["id"].split("_", 2)[1] if fact["id"].startswith("f_") else None
         section = SECTIONS.get(category)
         source = sources.get(fact["source"], {})
         if section and source.get("url"):
-            sections[section].append({"claim": fact["claim"], "url": source["url"], "event_date": fact["event_date"]})
+            row = {"claim": fact["claim"], "url": source["url"], "event_date": fact["event_date"]}
+            recency = signal_recency(iso_day(row["event_date"]), reference)
+            if recency != "current" and (reference or category == "hook" or recency == "undated"):
+                row["recency"] = recency
+            if category == "hook" and recency != "current":
+                sections.setdefault("Historical context", []).append(row)
+            else:
+                sections[section].append(row)
         if category in ACCOUNT_DETAILS and public_url(source.get("url")) and fact.get("event_date") and "value" in fact:
             key, _ = ACCOUNT_DETAILS[category]
             if details[key] is None or fact["event_date"] > details[key]["event_date"]:

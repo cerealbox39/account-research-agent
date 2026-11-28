@@ -146,6 +146,8 @@ def create_app(backend=None, *, offline=False):
 
 
 def serve(*, host="127.0.0.1", port=8000, offline=False):
+    if host not in {"127.0.0.1", "localhost"}:
+        raise ValueError("This local workspace must bind to 127.0.0.1 or localhost")
     import uvicorn
 
     uvicorn.run(create_app(offline=offline), host=host, port=port)

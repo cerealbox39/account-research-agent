@@ -1,8 +1,11 @@
 """HTTP boundary checks, independent of research keys and external services."""
+import sys
+from types import SimpleNamespace
+
 import pytest
 from fastapi.testclient import TestClient
 
-from agent.web import create_app
+from agent.web import create_app, serve
 
 
 class Backend:
@@ -42,6 +45,23 @@ class Backend:
 @pytest.fixture
 def client():
     return TestClient(create_app(Backend()), base_url="http://localhost")
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.168.1.20", "other-host.example"])
+def test_server_cannot_expose_unauthenticated_workspace(host, monkeypatch):
+    calls = []
+    monkeypatch.setitem(sys.modules, "uvicorn", SimpleNamespace(run=lambda *a, **kw: calls.append(kw)))
+    with pytest.raises(ValueError, match="localhost"):
+        serve(host=host, offline=True)
+    assert not calls
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost"])
+def test_loopback_server_still_starts(host, monkeypatch):
+    calls = []
+    monkeypatch.setitem(sys.modules, "uvicorn", SimpleNamespace(run=lambda *a, **kw: calls.append(kw)))
+    serve(host=host, port=8173, offline=True)
+    assert calls[0]["host"] == host and calls[0]["port"] == 8173
 
 
 def test_blank_input_does_not_start_a_run(client):

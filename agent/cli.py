@@ -364,7 +364,7 @@ def main(argv=None):
     feedback.set_defaults(func=cmd_feedback)
 
     web = sub.add_parser("serve", help="Open the local research interface")
-    web.add_argument("--host", default="127.0.0.1")
+    web.add_argument("--host", default="127.0.0.1", help="127.0.0.1 or localhost only")
     web.add_argument("--port", type=int, default=8000)
     web.add_argument("--offline", action="store_true", help="Replay local snapshots without API keys")
     web.set_defaults(func=cmd_serve)

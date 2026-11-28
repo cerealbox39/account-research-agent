@@ -31,3 +31,11 @@ def test_grab_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
         assert source_urls.get(fact["source"])
         assert fact.get("event_date")
         assert fact["claim"] == sources.redact(fact["claim"])
+
+    _, by_domain = core.start_run("grab.com", offline=True)
+    _, by_domain_repeat = core.start_run("grab.com", offline=True)
+    assert json.dumps({**by_domain, "run_id": "X"}, sort_keys=True) == json.dumps(
+        {**by_domain_repeat, "run_id": "X"}, sort_keys=True,
+    )
+    assert by_domain["facts"]
+    assert by_domain["contacts"]

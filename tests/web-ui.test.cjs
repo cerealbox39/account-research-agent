@@ -50,6 +50,28 @@ test('the research report shows regulatory context with recency without ranking 
   assert.equal(run('evidence().length'), 0);
 });
 
+test('shared wording does not change the source, date, or note target of an inactive claim', () => {
+  const run = browser();
+  run(`state.view = {trace: {
+    facts: [{id:'current-job', source:'s1', claim:'Hiring a platform engineer.', event_date:'2026-11-12'}],
+    sources: [{id:'s1', url:'https://example.test/jobs'}]
+  }};
+  const archived = {claim:'Hiring a platform engineer.', url:'https://archive.example.test/jobs', event_date:'2024-11-12', recency:'stale'};`);
+  let html = run("summaryClaimHTML(archived, 'inactive-evidence')");
+  assert.match(html, /archive\.example\.test · 2024-11-12 · Stale/);
+  assert.doesNotMatch(html, /data-fact-id/);
+
+  run(`state.view.trace.sources.push({id:'s2', url:archived.url});
+    state.view.trace.facts.push(
+      {id:'same-url', source:'s2', claim:archived.claim, event_date:'2026-11-12'},
+      {id:'same-date', source:'s1', claim:archived.claim, event_date:archived.event_date},
+      {id:'stale-job', source:'s2', claim:archived.claim, event_date:archived.event_date}
+    );`);
+  html = run("summaryClaimHTML(archived, 'inactive-evidence')");
+  assert.match(html, /archive\.example\.test · 2024-11-12 · Stale/);
+  assert.match(html, /data-fact-id="stale-job"/);
+});
+
 test('provider setup shows presence and source but never credential values', () => {
   const run = browser();
   run(`state.settings = {key_status:{OPENAI_API_KEY:{present:true,source:'env'},EXA_API_KEY:{present:true,source:'local'}}};`);

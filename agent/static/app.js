@@ -460,8 +460,14 @@ function renderEvidence() {
   return `<section class="panel" id="evidence"><div class="panel-head"><h2>Evidence to act on</h2><span class="small muted">Ranked by the core</span></div>${evidence().length ? evidence().map((card,index) => `<article class="row evidence-row"><span class="num">${String(index+1).padStart(2,'0')}</span><div class="row-body"><h3>${escape(label(card.signal))}</h3><p data-commentable data-section="evidence:${escape(card.id)}">${escape(card.why_it_matters)}</p>${(card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean).map(fact => sourceForFact(fact)).join('')}<details><summary>Suggested pilot · People · Supporting claims</summary><div class="detail-body"><p data-commentable data-section="evidence:${escape(card.id)}">${escape(card.suggested_pilot)}</p><p>${escape((card.contacts || []).map(id => person(id)?.name || id).join(' · '))}</p>${(card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean).map(fact => claimHTML(fact, `evidence:${card.id}`)).join('')}</div></details></div>${tag(`${label(card.tier)}${card.independent_sources ? ` · ${card.independent_sources} sources` : ''}`,card.tier === 'top' ? 'green' : '')}</article>`).join('') : '<p class="empty">No strong, sourced evidence found.</p>'}${inactive}${regulation}<details><summary>Dropped evidence</summary><ul class="plain-list detail-body">${(state.view.evidence?.dropped || trace().dropped_evidence || []).map(item => `<li><strong>${escape(label(item.signal))}</strong><br>${escape(item.reason)}</li>`).join('') || '<li>Nothing dropped.</li>'}</ul></details></section>`;
 }
 
+function findSummaryFact(row) {
+  const sourceIDs = new Set((trace().sources || []).filter(item => item.url === row.url).map(item => item.id));
+  return (trace().facts || []).find(item =>
+    item.claim === row.claim && item.event_date === row.event_date && sourceIDs.has(item.source));
+}
+
 function summaryClaimHTML(row, section) {
-  const fact = (trace().facts || []).find(item => item.claim === row.claim);
+  const fact = findSummaryFact(row);
   return fact ? claimHTML(fact, section, '', row.recency) : `<div class="claim" data-commentable data-section="${escape(section)}"><p>${escape(row.claim)}</p>${source(row.url, row.event_date, row.recency)}</div>`;
 }
 
@@ -471,7 +477,7 @@ function renderResearch() {
   const sections = company.sections || {};
   const hookSection = Object.entries(sections).find(([name]) => /hook/i.test(name));
   const hook = hookSection?.[1]?.[0];
-  const hookFact = hook && (trace().facts || []).find(fact => fact.claim === hook.claim);
+  const hookFact = hook && findSummaryFact(hook);
   const firstCard = evidence()[0];
   const band = trace().deal_size || {};
   const strong = evidence().filter(card => card.tier === 'top').length;

@@ -132,3 +132,22 @@ def test_sent_touch_does_not_use_the_only_permitted_replacement_claim(meridian, 
     assert saved == sent
     assert [row["status"] for row in core.load_sequence(run_id, **options)] == ["sent", "scheduled"]
     assert_stable(run_id, rows, **options)
+
+
+@pytest.mark.parametrize("delivered", [False, True])
+def test_regeneration_restores_selected_focus_after_all_unsent_touches_are_blocked(meridian, delivered):
+    run_id, _ = meridian
+    options = {"contact_id": "c_linh"}
+    if delivered:
+        assert core.record_outcome(run_id, "c_linh", 1, status="sent")["status"] == "sent"
+    candidate, = core.submit_feedback(run_id, contact_id="c_linh", text='Banned phrase: "six-year-old Java batch job"')
+    core.edit_rule(candidate["id"], text='Banned phrase: "e"')
+    approved = core.approve_rule(candidate["id"], run_id=run_id)
+    assert core.regenerate(run_id, **options, focus_signal="e_missing_role") == []
+    assert {row["focus_signal"] for row in core.load_sequence(run_id, **options)
+            if row["status"] == "blocked"} == {"e_missing_role"}
+    core.edit_rule(approved["id"], enabled=False)
+
+    rows = core.regenerate(run_id, **options)
+    assert {row["focus_signal"] for row in rows} == {"e_missing_role"}
+    assert_stable(run_id, rows, **options)

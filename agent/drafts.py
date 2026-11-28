@@ -320,6 +320,8 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
     existing = {row["contact"]: row["focus_signal"] for row in trace["drafts"]}
     delivered = {row["id"] for row in previous_steps if row["status"] in DELIVERED_STATES}
     sent_claims = {row["id"]: next(iter(row["facts_used"]), None) for row in trace["drafts"] if row["id"] in delivered}
+    existing.update((row["contact"], row["focus_signal"]) for row in trace["drafts"] if row["id"] not in delivered)
+    existing.update((row["contact"], row["focus_signal"]) for row in previous_steps if row["status"] == "blocked")
     snapshots = Snapshots(trace["mode"] == "offline")
     spend = Spend(config["max_spend"] if max_spend is None else max_spend)
     spend.add(trace["totals"])
@@ -332,7 +334,7 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
             focus = next((row for row in cards if row["id"] == wanted), cards[0])
             ordered = ordered_facts(cards, focus, evidence_facts(trace))
             plan = list(slot_plan(trace, subject, settings["days"], ordered))
-            if previous_steps:
+            if sent_claims:
                 keep_sequence_identities(plan, [row for row in previous_steps if row["contact"] == subject["id"]])
             apply_claim_bans(plan, ordered, banned, sent_claims)
             proof = proof_for(trace, focus, cards, snapshots)

@@ -17,7 +17,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from urllib.robotparser import RobotFileParser
 from xml.etree import ElementTree
 
-from .config import ROOT
+from .config import ROOT, load_run_config
 
 USER_AGENT = "AccountResearchAgent/0.1"
 MAX_BYTES = 25_000_000
@@ -401,10 +401,10 @@ class Edgar:
 
     def filing(self, url):
         def fetch():
-            agent = os.environ.get("SEC_USER_AGENT", "").strip()
+            agent = os.environ.get("SEC_USER_AGENT", "").strip() or load_run_config().get("sec_user_agent", "").strip()
             if not agent:
                 return source_result("off", "Set SEC_USER_AGENT to an organization and contact address for EDGAR")
-            if self.site is None:
+            if self.site is None or self.site.user_agent != agent:
                 self.site = CompanySite(self.snapshots, agent)
             return self.site._fetch(url, "sec.gov")
 

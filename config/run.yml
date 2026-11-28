@@ -3,3 +3,4 @@ mode: live              # research fetching: live | offline. CLI --offline overr
 max_spend: 5.00         # USD cap for a live research run. Placeholder, tune.
 send_mode: dry_run      # email sending: dry_run | live. Default dry_run so reviewers deliver nothing.
 model: ""               # set in the app repo; temperature must be 0
+sec_user_agent: "Yonglin Chong yonglinchong39@gmail.com" # overridden by SEC_USER_AGENT

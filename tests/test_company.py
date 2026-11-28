@@ -89,7 +89,7 @@ def test_first_party_is_read_before_discovery_and_linkedin_is_not_fetched(tmp_pa
     assert spend.cost == pytest.approx(0.007)
 
 
-def test_edgar_requires_user_agent_and_pdf_is_cached_as_text(tmp_path, monkeypatch):
+def test_edgar_configured_user_agent_can_be_overridden_and_pdf_is_cached_as_text(tmp_path, monkeypatch):
     url = "https://www.sec.gov/Archives/sample.pdf"
     calls = []
 
@@ -105,16 +105,18 @@ def test_edgar_requires_user_agent_and_pdf_is_cached_as_text(tmp_path, monkeypat
     monkeypatch.setattr(sources.time, "sleep", lambda _: None)
     monkeypatch.setattr(sources, "pdf_text", lambda body: "Example filing" if body.startswith(b"%PDF") else "")
     edgar = sources.Edgar(sources.Snapshots(False, tmp_path))
-    assert edgar.filing(url)["status"] == "off"
-    assert not calls
+    default = sources.load_run_config()["sec_user_agent"]
+    assert edgar.filing(url)["text"] == "Example filing"
+    assert calls[-1][1]["User-Agent"] == default
 
     monkeypatch.setenv("SEC_USER_AGENT", "Fictional Test test@example.test")
     assert edgar.filing(url)["text"] == "Example filing"
     assert calls[-1][1]["User-Agent"] == "Fictional Test test@example.test"
     offline = sources.Edgar(sources.Snapshots(True, tmp_path))
     assert offline.filing(url)["text"] == "Example filing"
-    assert len(calls) == 2
-    assert "test@example.test" not in next((tmp_path / "snapshots" / "edgar").glob("*.json")).read_text()
+    assert len(calls) == 4
+    cached = next((tmp_path / "snapshots" / "edgar").glob("*.json")).read_text()
+    assert "test@example.test" not in cached and default not in cached
 
 
 def test_model_requests_temperature_zero_and_caches_redacted_inputs(tmp_path, monkeypatch):

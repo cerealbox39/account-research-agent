@@ -98,3 +98,11 @@ def test_domain_only_case_study_uses_name_from_official_homepage(tmp_path, monke
 
 def test_older_traces_have_no_partner_evidence():
     assert contact_summary({"contacts": []})["partner_evidence"] == []
+
+
+@pytest.mark.parametrize("fact_date", [None, date(2026, 7, 1)])
+def test_partner_evidence_prefers_explicit_service_date_to_publication_date(fact_date):
+    sentence = "2026-07-01 — Infosys served Example Bank on May 12, 2026."
+    facts = [(SOURCE, fact_date, sentence)] if fact_date else []
+    row = evidence([(SOURCE, sentence)], facts)["infosys"]
+    assert (row["status"], row["event_date"]) == ("confirmed-with-source", "2026-05-12")

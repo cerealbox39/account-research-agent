@@ -30,8 +30,8 @@ COGNITION_ALLIANCE = re.compile(
     r"\bCognition\b.*\b(?:partnership|partnering|collaboration|alliance)\b"
     r"|\b(?:partnership|partnering|collaboration|alliance)\b.*\bCognition\b", re.I,
 )
-DATE_PREFIX = rf"(?:{DATES.pattern}\s*[:–—-]\s*)?"
-DATE_SUFFIX = rf"(?:\s+(?:on|since|as of) {DATES.pattern})?"
+DATE_PREFIX = rf"(?:(?P<leading_date>{DATES.pattern})\s*[:–—-]\s*)?"
+DATE_SUFFIX = rf"(?:\s+(?:on|since|as of) (?P<service_date>{DATES.pattern}))?"
 
 
 def name_pattern(name):
@@ -98,9 +98,13 @@ def detect_partner_evidence(account, pages, facts, config) -> list[PartnerEviden
                 continue
             dates = dated_sentences.get((url, sentence_key(sentence)), ())
             fact_day = next(iter(dates)) if len(dates) == 1 else None
-            if relationship.fullmatch(sentence) and (day := fact_day or iso_day(event_date(sentence))):
-                hits.append((day, url, redact(sentence)))
-            elif not any(pattern.search(sentence) for pattern in (UNNAMED_CLIENTS, COGNITION_ALLIANCE)):
+            if match := relationship.fullmatch(sentence):
+                explicit_date = match["service_date"] or match["leading_date"]
+                day = iso_day(event_date(explicit_date)) if explicit_date else fact_day
+                if day:
+                    hits.append((day, url, redact(sentence)))
+                    continue
+            if not any(pattern.search(sentence) for pattern in (UNNAMED_CLIENTS, COGNITION_ALLIANCE)):
                 row["status"] = "possible-unconfirmed"
         if hits:
             day, url, summary = min(hits, key=lambda hit: (-hit[0].toordinal(), hit[1], hit[2]))

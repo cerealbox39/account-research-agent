@@ -338,6 +338,7 @@ async function startCandidateRun(candidate) {
     }
   });
   resetRunState();
+  if ($('#dialog')?.open) closeDialog();
   state.view = view;
   state.contact = orderedContacts()[0]?.id;
   $('#notice').hidden = true;

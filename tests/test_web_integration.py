@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import core, run, sources
+from agent import core, crm, run, sources
 from agent.web import create_app
 
 
@@ -23,6 +23,38 @@ def post(client, view, action, **data):
     response = client.post(f"/api/runs/{run_id}/{action}", json={"data": data})
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def test_saved_uob_history_and_private_context_through_http(workspace, monkeypatch):
+    client, _view, root = workspace
+    response = client.post('/api/runs', json={'company': 'UOB'})
+    assert response.status_code == 200, response.text
+    saved = response.json()
+    run_id = saved['trace']['run_id']
+    public_customers = (crm.ROOT / 'data/crm.yml').read_text(encoding='utf-8')
+    (root / 'data').mkdir()
+    (root / 'data/crm.yml').write_text(public_customers, encoding='utf-8')
+    (root / 'data/crm.local.yml').write_text(
+        'accounts:\n  uobgroup.com:\n    proprietary_info: Private CRM test note\n', encoding='utf-8',
+    )
+    monkeypatch.setattr(crm, 'ROOT', root)
+    rows = client.get('/api/runs').json()
+    row = next(item for item in rows if item['run_id'] == run_id)
+    reopened = client.get(f'/api/runs/{run_id}').json()
+    assert row['company'] == reopened['trace']['input']['name']
+    assert row['draft_count'] == len(reopened['trace']['drafts']) > 0
+    assert reopened['company']['proprietary_info'] == 'Private CRM test note'
+    assert reopened['evidence']['icp_strength'] == 'strong'
+    assert reopened['evidence']['lookalike']['name'] == 'OCBC'
+    assert 'not evidence of a relationship' in reopened['evidence']['lookalike']['why']
+    assert all(draft['signal_strength_label'] in {'Strong signal', 'Light-touch opener'}
+               for draft in reopened['trace']['drafts'])
+    assert 'Private CRM test note' not in str(rows)
+    assert 'Private CRM test note' not in client.get(f'/api/runs/{run_id}/trace').text
+    for format in ('md', 'csv'):
+        exported = client.get(f'/api/runs/{run_id}/export?format={format}')
+        assert exported.status_code == 200
+        assert 'Private CRM test note' not in exported.text
 
 
 def test_partner_evidence_reaches_contacts_without_changing_core_values(workspace):

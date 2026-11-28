@@ -127,6 +127,20 @@ test('WhatsApp fails closed without Core eligibility even on a warm route', () =
   assert.match(html.match(/<button[^>]*data-channel="whatsapp"[^>]*>/)?.[0] || '', /disabled/);
 });
 
+test('WhatsApp copy stays unavailable until Core approves the draft', () => {
+  const run = browser();
+  run(`state.contact='linh';state.view={rules:{},whatsapp_eligibility:{linh:{eligible:true}},
+    sequence:[{id:'intro',contact:'linh',touch:1,channel:'whatsapp',status:'draft'}],
+    trace:{contacts:[{id:'linh',name:'Linh'}],drafts:[
+      {id:'intro',contact:'linh',touch:1,channel:'whatsapp',text:'Unsupported claim.'}
+    ]}};`);
+  assert.doesNotMatch(run('renderSequence()'), /data-action="copy-draft"/);
+  assert.equal(run('canCopyDraft()'), false);
+  run("state.view.sequence[0].status='copy_ready'");
+  assert.match(run('renderSequence()'), /data-action="copy-draft"/);
+  assert.equal(run('canCopyDraft()'), true);
+});
+
 test('choosing WhatsApp prepares the same Core intro rather than fabricating a draft', async () => {
   const calls = [];
   const run = browser({calls});

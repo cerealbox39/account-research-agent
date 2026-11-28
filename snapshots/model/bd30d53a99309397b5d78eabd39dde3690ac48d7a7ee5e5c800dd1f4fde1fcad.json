@@ -1,0 +1,23 @@
+{
+  "status": "ok",
+  "reason": "Fictional Meridian fixture",
+  "data": {
+    "drafts": {
+      "d_c_james_01": {
+        "subject": "One bounded engineering pilot",
+        "text": "Hi James,\n\n{{proof}}\n\n{{fact}}\n\n{{offer}}\n\nOpen to a short scope?"
+      },
+      "d_c_james_02": {
+        "subject": "",
+        "text": "Hi James, {{fact}} Pilot idea: {{offer}} Open to a short scope?"
+      },
+      "d_c_james_03": {
+        "subject": "A scoped follow-up",
+        "text": "Hi James,\n\n{{fact}}\n\nOne way to keep this bounded: {{offer}}\n\nWorth sending a scope?"
+      }
+    }
+  },
+  "tokens_in": 0,
+  "tokens_out": 0,
+  "cost_usd": 0.0
+}

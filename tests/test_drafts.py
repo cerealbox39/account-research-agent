@@ -35,6 +35,37 @@ def test_meridian_warm_and_direct_drafts_replay_and_track_sequence(tmp_path, mon
     assert (tmp_path / "runs" / run_id / "sequence.yml").is_file()
 
 
+def test_regenerate_replays_saved_meridian_evidence_from_before_the_copy_update(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline drafts used the network"))
+    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    current = "Meridian still needs to rewrite the six-year-old Java batch job that posts interest."
+    saved = "A six-year-old Java interest-posting batch pipeline is still waiting on rewrite capacity."
+    saved_ids = {"rules": "f_evidence_b9883513ee8f", "llm": "f_hook_21ddfc652440"}
+    remapped = {}
+    for fact in trace["facts"]:
+        if current in fact["claim"]:
+            old_id = saved_ids[fact["extracted_by"]]
+            remapped[fact["id"]] = old_id
+            quote = fact["claim"].replace(current, saved)
+            fact.update(id=old_id, claim=quote, quote=quote)
+    for card in trace["evidence"]:
+        card["facts"] = [remapped.get(key, key) for key in card["facts"]]
+        if card["signal"] == "named_migration":
+            card.update(
+                why_it_matters="The named migration and rewrite backlog give Devin a specific engineering task to tackle first.",
+                suggested_pilot="Propose a test-backed rewrite of the interest-posting batch pipeline.",
+            )
+    core.save_trace(trace)
+    before = core.load_trace(run_id)
+
+    regenerated = core.regenerate(run_id)
+    assert any(saved in row["text"] and saved_ids["rules"] in row["facts_used"] for row in regenerated)
+    assert regenerated == core.regenerate(run_id)
+    after = core.load_trace(run_id)
+    assert (after["facts"], after["evidence"]) == (before["facts"], before["evidence"])
+
+
 def test_inline_edit_diff_and_focus_regeneration_are_contact_scoped(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     run_id, trace = core.start_run("Meridian Bank", offline=True)

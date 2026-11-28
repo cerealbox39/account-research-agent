@@ -83,3 +83,16 @@ def test_small_account_offline_feedback_replay(tmp_path, monkeypatch, capsys, st
     assert (tmp_path / "runs" / run_id / "sent-log.yml").is_file()
     outcome, = core.list_rules(run_id=run_id)["outcomes"]
     assert outcome["example"] is True
+
+    meridian, = core.search_accounts("Meridian Bank", offline=True)
+    meridian_options = {"domain": meridian["domain"] if start_from_search else None, "offline": True}
+    meridian_id, meridian_trace = core.start_run(meridian["name"], **meridian_options)
+    _, meridian_replay = core.start_run(meridian["name"], **meridian_options)
+    assert meridian_trace["versions"]["rules"] == approved["version"]
+    assert meridian_trace["route"]["name"] == "partner_or_warm_intro"
+    assert meridian_trace["drafts"] == meridian_replay["drafts"]
+    assert meridian_trace["rules_hash"] == meridian_replay["rules_hash"]
+    assert {draft["contact"] for draft in meridian_trace["drafts"]} == {"c_james", "c_linh"}
+    for contact_id in ("c_james", "c_linh"):
+        checks = core.run_checks(meridian_id, contact_ids=[contact_id], touch=1)
+        assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "pass"

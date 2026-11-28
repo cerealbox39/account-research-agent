@@ -12,8 +12,8 @@ from .config import ROOT, load_run_config, load_yaml, positioning_version, rules
 from .contact_research import research_contacts
 from .contacts import add_contact, contact_summary, set_included, verify_contact
 from .drafts import (
-    DELIVERED_STATES, copy_contents, edit_saved_draft, read_sequence, research_drafts, settings_for, use_whatsapp_copy,
-    write_draft_settings, write_sequence,
+    DELIVERED_STATES, LEGACY_DRAFT_DEFAULTS, copy_contents, edit_saved_draft, read_sequence, research_drafts,
+    settings_for, use_whatsapp_copy, write_draft_settings, write_sequence,
 )
 from .evidence import evidence_summary, research_evidence
 from .exports import render_export
@@ -187,7 +187,8 @@ def regenerate(
             if (prior := whatsapp_before.get(row["id"])) and copy_contents(row) != copy_contents(prior):
                 changed_copy_ids.add(row["id"])
     if history:
-        trace["drafts"] = [row for row in trace["drafts"] if row["id"] not in history] + list(history.values())
+        restored = [{**LEGACY_DRAFT_DEFAULTS, **row} for row in history.values()]
+        trace["drafts"] = [row for row in trace["drafts"] if row["id"] not in history] + restored
         drafts = [row for row in drafts if row["id"] not in history]
         blocked_steps = [row for row in blocked_steps if row["id"] not in history]
     trace["pipeline_status"]["drafts"] = "complete"

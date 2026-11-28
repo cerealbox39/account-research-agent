@@ -108,7 +108,7 @@ def start_and_print_run(args, *, send_mode=None):
         for row in evidence["dropped"]:
             print(f"- {row['signal']}: {row['reason']}")
     if not evidence["drafts_enabled_by_default"]:
-        print("Drafts are off by default.")
+        print("Signal strength below strong-signal cutoff; drafts use a light-touch opener.")
     print_route(trace)
     print_drafts(trace)
     return run_id, trace
@@ -237,7 +237,8 @@ def print_drafts(trace):
         if step["status"] == "blocked":
             print(f"- {step['contact']} · Day {step['day']} · {step['channel']} · Blocked: {step['reason']}")
     for draft in trace["drafts"]:
-        heading = f"- {draft['contact']} · Day {draft['day']} · {draft['channel']} · ICP {draft['icp_badge']} ({draft['icp_branch']})"
+        strength = draft.get("signal_strength_label") or "Strong signal"
+        heading = f"- {draft['contact']} · Day {draft['day']} · {draft['channel']} · {strength} · ICP {draft['icp_badge']} ({draft['icp_branch']})"
         if draft["collapsed"]:
             print(f"{heading} · FALLBACK cold draft (collapsed; use agent show {trace['run_id']} --step drafts)")
             continue

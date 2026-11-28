@@ -156,7 +156,8 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
         if intro:
             body, blurb = intro
             blurb_mapped = [mapped_line(line, quotes) for line in blurb]
-            blurb_allowed = set(fixed_subjects)
+            congrats_lines = {variant["congrats"] for variant in [fixed, *translated] if "congrats" in variant}
+            blurb_allowed = set(fixed_subjects) | congrats_lines
             blurb_sourced = any(blurb_mapped)
             for line, sourced in zip(blurb, blurb_mapped):
                 if not sourced and line not in blurb_allowed:
@@ -177,8 +178,10 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
                 has_intro_ask |= line in intro_asks
             elif not sourced:
                 unsupported = True
+        is_generic = row.get("outreach_angle") == "generic_opener" and not row["facts_used"]
+        has_required_claims = True if is_generic else (blurb_sourced if is_intro else any(mapped))
         if ("greeting" not in fixed or is_intro and not has_intro_ask
-                or any(key not in facts for key in row["facts_used"]) or not (blurb_sourced if is_intro else any(mapped))
+                or any(key not in facts for key in row["facts_used"]) or not has_required_claims
                 or redact(text) != text or redact(subject) != subject
                 or unsupported
                 or subject and subject not in fixed_subjects and not mapped_line(subject, quotes)):

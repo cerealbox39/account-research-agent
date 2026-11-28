@@ -92,8 +92,9 @@ def test_meridian_no_path_runs_offline_through_send_and_feedback(no_path_demo, p
 
 @pytest.mark.parametrize("contact_id", ["c_james", "c_linh"])
 @pytest.mark.parametrize("tag", ["don't lead with security", "weak evidence", "wrong angle", "wrong person"])
-def test_meridian_no_path_replays_approved_feedback_tags(no_path_demo, contact_id, tag):
-    run_id, initial = no_path_demo(positioned=True)
+@pytest.mark.parametrize("positioned", [False, True])
+def test_meridian_no_path_replays_approved_feedback_tags(no_path_demo, contact_id, tag, positioned):
+    run_id, initial = no_path_demo(positioned)
     candidate, = core.submit_feedback(run_id, contact_id=contact_id, tags=[tag])
     assert core.approve_rule(candidate["id"], run_id=run_id)["version"] == 2
     regenerated = core.regenerate(run_id)

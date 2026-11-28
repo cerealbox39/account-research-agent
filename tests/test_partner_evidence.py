@@ -79,7 +79,7 @@ def test_domain_only_case_study_uses_name_from_official_homepage(tmp_path, monke
     account = {**ACCOUNT, "name": ACCOUNT["domain"]}
     case = (SOURCE, "Infosys served Example Bank on 2026-05-12.")
     assert evidence([case], account=account)["infosys"]["status"] == "none"
-    unrelated = {**SOURCE, "url": "https://other.example/", "site_name": "Example Bank"}
+    unrelated = {**SOURCE, "url": "https://other.example/", "homepage_site_name": "Example Bank"}
     assert evidence([(unrelated, "An unrelated home page."), case], account=account)["infosys"]["status"] == "none"
 
     homepage = "https://" + account["domain"] + "/"
@@ -91,6 +91,8 @@ def test_domain_only_case_study_uses_name_from_official_homepage(tmp_path, monke
             return 200, {}, b"User-agent: *"
         if redirect and url == homepage:
             return 301, {"Location": "/index.html"}, b""
+        if url.endswith("/newsroom"):
+            return 200, {"Content-Type": "text/html"}, b'<meta property="og:site_name" content="Other Bank"><p>News.</p>'
         return 200, {"Content-Type": "text/html"}, b'<meta property="og:site_name" content="Example Bank"><p>Welcome.</p>'
 
     monkeypatch.setattr(site, "_get", get)
@@ -100,6 +102,13 @@ def test_domain_only_case_study_uses_name_from_official_homepage(tmp_path, monke
     assert source["url"] == final_url
     cached = digest_pages([source], sources.Snapshots(True, tmp_path), include_site_name=True)
     assert evidence([cached[final_url], case], account=account)["infosys"]["status"] == "confirmed-with-source"
+    newsroom = homepage + "newsroom"
+    subpage = {**site.fetch(newsroom, account["domain"]), "type": "newsroom"}
+    pages = digest_pages([subpage], sources.Snapshots(True, tmp_path), include_site_name=True)
+    other_case = (SOURCE, "Infosys served Other Bank on 2026-05-12.")
+    domain_case = (SOURCE, f"Infosys served {account['domain']} on 2026-05-12.")
+    assert evidence([pages[newsroom], other_case], account=account)["infosys"]["status"] == "none"
+    assert evidence([pages[newsroom], domain_case], account=account)["infosys"]["status"] == "confirmed-with-source"
 
 
 def test_older_traces_have_no_partner_evidence():

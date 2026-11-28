@@ -376,6 +376,7 @@ class CompanySite:
         return self.robots[robots_url]
 
     def _fetch(self, url, domain):
+        homepage = bool(public_url(url) and host(url).removeprefix("www.") == domain and urlsplit(url).path in {"", "/"})
         for _ in range(6):
             if not public_url(url) or not scope(url, domain):
                 return source_result("skipped", "URL or redirect outside the permitted domain")
@@ -413,8 +414,8 @@ class CompanySite:
                 parser.feed(body.decode("utf-8", errors="replace"))
                 text = " ".join(parser.text)
                 links = sorted(parser.links | {u for u in robots.site_maps() or [] if public_url(u)})
-                if len(parser.site_names) == 1:
-                    metadata["site_name"] = next(iter(parser.site_names))
+                if homepage and host(url).removeprefix("www.") == domain and len(parser.site_names) == 1:
+                    metadata["homepage_site_name"] = next(iter(parser.site_names))
             status, reason = ("ok", "Fetched directly") if text or links else ("empty", "No readable content")
             return source_result(status, reason, url=url, text=text, links=links, **metadata)
         return source_result("blocked", "Redirect limit reached")

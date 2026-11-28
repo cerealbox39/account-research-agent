@@ -71,7 +71,8 @@ def detect_partner_evidence(account, pages, facts, config) -> list[PartnerEviden
         url = public_url(source.get("url"))
         if url and source.get("status") == "ok":
             statements.extend((url, sentence) for sentence in SENTENCE.split(" ".join(text.split())) if sentence)
-            if domain_input and host(url).removeprefix("www.") == domain and (site_name := source.get("site_name")):
+            if (domain_input and host(url).removeprefix("www.") == domain
+                    and (site_name := source.get("homepage_site_name"))):
                 site_names.add(site_name)
     names = {name, domain}
     if len(site_names) == 1:

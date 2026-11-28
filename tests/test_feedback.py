@@ -1,10 +1,11 @@
 import json
 import subprocess
+from functools import partial
 
 import pytest
 import yaml
 
-from agent import cli, config, core, drafts, run, sources
+from agent import cli, config, core, drafts, positioning, run, sources
 from agent.trace import RULES_SECTIONS
 
 
@@ -61,6 +62,54 @@ def test_offline_shorter_edit_approval_and_regeneration(tmp_path, monkeypatch, c
         core.edit_draft(run_id, "c_james", "email", 1, text=exactly_90)
     assert core.edit_rule(approved["id"], enabled=False)["version"] == 3
     assert core.edit_draft(run_id, "c_james", "email", 1, text=exactly_90)["word_count"] == 90
+
+
+@pytest.mark.parametrize(("contact_id", "with_edit"), [
+    ("c_james", True),
+    ("c_james", False),
+    ("c_linh", False),
+], ids=["james-shorter-edit", "james-tag-only", "linh-tag-only"])
+def test_offline_too_long_after_positioning_approval(tmp_path, monkeypatch, contact_id, with_edit):
+    for relative in ("rules/rep-rules.md", "knowledge/positioning.md"):
+        target = tmp_path / relative
+        target.parent.mkdir()
+        target.write_bytes((core.ROOT / relative).read_bytes())
+    (tmp_path / "snapshots").symlink_to(core.ROOT / "snapshots", target_is_directory=True)
+    for module in (run, core, drafts):
+        monkeypatch.setattr(module, "ROOT", tmp_path)
+    monkeypatch.setattr(core, "propose_positioning", partial(positioning.propose_positioning, root=tmp_path))
+    monkeypatch.setattr(core, "apply_positioning", partial(positioning.apply_positioning, root=tmp_path))
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline feedback accessed the network"))
+
+    proposal = core.refresh_positioning(offline=True)
+    assert proposal["status"] == "pending"
+    assert core.approve_positioning(proposal["id"])["version"] == 2
+    run_id, initial = core.start_run("Meridian Bank", offline=True)
+    assert initial["versions"]["positioning"] == 2
+    original = next(row for row in initial["drafts"] if row["id"] == "d_c_james_01")
+    if with_edit:
+        core.edit_draft(run_id, "c_james", "email", 1, text=original["text"].rsplit("\n\n", 1)[0])
+    candidate, = core.submit_feedback(run_id, contact_id=contact_id, tags=["too long"])
+    assert candidate["origin"] == ("edit" if with_edit else "tag")
+    approved = core.approve_rule(candidate["id"], run_id=run_id)
+    assert (approved["version"], approved["kind"], approved["text"]) == (2, "hard", "Keep first emails under 90 words.")
+
+    regenerated = core.regenerate(run_id)
+    james = next(row for row in regenerated if row["id"] == original["id"])
+    assert james["word_count"] < 90 and "Open to a short scope?" in james["text"]
+    assert james["model_response_key"] != original["model_response_key"]
+    assert {row["contact"] for row in regenerated} == {"c_james", "c_linh"}
+    for target in ("c_james", "c_linh"):
+        checks = core.run_checks(run_id, contact_ids=[target], touch=1)
+        assert next(check["result"] for check in checks if check["id"] == "sourced_claims") == "pass"
+        assert core.regenerate(run_id, contact_id=target) == [row for row in regenerated if row["contact"] == target]
+
+    assert core.regenerate(run_id) == regenerated
+    trace_path = core.trace_path(run_id)
+    sequence_path = trace_path.with_name("sequence.yml")
+    saved = trace_path.read_bytes(), sequence_path.read_bytes()
+    assert core.regenerate(run_id) == regenerated
+    assert (trace_path.read_bytes(), sequence_path.read_bytes()) == saved
 
 
 def test_research_queue_notes_and_panel_preferences(tmp_path, monkeypatch):

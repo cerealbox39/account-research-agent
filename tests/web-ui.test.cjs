@@ -72,6 +72,22 @@ test('shared wording does not change the source, date, or note target of an inac
   assert.match(html, /data-fact-id="stale-job"/);
 });
 
+test('context sources stay on a separate line with or without a matching fact', () => {
+  for (const matched of [false, true]) {
+    const run = browser();
+    run(`const context = {claim:'An undated account update.', url:'https://example.test/update', event_date:null, recency:'undated'};
+      state.view = {trace: {
+        facts: ${matched ? "[{id:'undated-update', source:'s1', claim:context.claim, event_date:null}]" : '[]'},
+        sources: [{id:'s1', url:context.url}]
+      }};`);
+    const html = run("summaryClaimHTML(context, 'inactive-evidence')");
+    assert.match(html, /<\/p><div><a [^>]*class="source"[^>]*>example\.test · Undated<\/a><\/div>/);
+    assert.doesNotMatch(html, /<\/p><a /);
+    assert.equal(html.includes('data-fact-id="undated-update"'), matched);
+    assert.match(html, /data-section="inactive-evidence"/);
+  }
+});
+
 function partnerContacts(partners) {
   const run = browser();
   run(`state.view = ${JSON.stringify({

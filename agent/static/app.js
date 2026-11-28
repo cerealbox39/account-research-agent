@@ -339,7 +339,10 @@ function routeBanner() {
 }
 
 function nextStep(id) {
-  return sequenceFor(id).find(step => ['draft', 'scheduled'].includes(step.status)) || sequenceFor(id)[0];
+  const steps = sequenceFor(id);
+  const primary = steps.filter(step => !step.collapsed);
+  const visible = primary.length ? primary : steps;
+  return visible.find(step => ['draft', 'scheduled'].includes(step.status)) || visible[0];
 }
 
 function renderOutreach() {

@@ -1,0 +1,24 @@
+# Supporting "why now" and deployment requirements only. Never a draft headline.
+# Do not call a proposal a rule.
+rules:
+  - id: mas_fsm_n05
+    market: SG
+    sector: banks
+    name: MAS Notice FSM-N05
+    in_force: 2024-05-10
+    status: in_force
+    url: https://www.mas.gov.sg/-/media/mas-media-library/regulation/notices/trpd/notice-fsm-n05/mas-notice-fsm-n05.pdf
+  - id: ojk_pojk_11_2022
+    market: ID
+    sector: banks
+    name: OJK POJK 11/POJK.03/2022
+    status: in_force
+    url: https://ojk.go.id/id/regulasi/Pages/Penyelenggaraan-Teknologi-Informasi-Oleh-Bank-Umum.aspx
+  - id: sbv_circular_09_2020
+    market: VN
+    sector: banks
+    name: SBV Circular 09/2020/TT-NHNN
+    status: in_force
+    url: https://thuvienphapluat.vn/van-ban/EN/Tien-te-Ngan-hang/Circular-09-2020-TT-NHNN-prescribing-the-security-of-information-systems-in-banking-operations/457031/tieng-anh.aspx
+# Add BNM RMiT, HKMA TM-G-1, APRA CPS 230/234, BOT from signal-engine-prior/design.md section 1b when wiring those markets.
+# MAS P012-2026 is a proposal, not an in-force rule — do not add it as in_force.

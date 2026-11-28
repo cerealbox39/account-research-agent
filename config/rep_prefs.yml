@@ -1,0 +1,6 @@
+# Per-rep UI preferences. Left-panel section order on the research page.
+panel_order:
+  - section_nav
+  - my_notes
+  - source_health
+# Reset to default restores the order above.

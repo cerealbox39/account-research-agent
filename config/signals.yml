@@ -1,0 +1,26 @@
+# Prior weights from 01-spec/signal-engine-prior/design.md. Judgement, not fitted to conversion data.
+version: 0.1-priors
+note: "Priors, not learned. Say this in the write-up."
+new_leader:
+  full_days: 60
+  half_life_days: 30
+  zero_after_days: 180
+  security_leader_fraction: 0.333
+legacy_enterprise:   # use when the account looks Q1-like
+  new_tech_eng_leader: 30
+  legacy_stack_hiring: 20
+  modernisation_public: 15
+  regulated_or_large_eng: 15
+  regulator_pressure: 10   # supporting only, never the opener
+  engagement: 5
+  desktop_usage: 5
+early_startup:       # use when the account looks Q3-like
+  product_usage: 30
+  funding: 20
+  eng_hiring: 15
+  new_tech_eng_leader: 15
+  github: 10
+  community: 5
+  fit_10_to_200_engineers: 5
+top_tier_requires_independent_sources: 2
+# Q2 (high backlog, high build) must not inherit the full legacy_enterprise set just because the company is large.

@@ -1,0 +1,30 @@
+# Placeholder assumptions to tune with real deal data. Not Cognition figures. Not facts.
+version: 0.1-placeholder
+note: "Placeholder assumptions to tune with real deal data. Not facts."
+deal_size:
+  points:
+    employees:          # lower bound inclusive
+      - {min: 0,     pts: 0}
+      - {min: 1000,  pts: 1}
+      - {min: 10000, pts: 2}
+      - {min: 50000, pts: 3}
+    engineers:
+      - {min: 0,    pts: 0}
+      - {min: 50,   pts: 1}
+      - {min: 200,  pts: 2}
+      - {min: 1000, pts: 3}
+    regulated: 2          # 0 if not regulated
+    revenue_usd:          # only if public
+      - {min: 0,     pts: 0}
+      - {min: 5.0e8, pts: 1}
+      - {min: 5.0e9, pts: 2}
+  bands:                  # max possible = 10
+    small:  {max: 2}
+    medium: {min: 3, max: 5}
+    large:  {min: 6}      # = "expected multi-million", Brie's definition, assumption
+  min_inputs_known: 2     # fewer than this -> band "unknown"
+  low_confidence_if_all_predicted: true
+routing:
+  warm_min_level: Likely  # Confirmed > Likely > Potential > Unfamiliar
+  cooldown_days: 60
+  cold_fallback_display: collapsed  # OPEN DECISION: default collapsed, not hidden

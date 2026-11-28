@@ -1,0 +1,17 @@
+# Hand-checked public Devin customers only. Never invent logos or metrics.
+# Fill and date-stamp each row from https://devin.ai/customers (or a customer's own verified announcement).
+# Recheck before the Loom. OCBC was NOT on devin.ai/customers as of 27 Nov 2026.
+customers:
+  - name: Ramp
+    source: https://devin.ai/customers
+    checked: 2026-11-27
+    work_type: tech_debt
+    notes: "Also a published custom-harness example (Inspect / OpenCode). Pitch narrowly; do not lead with replace-your-harness."
+    published_metric: null   # insert only from the page; label "example — verify before use" until filled
+  - name: Nubank
+    source: https://devin.ai/customers/nubank
+    work_type: bounded_migration
+    notes: "Closer to a Q2 / sell-narrowly example than a default Q1 deep-dive analogue."
+    published_metric: null
+# Add Itaú, Citi and others only when you have opened the official page and recorded the link.
+# For OCBC, use OCBC's own announcement (see 03-sources/factcheck.md a2), not the customers page.

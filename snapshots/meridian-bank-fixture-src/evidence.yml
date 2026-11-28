@@ -1,0 +1,70 @@
+# FICTIONAL evidence matching the mockups.
+evidence:
+  - id: e1
+    signal: legacy_stack_hiring
+    tier: top
+    independent_sources: 2
+    facts:
+      - claim: COBOL and Java 8 roles on the core-systems team
+        source: meridianbank.example/careers/core-cobol
+        event_date: 2026-11-08
+      - claim: FY2026 report names a core ledger migration as a strategic priority
+        source: meridianbank.example/annual-report-2026.pdf
+        event_date: 2026-09-03
+    suggested_pilot: 30-day pilot on the Java 8 interest-posting batch service and its tests
+    contacts: [c_linh, c_james]
+  - id: e2
+    signal: named_migration
+    tier: top
+    independent_sources: 2
+    facts:
+      - claim: Core ledger programme on the FY roadmap, with a delivery partner already named
+        source: meridianbank.example/annual-report-2026.pdf
+        event_date: 2026-09-03
+      - claim: Six-year-old Java interest-batch still waiting on rewrite capacity
+        source: meridianbank.example/engineering/interest-batch
+        event_date: 2026-09-18
+    suggested_pilot: Same named-service pilot — a contained first step, not a rip-and-replace of the core
+    contacts: [c_linh]
+  - id: e3
+    signal: missing_role
+    tier: mid
+    independent_sources: 1
+    facts:
+      - claim: No developer-productivity lead found; a Staff Platform Engineer role is open
+        source: meridianbank.example/careers/staff-platform
+        event_date: 2026-10-21
+    contacts: [c_james]
+dropped_evidence:
+  - signal: generic_funding_news
+    reason: No public fundraising items found in this run
+tech_stack:
+  - name: COBOL (core systems)
+    status: In use · legacy
+    how: Job ads for the core-systems team
+    source: meridianbank.example/careers/core-cobol
+    event_date: 2026-11-08
+  - name: Java 8
+    status: In use · past end-of-life
+    how: Interest-batch described as six years old. The EOL flag is public Java 8 status on endoflife.date, not a vendor claim about this bank.
+    sources:
+      - meridianbank.example/engineering/interest-batch
+      - endoflife.date/java
+    event_date: 2026-09-18
+  - name: Core ledger (vendor not named)
+    status: Migration planned
+    how: Named as a multi-year programme in the fictional annual report
+    source: meridianbank.example/annual-report-2026.pdf
+    event_date: 2026-09-03
+ai_footprint:
+  angle: complement
+  note: A job post lists “familiarity with an AI coding assistant” as a nice-to-have. No named tool in press or the engineering blog. Never invent a tool name.
+  source: meridianbank.example/careers/staff-platform
+  event_date: 2026-10-21
+lookalike:
+  note: >
+    The closest public financial-services customer story is on devin.ai/customers.
+    Insert that page’s published metric before sending; none is claimed in the mock.
+    Label "example — verify before use".
+    Do not treat the fictional "Lumen Cooperative Bank" or "North Harbour Credit"
+    CRM-sample rows as real Devin customers — they are dummy similar-won examples.

@@ -1,0 +1,61 @@
+# FICTIONAL sequence state as shown on the latest contact-sequence and outreach mocks.
+# James's Day 3 is paused after an Interested reply. Linh's next step is a Day 3 LinkedIn nudge to Maya.
+run_id: r_meridian_demo
+send_mode: dry_run
+contacts:
+  - id: c_linh
+    route: warm_intro
+    focus_signal: named_migration
+    icp_branch: strong_case_study
+    steps:
+      - day: 0
+        channel: email
+        to: Maya Chen
+        kind: connector_note_plus_forwardable_blurb
+        status: draft   # plan card in the mock says next is Day 3 LinkedIn nudge to Maya
+      - day: 3
+        channel: linkedin
+        to: Maya Chen
+        kind: nudge
+        status: draft
+      - day: 7
+        channel: email
+        kind: follow_up
+        status: scheduled
+  - id: c_james
+    route: direct
+    focus_signal: legacy_stack_hiring
+    icp_branch: strong_case_study
+    steps:
+      - day: 0
+        channel: email
+        status: sent
+        sent_mode: dry_run
+      - day: 0
+        channel: linkedin
+        status: copied   # no public send API
+      - day: 3
+        channel: email
+        kind: follow_up
+        status: paused
+        draft: >
+          Hi James,
+          Following up on my note about COBOL and Java 8 hiring on the core-systems team.
+          If a 30-day pilot on the interest-batch pipeline would be useful, I can send a one-page scope.
+          Example — verify before use.
+          The closest public financial-services customer story is on devin.ai/customers.
+          Insert that page’s published metric before sending; none is claimed here.
+          Alex
+      - day: 7
+        channel: linkedin
+        status: scheduled
+    reply:
+      tag: Interested
+      text: >
+        Hi Alex, interesting — we’re mid-planning the ledger migration. Can you send the
+        one-page scope? I’m not the budget holder though; you may want Linh Tran on the
+        modernisation programme. — James
+      next_action: >
+        Auto-pause remaining steps. Reply with the one-page scope (verify before use).
+        Do not send Day 3 until you resume.
+      suggested_referral: c_linh

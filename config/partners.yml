@@ -1,0 +1,29 @@
+# Seeded only from public announcements. Re-check links before a live demo.
+# A partner is a path for an account only when partner_accounts has a public source for THAT account.
+partners:
+  - id: infosys
+    name: Infosys
+    announced: 2026-01-07
+    kind: si
+    url: https://www.infosys.com/newsroom/press-releases/2026/collaboration-accelerate-ai-value-journey.html
+    notes: "Cognition FDEs at Infosys remain unverified. Do not claim them."
+  - id: cognizant
+    name: Cognizant
+    announced: 2026-01-28
+    kind: si
+    url: https://investors.cognizant.com/news-and-events/news/news-details/2026/Cognizant-and-Cognition-Partner-to-Scale-Autonomous-Software-Engineering-and-Deliver-Business-Value-Across-Enterprise-Operations/
+  - id: mckinsey
+    name: McKinsey
+    announced: 2026-11-16
+    kind: alliance
+    url: https://www.mckinsey.com/about-us/overview/alliances/alliances-blog/mckinsey-and-cognition-collaborate-to-scale-agentic-software-development-and-deliver-measurable-business-value
+    notes: "Singapore government work is unverified and is not used in routing."
+  - id: mongodb
+    name: MongoDB
+    announced: 2026-09-29
+    kind: technology
+    url: https://www.mongodb.com/company/newsroom/press-releases/cognition-and-mongodb-partner-to-modernize-enterprise-infrastructure-in-months-not-years
+    related: https://devin.ai/blog/devin-for-mongodb-modernizations
+    notes: "Only relevant if the account is publicly on MongoDB. Do not cite the early-test time-saving figure as fact."
+partner_accounts: []   # fill only with public evidence that a partner serves a named account
+# Accenture is not a verified Cognition partner. Do not add it.

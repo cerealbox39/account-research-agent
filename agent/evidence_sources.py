@@ -105,15 +105,30 @@ def pinned_versions(name, text):
 
 
 def github_versions(trace, snapshots, links):
+    domain = trace["input"]["domain"]
     repos = set()
     for url in links:
         path = urlsplit(url).path.strip("/")
         if host(url) == "github.com" and re.fullmatch(r"[\w.-]+/[\w.-]+", path, re.ASCII):
             repos.add(path.casefold())
+    organizations = {}
     for repo in sorted(repos)[:3]:
+        organization = repo.split("/", 1)[0]
+        if organization not in organizations:
+            data = read_api(trace, snapshots, "github", f"https://api.github.com/orgs/{organization}")
+            website = data.get("blog") if isinstance(data, dict) else None
+            if isinstance(website, str) and "://" not in website:
+                website = "https://" + website
+            organizations[organization] = bool(public_url(website) and scope(website, domain) and
+                                                str(data.get("login", "")).casefold() == organization)
+        if not organizations[organization]:
+            continue
         api = f"https://api.github.com/repos/{repo}"
         data = read_api(trace, snapshots, "github", api)
-        branch = data.get("default_branch") if isinstance(data, dict) and data.get("private") is False else None
+        owner = data.get("owner", {}) if isinstance(data, dict) else {}
+        branch = data.get("default_branch") if (isinstance(data, dict) and data.get("private") is False
+                                                and isinstance(owner, dict) and owner.get("type") == "Organization"
+                                                and str(owner.get("login", "")).casefold() == organization) else None
         if not isinstance(branch, str) or not branch:
             continue
         for filename in MANIFESTS:

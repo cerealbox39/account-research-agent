@@ -41,6 +41,26 @@ def test_offline_evidence_reference_matches_the_recorded_run():
     ]}, rules, True) == date(2026, 10, 9)
 
 
+def test_only_account_owned_github_org_repos_are_read(monkeypatch):
+    calls = []
+    def response(trace, snapshots, kind, url):
+        calls.append(url)
+        if url.endswith("/orgs/other"):
+            return {"login": "other", "blog": "https://other.test"}
+        if url.endswith("/orgs/acme"):
+            return {"login": "Acme", "blog": "https://engineering.acme.test"}
+        if url.endswith("/repos/acme/owned"):
+            return {"private": False, "owner": {"type": "Organization", "login": "Acme"}, "default_branch": "main"}
+        if url.endswith("/repos/acme/transferred"):
+            return {"private": False, "owner": {"type": "Organization", "login": "other"}, "default_branch": "main"}
+        return {}
+    monkeypatch.setattr(evidence_sources, "read_api", response)
+    links = ["https://github.com/other/dependency", "https://github.com/acme/owned", "https://github.com/acme/transferred"]
+    list(evidence_sources.github_versions({"input": {"domain": "acme.test"}}, None, links))
+    assert any("/repos/acme/owned/contents/" in url for url in calls)
+    assert not any("/repos/other/" in url or "/repos/acme/transferred/contents/" in url for url in calls)
+
+
 def test_meridian_offline_evidence(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline used the network"))

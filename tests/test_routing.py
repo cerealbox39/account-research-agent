@@ -68,6 +68,41 @@ def test_connection_only_cannot_pass_and_dated_ask_cooldown(tmp_path, monkeypatc
     assert own["level"] == "Likely" and not own["intro_gate"]
 
 
+@pytest.mark.parametrize("confirmed", [False, True], ids=["unfamiliar", "confirmed"])
+def test_connector_familiarity_controls_large_account_routing(tmp_path, monkeypatch, confirmed):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline routing used the network"))
+    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    assert trace["deal_size"]["band"] == "large"
+    monkeypatch.setattr(routing, "connection_rows", lambda *a: ([], True))
+
+    def load_connector_variant(path):
+        rep = load_yaml(path)
+        if path == "config/connectors.yml":
+            rep["connectors"] = [{
+                "name": "Maya Chen", "account_domain": trace["input"]["domain"], "path_type": "work_overlap",
+                "source_url": "https://synthetic.example/work-overlap", "event_date": "2026-11-01",
+                "overlap_years": 2, "same_function": True,
+            }] if confirmed else []
+        return rep
+
+    monkeypatch.setattr(routing, "load_yaml", load_connector_variant)
+    route = core.reroute(run_id)
+    paths = core.load_trace(run_id)["paths"]
+    maya, = paths["connectors"]
+    assert (maya["id"], maya["target_id"], maya["intro_gate"]) == ("c_maya", "c_linh", confirmed)
+    if confirmed:
+        assert (maya["level"], maya["source"], maya["event_date"]) == (
+            "Confirmed", "https://synthetic.example/work-overlap", "2026-11-01",
+        )
+        assert paths["warm_path_checked"] == "found"
+        assert route["name"] == "partner_or_warm_intro" and "intro_note" in route["actions"]
+    else:
+        assert (maya["level"], maya["score"]) == ("Unfamiliar", 0)
+        assert paths["warm_path_checked"] == "none_found"
+        assert route["name"] == "find_a_path" and "intro_note" not in route["actions"]
+
+
 def test_partner_needs_an_account_specific_record():
     config = load_yaml("config/partners.yml")
     trace = {"input": {"domain": "acme.example"}}

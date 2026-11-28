@@ -1,0 +1,68 @@
+{
+  "status": "ok",
+  "reason": "Fictional cached extraction fixture",
+  "data": {
+    "facts": [
+      {
+        "section": "build",
+        "source_url": "https://meridianbank.example/about",
+        "event_date": "2026-10-12",
+        "quote": "Fictional Meridian Bank provides deposit, lending and payments products for consumers and mid-market firms in Singapore."
+      },
+      {
+        "section": "pressure",
+        "source_url": "https://meridianbank.example/annual-report-2026.pdf",
+        "event_date": "2026-09-03",
+        "quote": "The FY2026 annual report names a multi-year core ledger migration as a strategic priority."
+      },
+      {
+        "section": "engineering",
+        "source_url": "https://meridianbank.example/careers/core-cobol",
+        "event_date": "2026-11-08",
+        "quote": "The core-systems team is hiring for COBOL and Java 8 roles."
+      },
+      {
+        "section": "hook",
+        "source_url": "https://meridianbank.example/engineering/interest-batch",
+        "event_date": "2026-09-18",
+        "quote": "Meridian still needs to rewrite the six-year-old Java batch job that posts interest."
+      },
+      {
+        "section": "engineering",
+        "source_url": "https://meridianbank.example/careers/staff-platform",
+        "event_date": "2026-10-21",
+        "quote": "The open Staff Platform Engineer role reports to the Head of Platform Engineering."
+      },
+      {
+        "section": "pressure",
+        "source_url": "https://meridianbank.example/news/core-programme",
+        "event_date": "2026-05-12",
+        "quote": "Northstar Digital is the named delivery partner on the core programme."
+      },
+      {
+        "section": "engineering",
+        "source_url": "https://events.example/talk/linh-tran",
+        "event_date": "2026-06-14",
+        "quote": "Linh Tran is Meridian Bank's Core Modernisation Lead."
+      },
+      {
+        "section": "industry",
+        "source_url": "https://meridianbank.example/about",
+        "event_date": "2026-10-12",
+        "quote": "It operates in the banking industry and has 14,200 employees.",
+        "value": "Banking"
+      },
+      {
+        "section": "employees",
+        "source_url": "https://meridianbank.example/about",
+        "event_date": "2026-10-12",
+        "quote": "It operates in the banking industry and has 14,200 employees.",
+        "value": 14200
+      }
+    ]
+  },
+  "cost_usd": 0.0,
+  "tokens_in": 0,
+  "tokens_out": 0,
+  "fetched_at": "2026-11-28T07:00:00+00:00"
+}

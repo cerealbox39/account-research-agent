@@ -23,6 +23,11 @@ def test_meridian_cli_replays_dated_research_without_network(monkeypatch, tmp_pa
     for _ in range(2):
         assert cli.main(["run", "Meridian Bank", "--offline"]) == 0
         output = capsys.readouterr().out
+        assert output.index("Key account details:") < output.index("What they build:")
+        assert "- Industry: Banking [https://meridianbank.example/about · 2026-10-12]" in output
+        assert "- HQ location: Unknown" in output
+        assert "- Employee count: 14200 [https://meridianbank.example/about · 2026-10-12]" in output
+        assert "- Funding round/stage: Unknown" in output
         assert "Non-obvious hook:" in output
         assert "Meridian still needs to rewrite the six-year-old Java batch job that posts interest." in output
         assert "What we don't know:" in output
@@ -38,6 +43,17 @@ def test_meridian_cli_replays_dated_research_without_network(monkeypatch, tmp_pa
     assert first["facts"] == second["facts"] and first["sources"] == second["sources"]
     assert cli.main(["show", first["run_id"], "--step", "company"]) == 0
     summary = json.loads(capsys.readouterr().out)
+    about = {
+        "claim": "It operates in the banking industry and has 14,200 employees.",
+        "url": "https://meridianbank.example/about",
+        "event_date": "2026-10-12",
+    }
+    assert summary["account_details"] == {
+        "industry": {**about, "value": "Banking"},
+        "hq_location": None,
+        "employee_count": {**about, "value": 14200},
+        "funding_stage": None,
+    }
     assert all(summary["sections"].values())
     hook, = summary["sections"]["Non-obvious hook"]
     assert hook == {
@@ -207,6 +223,31 @@ def test_unsourced_or_misquoted_facts_are_dropped(monkeypatch):
     )
     assert len(facts) == 1 and facts[0]["source"] == "s1"
     assert facts[0]["claim"] == supported["quote"]
+
+
+def test_account_details_require_dated_quotes_that_support_the_value(monkeypatch):
+    url = "https://company.example/about"
+    day = "2026-09-03"
+    hq = {"section": "hq", "source_url": url, "event_date": day,
+          "quote": "The company is headquartered in London.", "value": "London"}
+    funding = {**hq, "section": "funding", "quote": "The company raised a Series B round.", "value": "Series B"}
+    count = {**hq, "section": "employees", "quote": "The company has 1,200 employees.", "value": 1200}
+    text = ("2026-09-03 — The company is headquartered in London. The company raised a Series B round. "
+            "The company has 1,200 employees. It serves customers in Singapore.")
+    monkeypatch.setattr(company, "model_json", lambda *args: {"facts": [
+        hq, funding, count, {**hq, "quote": "It serves customers in Singapore.", "value": "Singapore"},
+        {**hq, "value": "Paris"}, {**funding, "value": "Series C"}, {**funding, "event_date": None},
+        {**funding, "source_url": "https://unfetched.example/"}, {**count, "value": 12000},
+        {**count, "value": "1200"}, {**count, "quote": "The company has 1,200 software engineers."},
+    ]})
+    facts = company.extract_company_facts("company.example", {url: ("s1", text)}, None, None, model.DEFAULT_MODEL)
+    assert {row["value"] for row in facts} == {"London", "Series B", 1200}
+    assert len(facts) == 3
+    trace = {"facts": facts, "sources": [{"id": "s1", "url": url}], "deal_size": {"band": "unknown"}}
+    details = company.company_summary(trace)["account_details"]
+    assert details["industry"] is None
+    for key, expected in (("hq_location", hq), ("funding_stage", funding), ("employee_count", count)):
+        assert details[key] == {"value": expected["value"], "claim": expected["quote"], "url": url, "event_date": day}
 
 
 def test_html_and_feeds_skip_malformed_absolute_links():

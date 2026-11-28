@@ -96,6 +96,9 @@ def edit_draft(
     subject: str | None = None, facts_used: Iterable[str] | None = None,
 ) -> Record:
     trace = load_trace(run_id)
+    if any((row["contact"], row["channel"], row["touch"]) == (contact_id, channel, touch)
+           and row["status"] in DELIVERED_STATES for row in load_sequence(run_id)):
+        raise ValueError("Cannot edit a delivered sequence step; choose an unsent step")
     row = edit_saved_draft(trace, contact_id, channel, touch, text, subject, facts_used)
     save_trace(trace)
     return row

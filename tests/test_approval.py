@@ -21,6 +21,22 @@ def warnings(checks):
     return [row["id"] for row in checks if row["result"] == "warn"]
 
 
+@pytest.mark.parametrize("outcome", [None, "replied", "bounced"])
+def test_delivered_draft_cannot_rewrite_approval_history(meridian, outcome):
+    scope = {"contact_ids": ["c_james"], "touch": 1}
+    checks = core.run_checks(meridian, **scope)
+    assert core.send(meridian, **scope, approved=True, acknowledged_warnings=warnings(checks))["exports"]
+    if outcome:
+        core.record_outcome(meridian, "c_james", 1, status=outcome,
+                            reply_tag="Interested" if outcome == "replied" else None)
+    path = core.trace_path(meridian)
+    before = path.read_bytes()
+    draft = next(row for row in core.load_trace(meridian)["drafts"] if row["id"] == "d_c_james_01")
+    with pytest.raises(ValueError, match="delivered"):
+        core.edit_draft(meridian, "c_james", "email", 1, text=draft["text"].rsplit("\n\n", 1)[0])
+    assert path.read_bytes() == before
+
+
 def test_predicted_role_blocks_then_reply_pauses_james_and_suggests_linh(meridian, tmp_path, capsys):
     scope = {"contact_ids": ["c_james"], "touch": 1}
     checks = core.run_checks(meridian, **scope)

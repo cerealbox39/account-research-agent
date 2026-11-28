@@ -10,10 +10,11 @@ import subprocess
 import sys
 
 from .config import ROOT
-from .core import RunStepError, company_summary, contact_summary, evidence_summary, export_run, get_settings, load_trace, start_run
+from .core import RunStepError, company_summary, contact_summary, evidence_summary, export_run, get_settings, load_trace, reroute, start_run
+from .routing import BANNER
+from .sources import ResearchError
 
 PENDING = {
-    "route": "build chunk 05 (routing) implements this",
     "regenerate": "build chunk 08 (feedback) implements this",
     "approve": "build chunk 07 (checks and send) implements this",
     "feedback": "build chunk 08 (feedback) implements this",
@@ -36,7 +37,7 @@ def cmd_run(args):
     print(f"mode: {trace['mode']}  send_mode: {cfg['send_mode']} (dry run delivers nothing)")
     print(f"trace: runs/{run_id}/trace.json")
     summary = company_summary(trace)
-    print(f"Expected deal band: {summary['deal_band']}")
+    print(f"Expected deal band: {summary['deal_band']} — {BANNER}")
     for title, facts in summary["sections"].items():
         print(f"\n{title}:")
         for fact in facts:
@@ -90,6 +91,37 @@ def cmd_run(args):
             print(f"- {row['signal']}: {row['reason']}")
     if not evidence["drafts_enabled_by_default"]:
         print("Drafts are off by default.")
+    print_route(trace)
+
+
+def print_route(trace):
+    deal, route, paths = trace["deal_size"], trace["route"], trace["paths"]
+    print(f"\nRouting — {BANNER}")
+    print(f"Deal band: {deal['band']} ({deal['total']} points; {deal['known_inputs']} known inputs; confidence: {deal['confidence']})")
+    for item in deal["inputs"]:
+        print(f"- {item['name']}: {item['value']} ({item['label']}; {item['pts']} pts; source: {item['source']})")
+    if deal["override"]:
+        print(f"REP band override: {deal['override']['reason']}")
+    print(f"Warm path checked: {paths['warm_path_checked']}")
+    for row in paths["connectors"]:
+        print(f"- {row['name']}: {row['level']} ({row['score']}); intro gate: {'pass' if row['intro_gate'] else 'hold'} — {row['evidence']}")
+    for row in paths["partners"]:
+        source = f" [{row['source']} · {row['event_date']}]" if row.get("source") else ""
+        print(f"- {row['name']}: {row['status']}{source}")
+    for row in paths["partner_to_recruit"]:
+        url = next((source["url"] for source in trace["sources"] if source["id"] == row["source"]), row["source"])
+        print(f"- Partner to recruit: {row['name']} [{url} · {row['event_date']}]")
+    print(f"Route: {route['name']} — {route['reason']}")
+    print("Actions: " + "; ".join(route["actions"]))
+
+
+def cmd_route(args):
+    try:
+        reroute(args.run_id, band=args.band, reason=args.reason)
+    except (ValueError, ResearchError, FileNotFoundError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print_route(load_trace(args.run_id))
 
 
 def cmd_show(args):
@@ -174,6 +206,13 @@ def main(argv=None):
     s.add_argument("run_id")
     s.add_argument("--step")
     s.set_defaults(func=cmd_show)
+
+    route = sub.add_parser("route")
+    route.add_argument("run_id")
+    route.add_argument("--reuse-research", action="store_true")
+    route.add_argument("--band")
+    route.add_argument("--reason")
+    route.set_defaults(func=cmd_route)
 
     e = sub.add_parser("export")
     e.add_argument("run_id")

@@ -1,0 +1,71 @@
+from datetime import date
+
+import pytest
+
+from agent import cli, core, routing, run, sources
+from agent.config import load_routing_config, load_yaml
+
+
+def test_meridian_routes_and_reuses_saved_research(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline routing used the network"))
+    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    assert (trace["deal_size"]["band"], trace["deal_size"]["total"], trace["deal_size"]["known_inputs"]) == ("large", 7, 4)
+    assert trace["paths"]["warm_path_checked"] == "found"
+    maya = trace["paths"]["connectors"][0]
+    assert (maya["name"], maya["level"], maya["score"], maya["intro_gate"], maya["target_id"]) == (
+        "Maya Chen", "Likely", 72, True, "c_linh",
+    )
+    assert [row["name"] for row in trace["paths"]["partner_to_recruit"]] == ["Northstar Digital"]
+    assert trace["route"]["name"] == "partner_or_warm_intro"
+    assert trace["route"]["cold_fallback"] and "cold_backup_collapsed" in trace["route"]["actions"]
+    with pytest.raises(ValueError, match="reason"):
+        core.reroute(run_id, band="small")
+    assert cli.main(["route", run_id, "--reuse-research", "--band", "small", "--reason", "Rep estimate"]) == 0
+    assert "thresholds are placeholder assumptions" in capsys.readouterr().out
+    after = core.load_trace(run_id)
+    assert after["deal_size"]["override"] == {"band": "small", "reason": "Rep estimate", "label": "REP"}
+    assert after["route"]["name"] == "direct"
+    assert all(after[key] == trace[key] for key in ("sources", "facts", "evidence", "contacts", "drafts"))
+
+
+def test_small_and_large_without_path_and_low_evidence():
+    config = load_routing_config()
+    employees = {"value": 150, "label": "confirmed"}
+    engineers = {"value": 8, "label": "predicted"}
+    assert routing.estimate({"employees": employees}, config)["band"] == "unknown"
+    small = routing.estimate({"employees": employees, "engineers": engineers}, config)
+    assert small["band"] == "small"
+    assert routing.route_table(small["band"], True, None, cold_display="collapsed")["name"] == "direct"
+    assert routing.route_table("large", False, "Maya", cold_display="collapsed")["name"] == "brief_only"
+    no_path = routing.route_table("large", True, None, cold_display="collapsed")
+    assert no_path["name"] == "find_a_path" and no_path["cold_fallback"]
+    assert "FALLBACK: cold, no warm path found" in no_path["actions"]
+
+
+def test_connection_only_cannot_pass_and_dated_ask_cooldown(tmp_path, monkeypatch):
+    trace = {"input": {"name": "Acme", "domain": "acme.example"},
+             "contacts": [{"id": "c1", "name": "A Test", "title": "Head of Platform"}]}
+    rep = load_yaml("config/connectors.yml")
+    day = date(2026, 11, 28)
+    monkeypatch.setattr(routing, "connection_rows", lambda *a: ([
+        {"name": "A Test", "title": "", "profile_url": None, "day": day, "company": "Acme"},
+    ], True))
+    def paths():
+        return routing.connector_paths(trace, rep, [], day, tmp_path, {"id": "target"}, True, True, load_routing_config()["routing"])[0]
+    assert paths()[0]["level"] == "Potential" and not paths()[0]["intro_gate"]
+    rep["connectors"] = [{"name": "A Test", "account_domain": "acme.example", "path_type": "colleague",
+                          "relationship": "Current teammate", "last_ask": "2026-11-10"}]
+    assert paths()[0]["level"] == "Likely" and paths()[0]["cooldown"] and not paths()[0]["intro_gate"]
+    rep["connectors"][0]["last_ask"] = "2026-08-10"
+    assert paths()[0]["intro_gate"]
+
+
+def test_partner_needs_an_account_specific_record():
+    config = load_yaml("config/partners.yml")
+    trace = {"input": {"domain": "acme.example"}}
+    config["partner_accounts"] = [{"partner_id": "infosys", "account_domain": "other.example",
+                                    "source_url": "https://public.example/case", "event_date": "2026-05-02"}]
+    assert routing.partner_paths(trace, [], config)[0][0]["status"] == "possible, unconfirmed"
+    config["partner_accounts"][0]["account_domain"] = "acme.example"
+    assert routing.partner_paths(trace, [], config)[0][0]["status"] == "confirmed"

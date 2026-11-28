@@ -7,6 +7,7 @@ from .contact_research import research_contacts
 from .contacts import add_contact, contact_summary, set_included, verify_contact
 from .evidence import evidence_summary, research_evidence
 from .exports import render_export
+from .routing import research_route, write_connectors
 from .run import load_trace, normalize_company, save_trace, start_trace
 from .sources import Exa, ResearchError, Snapshots, Spend
 
@@ -53,11 +54,12 @@ def start_run(
     run_id, trace = start_trace(company, domain=domain, offline=offline, max_spend=max_spend, view=view)
     trace["pipeline_status"] = {
         "company": "pending", "contacts": "pending",
-        "evidence": "pending", "route": "stub — chunk 05",
+        "evidence": "pending", "route": "pending",
         "drafts": "stub — chunk 06", "checks": "stub — chunk 07",
         "send": "stub — chunk 07", "feedback": "stub — chunk 08",
     }
-    for step, research in (("company", research_company), ("contacts", research_contacts), ("evidence", research_evidence)):
+    for step, research in (("company", research_company), ("contacts", research_contacts), ("evidence", research_evidence),
+                           ("route", research_route)):
         try:
             research(trace, config, max_spend)
         except ResearchError as exc:
@@ -70,7 +72,11 @@ def start_run(
 
 
 def reroute(run_id: str, *, band: str | None = None, reason: str | None = None) -> Record:
-    raise NotImplementedError("Chunk 05 — routing")
+    trace = load_trace(run_id)
+    research_route(trace, band=band, reason=reason, reuse=True)
+    trace["pipeline_status"]["route"] = "complete"
+    save_trace(trace)
+    return load_trace(run_id)["route"]
 
 
 def export_run(run_id: str, *, format: str = "md") -> str:
@@ -181,6 +187,8 @@ def get_settings(section: str | None = None) -> Record:
 
 
 def update_settings(section: str, changes: Record) -> Record:
+    if section == "connectors":
+        return write_connectors(changes)
     raise NotImplementedError("Chunks 06–08 — rep settings")
 
 

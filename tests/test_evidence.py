@@ -28,7 +28,7 @@ def test_meridian_offline_evidence(tmp_path, monkeypatch):
     assert "Extended Support" in summary["tech_stack"][0]["claim"]
     assert any(row["signal"] == "generic_funding_news" for row in summary["dropped"])
     assert summary["drafts_enabled_by_default"]
-    assert first["deal_size"]["band"] == "unknown"
+    assert first["deal_size"]["band"] == "large"
     assert core.evidence_summary({**first, "evidence": []})["drafts_enabled_by_default"] is False
 
 

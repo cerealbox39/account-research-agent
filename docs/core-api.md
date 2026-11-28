@@ -7,7 +7,7 @@ Import from `agent.core`. The CLI and UI use the same local functions. `record` 
 | Signature | Arguments and return | Status |
 |---|---|---|
 | `search_accounts(query, *, offline=False, max_spend=None)` | Company name or domain; returns ranked candidates `[{name, domain, url}]`. Additional start-screen metadata is not populated yet: display unknown rather than guessing. An exact domain can be picked directly. Offline name searches require a cached result. | **Implemented** · 02 |
-| `start_run(company, *, domain=None, offline=False, max_spend=None, view="ae")` | Optional picked domain, research USD cap, and `ae`, `sdr`, or `abm` view. Returns `(run_id, trace)` after saving. `RunStepError` exposes `run_id` and `step` for a failed, saved run. Company, contacts, and evidence run now; subsequent steps join this entry point in their chunks. | **Implemented** · 02–04; extended 05–08 |
+| `start_run(company, *, domain=None, offline=False, max_spend=None, view="ae")` | Optional picked domain, research USD cap, and `ae`, `sdr`, or `abm` view. Returns `(run_id, trace)` after saving. `RunStepError` exposes `run_id` and `step` for a failed, saved run. Company, contacts, evidence, and route run now. | **Implemented** · 02–05; extended 06–08 |
 | `evidence_summary(trace)` | Read the run's ranked `cards` (each with dated `sources`), `dropped`, `signal_score`, `drafts_enabled_by_default`, `verdict`, `lookalike`, public `tech_stack` lifecycle, supporting `regulatory_context`, `ai_footprint` (angle and dated sources), and `source_health` without fetching or changing the trace. | **Implemented** · 04 |
 | `load_trace(run_id)`, `save_trace(trace)` | Read the named run's trace; save by `trace["run_id"]` and return `None`. | **Implemented** · 01 |
 | `export_run(run_id, *, format="md") -> str` | Render saved trace content as Markdown (`md`) or CSV (`csv`); returns the text without fetching, sending, or writing. Dated facts retain their source URL and event date. The CLI writes this text to `outbox/<id>/export.<format>`; `--format clipboard` additionally copies Markdown, or prints it if the clipboard is unavailable. | **Implemented** · 07 export only |
@@ -15,7 +15,7 @@ Import from `agent.core`. The CLI and UI use the same local functions. `record` 
 | `contact_summary(trace)` | Returns `{buying_centres, missing_roles, direct_reports}`: grouped contact records, missing role labels, and predicted child IDs keyed by manager ID. | **Implemented** · 03 |
 | `add_contact(trace, name, title, url=None, *, connector=False)` | Adds a rep-supplied role, initially predicted; returns the contact. No email or phone. | **Implemented** · 03 |
 | `set_included(trace, contact_id, included)`, `verify_contact(trace, contact_id)` | Change plan selection (boolean) or mark a known role rep-confirmed; return the updated contact. These and `add_contact` mutate the passed trace; call `save_trace` to persist. | **Implemented** · 03 |
-| `reroute(run_id, *, band=None, reason=None)` | Reuse saved research, optionally applying an explicit band override with a required reason; return the route record. | **Stub** · 05 |
+| `reroute(run_id, *, band=None, reason=None)` | Reuse saved research and current connector settings without fetching or regenerating. An explicit `small`, `medium`, `large`, or `unknown` override requires a reason and is logged as REP in `deal_size.override`. Returns saved `{name, reason, actions, cold_fallback}`. | **Implemented** · 05 |
 
 ## Drafts, checks, and sequence
 
@@ -48,6 +48,6 @@ Import from `agent.core`. The CLI and UI use the same local functions. `record` 
 | Signature | Arguments and return | Status |
 |---|---|---|
 | `get_settings(section=None)` | Return all settings keyed by section, or one section's dictionary. Available sections: `run`, `routing`, `signals`, `partners`, `connectors`, `rep_prefs`, and `versions`. `run.send_mode` defaults to `dry_run`. | **Implemented** · 01 (loads config) |
-| `update_settings(section, changes)` | Apply a dictionary patch to an editable rep setting and return the updated section. Routing and signal configuration are read-only in the UI. Use the narrower panel-order functions for sidebar changes. | **Stub** · 06–08 |
+| `update_settings(section, changes)` | For `connectors`, pass `{"connectors": [...]}` to replace local rep rows and preserve scoring weights. Each row requires `name`, `account_domain`, and `path_type`; `profile_url`, `title`, `relationship`, and `last_ask` are optional. Returns updated config; call `reroute` to use it. Routing and signal config remain read-only. | **Implemented** · 05 (connectors); other writes **Stub** · 06–08 |
 | `load_panel_order()` | Return the ordered section IDs from `config/rep_prefs.yml`: `section_nav`, `my_notes`, `source_health`. | **Implemented** · 01 (loads config) |
 | `save_panel_order(panel_order)`, `reset_panel_order()` | Save an explicit ordering of all section IDs or restore their default order, returning the persisted order in either case. | **Stub** · 08, shared research preferences |

@@ -304,6 +304,25 @@ def test_company_hq_accepts_the_named_accounts_possessive(quote, expected):
     assert company.account_detail_value("hq", "London", quote, account_name="ExampleCo") == expected
 
 
+def test_employee_count_uses_the_quoted_as_of_date_instead_of_publication(monkeypatch):
+    url = "https://exampleco.com/about"
+    newer = "As of 2026-01-31, we had 1,300 employees."
+    older = "As of December 31, 2025, we had 1,200 employees."
+    invalid = "As of February 30, 2026, we had 1,400 employees."
+    report = "2026-03-01"
+    monkeypatch.setattr(company, "model_json", lambda *args: {"facts": [
+        {"section": "employees", "source_url": url, "event_date": event, "quote": quote, "value": value}
+        for quote, value, event in ((older, 1200, report), (newer, 1300, "2026-01-31"), (invalid, 1400, report))
+    ]})
+    text = f"Published {report}. {older} {newer} {invalid}"
+    facts = company.extract_company_facts("exampleco.com", {url: ("s1", text)}, None, None, model.DEFAULT_MODEL)
+    assert {fact["value"]: fact["event_date"] for fact in facts} == {1200: "2025-12-31", 1300: "2026-01-31"}
+    trace = {"facts": facts, "sources": [{"id": "s1", "url": url}], "deal_size": {"band": "unknown"}}
+    assert company.company_summary(trace)["account_details"]["employee_count"] == {
+        "value": 1300, "event_date": "2026-01-31", "claim": newer, "url": url,
+    }
+
+
 @pytest.mark.parametrize(("raw", "source_host", "quote", "expected"), [
     ("exampleco.com", "exampleco.com", "ExampleCo has 1,200 employees.", 1200),
     ("https://www.exampleco.com/", "exampleco.com", "ExampleCo has 1,200 employees.", 1200),

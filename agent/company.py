@@ -1,7 +1,7 @@
 """Company research: bounded source discovery and sourced fact extraction."""
 import os
 import re
-from datetime import date
+from datetime import date, datetime
 from urllib.parse import urlsplit
 
 from .model import DEFAULT_MODEL, model_json
@@ -48,7 +48,7 @@ HQ_LOCATION = (
 )
 COUNT = r"\d+(?:[, \u00a0\u202f]\d{3})*"
 AS_OF_DATE = (
-    r"as of\s+(?:\d{4}-\d{2}-\d{2}|[a-z]+\.?\s+\d{1,2},?\s+\d{4}"
+    r"as of\s+(?P<as_of>\d{4}-\d{2}-\d{2}|[a-z]+\.?\s+\d{1,2},?\s+\d{4}"
     r"|\d{1,2}\s+[a-z]+\.?\s+\d{4}),\s+"
 )
 
@@ -205,22 +205,35 @@ def company_subject(account_name, *, prefix=""):
     return SENTENCE_START + prefix + "(?:" + "|".join(names) + ")"
 
 
-def company_headcounts(quote, account_name):
+def company_headcount(quote, account_name, value):
+    if type(value) is not int or value <= 0:
+        return None
     pattern = (
         rf"{company_subject(account_name, prefix=rf'(?:{AS_OF_DATE})?')}\s+(?:currently\s+)?"
-        rf"(?:(?:has|have|had)\s+({COUNT})\s+(?:employees|staff)"
-        rf"|employs?\s+({COUNT})\s+(?:people|employees|staff))"
+        rf"(?:(?:has|have|had)\s+(?P<headcount>{COUNT})\s+(?:employees|staff)"
+        rf"|employs?\s+(?P<employed>{COUNT})\s+(?:people|employees|staff))"
         r"(?:\s+(?:worldwide|globally))?\s*(?=$|[.!?](?:\s|$))"
     )
-    return [headcount or employed for headcount, employed in re.findall(pattern, quote, re.I)]
+    matches = (
+        match for match in re.finditer(pattern, quote, re.I)
+        if re.sub(r"[,\s]", "", match["headcount"] or match["employed"]) == str(value)
+    )
+    return max(matches, key=lambda match: bool(match["as_of"]), default=None)
+
+
+def parse_headcount_date(value):
+    normalized = re.sub(r"[.,]", "", value)
+    for fmt in ("%Y-%m-%d", "%B %d %Y", "%b %d %Y", "%d %B %Y", "%d %b %Y"):
+        try:
+            return datetime.strptime(normalized, fmt).date().isoformat()
+        except ValueError:
+            continue
+    return None
 
 
 def account_detail_value(section, value, quote, *, account_name=None):
     if section == "employees":
-        if (type(value) is int and value > 0
-                and any(re.sub(r"[,\s]", "", token) == str(value) for token in company_headcounts(quote, account_name))):
-            return value
-        return None
+        return value if company_headcount(quote, account_name, value) else None
     if not isinstance(value, str) or not value.strip():
         return None
     if section == "hq":
@@ -261,6 +274,21 @@ def extract_company_facts(domain, pages, snapshots, spend, model, *, account_nam
         source, text = pages[url]
         if not isinstance(quote, str) or not quote.strip() or quote not in text or quote != redact(quote):
             continue
+        if section in ACCOUNT_DETAILS:
+            subject = account_name
+            if domain_stem and scope(url, domain):
+                subject = domain_stem
+            value = item.get("value")
+            if section == "employees":
+                match = company_headcount(quote, subject, value)
+                if not match:
+                    continue
+                if match["as_of"]:
+                    event = parse_headcount_date(match["as_of"])
+            else:
+                value = account_detail_value(section, value, quote, account_name=subject)
+                if value is None:
+                    continue
         if not evidence_date(event, text):
             continue
         fact_id = f"f_{section}_" + stable_key(quote, url, event)[:12]
@@ -269,12 +297,6 @@ def extract_company_facts(domain, pages, snapshots, spend, model, *, account_nam
             "extracted_by": "llm", "quote": quote,
         }
         if section in ACCOUNT_DETAILS:
-            subject = account_name
-            if domain_stem and scope(url, domain):
-                subject = domain_stem
-            value = account_detail_value(section, item.get("value"), quote, account_name=subject)
-            if value is None:
-                continue
             fact["value"] = value
         facts[fact_id] = fact
     return [facts[key] for key in sorted(facts)]

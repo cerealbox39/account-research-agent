@@ -1,7 +1,7 @@
 """Company research: bounded source discovery and sourced fact extraction."""
 import os
 import re
-from datetime import date, datetime
+from datetime import date
 from urllib.parse import urlsplit
 
 from .model import DEFAULT_MODEL, model_json
@@ -48,6 +48,14 @@ HQ_LOCATION = (
 )
 COUNT = r"\d+(?:[, \u00a0\u202f]\d{3})*"
 ORDINAL = r"(?:st|nd|rd|th)"
+MONTH_NAMES = (
+    ("January", "Jan"), ("February", "Feb"), ("March", "Mar"), ("April", "Apr"),
+    ("May",), ("June", "Jun"), ("July", "Jul"), ("August", "Aug"),
+    ("September", "Sept", "Sep"), ("October", "Oct"), ("November", "Nov"), ("December", "Dec"),
+)
+MONTH_NUMBERS = {
+    name.casefold(): number for number, names in enumerate(MONTH_NAMES, 1) for name in names
+}
 AS_OF_DATE = (
     rf"as of\s+(?P<as_of>\d{{4}}-\d{{2}}-\d{{2}}|[a-z]+\.?\s+\d{{1,2}}{ORDINAL}?,?\s+\d{{4}}"
     rf"|\d{{1,2}}{ORDINAL}?\s+[a-z]+\.?\s+\d{{4}}),\s+"
@@ -192,7 +200,7 @@ def evidence_date(value, text):
         event = date.fromisoformat(value)
     except ValueError:
         return False
-    month = rf"(?:{event:%B}|{event:%b})\.?"
+    month = rf"(?:{'|'.join(MONTH_NAMES[event.month - 1])})\.?"
     day = rf"0?{event.day}{ORDINAL}?"
     iso = re.escape(event.isoformat()) + r"(?:\b|(?=T\d{2}:\d{2}))"
     written = rf"(?:{month} {day},? {event.year}|{day} {month} {event.year})\b"
@@ -223,12 +231,14 @@ def company_headcount(quote, account_names, value):
 
 def parse_headcount_date(value):
     normalized = re.sub(rf"(?<=\d){ORDINAL}\b|[.,]", "", value, flags=re.I)
-    for fmt in ("%Y-%m-%d", "%B %d %Y", "%b %d %Y", "%d %B %Y", "%d %b %Y"):
-        try:
-            return datetime.strptime(normalized, fmt).date().isoformat()
-        except ValueError:
-            continue
-    return None
+    try:
+        if "-" in normalized:
+            return date.fromisoformat(normalized).isoformat()
+        first, second, year = normalized.split()
+        day, month = (first, second) if first.isdecimal() else (second, first)
+        return date(int(year), MONTH_NUMBERS[month.casefold()], int(day)).isoformat()
+    except (KeyError, ValueError):
+        return None
 
 
 def account_detail_value(section, value, quote, *, account_name=None, aliases=()):

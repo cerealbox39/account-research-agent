@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import run, sources
+from agent import core, run, sources
 from agent.web import create_app
 
 
@@ -23,6 +23,40 @@ def post(client, view, action, **data):
     response = client.post(f"/api/runs/{run_id}/{action}", json={"data": data})
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def test_partner_evidence_reaches_contacts_without_changing_core_values(workspace):
+    client, view, _root = workspace
+    assert view["contacts"]["partner_evidence"]
+    assert {row["status"] for row in view["contacts"]["partner_evidence"]} == {"none"}
+    rows = [
+        {"id": "example-confirmed", "partner": "Example Consulting", "status": "confirmed-with-source",
+         "source_url": "https://example.com/account-work", "event_date": "2026-06-14",
+         "summary": "The partner delivered platform work for this account."},
+        {"id": "example-possible", "partner": "Example Technology", "status": "possible-unconfirmed",
+         "source_url": None, "event_date": None, "summary": None},
+        {"id": "example-none", "partner": "Example Services", "status": "none",
+         "source_url": None, "event_date": None, "summary": None},
+    ]
+    rows.sort(key=lambda row: row["id"])
+    trace = core.load_trace(view["trace"]["run_id"])
+    trace["partner_evidence"] = rows
+    core.save_trace(trace)
+    response = client.get(f"/api/runs/{trace['run_id']}")
+    assert response.status_code == 200
+    assert response.json()["contacts"]["partner_evidence"] == rows
+    assert response.json()["trace"]["partner_evidence"] == rows
+
+
+def test_contacts_remain_available_for_traces_before_partner_research(workspace):
+    client, view, _root = workspace
+    trace = core.load_trace(view["trace"]["run_id"])
+    del trace["partner_evidence"]
+    core.save_trace(trace)
+    response = client.get(f"/api/runs/{trace['run_id']}")
+    assert response.status_code == 200
+    assert response.json()["contacts"]["partner_evidence"] == []
+    assert response.json()["contacts"]["buying_centres"] == view["contacts"]["buying_centres"]
 
 
 def test_real_comments_and_bug_reports_survive_a_reload(workspace):

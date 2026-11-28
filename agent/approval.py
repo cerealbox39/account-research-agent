@@ -1,0 +1,183 @@
+"""Deterministic approval checks and local-only delivery simulation."""
+import csv
+import io
+import re
+
+import yaml
+
+from .config import ROOT
+from .drafts import NUMBERS, active_rules, hard_limits
+from .evidence import evidence_facts
+from .evidence_sources import iso_day
+from .exports import markdown, spreadsheet_cell
+from .sources import public_url, redact, scope, stable_key
+
+OPEN = {"draft", "scheduled"}
+REPLY_TAGS = {"interested": "Interested", "not now": "Not now", "wrong person": "Wrong person",
+              "unsubscribe": "Unsubscribe"}
+DATE_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T\d\d:\d\d)?\s*[—–:-]\s*")
+SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
+EMAIL = re.compile(r"[^\s@]+@([a-z0-9.-]+\.[a-z]{2,})", re.I)
+
+
+def select_steps(trace, steps, contact_ids, touch):
+    contacts = {row["id"]: row for row in trace["contacts"] if row["centre"] != "connector"}
+    explicit = contact_ids is not None
+    selected = set(contact_ids) if explicit else {key for key, row in contacts.items() if row["include_in_plan"]}
+    if not selected <= contacts.keys():
+        raise ValueError("Select known outreach contacts")
+    if touch is not None and (type(touch) is not int or touch < 1):
+        raise ValueError("Touch must be a positive integer")
+    steps_by_id = {row["id"]: row for row in steps}
+    drafts = []
+    for contact in sorted(selected):
+        relevant = [row for row in trace["drafts"] if row["contact"] == contact
+                    and (row["touch"] == touch if touch is not None else not row["collapsed"] or explicit)]
+        if touch is None and relevant:
+            primary = [row for row in relevant if not row["collapsed"]] or relevant
+            open_rows = [row for row in primary if steps_by_id.get(row["id"], {}).get("status") in OPEN]
+            day = min((row["day"] for row in open_rows), default=None)
+            relevant = [row for row in open_rows if row["day"] == day]
+        drafts.extend(relevant)
+    return sorted(drafts, key=lambda row: (row["contact"], row["touch"])), contacts, steps_by_id
+
+
+def supported_text(draft, facts):
+    quotes = [DATE_PREFIX.sub("", facts[key]["claim"]).strip() for key in draft["facts_used"] if key in facts]
+    allowed = [*quotes, draft.get("offer", "")]
+    proof = draft.get("proof") or {}
+    if proof.get("name") and proof.get("url") and not proof.get("published_metric"):
+        allowed.append(f"Public case study to compare: {proof['name']} ({proof['url']}; example — verify before use).")
+    return quotes, [line for line in allowed if line]
+
+
+def matching_domain(trace, facts, emails, contacts, aliases):
+    account = trace["input"]
+    domain = account.get("domain")
+    if not domain or account.get("domain_source") not in {"resolved", "given", "picked"}:
+        return False
+    known = any(scope(row["url"], domain) for row in facts.values())
+    name = " ".join(re.findall(r"\w+", account.get("name", "").casefold()))
+    names = {" ".join(re.findall(r"\w+", row["claim"].casefold()))
+             for row in facts.values() if scope(row["url"], domain)}
+    match = (account.get("name", "").casefold().removeprefix("https://").removeprefix("http://").rstrip("/") == domain
+             or any(name and f" {name} " in f" {value} " for value in names)
+             or any(row["domain"] == domain and row["name"].casefold() == account.get("name", "").casefold()
+                    for row in account.get("candidates", [])))
+    allowed = {domain, *(value.casefold() for value in aliases)}
+    return known and match and all(key in contacts and isinstance(value, str)
+                                   and (email := EMAIL.fullmatch(value.strip()))
+                                   and email[1].casefold() in allowed for key, value in emails.items())
+
+
+def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
+    drafts, contacts, by_id = select_steps(trace, steps, contact_ids, touch)
+    facts = {key: fact for key, fact in evidence_facts(trace).items()
+             if public_url(fact["url"]) and iso_day(fact["event_date"])}
+    role = [contacts[row["contact"]]["role_status"] for row in drafts]
+    claim_errors, number_errors, generic, long = [], [], [], []
+    limit, _ = hard_limits(active_rules((ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8")))
+    for row in drafts:
+        quote, supported = supported_text(row, facts)
+        text, subject = row["text"], row["subject"]
+        original = row.get("original", {})
+        originals = {sentence.strip() for sentence in SENTENCE.split(original.get("text", ""))}
+        if (not quote or any(key not in facts for key in row["facts_used"]) or not any(value in text for value in quote)
+                or redact(text) != text or redact(subject) != subject
+                or any(sentence.strip() not in originals and sentence.strip() not in supported
+                       for sentence in SENTENCE.split(text) if sentence.strip() and not sentence.rstrip().endswith("?"))
+                or subject != original.get("subject", subject) and subject
+                and not any(value in subject for value in supported) and not subject.rstrip().endswith("?")):
+            claim_errors.append(row["id"])
+        if set(NUMBERS.findall(text + "\n" + subject)) - set(NUMBERS.findall("\n".join(supported))):
+            number_errors.append(row["id"])
+        if any(not any(value and value in sentence for value in quote)
+               for sentence in SENTENCE.split(text) if sentence.strip()):
+            generic.append(row["id"])
+        if (row["kind"] == "first_email" and len(text.split()) > limit
+                or row["kind"] in {"intro_note", "forwardable"} and len(text.split()) >= 100
+                or row["channel"] == "linkedin" and len(text) > 300):
+            long.append(row["id"])
+    warm = {row["target_id"] for row in trace["paths"]["connectors"] if row.get("intro_gate")}
+    available = bool(drafts) and all(by_id.get(row["id"], {}).get("status") in OPEN for row in drafts)
+    if contact_ids is not None:
+        available &= set(contact_ids) == {row["contact"] for row in drafts}
+
+    def result(key, status, detail):
+        return {"id": key, "result": status, "detail": detail}
+
+    return drafts, [
+        result("sourced_claims", "fail" if claim_errors else "pass",
+               "Missing or unsupported claims: " + ", ".join(claim_errors) if claim_errors else "Claims mapped to dated facts"),
+        result("verified_numbers", "fail" if number_errors else "pass",
+               "Unverified figures: " + ", ".join(number_errors) if number_errors else "Figures come from the facts or proposed offer"),
+        result("domain_match", "pass" if matching_domain(trace, facts, recipient_emails, contacts, aliases) else "fail",
+               "Company identity and any supplied email domains must match the researched account or an alias"),
+        result("role_status", "fail" if any(value not in {"confirmed", "rep-confirmed", "predicted"} for value in role)
+               else "warn" if "predicted" in role else "pass", "Acknowledge any predicted roles before Send"),
+        result("whatsapp_warm", "fail" if any(row["channel"] == "whatsapp"
+               and (row["route"] != "warm_intro" or row["contact"] not in warm) for row in drafts) else "pass",
+               "WhatsApp requires a confirmed warm path"),
+        result("warm_path_checked", "pass" if trace["paths"]["warm_path_checked"] in {"found", "none_found", "public_only"} else "fail",
+               "Warm-path research must be recorded"),
+        result("swap_the_name", "warn" if generic else "pass", "Sentences without an account-specific fact: " + ", ".join(generic)
+               if generic else "No generic sentences flagged"),
+        result("length", "warn" if long else "pass", "Length limit exceeded: " + ", ".join(long) if long else "Within length limits"),
+        result("sequence", "pass" if available else "fail", "Only open, unsent sequence steps can be sent"),
+    ]
+
+
+def write_dry_run(path, drafts, contacts):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    buffer = io.StringIO(newline="")
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(("contact", "channel", "subject", "body", "source_ids"))
+    lines = ["# Dry-run outreach (nothing delivered)"]
+    for row in drafts:
+        contact = row.get("recipient") or contacts[row["contact"]]["name"]
+        ids = ", ".join(row["facts_used"])
+        writer.writerow([spreadsheet_cell(item) for item in (contact, row["channel"], row["subject"], row["text"], ids)])
+        lines.extend(("", f"## {markdown(contact)} · {row['channel']}", f"**Subject:** {markdown(row['subject'])}",
+                      "", markdown(row["text"]), "", f"**Source IDs:** {markdown(ids)}"))
+    outputs = {format: path.with_suffix(f".{format}") for format in ("md", "csv")}
+    outputs["md"].write_text("\n".join(lines) + "\n", encoding="utf-8")
+    outputs["csv"].write_bytes(buffer.getvalue().encode("utf-8"))
+    return {format: str(file) for format, file in outputs.items()}
+
+
+def save_sequence(path, trace, send_mode, steps):
+    path.write_text(yaml.safe_dump({"run_id": trace["run_id"], "send_mode": send_mode, "steps": steps},
+                                   sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+
+def append_outcomes(path, outcomes):
+    if not outcomes:
+        return
+    log = yaml.safe_load(path.read_text(encoding="utf-8")) if path.is_file() else []
+    path.write_text(yaml.safe_dump(log + outcomes, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+
+def outcome(trace, steps, contact, touch, status, reply_tag, send_mode):
+    step = next((row for row in steps if (row["contact"], row["touch"]) == (contact, touch)), None)
+    status = status.strip().casefold()
+    tag = REPLY_TAGS.get(reply_tag.strip().casefold()) if reply_tag else None
+    if step is None or status not in {"sent", "replied", "bounced"} or (status == "replied") != bool(tag):
+        raise ValueError("Choose a known touch and a valid outcome; replies require a reply tag")
+    allowed = OPEN | {"copy_ready"} if status == "sent" else {"sent", "opened"}
+    if step["status"] not in allowed:
+        raise ValueError("That sequence step cannot transition to the requested outcome")
+    step["status"] = status
+    record = {"id": "o_" + stable_key(step["id"], status)[:12], "contact": contact, "touch": touch,
+              "channel": step["channel"], "focus_signal": step["focus_signal"], "status": status, "send_mode": send_mode}
+    if tag:
+        step["reply_tag"] = record["reply_tag"] = tag
+        for other in steps:
+            if other["contact"] == contact and other["status"] in OPEN | {"copy_ready"}:
+                other["status"] = "stopped" if tag == "Unsubscribe" else "paused"
+        if tag in {"Interested", "Wrong person"}:
+            referral = min((row for row in trace["contacts"] if row["id"] != contact and row["centre"] != "connector"
+                            and row["role_status"] in {"confirmed", "rep-confirmed"}),
+                           key=lambda row: (row["rank"], row["id"]), default=None)
+            if referral:
+                record["suggested_referral"] = referral["id"]
+    return record

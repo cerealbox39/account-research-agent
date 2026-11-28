@@ -12,13 +12,12 @@ import sys
 from .config import ROOT
 from .core import (
     RunStepError, approve_positioning, company_summary, contact_summary, evidence_summary, export_run, get_settings,
-    load_trace, refresh_positioning, regenerate, reroute, start_run,
+    load_trace, record_outcome, refresh_positioning, regenerate, reroute, run_checks, send, start_run,
 )
 from .routing import BANNER
 from .sources import ResearchError
 
 PENDING = {
-    "approve": "build chunk 07 (checks and send) implements this",
     "feedback": "build chunk 08 (feedback) implements this",
     "serve": "build chunk 09 (web UI) implements this",
 }
@@ -227,6 +226,25 @@ def cmd_rules(args):
     print((ROOT / "rules/rep-rules.md").read_text()[:2000])
 
 
+def cmd_approve(args):
+    try:
+        scope = {"contact_ids": args.contact, "touch": args.touch}
+        if args.outcome:
+            if len(args.contact or []) != 1 or args.touch is None:
+                raise ValueError("Recording an outcome requires one --contact and --touch")
+            result = record_outcome(args.run_id, args.contact[0], args.touch, status=args.outcome, reply_tag=args.reply_tag)
+        elif args.send:
+            result = send(args.run_id, **scope, acknowledged_warnings=args.ack)
+        else:
+            result = {"checks": run_checks(args.run_id, **scope)}
+    except (ValueError, FileNotFoundError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    if args.send and not result["exports"]:
+        return 1
+
+
 def cmd_stub(name):
     def inner(args):
         print(f"`agent {name}` is a stub: {PENDING[name]}")
@@ -279,6 +297,17 @@ def main(argv=None):
     d.add_argument("run_a")
     d.add_argument("run_b")
     d.set_defaults(func=cmd_diff_runs)
+
+    approve = sub.add_parser("approve")
+    approve.add_argument("run_id")
+    approve.add_argument("--contact", action="append")
+    approve.add_argument("--touch", type=int)
+    approve.add_argument("--ack", action="append", default=[])
+    action = approve.add_mutually_exclusive_group()
+    action.add_argument("--send", action="store_true")
+    action.add_argument("--outcome", choices=["sent", "replied", "bounced"])
+    approve.add_argument("--reply-tag")
+    approve.set_defaults(func=cmd_approve)
 
     ru = sub.add_parser("rules")
     ru.add_argument("action", nargs="?", default="list")

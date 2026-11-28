@@ -1,6 +1,7 @@
 """Shared application API for the CLI and local UI."""
 from typing import Any, Iterable
 
+from .approval import append_outcomes, check_plan, outcome, save_sequence, write_dry_run
 from .company import company_summary, normalize_domain, research_company, search_company_candidates
 from .config import load_run_config, load_yaml, positioning_version, rules_version
 from .contact_research import research_contacts
@@ -57,8 +58,8 @@ def start_run(
     trace["pipeline_status"] = {
         "company": "pending", "contacts": "pending",
         "evidence": "pending", "route": "pending",
-        "drafts": "pending", "checks": "stub — chunk 07",
-        "send": "stub — chunk 07", "feedback": "stub — chunk 08",
+        "drafts": "pending", "checks": "pending",
+        "send": "pending", "feedback": "stub — chunk 08",
     }
     for step, research in (("company", research_company), ("contacts", research_contacts), ("evidence", research_evidence),
                            ("route", research_route), ("drafts", research_drafts)):
@@ -122,7 +123,16 @@ def run_checks(
     run_id: str, *, contact_ids: Iterable[str] | None = None, touch: int | None = None,
     recipient_emails: dict[str, str] | None = None,
 ) -> list[Record]:
-    raise NotImplementedError("Chunk 07 — pre-send checks")
+    trace = load_trace(run_id)
+    _, trace["checks"] = check_plan(trace, load_sequence(run_id), None if contact_ids is None else tuple(contact_ids),
+                                   touch, recipient_emails or {}, account_aliases(trace))
+    trace["pipeline_status"]["checks"] = "complete"
+    save_trace(trace)
+    return trace["checks"]
+
+
+def account_aliases(trace):
+    return (load_run_config().get("domain_aliases") or {}).get(trace["input"]["domain"], [])
 
 
 def send(
@@ -130,7 +140,40 @@ def send(
     send_mode: str = "dry_run", acknowledged_warnings: Iterable[str] = (), approved: bool = False,
     recipient_emails: dict[str, str] | None = None,
 ) -> Record:
-    raise NotImplementedError("Chunk 07 — sending")
+    if send_mode != "dry_run":
+        raise ValueError("Only dry_run is available; no live mailbox is connected")
+    trace = load_trace(run_id)
+    path = trace_path(run_id)
+    steps = load_sequence(run_id)
+    drafts, checks = check_plan(trace, steps, None if contact_ids is None else tuple(contact_ids), touch,
+                                recipient_emails or {}, account_aliases(trace))
+    trace["checks"] = checks
+    trace["pipeline_status"]["checks"] = "complete"
+    acknowledged = set(acknowledged_warnings)
+    result = {"send_mode": send_mode, "checks": checks, "outcomes": [], "exports": {}}
+    if any(row["result"] == "fail" or row["result"] == "warn" and row["id"] not in acknowledged for row in checks):
+        save_trace(trace)
+        return result
+    event = f"send-{len(trace['approvals']) + 1:03}"
+    result["exports"] = write_dry_run(path.parents[2] / "outbox" / run_id / event, drafts,
+                                      {row["id"]: row for row in trace["contacts"]})
+    copies = {row["id"] for row in drafts if row["channel"] != "email"}
+    for step in steps:
+        if step["id"] in copies:
+            step["status"] = "copy_ready"
+    for draft in drafts:
+        if draft["channel"] == "email":
+            result["outcomes"].append(outcome(trace, steps, draft["contact"], draft["touch"], "sent", None, send_mode))
+    trace["outcomes"].extend(result["outcomes"])
+    trace["exports"].append({"id": event, "send_mode": send_mode, "formats": result["exports"]})
+    trace["approvals"].append({"id": event, "drafts": [row["id"] for row in drafts], "send_mode": send_mode,
+                               "acknowledged_warnings": sorted(acknowledged & {row["id"] for row in checks if row["result"] == "warn"})})
+    trace["pipeline_status"]["send"] = "complete"
+    save_sequence(path.with_name("sequence.yml"), trace, send_mode, steps)
+    append_outcomes(path.with_name("sent-log.yml"), result["outcomes"] or [
+        {"id": event, "status": "copy_ready", "send_mode": send_mode, "drafts": sorted(copies)}])
+    save_trace(trace)
+    return result
 
 
 def load_sequence(run_id: str, *, contact_id: str | None = None) -> list[Record]:
@@ -139,7 +182,15 @@ def load_sequence(run_id: str, *, contact_id: str | None = None) -> list[Record]
 
 
 def record_outcome(run_id: str, contact_id: str, touch: int, *, status: str, reply_tag: str | None = None) -> Record:
-    raise NotImplementedError("Chunk 07 — sequence outcomes")
+    trace = load_trace(run_id)
+    steps = load_sequence(run_id)
+    path = trace_path(run_id)
+    row = outcome(trace, steps, contact_id, touch, status, reply_tag, "dry_run")
+    trace["outcomes"].append(row)
+    save_sequence(path.with_name("sequence.yml"), trace, "dry_run", steps)
+    append_outcomes(path.with_name("sent-log.yml"), [row])
+    save_trace(trace)
+    return row
 
 
 def submit_feedback(

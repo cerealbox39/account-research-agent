@@ -1,0 +1,81 @@
+import csv
+from pathlib import Path
+
+import pytest
+import yaml
+
+from agent import cli, core, run, sources
+
+
+@pytest.fixture
+def meridian(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline send accessed the network"))
+    run_id, _ = core.start_run("Meridian Bank", offline=True)
+    return run_id
+
+
+def warnings(checks):
+    return [row["id"] for row in checks if row["result"] == "warn"]
+
+
+def test_predicted_role_blocks_then_reply_pauses_james_and_suggests_linh(meridian, tmp_path, capsys):
+    scope = {"contact_ids": ["c_james"], "touch": 1}
+    checks = core.run_checks(meridian, **scope)
+    assert [row["id"] for row in checks if row["result"] == "fail"] == []
+    assert set(warnings(checks)) == {"role_status", "swap_the_name"}
+    assert not core.send(meridian, **scope, acknowledged_warnings=["swap_the_name"])["exports"]
+    assert not (tmp_path / "outbox").exists()
+    assert not (tmp_path / "runs" / meridian / "sent-log.yml").exists()
+    send_args = ["approve", meridian, "--contact", "c_james", "--touch", "1", "--send"]
+    assert cli.main(send_args + ["--ack", "swap_the_name", "--ack", "role_status"]) == 0
+    assert '"send_mode": "dry_run"' in capsys.readouterr().out
+    trace = core.load_trace(meridian)
+    exports = trace["exports"][0]["formats"]
+    with Path(exports["csv"]).open(newline="") as stream:
+        rows = list(csv.DictReader(stream))
+        assert [(row["contact"], row["channel"]) for row in rows] == [("James Whitfield", "email")]
+        assert rows[0]["source_ids"].startswith("f_evidence_")
+    assert "nothing delivered" in Path(exports["md"]).read_text()
+    assert "**Source IDs:**" in Path(exports["md"]).read_text()
+    reply = core.record_outcome(meridian, "c_james", 1, status="Replied", reply_tag="Interested")
+    assert reply["suggested_referral"] == "c_linh"
+    steps = core.load_sequence(meridian, contact_id="c_james")
+    assert [(row["day"], row["status"]) for row in steps] == [(0, "replied"), (3, "paused"), (7, "paused")]
+    assert not core.send(meridian, contact_ids=["c_james"], touch=2, acknowledged_warnings=warnings(checks))["exports"]
+    core.regenerate(meridian, contact_id="c_james")
+    assert [row["status"] for row in core.load_sequence(meridian, contact_id="c_james")] == ["replied", "paused", "paused"]
+    log = yaml.safe_load((tmp_path / "runs" / meridian / "sent-log.yml").read_text())
+    assert [row["status"] for row in log] == ["sent", "replied"]
+
+
+def test_email_domains_scope_and_failing_checks_cannot_be_acknowledged(meridian, monkeypatch):
+    scope = {"contact_ids": ["c_james"], "touch": 1}
+    key = "example@example.test"
+    rows = core.run_checks(meridian, **scope, recipient_emails={"c_james": key})
+    assert next(row for row in rows if row["id"] == "domain_match")["result"] == "fail"
+    monkeypatch.setattr(core, "account_aliases", lambda trace: ["example.test"])
+    trace = core.load_trace(meridian)
+    draft = next(row for row in trace["drafts"] if row["id"] == "d_c_james_01")
+    draft["text"] += "\nAcme achieved a 99% reduction."
+    trace["paths"]["warm_path_checked"] = None
+    core.save_trace(trace)
+    result = core.send(meridian, **scope, recipient_emails={"c_james": key}, acknowledged_warnings=[row["id"] for row in rows])
+    assert not result["exports"]
+    assert {row["id"] for row in result["checks"] if row["result"] == "fail"} == {
+        "sourced_claims", "verified_numbers", "warm_path_checked",
+    }
+    assert key not in run.trace_path(meridian).read_text()
+    with pytest.raises(ValueError, match="no live mailbox"):
+        core.send(meridian, **scope, send_mode="live", approved=True)
+
+
+def test_linkedin_is_copy_only_and_unsubscribe_stops_remaining_steps(meridian):
+    scope = {"contact_ids": ["c_james"], "touch": 2}
+    checks = core.run_checks(meridian, **scope)
+    copies = core.send(meridian, **scope, acknowledged_warnings=warnings(checks))
+    assert copies["exports"] and not copies["outcomes"]
+    assert core.load_sequence(meridian, contact_id="c_james")[1]["status"] == "copy_ready"
+    core.record_outcome(meridian, "c_james", 2, status="sent")
+    core.record_outcome(meridian, "c_james", 2, status="replied", reply_tag="Unsubscribe")
+    assert [row["status"] for row in core.load_sequence(meridian, contact_id="c_james")] == ["stopped", "replied", "stopped"]

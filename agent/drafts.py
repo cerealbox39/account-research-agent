@@ -278,6 +278,12 @@ def read_sequence(path):
 
 def write_sequence(path, trace, send_mode):
     existing = {row["id"]: row for row in read_sequence(path)}
+    pauses = {}
+    for outcome in trace["outcomes"]:
+        if outcome["status"] == "replied":
+            contact = outcome["contact"]
+            if pauses.get(contact) != "stopped":
+                pauses[contact] = "stopped" if outcome["reply_tag"] == "Unsubscribe" else "paused"
     steps = []
     for draft in sorted(trace["drafts"], key=lambda row: (row["contact"], row["day"], row["touch"])):
         row = {field: draft[field] for field in ("id", "contact", "channel", "touch", "day", "route",
@@ -287,7 +293,7 @@ def write_sequence(path, trace, send_mode):
                 previous.get(key) == row[key] for key in ("channel", "route", "recipient")):
             row = {**previous, **row}
         else:
-            row["status"] = "draft" if not row["day"] else "scheduled"
+            row["status"] = pauses.get(row["contact"], "draft" if not row["day"] else "scheduled")
         steps.append(row)
     path.write_text(yaml.safe_dump({"run_id": trace["run_id"], "send_mode": send_mode, "steps": steps},
                                    sort_keys=False, allow_unicode=True), encoding="utf-8")

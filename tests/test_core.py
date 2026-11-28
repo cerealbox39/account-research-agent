@@ -37,5 +37,5 @@ def test_settings_read_shared_config_and_unimplemented_writes_do_not_run():
     with pytest.raises(NotImplementedError):
         core.save_panel_order(reversed(order))
     assert core.load_panel_order() == order
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(FileNotFoundError):
         core.send("unimplemented")

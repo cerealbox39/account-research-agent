@@ -221,7 +221,7 @@ def route_table(band, evidence_ok, primary, *, cold_display):
                 "actions": ["review_evidence"], "cold_fallback": False}
     if band == "large" and primary:
         return {"name": "partner_or_warm_intro", "reason": f"band=large; path found via {primary}",
-                "actions": ["intro_note", "forwardable_blurb", "linkedin", f"cold_backup_{cold_display}"], "cold_fallback": True}
+                "actions": ["intro_note", "linkedin", f"cold_backup_{cold_display}"], "cold_fallback": True}
     if band == "large":
         return {"name": "find_a_path", "reason": "band=large; no eligible path found",
                 "actions": ["add_connector", "reuse_research", "FALLBACK: cold, no warm path found"], "cold_fallback": True}

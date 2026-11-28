@@ -48,7 +48,7 @@ def test_linh_regeneration_changes_copy_when_settings_change(meridian):
     run_id, initial = meridian
     options = {"contact_id": "c_linh"}
     before = [row for row in initial["drafts"] if row["contact"] == "c_linh"]
-    assert len(before) == 7
+    assert len(before) == 6
     assert core.regenerate(run_id, **options) == before
     core.update_settings("drafts", {"length": "standard"})
     rows = core.regenerate(run_id, **options)

@@ -8,11 +8,9 @@ def scene(shot, demo, url):
     page = shot.page
     shot.go(url, run_id, "sequence", LINH)
     expect(page.locator(".draft")).to_contain_text("Would you feel comfortable introducing me to Linh Tran?")
+    expect(page.locator(".draft")).to_contain_text("--- Forwardable blurb ---")
+    expect(page.locator(".draft")).to_contain_text("--- End forwardable blurb ---")
     shot.hold(2.3)
-    shot.step("forwardable", 0)
-    expect(page.locator(".draft")).to_contain_text("Hi Linh,")
-    shot.hold(2)
-    shot.step("email", 0)
     shot.click(shot.button("Send step 1 (dry run)"))
     expect(page.get_by_role("heading", name="Review & approve")).to_be_visible()
     warning = page.locator(".warning-row input").first

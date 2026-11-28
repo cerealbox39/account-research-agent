@@ -158,8 +158,11 @@ def regenerate(
 ) -> list[Record]:
     trace = load_trace(run_id)
     config = load_run_config()
-    steps = load_sequence(run_id)
+    steps = [row for row in load_sequence(run_id)
+             if row["kind"] != "forwardable" or row["status"] in DELIVERED_STATES]
     delivered = {row["id"] for row in steps if row["status"] in DELIVERED_STATES}
+    trace["drafts"] = [row for row in trace["drafts"] if row["kind"] != "forwardable" or row["id"] in delivered]
+    trace["route"]["actions"] = [action for action in trace["route"]["actions"] if action != "forwardable_blurb"]
     blocked_steps = [row for row in steps if row["status"] == "blocked" and contact_id and row["contact"] != contact_id]
     history = {row["id"]: row for row in trace["drafts"] if row["id"] in delivered}
     whatsapp_before = {row["id"]: row for row in trace["drafts"] if row["channel"] == "whatsapp"}

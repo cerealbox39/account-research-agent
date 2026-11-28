@@ -5,6 +5,7 @@ import pytest
 import yaml
 
 from agent import cli, core, drafts, positioning, run, sources
+from agent.outreach_copy import split_intro
 
 
 def test_meridian_warm_and_direct_drafts_replay_and_track_sequence(tmp_path, monkeypatch):
@@ -19,14 +20,15 @@ def test_meridian_warm_and_direct_drafts_replay_and_track_sequence(tmp_path, mon
     assert {row["focus_signal"] for row in james} == {"e_legacy_stack_hiring"}
     assert {row["route"] for row in james} == {"direct"}
     assert all(row["collapsed"] for row in james)
-    assert [(row["day"], row["channel"]) for row in lin] == [(0, "email"), (0, "forwardable"), (3, "linkedin"), (7, "email")]
+    assert [(row["day"], row["channel"]) for row in lin] == [(0, "email"), (3, "linkedin"), (7, "email")]
     assert lin[0]["recipient"] == "Maya Chen" and "Linh Tran" in lin[0]["text"] and "No pressure" in lin[0]["text"]
-    assert lin[1]["word_count"] < 100
-    assert lin[1]["proof"]["name"] == "Nubank" and lin[1]["proof"]["published_metric"] is None
-    assert "example — verify before use" == lin[1]["proof"]["label"]
-    assert "Nubank" not in lin[1]["text"]
-    assert lin[1]["icp_branch"] == "strong_case_study"
-    assert len({row["facts_used"][0] for row in (lin[0], lin[2], lin[3])}) == 3
+    _, blurb = split_intro(lin[0]["text"])
+    assert len(" ".join(blurb).split()) < 100
+    assert lin[0]["proof"]["name"] == "Nubank" and lin[0]["proof"]["published_metric"] is None
+    assert "example — verify before use" == lin[0]["proof"]["label"]
+    assert "Nubank" not in lin[0]["text"]
+    assert lin[0]["icp_branch"] == "strong_case_study"
+    assert len({row["facts_used"][0] for row in lin}) == 3
     assert "whatsapp" not in {row["channel"] for row in trace["drafts"]}
     assert all(row["facts_used"] and row["offer"] and row["model_response_key"].startswith("sha256:") for row in trace["drafts"])
     assert trace["versions"]["rules"] == trace["versions"]["positioning"] == 1
@@ -151,7 +153,7 @@ def test_regeneration_applies_settings_without_allowing_free_form_copy(tmp_path,
     ([], "Could we scope a pilot?"),
     (["Open to a short scope?"], "Could we scope a pilot?"),
     (["Open to a short scope?", "Would a short scope be useful?", "Could we scope a pilot?",
-      "Best,", "Hi James,", "Feel free to forward the separate blurb."], ""),
+      "Best,", "Hi James,", "Feel free to forward the blurb below."], ""),
 ])
 def test_regeneration_uses_only_unbanned_boilerplate(tmp_path, monkeypatch, banned, expected_subject):
     monkeypatch.setattr(run, "ROOT", tmp_path)
@@ -203,7 +205,7 @@ def test_warm_intro_falls_back_then_blocks_if_no_ask_is_permitted(tmp_path, monk
     step = next(row for row in core.load_sequence(run_id) if row["id"] == intro_id)
     assert step["status"] == "blocked"
     assert not core.send(run_id, **scope, acknowledged_warnings=["swap_the_name"])["exports"]
-    for touch in (3, 4):
+    for touch in (2, 3):
         follow_up = core.send(run_id, contact_ids=["c_linh"], touch=touch,
                               acknowledged_warnings=["swap_the_name", "role_status"])
         assert not follow_up["exports"] and not follow_up["outcomes"]

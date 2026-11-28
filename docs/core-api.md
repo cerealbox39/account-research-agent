@@ -4,6 +4,8 @@ Import from `agent.core`. The CLI and UI use the same local functions. `record` 
 
 ## Accounts, runs, and contacts
 
+The CLI's `agent loop "Meridian Bank" --offline` calls `start_run` to replay the pipeline through drafts using local snapshots. It does not approve or send drafts.
+
 | Signature | Arguments and return | Status |
 |---|---|---|
 | `search_accounts(query, *, offline=False, max_spend=None)` | Company name or domain; returns ranked candidates `[{name, domain, url}]`. Additional start-screen metadata is not populated yet: display unknown rather than guessing. An exact domain can be picked directly. Offline name searches require a cached result. | **Implemented** · 02 |

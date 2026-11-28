@@ -371,6 +371,7 @@ def main(argv=None):
 
     loop = sub.add_parser("loop")
     loop.add_argument("company")
+    loop.add_argument("--offline", action="store_true", help="Replay local snapshots without API keys")
     loop.set_defaults(func=cmd_run)
 
     args = p.parse_args(argv)

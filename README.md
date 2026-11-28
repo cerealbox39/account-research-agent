@@ -35,7 +35,19 @@ agent show <run_id> --step company
 
 Meridian Bank is fictional. `agent loop "Meridian Bank" --offline` runs the full research-to-draft pipeline in one command: company research, buying centres, evidence, routing, and drafts. It replays recorded source and model responses without network access or API keys; missing snapshots are errors. Approval, dry-run send, and feedback remain explicit steps. The company brief links each extracted fact to its source and event date and reports unavailable sources separately.
 
-Live research requires `EXA_API_KEY` for search and indexed content and `OPENAI_API_KEY` for fact extraction (default model: `gpt-4o-mini`). A domain can be supplied with `--domain` if the name does not resolve uniquely. SEC requests use the contact configured in `config/run.yml`; override it with `SEC_USER_AGENT` to use your own name or organisation and contact email. Install Poppler's `pdftotext` for direct PDF extraction; it is not needed for replay. Outbound email defaults to dry run.
+Live research requires `EXA_API_KEY` for search and indexed content. For live model calls:
+
+- `OPENAI_API_KEY` (required): bearer token for the provider you configure.
+- `OPENAI_BASE_URL` (optional): trusted OpenAI-compatible API base, default `https://api.openai.com/v1`. The agent appends `/chat/completions`.
+- `OPENAI_MODEL` (optional): model ID for new live runs, overriding `model` in `config/run.yml` (default `gpt-4o-mini`). The spend cap uses the same GPT-4o mini rate estimate for `gpt-4o-mini` and `openai/gpt-4o-mini`; other model IDs need a configured rate. Provider charges may differ from the estimate.
+
+Offline runs ignore these environment variables. Snapshots still match on model ID, prompt, and inputs, not the provider URL.
+
+A domain can be supplied with `--domain` if the name does not resolve uniquely. SEC requests use the contact configured in `config/run.yml`; override it with `SEC_USER_AGENT` to use your own name or organisation and contact email. Install Poppler's `pdftotext` for direct PDF extraction; it is not needed for replay. Outbound email defaults to dry run.
+
+### GitHub Models (retired)
+
+GitHub [retired the free inference API on July 30, 2026](https://docs.github.com/en/rest/models/inference). The [former settings](https://github.com/github/codespaces-models/blob/main/samples/curl/basic.sh) (`https://models.github.ai/inference` and `openai/gpt-4o-mini`) are not a working setup; creating a GitHub personal access token will not restore access.
 
 ### Smaller-account offline demo
 

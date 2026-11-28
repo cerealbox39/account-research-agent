@@ -8,7 +8,11 @@ from agent import cli, core, run
 
 def test_offline_exports_are_byte_stable_and_keep_source_and_event_date(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
     first, _ = core.start_run("Meridian Bank", offline=True)
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://models.example/inference")
+    monkeypatch.setenv("OPENAI_MODEL", "openai/gpt-4o-mini")
     second, _ = core.start_run("Meridian Bank", offline=True)
     url = "https://meridianbank.example/careers/core-cobol"
     markdown = core.export_run(first)

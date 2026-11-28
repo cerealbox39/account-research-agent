@@ -4,7 +4,7 @@ import re
 from datetime import date
 from urllib.parse import urlsplit
 
-from .model import DEFAULT_MODEL, model_json
+from .model import configured_model, model_json
 from .run import normalize_company
 from .sources import CompanySite, Edgar, Exa, ResearchError, Snapshots, Spend, host, public_url, redact, scope, stable_key
 
@@ -317,7 +317,7 @@ def research_company(trace, config, max_spend=None, *, root=None):
         missing = [key for key in ("EXA_API_KEY", "OPENAI_API_KEY") if not os.environ.get(key)]
         if missing:
             raise ResearchError("Live company research requires " + " and ".join(missing))
-    model = config.get("model") or DEFAULT_MODEL
+    model = configured_model(config.get("model"), offline=snapshots.offline)
     trace["versions"]["model"] = model
     try:
         exa = Exa(snapshots, spend)

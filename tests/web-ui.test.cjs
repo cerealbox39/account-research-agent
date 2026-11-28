@@ -107,7 +107,8 @@ test('warm WhatsApp selects its own draft and keeps the review gate', async () =
     contacts:[{id:'linh',name:'Linh'}],drafts:[
       {id:'email',contact:'linh',touch:1,channel:'email',text:'Email copy.'},
       {id:'whatsapp',contact:'linh',touch:8,channel:'whatsapp',text:'Warm copy.'}
-    ]}};render=()=>{};`);
+    ]}};render=()=>{};
+    action=async()=>trace().drafts.find(draft=>draft.channel==='whatsapp');`);
   await run("selectChannel('whatsapp')");
   assert.equal(run('activeDraft().id'), 'whatsapp');
   const html = run('renderSequence()');
@@ -157,6 +158,19 @@ test('choosing WhatsApp prepares the same Core intro rather than fabricating a d
   assert.equal(run('activeDraft().id'), 'intro');
   assert.equal(run('state.touch'), 1);
   assert.equal(run('state.channel'), 'whatsapp');
+});
+
+test('historical WhatsApp cannot hide the current connector’s new intro', async () => {
+  const run = browser();
+  run(`state.contact='linh';state.touch=1;state.view={whatsapp_eligibility:{linh:{eligible:true}},
+    trace:{run_id:'demo',contacts:[{id:'linh'}],drafts:[
+      {id:'old',contact:'linh',touch:1,channel:'whatsapp',recipient:'Maya',text:'Old intro.'},
+      {id:'current',contact:'linh',touch:8,channel:'email',recipient:'New connector',text:'Current intro.'}
+    ]}};render=()=>{};
+    action=async()=>{const current=trace().drafts[1];current.channel='whatsapp';return current;};`);
+  await run("selectChannel('whatsapp')");
+  assert.equal(run('activeDraft().id'), 'current');
+  assert.equal(run('state.touch'), 8);
 });
 
 test('account header uses sourced Core values and never guesses missing details', () => {

@@ -400,7 +400,7 @@ function channelRowHTML(draft) {
 async function selectChannel(channel) {
   if (channel === 'whatsapp' && whatsappEligibility()?.eligible !== true) return;
   let draft = channelDraft(channel);
-  if (!draft && channel === 'whatsapp') {
+  if (channel === 'whatsapp') {
     const contact = state.contact, run = runID();
     const prepared = await action('prepare-whatsapp', {contact_id: contact});
     if (state.contact !== contact || runID() !== run) return;

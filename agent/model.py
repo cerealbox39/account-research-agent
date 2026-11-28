@@ -3,7 +3,7 @@ import json
 from urllib.parse import urlsplit, urlunsplit
 
 from ._keys import _KeyStoreError, _resolve_key_group
-from .sources import ResearchError, _check_required_live_keys, json_request, redact, source_result
+from .sources import MissingSnapshot, ResearchError, _check_required_live_keys, json_request, redact, source_result
 
 DEFAULT_MODEL = "gpt-4o-mini"
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
@@ -45,8 +45,141 @@ def _completions_url(base_url):
     return urlunsplit(parts._replace(path=f"{parts.path.rstrip('/')}/chat/completions"))
 
 
-def model_json(snapshots, spend, model, prompt, inputs):
+FACTS_SCHEMA = {
+    "name": "company_facts",
+    "schema": {
+        "type": "object",
+        "properties": {
+            "facts": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "section": {
+                            "type": "string",
+                            "enum": ["build", "engineering", "pressure", "hook", "industry", "hq", "employees", "funding"],
+                        },
+                        "source_url": {"type": "string"},
+                        "event_date": {"type": "string"},
+                        "quote": {"type": "string"},
+                        "value": {"anyOf": [{"type": "string"}, {"type": "integer"}]},
+                    },
+                    "required": ["section", "source_url", "event_date", "quote"],
+                },
+            },
+        },
+        "required": ["facts"],
+    },
+}
+CONTACTS_SCHEMA = {
+    "name": "contacts_response",
+    "schema": {
+        "type": "object",
+        "properties": {
+            "contacts": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "title": {"type": "string"},
+                        "source_url": {"type": "string"},
+                    },
+                    "required": ["name", "title", "source_url"],
+                },
+            },
+        },
+        "required": ["contacts"],
+    },
+}
+FEEDBACK_SCHEMA = {
+    "name": "rule_candidates",
+    "schema": {
+        "type": "object",
+        "properties": {
+            "candidates": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "text": {"type": "string"},
+                        "origin": {"type": "string"},
+                        "kind": {"type": "string"},
+                    },
+                    "required": ["text", "origin", "kind"],
+                },
+            },
+        },
+        "required": ["candidates"],
+    },
+}
+
+
+def response_format_for(prompt, inputs, schema=None):
+    if schema is None and isinstance(inputs, dict):
+        if "pages" in inputs and "account" in inputs and "facts" in prompt:
+            schema = FACTS_SCHEMA
+        elif "pages" in inputs and "contacts" in prompt:
+            schema = CONTACTS_SCHEMA
+        elif isinstance(inputs.get("cards"), list) and inputs["cards"] and all(
+            isinstance(card, dict) and isinstance(card.get("signal"), str) for card in inputs["cards"]
+        ):
+            signals = [card["signal"] for card in inputs["cards"]]
+            schema = {
+                "name": "evidence_wording",
+                "schema": {
+                    "type": "object",
+                    "properties": {
+                        "cards": {
+                            "type": "object",
+                            "properties": {
+                                signal: {
+                                    "type": "object",
+                                    "properties": {
+                                        "why_it_matters": {"type": "string"},
+                                        "suggested_pilot": {"type": "string"},
+                                    },
+                                    "required": ["why_it_matters", "suggested_pilot"],
+                                } for signal in signals
+                            },
+                            "required": signals,
+                        },
+                    },
+                    "required": ["cards"],
+                },
+            }
+        elif isinstance(inputs.get("slots"), list) and inputs["slots"] and all(
+            isinstance(slot, dict) and isinstance(slot.get("id"), str) for slot in inputs["slots"]
+        ):
+            slot_ids = [slot["id"] for slot in inputs["slots"]]
+            schema = {
+                "name": "outreach_drafts",
+                "schema": {
+                    "type": "object",
+                    "properties": {
+                        "drafts": {
+                            "type": "object",
+                            "properties": {
+                                slot_id: {
+                                    "type": "object",
+                                    "properties": {"text": {"type": "string"}, "subject": {"type": "string"}},
+                                    "required": ["text", "subject"],
+                                } for slot_id in slot_ids
+                            },
+                            "required": slot_ids,
+                        },
+                    },
+                    "required": ["drafts"],
+                },
+            }
+        elif {"contact_id", "tags", "text", "edits"} <= inputs.keys():
+            schema = FEEDBACK_SCHEMA
+    return {"type": "json_schema", "json_schema": schema} if schema else {"type": "json_object"}
+
+
+def model_json(snapshots, spend, model, prompt, inputs, *, schema=None):
     inputs = redact(inputs)
+    response_format = response_format_for(prompt, inputs, schema)
 
     def live():
         connection = _openai_connection()
@@ -64,7 +197,7 @@ def model_json(snapshots, spend, model, prompt, inputs):
                 url,
                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
                 payload={
-                    "model": model, "temperature": 0, "response_format": {"type": "json_object"},
+                    "model": model, "temperature": 0, "response_format": response_format,
                     "max_completion_tokens": MAX_COMPLETION_TOKENS,
                     "messages": [{"role": "system", "content": prompt}, {"role": "user", "content": data}],
                 },
@@ -90,7 +223,22 @@ def model_json(snapshots, spend, model, prompt, inputs):
             raise ResearchError("OpenAI did not return a complete JSON object") from None
         return source_result("ok", "Structured model response", data=result, **usage)
 
-    record = snapshots.call("model", (model, prompt, inputs), live, reuse=True)
+    try:
+        record = snapshots.call("model", (model, prompt, inputs), live, reuse=True)
+    except MissingSnapshot:
+        if not snapshots.offline:
+            raise
+        record = None
+        for alt in RATES:
+            if alt == model:
+                continue
+            try:
+                record = snapshots.call("model", (alt, prompt, inputs), live, reuse=True)
+                break
+            except MissingSnapshot:
+                continue
+        if record is None:
+            raise
     if not record["cached"]:
         spend.add(record)
     return record["data"]

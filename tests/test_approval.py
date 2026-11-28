@@ -105,6 +105,29 @@ def test_regenerate_offline_after_a_legacy_connector_email_was_sent(legacy_merid
     assert [path.read_bytes() for path in files] == saved
 
 
+def test_manual_delivery_of_an_already_approved_legacy_blurb_is_preserved(legacy_meridian):
+    run_id = legacy_meridian
+    trace = core.load_trace(run_id)
+    historical = next(row for row in trace["drafts"] if row["kind"] == "forwardable")
+    steps = core.load_sequence(run_id)
+    step = next(row for row in steps if row["id"] == historical["id"])
+    step["status"] = "copy_ready"
+    approval.save_sequence(run.trace_path(run_id).with_name("sequence.yml"), trace, "dry_run", steps)
+
+    outcome = core.record_outcome(run_id, "c_linh", historical["touch"], status="sent")
+    assert (outcome["channel"], outcome["status"]) == ("forwardable", "sent")
+    regenerated = core.regenerate(run_id, contact_id="c_linh")
+    assert all(row["id"] != historical["id"] for row in regenerated)
+    after = core.load_trace(run_id)
+    assert historical == next(row for row in after["drafts"] if row["id"] == historical["id"])
+    assert {**step, "status": "sent"} in core.load_sequence(run_id)
+    assert outcome in after["outcomes"]
+    files = [run.trace_path(run_id), run.trace_path(run_id).with_name("sequence.yml")]
+    saved = [path.read_bytes() for path in files]
+    assert core.regenerate(run_id, contact_id="c_linh") == regenerated
+    assert [path.read_bytes() for path in files] == saved
+
+
 def test_unscoped_approval_does_not_start_a_contacts_collapsed_backup(meridian):
     trace = core.load_trace(meridian)
     core.set_included(trace, "c_james", True)

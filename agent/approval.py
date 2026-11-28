@@ -274,7 +274,7 @@ def outcome(trace, steps, contact, touch, status, reply_tag, send_mode):
     tag = REPLY_TAGS.get(reply_tag.strip().casefold()) if reply_tag else None
     if step is None or status not in {"sent", "replied", "bounced"} or (status == "replied") != bool(tag):
         raise ValueError("Choose a known touch and a valid outcome; replies require a reply tag")
-    if status == "sent" and step["kind"] == "forwardable":
+    if status == "sent" and step["kind"] == "forwardable" and step["status"] != "copy_ready":
         raise ValueError("This standalone forwardable step is retired")
     allowed = OPEN | {"copy_ready"} if status == "sent" else {"sent", "opened"}
     if step["status"] not in allowed:

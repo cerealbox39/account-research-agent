@@ -111,6 +111,38 @@ def test_meridian_replays_approved_feedback_tags(meridian_demo, contact_id, tag,
 
 
 @pytest.mark.parametrize("positioned", [False, True])
+def test_meridian_no_path_replays_with_approved_pilot_first_rule(meridian_demo, positioned):
+    ternwheel_id, ternwheel = core.start_run("Ternwheel Logistics", offline=True)
+    contact, = ternwheel["contacts"]
+    candidate, = core.submit_feedback(
+        ternwheel_id, contact_id=contact["id"],
+        text="Put the pilot question before the supporting detail in direct first emails.",
+    )
+    _, baseline = meridian_demo(positioned)
+    approved = core.approve_rule(candidate["id"], run_id=ternwheel_id)
+
+    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    _, replay = core.start_run("Meridian Bank", offline=True)
+    assert trace["route"]["name"] == "find_a_path" and trace["route"]["cold_fallback"]
+    assert trace["versions"]["rules"] == approved["version"]
+    assert trace["versions"]["positioning"] == (2 if positioned else 1)
+    assert trace["drafts"] == replay["drafts"]
+    expected = {row["id"]: row for row in baseline["drafts"]}
+    assert {row["id"] for row in trace["drafts"]} == expected.keys()
+    for row in trace["drafts"]:
+        before = expected[row["id"]]
+        assert row["facts_used"] == before["facts_used"]
+        assert row["model_response_key"] != before["model_response_key"]
+        if row["kind"] == "first_email":
+            greeting, fact, offer, *tail = before["text"].split("\n\n")
+            assert offer == "Could we scope a pilot?"
+            assert row["text"] == "\n\n".join([greeting, offer, fact, *tail])
+            assert_checked_first_touch(run_id, row["contact"])
+        else:
+            assert row["text"] == before["text"]
+
+
+@pytest.mark.parametrize("positioned", [False, True])
 def test_meridian_no_path_replays_linh_missing_role_before_feedback(meridian_demo, positioned):
     run_id, initial = meridian_demo(positioned)
     assert initial["versions"]["rules"] == 1

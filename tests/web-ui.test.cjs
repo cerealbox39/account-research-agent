@@ -21,6 +21,22 @@ test('the landing screen offers UOB replay and saved history without a run', () 
   assert.match(html, /data-action="navigate" data-screen="history">View history/);
 });
 
+test('both dropdowns and the research heading render the sourced company name', () => {
+  const run = browser();
+  run(`const candidate={name:'UOB',domain:'uob.com.sg',display_name:'United Overseas Bank Limited (UOB)'};
+    state.candidates=state.headerCandidates=[candidate,{name:'UOB Group',domain:'uobgroup.com'}];
+    state.view={trace:{input:{name:candidate.name,domain:candidate.domain},facts:[],contacts:[]},
+      company:{display_name:candidate.display_name},evidence:{},contacts:{}};`);
+  for (const render of ['renderCandidates()', 'renderHeaderSearchResults()']) {
+    assert.match(run(render), /<strong>United Overseas Bank Limited \(UOB\)<\/strong>/);
+    assert.match(run(render), /<strong>UOB Group<\/strong>/);
+  }
+  assert.match(run('renderResearch()'), /<h1[^>]*>United Overseas Bank Limited \(UOB\)<\/h1>/);
+  assert.match(run('accountHeading()'), /<h1[^>]*>UOB<\/h1>/);
+  run('delete state.view.company.display_name');
+  assert.match(run('renderResearch()'), /<h1[^>]*>UOB<\/h1>/);
+});
+
 test('UOB claims have one home, safe references, and no duplicate-only detail blocks', () => {
   const run = browser();
   run(`const claim='UOB announced an investment in its regional banking platforms.';

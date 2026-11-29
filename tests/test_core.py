@@ -15,12 +15,19 @@ def test_public_search_and_start_run_reuse_the_offline_company_and_contact_core(
     candidates = core.search_accounts("UOB", offline=True)
     assert candidates == [{
         "name": "UOB", "domain": "uob.com.sg", "url": "https://uob.com.sg/",
+        "legal_name": "United Overseas Bank Limited", "abbreviation": "UOB",
+        "display_name": "United Overseas Bank Limited (UOB)",
+        "legal_name_url": "https://www.uob.com.sg/investor-relations/financial/index.html",
     }, {
         "name": "UOB", "domain": "uobgroup.com", "url": "https://uobgroup.com/",
+        "legal_name": "United Overseas Bank Limited", "abbreviation": "UOB",
+        "display_name": "United Overseas Bank Limited (UOB)",
+        "legal_name_url": "https://www.uobgroup.com/investor-relations/financial/group-annual-reports.html",
     }]
     run_id, trace = core.start_run("UOB", domain=candidates[0]["domain"], offline=True, view="abm")
     assert trace == core.load_trace(run_id)
     assert trace["input"]["view"] == "abm"
+    assert core.company_summary(trace)["display_name"] == candidates[0]["display_name"]
     assert trace["pipeline_status"]["company"] == trace["pipeline_status"]["contacts"] == "complete"
     assert len(core.contact_summary(trace)["missing_roles"]) == 3
 

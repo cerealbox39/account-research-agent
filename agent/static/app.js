@@ -309,13 +309,13 @@ function navigate(screen, contact = state.contact) {
   });
 }
 
-function accountHeading(button = '', actionName = '', showRoute = false) {
+function accountHeading(button = '', actionName = '', showRoute = false, displayName = '') {
   const account = trace().input || {};
   const fictional = account.domain?.endsWith('.example');
   const hq = state.view?.company?.account_details?.hq_location?.value;
   const route = state.view?.company?.route_display || {};
   const routeText = [route.label, route.detail].filter(Boolean).join(' · ') || 'Cold outreach';
-  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(routeText)}</p><button class="primary" data-action="navigate" data-screen="outreach">Open drafts</button><button data-action="rerun-research">Re-run</button></div>` : button ? `<button class="primary" data-action="${escape(actionName)}">${escape(button)}</button>` : ''}</div>`;
+  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(displayName || account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(routeText)}</p><button class="primary" data-action="navigate" data-screen="outreach">Open drafts</button><button data-action="rerun-research">Re-run</button></div>` : button ? `<button class="primary" data-action="${escape(actionName)}">${escape(button)}</button>` : ''}</div>`;
 }
 
 function accountDetailValue(key, fallback, prefix = '', suffix = '') {
@@ -348,7 +348,7 @@ function renderHeaderSearchResults() {
     return '<div class="header-search-status">No cached match. Try a domain or a more specific name.</div>';
   }
   return state.headerCandidates.map((candidate, index) =>
-    `<button type="button" class="header-search-item" data-action="header-start-run" data-index="${index}"><span><strong>${escape(candidate.name)}</strong><span class="sub">${escape(candidate.domain)}</span></span><span class="chevron" aria-hidden="true">↗</span></button>`
+    `<button type="button" class="header-search-item" data-action="header-start-run" data-index="${index}"><span><strong>${escape(candidate.display_name || candidate.name)}</strong><span class="sub">${escape(candidate.domain)}</span></span><span class="chevron" aria-hidden="true">↗</span></button>`
   ).join('');
 }
 
@@ -484,7 +484,7 @@ function renderStart() {
 
 function renderCandidates() {
   return state.candidates.map((candidate, index) =>
-    `<button class="candidate" data-action="start-run" data-index="${index}"><span class="avatar" aria-hidden="true">${escape(candidate.name?.slice(0,2).toUpperCase())}</span><span><strong>${escape(candidate.name)}</strong><span class="small">${escape(candidate.domain)}</span><span class="small">${escape(candidate.industry || 'Industry unknown')} · ${escape(candidate.hq || 'HQ unknown')} · ${escape(candidate.funding_stage || 'Funding unknown')} · ${escape(candidate.employee_count || candidate.employees || 'Employee count unknown')}</span></span><span class="chevron" aria-hidden="true">↗</span></button>`
+    `<button class="candidate" data-action="start-run" data-index="${index}"><span class="avatar" aria-hidden="true">${escape(candidate.name?.slice(0,2).toUpperCase())}</span><span><strong>${escape(candidate.display_name || candidate.name)}</strong><span class="small">${escape(candidate.domain)}</span><span class="small">${escape(candidate.industry || 'Industry unknown')} · ${escape(candidate.hq || 'HQ unknown')} · ${escape(candidate.funding_stage || 'Funding unknown')} · ${escape(candidate.employee_count || candidate.employees || 'Employee count unknown')}</span></span><span class="chevron" aria-hidden="true">↗</span></button>`
     ).join('');
 }
 
@@ -1014,7 +1014,7 @@ function renderResearch() {
   const previous = researchClaims;
   researchClaims = new Map();
   try {
-    return `${accountHeading('','',true)}<div class="layout">${railHTML()}<section id="research-content">
+    return `${accountHeading('','',true,state.view?.company?.display_name)}<div class="layout">${railHTML()}<section id="research-content">
     ${renderKeyInsight()}
     ${renderResearchMetrics()}
     ${renderSummarySection()}

@@ -124,6 +124,20 @@ def test_search_and_start_use_shared_core_and_server_mode(backend):
     ]
 
 
+def test_selected_search_identity_is_saved_when_research_cannot_find_it(backend, monkeypatch):
+    identity = {
+        "legal_name": "United Overseas Bank Limited", "abbreviation": "UOB",
+        "display_name": "United Overseas Bank Limited (UOB)", "legal_name_url": "https://uob.com.sg/",
+    }
+    monkeypatch.setattr(backend.core, "search_accounts", lambda *a, **kw: [
+        {"name": "UOB", "domain": "uob.com.sg", "url": "https://uob.com.sg/", **identity},
+    ])
+    backend.search("UOB")
+    assert "company_identity" not in backend.start("UOB", domain="uobgroup.com")["trace"]
+    assert backend.start("UOB", domain="uob.com.sg")["trace"]["company_identity"] == identity
+    assert backend.get("r_demo")["trace"]["company_identity"] == identity
+
+
 def test_contact_action_persists_through_core_not_only_in_browser(backend):
     backend.action("r_demo", "select-contact", {"contact_id": "linh", "included": False})
     assert backend.get("r_demo")["trace"]["contacts"][0]["include_in_plan"] is False

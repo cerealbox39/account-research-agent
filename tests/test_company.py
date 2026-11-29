@@ -1,5 +1,7 @@
 import json
 import shutil
+from http.client import HTTPConnection
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -380,8 +382,186 @@ def test_financial_statement_business_extracts_services_and_legal_name():
         "quote": "Customers have access to a diverse range of products and services, including deposits, insurance, card, "
                  "wealth management, investment and loan products which are available across the Group’s global branch network.",
         "company_name": "United Overseas Bank",
+        "legal_name": "United Overseas Bank Limited",
         "event_date": "2025-12-31",
     }
+
+
+def test_live_candidate_page_does_not_overwrite_research_snapshot(tmp_path, monkeypatch):
+    domain = "uob.com.sg"
+    url = f"https://{domain}/"
+    row = {"name": "UOB", "domain": domain, "url": url}
+    snapshots = sources.Snapshots(False, tmp_path)
+    recorded = snapshots.call("company-http", (url, domain), lambda: {
+        "status": "ok", "text": "Recorded UOB research page.", "url": url,
+    })
+    path = tmp_path / recorded["snapshot"]
+    original = path.read_bytes()
+    monkeypatch.setattr(sources.CompanySite, "_fetch", lambda *_: {
+        "status": "ok", "text": "Copyright © United Overseas Bank Limited (UOB).", "url": url,
+    })
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Unexpected network request"))
+
+    assert company.candidate_page_name(row, "UOB", sources.CompanySite(snapshots))["display_name"] == (
+        "United Overseas Bank Limited (UOB)"
+    )
+    assert path.read_bytes() == original
+
+
+def test_live_company_candidates_use_sourced_names_or_keep_the_original(monkeypatch):
+    from agent import core
+
+    monkeypatch.setattr(core, "load_run_config", lambda: {"mode": "live", "max_spend": 5})
+    hits = [
+        {"title": "UOB", "url": "https://uob.com.sg/"},
+        {"title": "UOB Asset Management Ltd", "url": "https://uobam.com.sg/"},
+        {"title": "UOB Group", "url": "https://uobgroup.com/"},
+    ]
+    calls = []
+
+    def search(exa, query, **kwargs):
+        assert not exa.snapshots.offline and query == "UOB"
+        assert kwargs == {"category": "company", "count": 5}
+        return {"status": "ok", "results": hits}
+
+    def fetch(site, url, domain, *, operation):
+        assert operation == "company-search-http"
+        calls.append(domain)
+        if domain == "uob.com.sg":
+            return {"status": "ok", "text": "Copyright © 2026 United Overseas Bank Limited (UOB). All rights reserved."}
+        return {"status": "blocked", "reason": "robots.txt"}
+
+    monkeypatch.setattr(sources.Exa, "search", search)
+    monkeypatch.setattr(sources.CompanySite, "fetch", fetch)
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Unexpected network request"))
+    candidates = core.search_accounts("UOB")
+    assert sorted(calls) == ["uob.com.sg", "uobgroup.com"]
+    assert candidates[0] == {
+        "name": "UOB", "domain": "uob.com.sg", "url": "https://uob.com.sg/",
+        "legal_name": "United Overseas Bank Limited", "abbreviation": "UOB",
+        "display_name": "United Overseas Bank Limited (UOB)", "legal_name_url": "https://uob.com.sg/",
+    }
+    assert candidates[1]["display_name"] == "UOB Asset Management Ltd"
+    assert candidates[2] == {"name": "UOB Group", "domain": "uobgroup.com", "url": "https://uobgroup.com/"}
+    assert core.search_accounts("uob.com.sg")[0]["display_name"] == candidates[0]["display_name"]
+
+
+@pytest.mark.parametrize("title", [
+    "UOB | Careers at United Overseas Bank Limited",
+    "Careers at United Overseas Bank Limited (UOB)",
+])
+def test_live_candidate_rejects_prefixed_legal_name_in_title(title, tmp_path, monkeypatch):
+    url = "https://uob.com.sg/careers"
+    exa = sources.Exa(sources.Snapshots(False, tmp_path), sources.Spend(1))
+    monkeypatch.setattr(exa, "search", lambda *a, **kw: {"results": [{"title": title, "url": url}]})
+    monkeypatch.setattr(sources.CompanySite, "_fetch", lambda *_: {
+        "status": "ok", "text": "Copyright © United Overseas Bank Limited (UOB).", "url": url,
+    })
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Unexpected network request"))
+
+    rows, _ = company.search_company_candidates("UOB", exa)
+    assert rows[0]["display_name"] == "United Overseas Bank Limited (UOB)"
+
+
+@pytest.mark.parametrize("title", ["About DBS Bank Ltd (DBS)", "DBS (Discover DBS Bank Ltd)"])
+def test_candidate_uses_result_text_over_title_with_words_before_brand(title, tmp_path, monkeypatch):
+    url = "https://dbs.com/about"
+    exa = sources.Exa(sources.Snapshots(False, tmp_path), sources.Spend(1))
+    monkeypatch.setattr(exa, "search", lambda *a, **kw: {"results": [
+        {"title": title, "url": url, "text": "DBS Bank Ltd (DBS) is headquartered in Singapore."},
+    ]})
+    monkeypatch.setattr(sources.CompanySite, "_fetch", lambda *_: pytest.fail("The result already contains the legal name"))
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Unexpected network request"))
+
+    rows, _ = company.search_company_candidates("DBS", exa)
+    assert rows[0]["display_name"] == "DBS Bank Ltd (DBS)"
+
+
+@pytest.mark.parametrize("title", ["DBS (DBS Bank Ltd) | Home", "DBS Bank Ltd (DBS) | Home"])
+def test_result_title_accepts_explicit_abbreviation_matching_alias(title):
+    fields = company.sourced_legal_name(title, ("DBS", "dbs"), "https://dbs.com/", title=True)
+    assert fields["display_name"] == "DBS Bank Ltd (DBS)"
+
+
+def test_result_title_skips_unrelated_initials_and_considers_later_segment():
+    title = "International Business Machines Corporation (IBM) | United Overseas Bank Limited (UOB)"
+    fields = company.sourced_legal_name(title, ("UOB", "uob"), "https://uob.com.sg/", title=True)
+    assert fields["display_name"] == "United Overseas Bank Limited (UOB)"
+
+
+@pytest.mark.parametrize(("title", "domain", "expected"), [
+    ("United Overseas Bank Limited", "uob.com.sg", "United Overseas Bank Limited (UOB)"),
+    ("UOB Asset Management Ltd", "uobam.com.sg", "UOB Asset Management Ltd"),
+])
+def test_result_title_matches_domain_stem_without_explicit_abbreviation(title, domain, expected):
+    fields = company.sourced_legal_name(title, ("Singapore banks", domain.split(".")[0]), f"https://{domain}/", title=True)
+    assert fields["display_name"] == expected
+
+
+@pytest.mark.parametrize("title", [
+    "Careers at DBS Bank Ltd (DBS)",
+    "Careers at Development Bank of Singapore Ltd (DBS)",
+])
+def test_title_requires_name_anchor_even_with_explicit_abbreviation(title):
+    assert company.sourced_legal_name(title, ("DBS", "dbs"), "https://dbs.com/", title=True) == {}
+
+
+@pytest.mark.parametrize("query", ["HSBC", "Hongkong and Shanghai Banking Corporation"])
+def test_result_title_preserves_leading_article_in_legal_name(query):
+    legal = "The Hongkong and Shanghai Banking Corporation Limited"
+    fields = company.sourced_legal_name(f"{legal} (HSBC)", (query, "hsbc"), "https://hsbc.com/", title=True)
+    assert fields["legal_name"] == legal
+    assert fields["display_name"] == f"{legal} (HSBC)"
+
+
+@pytest.mark.parametrize("title", [
+    "UOB Asset Management Ltd",
+    "UOB ASSET MANAGEMENT LTD",
+    "uob asset management ltd",
+])
+def test_legal_title_matches_brand_domain_regardless_of_case(title):
+    fields = company.sourced_legal_name(title, ("UOB", "uobam"), "https://uobam.com.sg/", title=True)
+    assert fields["legal_name"] == title
+    assert fields["display_name"] == title
+
+
+def test_live_candidate_search_survives_a_non_ascii_page_url(tmp_path, monkeypatch):
+    bad_url = "https://uob.com.sg/关于"
+    good_url = "https://uobgroup.com/"
+    exa = sources.Exa(sources.Snapshots(False, tmp_path), sources.Spend(1))
+    monkeypatch.setattr(exa, "search", lambda *a, **kw: {"results": [
+        {"title": "UOB", "url": bad_url},
+        {"title": "UOB Group", "url": good_url},
+    ]})
+
+    def fetch(_, url, domain, **kwargs):
+        HTTPConnection(domain).putrequest("GET", urlsplit(url).path)
+        return {"status": "ok", "text": "Copyright © United Overseas Bank Limited (UOB)."}
+
+    monkeypatch.setattr(sources.CompanySite, "fetch", fetch)
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Unexpected network request"))
+    rows, _ = company.search_company_candidates("UOB", exa)
+    assert rows[0] == {"name": "UOB", "domain": "uob.com.sg", "url": bad_url}
+    assert rows[1]["display_name"] == "United Overseas Bank Limited (UOB)"
+
+
+@pytest.mark.parametrize(("url", "text", "expected"), [
+    ("https://www.uob.com.sg/about", "UOB (United Overseas Bank Limited) serves Asia.", "United Overseas Bank Limited (UOB)"),
+    ("https://www.uob.com.sg/about", "UOB serves Asia. Its partner is Example Services LLC.", None),
+    ("https://publisher.example/uob", "United Overseas Bank Limited (UOB) serves Asia.", None),
+])
+def test_live_company_research_saves_only_matching_first_party_names(monkeypatch, tmp_path, url, text, expected):
+    monkeypatch.setattr(company, "_required_live_keys", lambda *_: None)
+    monkeypatch.setattr(company, "collect_company_sources", lambda *_: (
+        [{"id": "s1", "url": url}], {url: ("s1", text)}, {}, [],
+    ))
+    monkeypatch.setattr(company, "extract_company_facts", lambda *a, **kw: [])
+    monkeypatch.setattr(company, "collect_recent_news", lambda *_: ([], []))
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Unexpected network request"))
+    trace = {"mode": "live", "input": {"name": "UOB", "domain": "uob.com.sg"}, "versions": {}}
+    company.research_company(trace, {"model": "gpt-4o-mini", "max_spend": 1}, root=tmp_path)
+    assert trace.get("company_identity", {}).get("display_name") == expected
+    assert trace["input"]["name"] == "UOB"
 
 
 def test_account_overview_requires_complete_sourced_components():

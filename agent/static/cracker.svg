@@ -1,13 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
   <defs>
     <linearGradient id="baked" x1="6" y1="4" x2="26" y2="28" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#fae8c6"/>
-      <stop offset="1" stop-color="#e6c28a"/>
+      <stop stop-color="#2a2a2a"/>
+      <stop offset="1" stop-color="#0a0a0a"/>
     </linearGradient>
   </defs>
   <g transform="rotate(-8 16 16)">
-    <path d="m8 4 2 1 2-1 2 1 2-1 2 1 2-1 2 1 2-1 3 3-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1 2-3 4-2-1-2 1-2-1-2 1-2-1-2 1-2-1-2 1-4-3 1-2-1-2 1-2-1-2 1-2-1-2 1-2-1-2Z" fill="url(#baked)" stroke="#ba9158" stroke-width="1.1" stroke-linejoin="round"/>
-    <g fill="#ad8045">
+    <path d="m8 4 2 1 2-1 2 1 2-1 2 1 2-1 2 1 2-1 3 3-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1 2-3 4-2-1-2 1-2-1-2 1-2-1-2 1-2-1-2 1-4-3 1-2-1-2 1-2-1-2 1-2-1-2 1-2-1-2Z" fill="url(#baked)" stroke="#000" stroke-width="1.1" stroke-linejoin="round"/>
+    <g fill="#fff">
       <circle cx="10" cy="10" r=".85"/><circle cx="16" cy="10" r=".85"/><circle cx="22" cy="10" r=".85"/>
       <circle cx="10" cy="16" r=".85"/><circle cx="16" cy="16" r=".85"/><circle cx="22" cy="16" r=".85"/>
       <circle cx="10" cy="22" r=".85"/><circle cx="16" cy="22" r=".85"/><circle cx="22" cy="22" r=".85"/>

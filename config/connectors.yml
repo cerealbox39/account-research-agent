@@ -28,6 +28,7 @@ connectors:
   - name: Devon Lim
     title: Staff Engineer, Platform (Mock fixture)
     account_domain: uob.com.sg
+    fixture_only: true
     profile_url: null
     path_type: former_teammate
     relationship: "Former teammate, 2021–2024 (Mock fixture)"
@@ -38,6 +39,7 @@ connectors:
   - name: Devon Lim
     title: Staff Engineer, Platform (Mock fixture)
     account_domain: uobgroup.com
+    fixture_only: true
     profile_url: null
     path_type: former_teammate
     relationship: "Former teammate, 2021–2024 (Mock fixture)"

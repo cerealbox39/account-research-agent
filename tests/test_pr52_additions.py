@@ -286,3 +286,13 @@ def test_bullet_split_partner_claims_keep_group_level_gating():
         reference=date(2026, 11, 29), company_name="UOB", domain="uob.com.sg",
     )
     assert partners == []
+
+
+def test_partner_claim_drops_a_leading_bullet_glyph():
+    text = "\u25aa UOB partnered with OurCrowd to provide equity crowdfunding in Asia."
+    url = "https://www.uobgroup.com/about/milestones"
+    partners = report_facts.extract_account_partners(
+        {url: ("s_ms", text)}, [{"id": "s_ms", "type": "company_site", "url": url}],
+        reference=date(2026, 11, 29), company_name="UOB", domain="uob.com.sg",
+    )
+    assert [row["claim"] for row in partners] == ["UOB partnered with OurCrowd to provide equity crowdfunding in Asia."]

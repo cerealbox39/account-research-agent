@@ -955,7 +955,7 @@ def _clause_belongs_to_account(clause, company_aliases, *, first_party):
     return any(re.search(rf"\b{re.escape(alias)}\b", low) for alias in company_cf if len(alias) >= 2)
 
 
-INLINE_BULLET = re.compile(r"\s+[•▪▫●◦‣]\s+")
+INLINE_BULLET = re.compile(r"(?:^|\s+)[•▪▫●◦‣]\s+")
 
 
 def _bullet_claim(cleaned, pos):

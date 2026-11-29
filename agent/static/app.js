@@ -704,7 +704,8 @@ function newsCategory(fact, record, url) {
   if (/engineering|blog/i.test(record?.type || '') || /\/(engineering|blog)\//i.test(path)) return 'Article / engineering blog';
   if (/leadership/i.test(record?.type || '') || /\/(leadership|executives?)(\/|$)/i.test(path)) return 'Leadership';
   if (/careers|job/i.test(record?.type || '') || /\/(careers|jobs?)(\/|$)/i.test(path)) return 'Hiring';
-  if (/annual.report/i.test(record?.type || '') || /migration|modernisation|modernization|programme/i.test(fact.claim)) return 'Programme';
+  if (/\b(revenue|profit|earnings|net income|financial results|annual report|interim results|dividend)\b/i.test(fact.claim) || /annual.report/i.test(record?.type || '') && !/migration|modernisation|modernization|programme/i.test(fact.claim)) return 'Financial performance';
+  if (/migration|modernisation|modernization|programme/i.test(fact.claim)) return 'Programme';
   return 'Company update';
 }
 
@@ -728,9 +729,9 @@ function recentNews() {
 
 function renderNews() {
   const rows = recentNews();
+  if (!rows.length) return '<p class="muted">No dated, sourced news items found for this run.</p>';
   return `<div class="table-wrap report-table-wrap" role="region" aria-label="Recent news and activity" tabindex="0"><table class="report-table news-table"><thead><tr><th scope="col">Date</th><th scope="col">Activity</th></tr></thead><tbody>
-    ${rows.map(row => `<tr><td><time datetime="${escape(row.event_date)}">${escape(row.event_date)}</time></td><td><div data-commentable data-section="recent-news" data-fact-id="${escape(row.id)}"><strong>${escape(row.category)}</strong><p>${researchText(row.claim,'recent-news')}</p></div>${source(row.url, row.event_date, row.recency)}</td></tr>`).join('')}
-    ${newsCategories.filter(category => !rows.some(row => row.category === category)).map(category => `<tr><td>—</td><td><strong>${escape(category)}</strong><p>No public items found in the dated, sourced facts for this run.</p></td></tr>`).join('')}
+    ${rows.map(row => `<tr><td><time datetime="${escape(row.event_date)}">${escape(row.event_date)}</time></td><td><div data-commentable data-section="recent-news" data-fact-id="${escape(row.id)}"><p class="news-headline">${escape(row.claim)}</p><p class="small muted">${escape(row.category)}</p></div>${source(row.url, row.event_date, row.recency)}</td></tr>`).join('')}
     </tbody></table></div>`;
 }
 

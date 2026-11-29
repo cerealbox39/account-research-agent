@@ -274,3 +274,15 @@ def test_uob_offline_ourcrowd_partner_claim_is_a_plain_sentence(tmp_path, monkey
     ourcrowd = next(p for p in core.company_summary(uob)["partners"] if p["name"] == "OurCrowd")
     assert ourcrowd["claim"].startswith("UOB partnered with OurCrowd")
     assert not any(mark in ourcrowd["claim"] for mark in "\u2022\u25aa")
+
+
+def test_bullet_split_partner_claims_keep_group_level_gating():
+    text = (
+        "UOB partner programme \u25aa Partnered with Acme Cloud on payments. \u25aa UOB denied a partnership with FakeCorp. \n"
+    )
+    url = "https://news.example.com/uob-timeline"
+    partners = report_facts.extract_account_partners(
+        {url: ("s_news", text)}, [{"id": "s_news", "type": "news", "url": url}],
+        reference=date(2026, 11, 29), company_name="UOB", domain="uob.com.sg",
+    )
+    assert partners == []

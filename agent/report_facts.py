@@ -955,8 +955,20 @@ def _clause_belongs_to_account(clause, company_aliases, *, first_party):
     return any(re.search(rf"\b{re.escape(alias)}\b", low) for alias in company_cf if len(alias) >= 2)
 
 
-INLINE_BULLET = re.compile(r"\s+[•▪▫●◦‣]\s+|^[•▪▫●◦‣]\s+")
-BARE_YEAR = re.compile(r"(?:19|20)\d{2}\.?")
+INLINE_BULLET = re.compile(r"\s+[•▪▫●◦‣]\s+")
+
+
+def _bullet_claim(cleaned, pos):
+    start, end = 0, len(cleaned)
+    for mark in INLINE_BULLET.finditer(cleaned):
+        if mark.end() <= pos:
+            start = mark.end()
+        elif mark.start() >= pos:
+            end = mark.start()
+            break
+    if start == 0 and end == len(cleaned):
+        return cleaned
+    return _clean_plain_sentence(cleaned[start:end])
 
 
 def _extract_partner_mentions(sentence, company_aliases, *, first_party=False, patterns=PARTNER_ROLE_PATTERNS):
@@ -965,17 +977,12 @@ def _extract_partner_mentions(sentence, company_aliases, *, first_party=False, p
         return []
     company_cf = {a.casefold() for a in company_aliases if a}
     found = []
-    for item in INLINE_BULLET.split(cleaned):
-        claim = _clean_plain_sentence(item)
-        if claim and not BARE_YEAR.fullmatch(claim):
-            found.extend(_partner_mentions_in_claim(claim, company_aliases, company_cf, first_party, patterns))
-    return found
-
-
-def _partner_mentions_in_claim(cleaned, company_aliases, company_cf, first_party, patterns):
-    found = []
-    for clause in re.split(r";|\s+while\s+|\s+whereas\s+", cleaned, flags=re.I):
-        clause = clause.strip()
+    cursor = 0
+    for raw_clause in re.split(r";|\s+while\s+|\s+whereas\s+", cleaned, flags=re.I):
+        offset = cleaned.find(raw_clause, cursor)
+        cursor = offset + len(raw_clause)
+        clause = raw_clause.strip()
+        offset += len(raw_clause) - len(raw_clause.lstrip())
         if not clause or PARTNER_NEGATION.search(clause):
             continue
         if not _clause_belongs_to_account(clause, company_aliases, first_party=first_party):
@@ -993,7 +1000,7 @@ def _partner_mentions_in_claim(cleaned, company_aliases, company_cf, first_party
                     continue
                 raw_role = match.groupdict().get("role") or fallback_role
                 role = _infer_partner_role(clause, raw_role)
-                found.append((name, role, cleaned))
+                found.append((name, role, _bullet_claim(cleaned, offset + match.start("name"))))
     return found
 
 

@@ -48,12 +48,13 @@ test('account outreach history groups recipients and distinguishes prepared and 
   assert.doesNotMatch(filtered, /<h2>Alice/);
 });
 
-test('the Outreach heading places the history button after the primary review action', () => {
+test('the Outreach heading has Sent & replies without a bulk review button', () => {
   const run = browser();
   run(`state.view={trace:{input:{name:'UOB'},contacts:[]}};`);
   const html = run('renderOutreach()');
-  assert.match(html, /class="heading">[\s\S]*class="actions account-heading-actions"><button [^>]*data-action="approve-all">[^<]*<\/button><button [^>]*data-screen="outreach-history"/);
+  assert.match(html, /class="heading">[\s\S]*class="spacer"><\/div><div class="actions account-heading-actions"><button [^>]*data-screen="outreach-history"/);
   assert.equal((html.match(/data-screen="outreach-history"/g) || []).length, 1);
+  assert.doesNotMatch(html, /approve-all|Review &amp; approve/);
 });
 
 test('filtering by recipient name includes addressless history without assuming its mailbox', () => {
@@ -596,18 +597,18 @@ test('Brief description renders the sourced account overview with labeled citati
 test('Route header shows the plain-language route and never the unknown band', () => {
   const run = browser();
   run(`state.view={trace:{input:{name:'UOB'},deal_size:{band:'unknown'},route:{name:'direct'}},company:{route_display:{category:'crm_reengagement',label:'CRM re-engagement',detail:'Devon Lim · current user'}}};`);
-  const html = run(`accountHeading('','',true)`);
+  const html = run(`accountHeading({showRoute:true})`);
   assert.match(html,/Route:<\/strong> CRM re-engagement · Devon Lim · current user/);
   assert.doesNotMatch(html,/Unknown|Direct/);
 
   run(`state.view.company.route_display={category:'warm_intro',label:'Warm intro',detail:'via Cognizant'};`);
-  assert.match(run(`accountHeading('','',true)`),/Route:<\/strong> Warm intro · via Cognizant/);
+  assert.match(run(`accountHeading({showRoute:true})`),/Route:<\/strong> Warm intro · via Cognizant/);
 
   run(`state.view.company.route_display={category:'cold',label:'Cold outreach',detail:''};`);
-  assert.match(run(`accountHeading('','',true)`),/Route:<\/strong> Cold outreach/);
+  assert.match(run(`accountHeading({showRoute:true})`),/Route:<\/strong> Cold outreach/);
 
   run('delete state.view.company.route_display');
-  assert.match(run(`accountHeading('','',true)`),/Route:<\/strong> Cold outreach/);
+  assert.match(run(`accountHeading({showRoute:true})`),/Route:<\/strong> Cold outreach/);
 });
 
 test('Summary uses slim sizing cards and Detailed report keeps sizing inputs and sources', () => {

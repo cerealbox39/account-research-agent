@@ -321,15 +321,13 @@ function navigate(screen, contact = state.contact, {feedbackExcerpt = null} = {}
   });
 }
 
-function accountHeading(button = '', actionName = '', showRoute = false, displayName = '', secondaryButton = '') {
+function accountHeading({showRoute = false, displayName = '', action = ''} = {}) {
   const account = trace().input || {};
   const fictional = account.domain?.endsWith('.example');
   const hq = state.view?.company?.account_details?.hq_location?.value;
   const route = state.view?.company?.route_display || {};
   const routeText = [route.label, route.detail].filter(Boolean).join(' · ') || 'Cold outreach';
-  const primaryButton = button ? `<button class="primary" data-action="${escape(actionName)}">${escape(button)}</button>` : '';
-  const actions = secondaryButton ? `<div class="actions account-heading-actions">${primaryButton}${secondaryButton}</div>` : primaryButton;
-  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(displayName || account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(routeText)}</p><button class="primary" data-action="navigate" data-screen="outreach">Open drafts</button><button data-action="rerun-research">Re-run</button></div>` : actions}</div>`;
+  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(displayName || account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(routeText)}</p><button class="primary" data-action="navigate" data-screen="outreach">Open drafts</button><button data-action="rerun-research">Re-run</button></div>` : action && `<div class="actions account-heading-actions">${action}</div>`}</div>`;
 }
 
 function accountDetailValue(key, fallback, prefix = '', suffix = '') {
@@ -1029,7 +1027,7 @@ function renderResearch() {
   const previous = researchClaims;
   researchClaims = new Map();
   try {
-    return `${accountHeading('','',true,state.view?.company?.display_name)}<div class="layout">${railHTML()}<section id="research-content">
+    return `${accountHeading({showRoute:true, displayName:state.view?.company?.display_name})}<div class="layout">${railHTML()}<section id="research-content">
     ${renderKeyInsight()}
     ${renderResearchMetrics()}
     ${renderSummarySection()}
@@ -1207,7 +1205,7 @@ function renderContacts() {
     ...Object.entries(groups).map(([name,rows],index) => [`group-${index}`,name,rows.length || 'None']),
     ['missing-roles','Missing roles',missing.length]];
   const activeGroup = navigation.some(([id]) => id === state.contactGroup) ? state.contactGroup : 'all-contacts';
-  return `${accountHeading('','',true)}<div class="contacts-layout">
+  return `${accountHeading({showRoute:true})}<div class="contacts-layout">
     <aside class="rail"><section class="rail-section"><h3>Buying centres</h3><nav class="rail-nav" aria-label="Buying centres">
       ${navigation.map(([id,name,count]) => `<button data-action="scroll-group" data-group="${id}"${id === activeGroup ? ' class="selected" aria-current="location"' : ''}>${escape(name)} <span>${escape(count)}</span></button>`).join('')}
     </nav><button data-action="add-contact">Add contact</button></section>
@@ -1246,7 +1244,7 @@ function signalStrengthTag(draft) {
 }
 
 function renderOutreach() {
-  return `${accountHeading('Review & approve','approve-all',false,'',outreachHistoryButton())}${routeBanner()}<section class="compact plan-list">${selected().length ? selected().map(contact => {
+  return `${accountHeading({action:outreachHistoryButton()})}${routeBanner()}<section class="compact plan-list">${selected().length ? selected().map(contact => {
     const step = nextStep(contact.id);
     const connector = contact.centre === 'connector';
     const drafts = connector ? draftsFor(outreachTarget(contact)?.id).filter(draft => draft.id === step?.id) : draftsFor(contact.id);

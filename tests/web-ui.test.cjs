@@ -1500,6 +1500,8 @@ test('recipient input rechecks automatically after a debounce and preserves appr
     action=async (name,data)=>{calls.push({name,data});return [{id:'domain_match',result:'fail'}];};`);
   const type = value => handlers.input({target:{matches:()=>false,dataset:{recipient:'mei'},value}});
   type('m');
+  type('mei@uob..com');
+  assert.equal(run('canSend()'), false);
   type('mei@elsewhere.example');
   assert.equal(calls.length, 0);
   assert.equal(timers.size, 1);

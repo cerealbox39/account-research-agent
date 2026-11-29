@@ -934,6 +934,15 @@ def test_gmail_compose_respects_send_gates(compose_run, without_gmail_api, gate)
         assert not run.trace_path(compose_run).with_name("sent-log.yml").exists()
 
 
+@pytest.mark.parametrize("domain", ["uob..com", ".uob.com", "uob.com."])
+def test_gmail_compose_rejects_empty_recipient_domain_labels(compose_run, without_gmail_api, domain):
+    with pytest.raises(ValueError, match="needs a recipient email"):
+        core.send(compose_run, contact_ids=["c_mei"], touch=1, approved=True,
+                  send_mode="gmail_compose", recipient_emails={"c_mei": f"mei@{domain}"})
+    assert not core.load_trace(compose_run)["outcomes"]
+    assert not run.trace_path(compose_run).with_name("sent-log.yml").exists()
+
+
 @pytest.mark.parametrize("mode", ["gmail_compose", "dry_run", "gmail_draft", "gmail_send"])
 def test_compose_only_treats_non_sequence_checks_as_advisory(compose_run, without_gmail_api, mode):
     result = core.send(compose_run, contact_ids=["c_mei", "c_wei"], touch=1, approved=True,

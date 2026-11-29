@@ -1379,7 +1379,7 @@ function canSend(ignorePending = false) {
   return scope.length > 0 && state.approved && (ignorePending || !state.busy.has('send')) &&
     (!whatsappOnly || Boolean(state.checks)) &&
     !state.checks?.some(check => checkBlocksSend(check, whatsappOnly)) &&
-    approvalRecipientFields(scope).every(({id}) => /^[^\s@]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(state.recipients[id] || ''));
+    approvalRecipientFields(scope).every(({id}) => /^[^\s@]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i.test(state.recipients[id] || ''));
 }
 
 function updateSendGate() {

@@ -561,6 +561,75 @@ main {
   margin: 0 auto
 }
 
+.sequence-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 850px) 300px;
+  justify-content: center;
+  align-items: start;
+  gap: 24px
+}
+
+.draft-why-now {
+  position: sticky;
+  top: calc(var(--header-height, 76px) + 20px)
+}
+
+.draft-why-now h2 {
+  margin-bottom: 4px
+}
+
+.draft-why-now .plain-list li {
+  padding: 13px 0
+}
+
+.draft-why-now .plain-list p {
+  color: var(--ink);
+  margin: 3px 0 0
+}
+
+.draft-why-now .source {
+  margin-top: 6px
+}
+
+.edit-draft-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 24px;
+  align-items: start
+}
+
+.edit-draft-layout .draft-why-now {
+  position: static;
+  border-left: 1px solid var(--line);
+  padding-left: 24px
+}
+
+dialog.wide-dialog:has(.edit-draft-layout) {
+  width: min(1000px, calc(100vw - 32px))
+}
+
+@media(max-width:1100px) {
+  .sequence-layout,
+  .edit-draft-layout {
+    grid-template-columns: minmax(0, 1fr)
+  }
+
+  .sequence-layout {
+    max-width: 850px;
+    margin: 0 auto
+  }
+
+  .draft-why-now {
+    position: static
+  }
+
+  .edit-draft-layout .draft-why-now {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    padding: 18px 0 0
+  }
+}
+
 .narrow {
   max-width: 690px;
   margin: 0 auto

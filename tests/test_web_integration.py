@@ -182,6 +182,40 @@ def test_offline_report_payload_runs_through_actual_ui(workspace):
     assert rendered.returncode == 0, rendered.stderr
 
 
+def test_uob_draft_page_and_editor_show_core_why_now_signals(workspace):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node is required to run the real UI renderer")
+    client, view, _root = workspace
+    view = client.get(f"/api/runs/{view['trace']['run_id']}").json()
+    assert view["trace"]["input"]["domain"] == "uob.com.sg"
+    rendered = subprocess.run([node, "-e", r"""
+        const fs = require('node:fs');
+        const vm = require('node:vm');
+        const source = fs.readFileSync(process.argv[1], 'utf8');
+        const context = vm.createContext({URL, URLSearchParams, payload:JSON.parse(fs.readFileSync(0,'utf8'))});
+        const run = code => vm.runInContext(code, context);
+        run(source.slice(0, source.indexOf("document.addEventListener('click'")));
+        run('state.view=payload; state.contact=contactId(trace().drafts[0])');
+        process.stdout.write(JSON.stringify({
+            page: run('renderSequence()'), editor: run('renderEditDraft(activeDraft())'),
+            expected: run('whyNowRows().slice(0,3).map(row => escape(row.text))'),
+        }));
+    """, str(Path(__file__).resolve().parents[1] / "agent/static/app.js")],
+        input=json.dumps(view), text=True, capture_output=True, check=False, timeout=15)
+    assert rendered.returncode == 0, rendered.stderr
+    result = json.loads(rendered.stdout)
+    texts = [row["text"] for row in view["company"]["why_now"]]
+    assert any("JBoss and WebSphere" in text for text in texts)
+    assert result["expected"]
+    for html, opener in ((result["page"], '<aside class="panel draft-why-now"'),
+                         (result["editor"], '<aside class="draft-why-now"')):
+        card = html.split(opener)[1].split("</aside>")[0]
+        positions = [card.index(text) for text in result["expected"]]
+        assert positions == sorted(positions)
+        assert card.count("<li>") == len(result["expected"])
+
+
 def test_saved_report_exposes_names_roles_and_reporting_lines(workspace):
     client, view, _root = workspace
     saved = client.get(f"/api/runs/{view['trace']['run_id']}").json()

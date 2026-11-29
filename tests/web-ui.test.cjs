@@ -2103,3 +2103,39 @@ test('key insight uses the first available pilot and stays hidden without one', 
   assert.equal(run('renderKeyInsight()'), '');
   assert.doesNotMatch(run('renderResearch()'), /key-insight|No suggested play supplied/);
 });
+
+test('the draft page and editor show the top three Why now signals beside the draft', () => {
+  const run = browser();
+  run(`state.contact='james';state.view={rules:{},sequence:[{contact:'james',channel:'email',touch:1,status:'draft'}],
+    trace:{research_date:'2026-11-29',contacts:[{id:'james',name:'James'}],
+      drafts:[{id:'draft',contact:'james',touch:1,channel:'email',subject:'Platforms',text:'Hi James.'}]},
+    company:{why_now:[
+      {trigger:'legacy_migration_hiring',label:'Legacy / migration hiring',text:'UOB is hiring a <platform> lead.',url:'https://uob.example/jobs',event_date:'2026-11-16'},
+      {trigger:'ai_investment',label:'AI investment',text:'UOB and FPT signed an MoU.',url:'https://uob.example/fpt',event_date:'2026-05-29'},
+      {trigger:'future',text:'A future item is excluded.',url:'https://uob.example/future',event_date:'2027-01-01'},
+      {trigger:'undated',text:'An undated item is excluded.',url:'https://uob.example/undated'},
+      {trigger:'funding_round',text:'UOB raised new capital.',url:'https://uob.example/funding',event_date:'2026-04-01'},
+      {trigger:'leadership_change',text:'A fourth signal stays on the Research page.',url:'https://uob.example/leader',event_date:'2026-03-01'}]}};`);
+  const page = run('renderSequence()');
+  const [main, aside] = page.split('<aside class="panel draft-why-now"');
+  assert.ok(aside, 'The page must place the Why now card after the draft column');
+  assert.match(main, /class="sequence-main"/);
+  assert.match(main, /data-action="edit-draft"/);
+  const items = [...aside.matchAll(/<li>([\s\S]*?)<\/li>/g)].map(match => match[1]);
+  assert.equal(items.length, 3);
+  assert.match(items[0], /<span class="eyebrow">Legacy \/ migration hiring<\/span><p>UOB is hiring a &lt;platform&gt; lead\.<\/p>/);
+  assert.match(items[0], /href="https:\/\/uob\.example\/jobs"[^>]*>uob\.example · 2026-11-16</);
+  assert.match(items[1], /UOB and FPT signed an MoU\./);
+  assert.match(items[2], /<span class="eyebrow">Funding round<\/span><p>UOB raised new capital\./);
+  assert.doesNotMatch(aside, /future item|undated item|fourth signal/);
+
+  const editor = run('renderEditDraft(activeDraft())');
+  assert.match(editor, /<form id="edit-draft-form">[\s\S]*<\/form><aside class="draft-why-now"/);
+  assert.equal([...editor.matchAll(/<li>/g)].length, 3);
+  assert.match(editor, /value="Platforms"/);
+
+  run(`state.view.company={sections:{'Current pressure':[{claim:'Net interest income eased 2%.',url:'https://uob.example/results',event_date:'2026-08-07'}]}}`);
+  assert.match(run('renderDraftWhyNow()'), /<li><p>Net interest income eased 2%\.<\/p><a href="https:\/\/uob\.example\/results"/);
+  run(`state.view.company={why_now:[]}`);
+  assert.match(run('renderDraftWhyNow()'), /No dated trigger events found in the sourced research\./);
+});

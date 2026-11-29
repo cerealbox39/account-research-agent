@@ -305,6 +305,7 @@ def test_positioning_proposal_requires_explicit_approval(tmp_path, monkeypatch):
     active = "# Positioning (version 1)\n\nApproved copy.\n"
     path.write_text(active, encoding="utf-8")
     fixture = "2026-11-14 — The release notes describe a new migration workflow."
+    monkeypatch.setattr(positioning, "OFFLINE_PUBLIC_PAGES", positioning.PUBLIC_PAGES)
     monkeypatch.setattr(positioning.CompanySite, "fetch", lambda self, url, domain: {
         "status": "ok", "url": url, "text": fixture if domain == "docs.devin.ai" else "",
     })
@@ -315,6 +316,12 @@ def test_positioning_proposal_requires_explicit_approval(tmp_path, monkeypatch):
     assert fixture in path.read_text(encoding="utf-8")
     with pytest.raises(ValueError, match="no longer pending"):
         positioning.apply_positioning(review["id"], root=tmp_path)
+
+
+def test_offline_positioning_cli_uses_bundled_public_snapshots(monkeypatch, capsys):
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline positioning used the network"))
+    assert cli.main(["refresh-positioning", "--offline"]) == 0
+    assert capsys.readouterr().out == "No dated positioning changes found\n"
 
 
 def test_offline_positioning_cli_replays_pending_proposal(

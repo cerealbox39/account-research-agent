@@ -10,10 +10,17 @@ from .config import ROOT, VERSION, document_version
 from .contact_research import event_date
 from .sources import CompanySite, Snapshots, public_url, scope, stable_key
 
-PUBLIC_PAGES = (
+COMMON_PUBLIC_PAGES = (
     ("https://cognition.ai/blog", "cognition.ai"),
     ("https://devin.ai/customers", "devin.ai"),
+)
+PUBLIC_PAGES = (
+    *COMMON_PUBLIC_PAGES,
     ("https://docs.devin.ai/release-notes", "docs.devin.ai"),
+)
+OFFLINE_PUBLIC_PAGES = (
+    *COMMON_PUBLIC_PAGES,
+    ("https://devin.ai/customers/nubank", "devin.ai"),
 )
 
 
@@ -27,7 +34,7 @@ def propose_positioning(offline=False, *, root=ROOT):
     active = path.read_text(encoding="utf-8")
     site = CompanySite(Snapshots(offline, root=root))
     entries = []
-    for url, domain in PUBLIC_PAGES:
+    for url, domain in OFFLINE_PUBLIC_PAGES if offline else PUBLIC_PAGES:
         source = site.fetch(url, domain)
         path_prefix = urlsplit(url).path.rstrip("/") + "/"
         links = sorted({link for value in source.get("links", []) if (link := public_url(value))

@@ -115,7 +115,8 @@ def collect_recent_news(trace, domain, exa):
             continue
         if not any(row["id"] == source_id for row in sources):
             sources.append({"id": source_id, "type": "exa_news", "url": url, "status": "ok",
-                            "reason": "Dated result from the Exa news search", "fetched_at": result.get("fetched_at")})
+                            "reason": "Dated result from the Exa news search",
+                            **{k: result[k] for k in ("fetched_at", "snapshot") if k in result}})
         for fact in found:
             per_topic[fact["topic"]] = per_topic.get(fact["topic"], 0) + 1
             facts[fact["id"]] = fact

@@ -43,6 +43,47 @@ def test_meridian_api_labels_mock_crm_and_ambiguous_tool_evidence(workspace):
     assert footprint["devin_position_basis"]
 
 
+def test_meridian_detailed_report_fields_through_get(workspace):
+    client, started, _ = workspace
+    view = client.get(f"/api/runs/{started['trace']['run_id']}").json()
+    report = view["company"]
+    stack = {row["name"]: row for row in report["tech_stack"]}
+    assert {"COBOL", "Java 8", "Core ledger migration"} <= stack.keys()
+    assert all(stack[name]["claim"] and stack[name]["url"].startswith("https://") and stack[name]["event_date"]
+               for name in ("COBOL", "Java 8", "Core ledger migration"))
+    assert stack["Java 8"]["lifecycle"]["url"] == "https://endoflife.date/oracle-jdk"
+    assert "Premier Support EOL" in stack["Java 8"]["lifecycle"]["claim"]
+    assert report["tech_stack"] == sorted(view["trace"]["tech_stack"], key=lambda row: row["name"].casefold())
+    assert view["evidence"]["tech_stack"][0]["url"] == "https://endoflife.date/oracle-jdk"
+    news = report["recent_news"]
+    assert news and news == sorted(news, key=lambda row: (-int(row["event_date"].replace("-", "")), row["fact_id"]))
+    facts = {row["id"]: row for row in view["trace"]["facts"]}
+    urls = {row["id"]: row["url"] for row in view["trace"]["sources"]}
+    for row in news:
+        fact = facts[row["fact_id"]]
+        assert (row["claim"], row["url"], row["event_date"]) == (fact["claim"], urls[fact["source"]], fact["event_date"])
+    assert report["what_we_dont_know"]
+
+    case, = view["evidence"]["lookalike_rows"]
+    assert case == view["evidence"]["lookalike"]
+    assert (case["name"], case["mock_label"], case["label"], case["status"]) == (
+        "Nubank", "Mock fixture", "example — verify before use", "ongoing",
+    )
+    assert all(case[key] for key in ("why", "mock_why", "work_summary", "work_date", "impact", "deal_size"))
+    rows = {row["id"]: row for group in view["contacts"]["buying_centres"].values() for row in group}
+    lin = rows["c_linh"]
+    assert lin["reach_out_rank"] == lin["rank"] == 1
+    assert lin["buyer_role"] == "champion" and lin["likely_cares"]
+    assert lin["relationship"] == "past_champion" and lin["relationship_label"] == "Mock fixture"
+    assert lin["last_touch"]["date"] == "2026-08-12" and lin["last_touch"]["label"] == "Mock fixture"
+    assert lin["channel"] == "warm_intro"
+    assert rows["c_maya"]["buyer_role"] == "connector" and rows["c_maya"]["channel"] == "email"
+    assert rows["c_priya"]["buyer_role"] == "economic_buyer"
+    assert rows["c_james"]["relationship"] is rows["c_james"]["last_touch"] is None
+    assert "last_touch" not in view["trace"]["contacts"][0]
+    assert "Discussed batch-job test coverage" not in str(view["trace"])
+
+
 def test_saved_uob_history_and_private_context_through_http(workspace, monkeypatch):
     client, _view, root = workspace
     response = client.post('/api/runs', json={'company': 'UOB'})
@@ -64,6 +105,15 @@ def test_saved_uob_history_and_private_context_through_http(workspace, monkeypat
     assert reopened['company']['proprietary_info'] == 'Private CRM test note'
     assert reopened['evidence']['icp_strength'] == 'strong'
     assert reopened['evidence']['lookalike']['name'] == 'OCBC'
+    case, = reopened['evidence']['lookalike_rows']
+    assert (case["status"], case["mock_label"]) == ("paused", "Mock fixture")
+    relationship, = reopened["company"]["crm"]["relationships"]
+    assert relationship["event_attendance"] and relationship["trials"] and relationship["rep_notes"]
+    assert relationship["product_usage"] and relationship["flags"] and relationship["label"] == "Mock fixture"
+    touches = reopened["company"]["crm"]["prior_touches"]
+    assert [row["date"] for row in touches] == ["2026-08-18", "2026-08-06"]
+    assert all(row["type"] and row["owner"] and row["what"] and row["outcome"] for row in touches)
+    assert reopened["company"]["recent_news"]
     assert reopened['evidence']['ai_footprint']['devin_position'] == 'replaces'
     assert 'not proof of absence' in reopened['evidence']['ai_footprint']['devin_position_basis']
     assert 'not evidence of a relationship' in reopened['evidence']['lookalike']['why']

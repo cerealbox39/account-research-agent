@@ -16,6 +16,7 @@ from .evidence_sources import (
     ats_jobs, github_versions, iso_day, lifecycle, linked_boards_and_repos, recorded_research_date, signal_recency,
 )
 from .model import model_json
+from .report_facts import tech_stack as detected_tech_stack
 from .run import normalize_company
 from .sources import CompanySite, Exa, MissingSnapshot, ResearchError, Snapshots, Spend, host, public_url, redact, scope, stable_key
 
@@ -457,6 +458,7 @@ def research_evidence(trace, config, max_spend=None, *, root=None):
                         raise ResearchError(f"Missing valid evidence wording for {card['signal']}: {field}")
                     card[field] = value.strip()
         trace["evidence"] = cards
+        trace["tech_stack"] = detected_tech_stack(trace, docs)
     finally:
         trace["totals"] = {"tokens_in": spend.tokens_in, "tokens_out": spend.tokens_out, "cost_usd": round(spend.cost, 8)}
 
@@ -544,11 +546,13 @@ def evidence_summary(trace):
     else:
         verdict = "Not enough evidence to justify outreach now. A dated, specific migration or maintenance need would help."
     match = match_customer(trace, cards)
+    lookalike = lookalike_summary(match)
     return {
         "cards": cards, "dropped": trace["dropped_evidence"], "inactive_evidence": inactive, "signal_score": score,
         "drafts_enabled_by_default": score >= cutoff,
         "verdict": verdict,
-        "lookalike": lookalike_summary(match), "icp_strength": match["strength"] if match else "weak",
+        "lookalike": lookalike, "lookalike_rows": [lookalike] if lookalike else [],
+        "icp_strength": match["strength"] if match else "weak",
         "tech_stack": tech_stack, "regulatory_context": regulation,
         "ai_footprint": {"angle": angle, "sources": tools, "tools": named_tools,
                          "devin_position": position, "devin_position_basis": basis}, "source_health": trace["sources"],

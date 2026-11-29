@@ -3,12 +3,44 @@ accounts:
   meridianbank.example:
     proprietary_info: "Demo note: ask which team would own a small pilot."
     relationships:
-      - {name: Linh Tran, role: Core Modernisation Lead, status: past_champion, owner: Demo account lead}
-      - {name: Maya Chen, role: Staff Engineer, status: current_user, owner: Demo solutions engineer}
-      - {name: Priya Natarajan, role: Chief Information Officer, status: replied, owner: Demo account lead}
+      - name: Linh Tran
+        role: Core Modernisation Lead
+        status: past_champion
+        owner: Demo account lead
+        flags: [Pilot sponsor candidate]
+        event_attendance: [August modernisation meetup]
+        trials: [Reviewed an isolated batch-job trial]
+        rep_notes: [Demo platform rep suggests starting with test coverage.]
+      - name: Maya Chen
+        role: Staff Engineer
+        status: current_user
+        owner: Demo solutions engineer
+        flags: [Ask before making an introduction]
+        trials: [Completed a sandbox walkthrough]
+        product_usage: Uses the demo sandbox for test generation.
+      - name: Priya Natarajan
+        role: Chief Information Officer
+        status: replied
+        owner: Demo account lead
+        rep_notes: [Demo regional rep says to share a brief before requesting a meeting.]
+    prior_touches:
+      - {date: '2026-08-12', contact: Linh Tran, type: Event, owner: Demo account lead, what: Discussed batch-job test coverage., outcome: Follow-up sent.}
+      - {date: '2026-08-20', contact: Maya Chen, type: Workshop, owner: Demo solutions engineer, what: Walked through a test-generation sandbox., outcome: Sandbox enabled.}
+      - {date: '2026-09-01', contact: Priya Natarajan, type: Email, owner: Demo account lead, what: Shared a short pilot brief., outcome: Replied asking for scope.}
   uobgroup.com: &uob
     relationships:
-      - {name: Fictional UOB contact, role: Demo engineering lead, status: replied, owner: Demo account lead}
+      - name: Fictional UOB contact
+        role: Demo engineering lead
+        status: replied
+        owner: Demo account lead
+        flags: [No production access]
+        event_attendance: [Demo engineering roundtable]
+        trials: [Sandbox walkthrough only]
+        product_usage: No ongoing usage recorded in this demo.
+        rep_notes: [Demo solutions rep suggests keeping the example off production data.]
+    prior_touches:
+      - {date: '2026-08-06', contact: Fictional UOB contact, type: Event, owner: Demo account lead, what: Met at the demo roundtable., outcome: Accepted a sandbox walkthrough.}
+      - {date: '2026-08-18', contact: Fictional UOB contact, type: Workshop, owner: Demo solutions rep, what: Demonstrated test scaffolding in a sandbox., outcome: No follow-up scheduled.}
     profile:
       industry: finance
       region: singapore
@@ -17,9 +49,21 @@ accounts:
   uob.com.sg: *uob
 
 # Public Devin customers from the supplied official-source research.
-# Order breaks ties between equally similar verified examples.
+# Order breaks ties between equally similar verified examples. Report-only
+# why, work_summary, work_date, impact, deal_size, and status are mock fields.
 customers:
-  - {name: Nubank, industry: finance, source: https://devin.ai/customers/nubank, work: bounded_migration, event_date: '2024-11-14', metric_anchor: '12x'}
+  - name: Nubank
+    industry: finance
+    source: https://devin.ai/customers/nubank
+    work: bounded_migration
+    event_date: '2024-11-14'
+    metric_anchor: '12x'
+    why: Financial services engineering team with a bounded migration project.
+    work_summary: Scoped a pilot for migrating a small group of data jobs.
+    work_date: '2024-10-15'
+    impact: The team could hand off repeatable migration steps and focus its review on exceptions.
+    deal_size: US$25k–50k
+    status: ongoing
   - {name: Ramp, industry: finance, source: https://devin.ai/customers/ramp, work: tech_debt, event_date: '2025-03-25'}
   - {name: AHEAD, industry: technology, source: https://devin.ai/customers/ahead}
   - {name: ActiveCampaign, industry: technology, source: https://cognition.com/blog/aws-sca}
@@ -59,7 +103,18 @@ customers:
   - {name: Mizuho Securities, industry: finance, source: https://cognition.com/blog/launching-in-japan, region: japan}
   - {name: Modal, industry: technology, source: https://devin.ai/customers/modal}
   - {name: Natura, industry: consumer, source: https://cognition.com/blog/devin-comes-to-sao-paulo}
-  - {name: OCBC, industry: finance, source: https://cognition.com/blog/singapore, aliases: [OCBC Bank], region: singapore, work: testing}
+  - name: OCBC
+    industry: finance
+    source: https://cognition.com/blog/singapore
+    aliases: [OCBC Bank]
+    region: singapore
+    work: testing
+    why: Singapore bank with software delivery and testing needs.
+    work_summary: Trialled regression-test scaffolding in an isolated repository.
+    work_date: '2026-05-12'
+    impact: The team reviewed reusable test scaffolding without touching production systems.
+    deal_size: US$10k–25k
+    status: paused
   - {name: Odyssey Logistics, industry: logistics, source: 'https://news.cognizant.com/2026-09-23-Cognizant-and-Cognition-put-autonomous-AI-engineering-into-production-at-Odyssey-Logistics,-with-a-37-percent-net-cost-saving', work: bounded_migration}
   - {name: RV Tech, industry: automotive, source: https://devin.ai/customers/rvtech, work: testing}
   - {name: Reducto, industry: technology, source: https://devin.ai/customers/reducto}

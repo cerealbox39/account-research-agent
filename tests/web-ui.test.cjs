@@ -1712,6 +1712,39 @@ test('Open in Gmail uses the approval gates and renders one native link per appr
   assert.equal(notices.length, 2);
 });
 
+test('approval uses the same email scope for checks and compose, then refreshes the checks', async () => {
+  const handlers = {};
+  const calls = [];
+  const run = browser({document:{addEventListener:(type,handler)=>{handlers[type]=handler;}},calls});
+  const start = source.indexOf("document.addEventListener('click'");
+  run(source.slice(start, source.indexOf("\ndocument.addEventListener(", start + 1)));
+  run(`render=()=>{};notice=()=>{};updateApprovalChecks=()=>{};updateSendGate=()=>{};
+    state.screen='approve';
+    state.view={trace:{contacts:[{id:'mei',name:'Mei Tan',include_in_plan:true}],
+      drafts:[{id:'first',contact:'mei',touch:1,channel:'email'},
+        {id:'later',contact:'mei',touch:2,channel:'linkedin'}]}};
+    state.approval={contact_ids:['mei'],touch:1};
+    state.recipients={mei:'mei@uob.example'};
+    state.approved=true;
+    const emailCheck={id:'swap_the_name',result:'warn',detail:'Generic sentences to review: Only this email.'};
+    action=async (name,data)=>{calls.push({name,data});return name==='send'
+      ? {checks:[emailCheck],exports:{md:'outbox.md'},compose:[{id:'first'}]}
+      : calls.length===1 ? [emailCheck] : [{id:'sequence',result:'fail',detail:'Only open steps can be sent'}];};`);
+  await run('runChecks()');
+  const html = run('renderApprove()');
+  assert.match(html, /Generic sentences to review: Only this email/);
+  assert.doesNotMatch(html, /step 2/i);
+  await handlers.click({target:{closest:s=>s === '[data-action]' ? {dataset:{action:'send'}} : null}});
+  assert.deepEqual(calls.map(({name})=>name), ['checks', 'send', 'checks']);
+  for (const {data} of calls) {
+    assert.deepEqual(Array.from(data.contact_ids), ['mei']);
+    assert.equal(data.touch, 1);
+    assert.equal(data.prefer_email, true);
+  }
+  assert.doesNotMatch(run('renderApprove()'), /Only this email/);
+  assert.equal(run('canSend()'), false);
+});
+
 test('after-send log restores saved Gmail compose links when a run is reopened', async () => {
   const run = browser({
     fetch: async () => ({ok:true,json:async()=>({trace:{

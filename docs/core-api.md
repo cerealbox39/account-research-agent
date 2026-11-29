@@ -126,6 +126,9 @@ send(run_id, contact_ids=[contact_id], touch=draft.touch, approved=True, acknowl
 }
   Failed check or unacknowledged warning: outcomes=[], exports={}.
   Web gmail_compose: returns a compose link per email, also saved to the sent log.
+  Review & approve passes prefer_email=true to checks and send: if the selected steps
+  include emails, only those emails are checked and prepared. Copy-only selections
+  still work, and CLI selection is unchanged.
   CLI gmail_draft and gmail_send: require a configured Gmail API connection.
 ```
 

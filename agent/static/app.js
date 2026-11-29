@@ -1401,13 +1401,13 @@ function updateApprovalChecks(unavailable = false) {
   updateSendGate();
 }
 
-async function runChecks(version = ++checksVersion) {
+async function runChecks(version = ++checksVersion, afterSend = false) {
   const approval = state.approval;
   const id = runID();
   const current = () => checksVersion === version && state.approval === approval && runID() === id;
   if (checksRequest) await checksRequest.catch(() => {});
-  if (!current() || state.busy.has('send')) return;
-  const request = action('checks', {...approval, ...approvalRecipientPayload()}, false);
+  if (!current() || (!afterSend && state.busy.has('send'))) return;
+  const request = action('checks', approvalPayload(), false);
   checksRequest = request;
   try {
     const result = await request;
@@ -1453,6 +1453,11 @@ function approvalRecipientPayload() {
     .filter(({id}) => state.recipients[id])
     .map(({id}) => [id, state.recipients[id]]);
   return entries.length ? {recipient_emails: Object.fromEntries(entries)} : {};
+}
+
+function approvalPayload() {
+  return {contact_ids: approvalContactIDs(), ...state.approval, prefer_email: !isWhatsAppApproval(approvalScope()),
+    ...approvalRecipientPayload()};
 }
 
 function renderApprove() {
@@ -2256,11 +2261,10 @@ document.addEventListener('click', async event => {
         const approval = state.approval;
         const whatsappOnly = isWhatsAppApproval(approvalScope());
         const data = {
-          ...approval,
+          ...approvalPayload(),
           send_mode: whatsappOnly ? 'dry_run' : 'gmail_compose',
           approved: state.approved,
-          ...(whatsappOnly ? {acknowledged_warnings: state.checks.filter(check => check.result === 'warn').map(check => check.id)} : {}),
-          ...approvalRecipientPayload()
+          ...(whatsappOnly ? {acknowledged_warnings: state.checks.filter(check => check.result === 'warn').map(check => check.id)} : {})
         };
         ++checksVersion;
         if (checksRequest) await checksRequest.catch(() => {});
@@ -2268,7 +2272,7 @@ document.addEventListener('click', async event => {
         const result = await action('send', data);
         if (state.approval !== approval) return;
         state.approved = false;
-        state.checks = result.checks || null;
+        state.checks = Object.keys(result.exports || {}).length ? null : result.checks || null;
         render();
         const ready = result.compose?.length || 0;
         if (ready) {
@@ -2285,6 +2289,7 @@ document.addEventListener('click', async event => {
         } else {
           notice('Preparation blocked. See the reasons by the send button.', 'error', true);
         }
+        if (!state.checks && state.screen === 'approve') await runChecks(++checksVersion, true);
         break;
       }
       case 'approve-rule':

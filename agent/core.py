@@ -224,11 +224,11 @@ def approve_positioning(proposal_id: str) -> Record:
 
 def run_checks(
     run_id: str, *, contact_ids: Iterable[str] | None = None, touch: int | None = None,
-    recipient_emails: dict[str, str] | None = None,
+    recipient_emails: dict[str, str] | None = None, prefer_email: bool = False,
 ) -> list[Record]:
     trace = load_trace(run_id)
     _, trace["checks"] = check_plan(trace, load_sequence(run_id), None if contact_ids is None else tuple(contact_ids),
-                                   touch, recipient_emails or {}, account_aliases(trace))
+                                   touch, recipient_emails or {}, account_aliases(trace), prefer_email=prefer_email)
     trace["pipeline_status"]["checks"] = "complete"
     save_trace(trace)
     return trace["checks"]
@@ -265,7 +265,7 @@ def recipient_for(draft, contacts, recipient_emails, *, require_connector=False,
 def send(
     run_id: str, *, contact_ids: Iterable[str] | None = None, touch: int | None = None,
     send_mode: str = "dry_run", acknowledged_warnings: Iterable[str] = (), approved: bool = False,
-    recipient_emails: dict[str, str] | None = None, gmail_service=None,
+    recipient_emails: dict[str, str] | None = None, gmail_service=None, prefer_email: bool = False,
 ) -> Record:
     gmail_api = send_mode in {"gmail_draft", "gmail_send"}
     gmail_compose = send_mode == "gmail_compose"
@@ -279,7 +279,7 @@ def send(
     path = trace_path(run_id)
     steps = load_sequence(run_id)
     drafts, checks = check_plan(trace, steps, None if contact_ids is None else tuple(contact_ids), touch,
-                                recipient_emails or {}, account_aliases(trace))
+                                recipient_emails or {}, account_aliases(trace), prefer_email=gmail_compose and prefer_email)
     trace["checks"] = checks
     trace["pipeline_status"]["checks"] = "complete"
     acknowledged = set(acknowledged_warnings)
@@ -309,6 +309,8 @@ def send(
                 missing.append(draft["id"])
         if missing:
             save_trace(trace)
+            if gmail_compose and prefer_email and len(drafts) == 1:
+                raise ValueError(f"{gmail_action} needs a recipient email for this draft")
             raise ValueError(f"{gmail_action} needs a recipient email for every email draft; missing: "
                              + ", ".join(sorted(missing)))
     event = f"send-{len(trace['approvals']) + 1:03}"

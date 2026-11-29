@@ -1732,21 +1732,11 @@ form .field+.field {
   border-top: 1px solid var(--line)
 }
 
-.check-summary {
-  padding: 21px 0 0;
-  font-size: 13px
-}
-
 .approval-options {
   margin-top: 20px;
   display: flex;
   flex-direction: column;
   gap: 13px
-}
-
-.warning-row {
-  padding: 14px 0;
-  border-bottom: 1px solid var(--line)
 }
 
 .feedback-tags {
@@ -2702,17 +2692,6 @@ dialog .intro {
 
 #dialog-notice[data-kind=info] {
   color: var(--muted)
-}
-
-.blocking-checks {
-  margin-top: 17px;
-  color: var(--red);
-  font-size: 12px;
-  line-height: 1.8
-}
-
-.blocking-checks li {
-  margin: 8px 0
 }
 
 .connector-fields {

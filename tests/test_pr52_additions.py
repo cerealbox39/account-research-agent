@@ -276,6 +276,32 @@ def test_uob_offline_ourcrowd_partner_claim_is_a_plain_sentence(tmp_path, monkey
     assert not any(mark in ourcrowd["claim"] for mark in "\u2022\u25aa")
 
 
+def test_existing_partners_do_not_use_publication_date_for_a_year_only_event():
+    url = "https://www.uobgroup.com/news/partners"
+    recent = "2026-10-01"
+    trace = {
+        "input": {"name": "UOB", "domain": "uobgroup.com"},
+        "research_date": "2026-11-29",
+        "sources": [{"id": "s_news", "type": "newsroom", "url": url}],
+        "facts": [],
+    }
+    claim = "In 2020, UOB partnered with Acme on payments."
+    explicit = "UOB partnered with Beta on payments on September 15, 2026."
+    trace["account_partners"] = report_facts.extract_account_partners(
+        {url: ("s_news", f"{claim} {explicit}")}, trace["sources"],
+        publication_dates={url: recent}, company_name="UOB",
+    )
+    assert [(row["name"], row["event_date"]) for row in trace["account_partners"]] == [
+        ("Acme", None), ("Beta", "2026-09-15"),
+    ]
+    trace["account_partners"][0]["event_date"] = recent
+    trace["facts"] = [{
+        "id": "f_hook_1", "claim": "UOB partnered with Delta on payments in 2020.",
+        "event_date": recent, "source": "s_news",
+    }]
+    assert [row["name"] for row in report_facts.account_partners(trace)] == ["Beta"]
+
+
 def test_existing_partners_keep_older_systems_integrator_mentions():
     url = "https://www.uobgroup.com/news/partners"
     trace = {

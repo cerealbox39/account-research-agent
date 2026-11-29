@@ -7,7 +7,7 @@ import yaml
 
 from agent import _keys, company, core, model, run, sources
 
-NAMES = ("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SEC_USER_AGENT")
+NAMES = ("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY")
 
 
 @pytest.fixture
@@ -24,9 +24,9 @@ def test_local_keys_save_partial_updates_and_return_status_only(local_file, monk
     assert core.key_status() == {name: {"present": False, "source": "missing", "local": False} for name in NAMES}
     assert not local_file.exists()
     assert core.set_local_keys(OPENAI_API_KEY="fake-local-openai") is None
-    assert core.set_local_keys(EXA_API_KEY="fake-local-exa", SEC_USER_AGENT="Fake Contact") is None
+    assert core.set_local_keys(EXA_API_KEY="fake-local-exa", OPENAI_MODEL="gpt-4o-mini") is None
     assert yaml.safe_load(local_file.read_text()) == {
-        "OPENAI_API_KEY": "fake-local-openai", "EXA_API_KEY": "fake-local-exa", "SEC_USER_AGENT": "Fake Contact",
+        "OPENAI_API_KEY": "fake-local-openai", "EXA_API_KEY": "fake-local-exa", "OPENAI_MODEL": "gpt-4o-mini",
     }
     if os.name == "posix":
         assert stat.S_IMODE(local_file.stat().st_mode) == 0o600
@@ -36,9 +36,8 @@ def test_local_keys_save_partial_updates_and_return_status_only(local_file, monk
     assert status == {
         "OPENAI_API_KEY": {"present": True, "source": "env", "local": True},
         "OPENAI_BASE_URL": {"present": False, "source": "missing", "local": False},
-        "OPENAI_MODEL": {"present": False, "source": "missing", "local": False},
+        "OPENAI_MODEL": {"present": True, "source": "local", "local": True},
         "EXA_API_KEY": {"present": True, "source": "local", "local": True},
-        "SEC_USER_AGENT": {"present": True, "source": "local", "local": True},
     }
     assert "fake-" not in json.dumps(status)
 
@@ -50,7 +49,7 @@ def test_local_key_settings_prefill_only_saved_url_and_model(local_file, monkeyp
     assert core.key_status()["OPENAI_MODEL"] == {"present": True, "source": "env", "local": False}
 
     core.set_local_keys(OPENAI_BASE_URL="https://local.example/v1", OPENAI_MODEL="gemini-3.1-flash-lite",
-                        OPENAI_API_KEY="fake-local-openai", EXA_API_KEY="fake-local-exa", SEC_USER_AGENT="Fake Contact")
+                        OPENAI_API_KEY="fake-local-openai", EXA_API_KEY="fake-local-exa")
     status = core.key_status()
     assert status["OPENAI_BASE_URL"] == status["OPENAI_MODEL"] == {"present": True, "source": "env", "local": True}
     assert core.local_key_settings() == {
@@ -65,7 +64,7 @@ def test_local_key_settings_prefill_only_saved_url_and_model(local_file, monkeyp
 def test_live_provider_clients_use_local_settings_with_environment_override(local_file, monkeypatch):
     core.set_local_keys(
         OPENAI_API_KEY="fake-local-openai", OPENAI_BASE_URL="https://models.example/v1",
-        OPENAI_MODEL="openai/gpt-4o-mini", EXA_API_KEY="fake-local-exa", SEC_USER_AGENT="Fake Contact",
+        OPENAI_MODEL="openai/gpt-4o-mini", EXA_API_KEY="fake-local-exa",
     )
     monkeypatch.setenv("EXA_API_KEY", "fake-environment-exa")
     snapshots = sources.Snapshots(False, local_file.parent.parent)
@@ -83,17 +82,10 @@ def test_live_provider_clients_use_local_settings_with_environment_override(loca
         return {"data": {"choices": [{"message": {"content": "{}"}}],
                          "usage": {"prompt_tokens": 1, "completion_tokens": 1}}}
 
-    def edgar_fetch(site, url, domain):
-        assert site.user_agent == "Fake Contact"
-        assert domain == "sec.gov"
-        return {"status": "ok"}
-
     monkeypatch.setattr(sources, "json_request", exa_request)
     monkeypatch.setattr(model, "json_request", model_request)
-    monkeypatch.setattr(sources.CompanySite, "_fetch", edgar_fetch)
     assert sources.Exa(snapshots, spend).search("Example Company")["status"] == "empty"
     assert model.model_json(snapshots, spend, model.configured_model(None, offline=False), "prompt", {}) == {}
-    assert sources.Edgar(snapshots).filing("https://www.sec.gov/Archives/filing.htm")["status"] == "ok"
 
 
 @pytest.mark.parametrize("use_env_key", [True, False])

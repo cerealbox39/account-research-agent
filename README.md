@@ -10,7 +10,7 @@ agent serve --offline
 
 Open **http://127.0.0.1:8000** and search for **UOB** (the cached real Singapore bank offline demo, `uob.com.sg`). The same light-only, responsive interface works on desktop and phone widths. No login, database, cloud service, frontend build or API keys are needed for offline replay. The server binds only to `127.0.0.1` or `localhost`. Use `--port 8173` to choose another local port.
 
-For live research, open **Settings → Research tools** and add your **Gemini API key** and **Exa API key**. API keys are never prefilled or returned by the UI. Blank fields keep their saved settings. **Optional provider settings** contains the endpoint, model and SEC contact identification. An offline server stays offline after saving keys; start `agent serve` without `--offline` to use live research.
+For live research, open **Settings → Research tools** and add your **Gemini API key** and **Exa API key**. API keys are never prefilled or returned by the UI. Blank fields keep their saved settings. **Optional provider settings** contains the endpoint and model. An offline server stays offline after saving keys; start `agent serve` without `--offline` to use live research.
 
 The UI and CLI call `agent.core` and share the saved trace. The research header shows sourced industry, HQ, employee count and funding details; missing values stay **Unknown**. Research includes linked sources, buying centres and contact verification. Highlight a passage, then choose **Add note** for a pinned comment or **Send feedback** to flag outdated, wrong or missing information, or suggest a change. Corrections and source URLs are optional. **View comments** opens the timestamped list and jumps back to each passage. On phones, the round notebook button opens **My notes** in a bottom sheet; desktop keeps the sidebar. Account-level notes, research feedback and top-bar **Bug feedback** persist through Core; bug reports stay in a local review queue and do not message anyone.
 
@@ -52,7 +52,6 @@ To set up live research, use **Settings** in the local web UI to save your API k
 - `OPENAI_API_KEY` (required): bearer token for the provider you configure.
 - `OPENAI_BASE_URL` (optional): trusted HTTPS OpenAI-compatible API base, default `https://api.openai.com/v1`. The agent appends `/chat/completions` to the path.
 - `OPENAI_MODEL` (optional): model ID for new live runs, overriding `model` in `config/run.yml` (default `gpt-4o-mini`). The spend cap uses estimated rates for `gpt-4o-mini`, `openai/gpt-4o-mini`, and `gemini-3.1-flash-lite`; other model IDs need a configured rate. Provider charges may differ from the estimate.
-- `SEC_USER_AGENT` (optional): override the contact configured in `config/run.yml` with your own name or organisation and contact email for SEC requests.
 
 Keep your OpenAI settings together: an environment `OPENAI_API_KEY` uses only environment URL and model overrides; a saved key uses only saved overrides. Missing overrides fall back to the defaults above, not to the other source.
 

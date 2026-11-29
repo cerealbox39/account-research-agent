@@ -12,7 +12,7 @@ from .report_facts import (
 )
 from .run import normalize_company
 from .sources import (
-    CompanySite, Edgar, Exa, MissingSnapshot, ResearchError, Snapshots, Spend, _required_live_keys, host, public_url, redact, scope,
+    CompanySite, Exa, MissingSnapshot, ResearchError, Snapshots, Spend, _required_live_keys, host, public_url, redact, scope,
     stable_key,
 )
 
@@ -140,7 +140,6 @@ def account_domain(trace, exa):
 
 def collect_company_sources(domain, snapshots, exa, resolution):
     site = CompanySite(snapshots)
-    edgar = Edgar(snapshots)
     rows, pages, publication_dates = {}, {}, {}
     visited = set()
 
@@ -161,7 +160,7 @@ def collect_company_sources(domain, snapshots, exa, resolution):
         if url in visited:
             return {}
         visited.add(url)
-        result = edgar.filing(url) if kind == "edgar" else site.fetch(url, domain)
+        result = site.fetch(url, domain)
         final = result.get("url", url)
         visited.add(final)
         if kind == "company_site":
@@ -199,12 +198,12 @@ def collect_company_sources(domain, snapshots, exa, resolution):
             if day := iso_day(hit.get("publishedDate")):
                 reported_dates.setdefault(url, set()).add(day.isoformat())
 
-    def record_indexed(url):
+    def record_indexed(url, kind="exa_contents"):
         indexed = exa.contents(url)
         hit = next((row for row in indexed.get("results", []) if public_url(row.get("url")) == url), {})
         if indexed["status"] == "ok" and not hit.get("text"):
             indexed.update(status="empty", reason="No indexed text for the requested URL")
-        record("exa_contents", url, indexed, hit.get("text"))
+        record(kind, url, indexed, hit.get("text"))
         if day := iso_day(hit.get("publishedDate")):
             reported_dates.setdefault(url, set()).add(day.isoformat())
 
@@ -217,7 +216,7 @@ def collect_company_sources(domain, snapshots, exa, resolution):
 
     sec_urls = sorted(url for url in hits if scope(url, "sec.gov") and "/archives/" in urlsplit(url).path.lower())
     for url in sec_urls[:2]:
-        direct(url, "edgar")
+        record_indexed(url, "edgar")
     if not sec_urls:
         record("edgar", None, {"status": "skipped", "reason": "No EDGAR archive filings surfaced during discovery"})
 

@@ -1602,6 +1602,24 @@ test('evidence headlines and related signals use the same plain sentences', () =
   }
 });
 
+test('key instructions toggle reveals three steps each with links', () => {
+  const run = browser();
+  run(`state.settings = {connectors:{connectors:[{}]},key_status:{}};`);
+  const closed = run('renderSettings()');
+  assert.match(closed, /How to get your keys/);
+  assert.doesNotMatch(closed, /aistudio\.google\.com/);
+  run(`state.keyInstructionsOpen = true;`);
+  const open = run('renderSettings()');
+  for (const snippet of [
+    'href="https://aistudio.google.com/apikey"',
+    'href="https://dashboard.exa.ai/api-keys"',
+    'Gemini API key',
+    'Exa API key',
+  ]) assert.ok(open.includes(snippet), snippet);
+  const steps = open.match(/<li>/g) || [];
+  assert.equal(steps.length, 6, 'three steps for each of the two keys');
+});
+
 test('current colleague option uses the shared routing contract key', () => {
   const run = browser();
   run('state.settings = {connectors:{connectors:[{}]}}');

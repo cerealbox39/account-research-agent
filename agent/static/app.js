@@ -1541,7 +1541,16 @@ function renderProviderSettings() {
       'To use the offline demo, restart with agent serve --offline.';
     return `<article class="panel provider-setup"><h2>Research tools</h2><p class="note-hint" role="alert">${escape(state.settings.provider_error)} Check config/local-keys.yml, then reload. ${offlineHint}</p></article>`;
   }
-  return `<article class="panel provider-setup"><div class="panel-head"><h2>Research tools</h2></div>
+  return `<article class="panel provider-setup"><div class="panel-head"><h2>Research tools</h2><button type="button" class="key-instructions-toggle" data-action="toggle-key-instructions" aria-expanded="${state.keyInstructionsOpen ? 'true' : 'false'}">How to get your keys</button></div>
+    ${state.keyInstructionsOpen ? `<div class="key-instructions"><h3>Gemini API key</h3><ol>
+      <li>Go to ${link('https://aistudio.google.com/apikey', 'Google AI Studio', 'source')} and sign in with your Google account.</li>
+      <li>Click “Create API key”.</li>
+      <li>Copy the key and paste it into the Gemini field below.</li>
+    </ol><h3>Exa API key</h3><ol>
+      <li>Go to ${link('https://dashboard.exa.ai/api-keys', 'the Exa dashboard', 'source')} and sign up or sign in.</li>
+      <li>Click “Create API key”.</li>
+      <li>Copy the key and paste it into the Exa field below.</li>
+    </ol></div>` : ''}
     <p class="small muted">Add your keys for live account research. They’re saved on this computer.</p>
     ${state.settings.offline ? '<p class="note-hint">This session uses the offline demo. Saved keys are used when you start a live session.</p>' : ''}
     <form id="provider-keys-form" class="detail-body">
@@ -1990,6 +1999,10 @@ document.addEventListener('click', async event => {
         break;
       case 'header-start-run':
         await startCandidateRun(state.headerCandidates[Number(control.dataset.index)]);
+        break;
+      case 'toggle-key-instructions':
+        state.keyInstructionsOpen = !state.keyInstructionsOpen;
+        render();
         break;
       case 'toggle-header-search':
         state.headerSearchOpen = !state.headerSearchOpen;

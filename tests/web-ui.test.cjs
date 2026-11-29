@@ -835,10 +835,11 @@ test('Contacts reviews saved buyer or connector drafts without replacing them', 
     enterApproval=async () => {state.screen='approve';state.approval={contact_ids:[state.contact],touch:state.touch};
       state.recipients={};calls.push(['review',state.contact,state.touch]);};
     runChecks=async ()=>calls.push(['checks',state.recipients]);`);
-  assert.match(run('renderContactCard(person("a"))'), /Connector Rep can connect us[\s\S]*>Message Connector<\/button>/);
-  assert.match(run('renderContactCard(person("a"))'), /data-action="message-connector"[^>]+disabled[\s\S]*Build the outreach plan to draft an intro/);
+  const missing = run('renderContactCard(person("a"))');
+  assert.match(missing, /Connector Rep can connect us[\s\S]*No intro drafted for this connector/);
+  assert.doesNotMatch(missing, /data-action="message-connector"|Build the outreach plan to draft an intro/);
   run(`trace().drafts.push(intro);state.view.sequence.push({id:'warm',status:'draft'});path.intro_gate=false`);
-  assert.match(run('renderContactCard(person("a"))'), /data-action="message-connector"[^>]+disabled/);
+  assert.doesNotMatch(run('renderContactCard(person("a"))'), /data-action="message-connector"/);
   run(`path.intro_gate=true`);
   assert.match(run('renderContactCard(person("a"))'), /data-via="c">Message Connector<\/button>/);
   const click = (action,via) => handlers.click({target:{closest:selector=>selector === '[data-action]' ? {

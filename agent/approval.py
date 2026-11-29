@@ -97,16 +97,18 @@ def generic_sentences(draft, contact, quotes, fixed):
     title = (name_key(contact.get("title") or "")
              if draft["route"] == "direct" and draft["recipient"] == contact["name"] else "")
     normalized_quotes = {name_key(quote) for quote in quotes} - {""}
+    excluded_lines = boilerplate | specific_lines | {""}
     generic = []
-    for sentence in SENTENCE.split(draft["text"]):
-        sentence = sentence.strip()
-        if not sentence or sentence in boilerplate or sentence in specific_lines:
+    for line in draft["text"].splitlines():
+        line = line.strip()
+        if line in excluded_lines:
             continue
-        normalized = f" {name_key(sentence)} "
-        if (title and f" {title} " in normalized
-                or any(f" {quote} " in normalized for quote in normalized_quotes)):
-            continue
-        generic.append(sentence)
+        for sentence in SENTENCE.split(line):
+            normalized = f" {name_key(sentence)} "
+            if (title and f" {title} " in normalized
+                    or any(f" {quote} " in normalized for quote in normalized_quotes)):
+                continue
+            generic.append(sentence)
     return generic
 
 

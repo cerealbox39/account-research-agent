@@ -175,7 +175,7 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "ROOT", tmp_path)
 
     candidates = core.search_accounts("UOB", offline=True)
-    assert any(c["domain"] == "uob.com.sg" for c in candidates)
+    assert [(row["name"], row["domain"]) for row in candidates] == [("UOB", "uob.com.sg"), ("UOB", "uobgroup.com")]
 
     _, bare = core.start_run("UOB", offline=True)
     _, bare_repeat = core.start_run("UOB", offline=True)
@@ -254,6 +254,6 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
     assert by_domain["drafts"]
     assert by_domain["partner_evidence"] == first["partner_evidence"]
 
-    _, group = core.start_run("UOB", domain="uobgroup.com", offline=True)
+    _, group = core.start_run(candidates[1]["name"], domain=candidates[1]["domain"], offline=True)
     assert group["input"]["domain"] == "uobgroup.com"
     assert len(group["contacts"]) == 1

@@ -281,6 +281,28 @@ def test_existing_partners_do_not_use_publication_date_for_a_year_only_event():
     assert [row["name"] for row in report_facts.account_partners(trace)] == ["Beta"]
 
 
+def test_existing_partners_prefer_an_explicit_date_to_an_incidental_year():
+    url = "https://www.uobgroup.com/news/partners"
+    current = "UOB partnered with Acme on 2026-09-15 to renew a deal first signed in 2020."
+    future = "UOB partnered with Beta on 2026-12-15 on software following a trial in 2020."
+    trace = {
+        "input": {"name": "UOB", "domain": "uobgroup.com"},
+        "research_date": "2026-11-29",
+        "sources": [{"id": "s_news", "type": "newsroom", "url": url}],
+        "facts": [
+            {"id": "f_hook_1", "claim": current, "event_date": "2020-01-01", "source": "s_news"},
+            {"id": "f_hook_2", "claim": future, "event_date": "2020-01-01", "source": "s_news"},
+        ],
+    }
+    assert [(row["name"], row["event_date"]) for row in report_facts.account_partners(trace)] == [
+        ("Acme", "2026-09-15"),
+    ]
+    partners = report_facts.extract_account_partners(
+        {url: ("s_news", f"{current} {future}")}, trace["sources"], reference=date(2026, 11, 29), company_name="UOB",
+    )
+    assert [(row["name"], row["event_date"]) for row in partners] == [("Acme", "2026-09-15")]
+
+
 def test_existing_partners_keep_older_systems_integrator_mentions():
     url = "https://www.uobgroup.com/news/partners"
     trace = {

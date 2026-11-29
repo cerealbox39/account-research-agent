@@ -1036,6 +1036,9 @@ def merge_account_partner_mentions(mentions):
 
 
 def _partner_event_day(claim, fallback):
+    days = _extract_days(claim)
+    if len(days) == 1:
+        return days[0]
     if PARTNER_YEAR_ONLY.search(EXPLICIT_DAY.sub("", claim)):
         return None
     return fallback

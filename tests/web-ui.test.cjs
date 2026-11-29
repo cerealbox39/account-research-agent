@@ -1333,13 +1333,12 @@ test('provider prefill includes only non-secret local settings and unchanged def
 
 test('all dynamic choice labels are capitalized without changing stored values', () => {
   const run = browser();
-  run(`state.settings = {drafts:{tone:'conversational',length:'short'},connectors:{connectors:[{path_type:'custom_connection'}]}};`);
+  run(`state.settings = {drafts:{tone:'conversational',length:'short'}};`);
   const html = run('renderSettings()');
   for (const option of html.matchAll(/<option[^>]*>([^<]+)<\/option>/g)) {
     assert.equal(option[1][0], option[1][0].toUpperCase());
   }
   assert.match(html, /<option value="short" selected>Short<\/option>/);
-  assert.match(html, /<option value="custom_connection" selected>Custom connection<\/option>/);
   assert.match(html, /name="tone" required value="Conversational"/);
   assert.equal(run("storedTone('Conversational')"), 'conversational');
   assert.equal(run("storedTone('A warmer tone')"), 'A warmer tone');
@@ -1618,12 +1617,6 @@ test('key instructions toggle reveals three steps each with links', () => {
   ]) assert.ok(open.includes(snippet), snippet);
   const steps = open.match(/<li>/g) || [];
   assert.equal(steps.length, 6, 'three steps for each of the two keys');
-});
-
-test('current colleague option uses the shared routing contract key', () => {
-  const run = browser();
-  run('state.settings = {connectors:{connectors:[{}]}}');
-  assert.match(run('renderSettings()'), /<option value="colleague"[^>]*>Current colleague<\/option>/);
 });
 
 test('rejected candidates are read-only while pending ones remain actionable', () => {

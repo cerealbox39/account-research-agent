@@ -4,7 +4,7 @@ from typing import Any, Iterable, Literal, TypedDict
 
 from ._keys import _NAMES, _read_local_keys, _resolve_keys, _write_local_keys
 from .approval import (
-    OPEN, append_outcomes, canonical_domain, check_plan, current_route, outcome, outcome_entry,
+    EMAIL, OPEN, append_outcomes, canonical_domain, check_plan, current_route, outcome, outcome_entry,
     save_sequence, select_steps, warm_connectors, warm_intro_recipient_id, write_dry_run,
 )
 from .company import company_summary, normalize_domain, research_company, search_company_candidates
@@ -283,7 +283,12 @@ def send(
     trace["pipeline_status"]["checks"] = "complete"
     acknowledged = set(acknowledged_warnings)
     result = {"send_mode": send_mode, "checks": checks, "outcomes": [], "exports": {}}
-    if any(row["result"] == "fail" or row["result"] == "warn" and row["id"] not in acknowledged for row in checks):
+    if gmail_compose:
+        blocked = any(row["id"] == "sequence" and row["result"] == "fail" for row in checks)
+    else:
+        blocked = any(row["result"] == "fail" or row["result"] == "warn" and row["id"] not in acknowledged
+                      for row in checks)
+    if blocked:
         save_trace(trace)
         return result
     contacts = {row["id"]: row for row in trace["contacts"]}
@@ -296,7 +301,7 @@ def send(
             connector_id = warm_intro_recipient_id(trace, draft) if gmail_compose else None
             email = recipient_for(draft, contacts, recipient_emails, require_connector=gmail_compose,
                                   connector_id=connector_id)
-            if email and "@" in email:
+            if email and (EMAIL.fullmatch(email) if gmail_compose else "@" in email):
                 recipients[draft["id"]] = email
             else:
                 missing.append(draft["id"])

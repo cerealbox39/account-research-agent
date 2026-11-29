@@ -11,7 +11,7 @@ Source of truth for outstanding requests. Rules:
 
 ### 1. Verify Open in Gmail end-to-end (blocked on user action)
 
-The rep uses [Open in Gmail](docs/gmail-setup.md) on an approved test email addressed to a real inbox they own, clicks **Send** in Gmail, and confirms it lands. No OAuth setup is needed.
+In **Review & approve**, the rep enters an email address for a real inbox they own, confirms they've reviewed the draft, and uses [Open in Gmail](docs/gmail-setup.md). They click **Send** in Gmail and confirm it lands. No OAuth setup or manual recheck is needed.
 
 ### 1b. In-app API key setup (web UI instead of terminal)
 

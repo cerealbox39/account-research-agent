@@ -1345,6 +1345,29 @@ test('comment anchors prefer their saved section when a fact appears in multiple
   assert.equal(run('anchorFor({section:"old-location",fact_id:"f1",quote:"Moved claim"})'),summary);
 });
 
+test('saved evidence notes follow unchanged UOB prose to a derived trigger home', () => {
+  const text='UOB announced its regional platform programme.';
+  const home={dataset:{section:'why-now',factId:'derived-trigger'},querySelectorAll:()=>[{textContent:text}]};
+  const run=browser({document:{querySelectorAll:()=>[home]}});
+  run(`state.view={trace:{facts:[{id:'original-fact',claim:'2026-05-29 — UOB announced its regional platform programme.'}]}};
+    quoteRange=()=>({});`);
+  assert.equal(run('anchorFor({section:"evidence:old",fact_id:"original-fact",quote:"UOB announced its regional platform programme."})'),home);
+  assert.equal(run('anchorFor({section:"evidence:old",fact_id:"missing",quote:"UOB announced its regional platform programme."})'),undefined);
+  assert.equal(run('anchorFor({section:"evidence:old",fact_id:"original-fact",quote:"The programme changed."})'),undefined);
+  run(`state.view.trace.facts[0].claim='The source now says something else.'`);
+  assert.equal(run('anchorFor({section:"evidence:old",fact_id:"original-fact",quote:"UOB announced its regional platform programme."})'),undefined);
+});
+
+test('Why now preserves its original evidence identity without restoring display-date prefixes', () => {
+  const run=browser();
+  run(`const row={claim:'UOB announced its regional platform programme.',url:'https://www.uob.com.sg/newsroom',event_date:'2026-05-29'};
+    state.view={trace:{facts:[{...row,id:'original-uob-fact',claim:'2026-05-29 — '+row.claim}]}};`);
+  const html=run('summaryClaimHTML(row,"why-now")');
+  assert.match(html,/data-fact-id="original-uob-fact"/);
+  assert.match(html,/<p>UOB announced/);
+  assert.doesNotMatch(html,/2026-05-29 —/);
+});
+
 test('opening a saved comment from Contacts adds Research to history for browser Back', () => {
   const historyEntries=['#screen=contacts&run=r1'];
   const node={open:false,parentElement:null,hidden:false,focus(){},scrollIntoView(){},

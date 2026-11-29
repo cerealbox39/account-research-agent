@@ -602,12 +602,12 @@ function renderEvidence(embedded = false) {
 function findSummaryFact(row) {
   const url = safeURL(row.url);
   return url ? (trace().facts || []).find(item =>
-    item.claim === row.claim && item.event_date === row.event_date && factURL(item) === url) : undefined;
+    researchClaimKey(item.claim) === researchClaimKey(row.claim) && item.event_date === row.event_date && factURL(item) === url) : undefined;
 }
 
 function summaryClaimHTML(row, section) {
   const fact = findSummaryFact(row);
-  return fact ? claimHTML(fact, section, '', row.recency) : `<div class="claim" data-commentable data-section="${escape(section)}"><p>${researchText(row.claim,section)}</p><div>${source(row.url, row.event_date, row.recency)}</div></div>`;
+  return fact ? claimHTML({...fact,claim:row.claim}, section, '', row.recency) : `<div class="claim" data-commentable data-section="${escape(section)}"><p>${researchText(row.claim,section)}</p><div>${source(row.url, row.event_date, row.recency)}</div></div>`;
 }
 
 function renderLookalike() {
@@ -1523,9 +1523,14 @@ function quoteRange(element, quote) {
       positions.push({node, offset});
     }
   }
-  const needle = quote.replace(/\s/g, '');
+  let needle = quote.replace(/\s/g, '');
   if (!needle) return null;
-  const start = fullText.indexOf(needle);
+  let start = fullText.indexOf(needle);
+  if (start < 0) {
+    // Older evidence used a display-date prefix that Why now now shows in its source chip.
+    needle = quote.replace(/^\d{4}-\d{2}-\d{2}\s*[—–:]\s*/u,'').replace(/\s/g,'');
+    start = fullText.indexOf(needle);
+  }
   if (start < 0) return null;
   const first = positions[start];
   const last = positions[start + needle.length - 1];
@@ -1538,10 +1543,20 @@ function quoteRange(element, quote) {
 
 function anchorFor(note) {
   const targets = $$('[data-commentable]');
-  return targets.find(target => target.dataset.section === note.section && (!note.fact_id || target.dataset.factId === note.fact_id) && quoteRange(target,note.quote)) ||
+  const direct = targets.find(target => target.dataset.section === note.section && (!note.fact_id || target.dataset.factId === note.fact_id) && quoteRange(target,note.quote)) ||
     targets.find(target => note.fact_id && target.dataset.factId === note.fact_id && quoteRange(target, note
       .quote)) ||
     targets.find(target => target.dataset.section === note.section && quoteRange(target, note.quote));
+  if (direct) return direct;
+  const fact = (trace().facts || []).find(row => row.id === note.fact_id);
+  const quote = researchClaimKey(note.quote);
+  if (!fact || !quote || !researchClaimKey(fact.claim).includes(quote)) return;
+  // Derived trigger IDs can differ from the original evidence ID. Require unchanged
+  // source prose as well as the exact quote before moving a pin to its canonical home.
+  return targets.find(target => [...target.querySelectorAll('[id^="research-claim-"]')].some(span => {
+    const text = researchClaimKey(span.textContent);
+    return text && researchClaimKey(fact.claim).includes(text) && text.includes(quote);
+  }) && quoteRange(target,note.quote));
 }
 
 function attachCommentPins() {

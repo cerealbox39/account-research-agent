@@ -1420,10 +1420,10 @@ function jumpToComment(id) {
   const note = state.view.notes.find(item => item.id === id);
   if (!note) return;
   if ($('#dialog').open && $('#dialog').classList.contains('notes-dialog')) closeDialog();
+  const openResearch = () => state.screen === 'research' ? render() : navigate('research');
   if (!note.quote) {
-    state.screen = 'research';
     state.commentsOpen = false;
-    render();
+    openResearch();
     if (innerWidth <= 760) return mobileNotesDialog();
     $('#notes-form textarea')?.scrollIntoView({
       block: 'center',
@@ -1434,12 +1434,11 @@ function jumpToComment(id) {
     });
     return;
   }
-  state.screen = 'research';
   state.commentsOpen = innerWidth > 760;
   // Try the original section before the full report, where every sourced fact
   // can be located. Never attach a comment to an unrelated, changed passage.
   state.report = note.section === 'detail' ? 'detail' : note.section?.startsWith('evidence:') ? 'evidence' : 'summary';
-  render();
+  openResearch();
   let pin = $(`.note-pin[data-id="${CSS.escape(id)}"]`);
   if (!pin && note.fact_id) {
     state.report = 'detail';

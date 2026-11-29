@@ -990,6 +990,24 @@ test('comment anchors prefer their saved section when a fact appears in multiple
   assert.equal(run('anchorFor({section:"old-location",fact_id:"f1",quote:"Moved claim"})'),summary);
 });
 
+test('opening a saved comment from Contacts adds Research to history for browser Back', () => {
+  const historyEntries=['#screen=contacts&run=r1'];
+  const node={open:false,parentElement:null,hidden:false,focus(){},scrollIntoView(){},
+    classList:{contains(){return false},remove(){},add(){}}};
+  node.closest=()=>node;
+  const run=browser({document:{querySelector:()=>node},window:{scrollTo(){}},innerWidth:390,
+    history:{pushState:(state,title,url)=>historyEntries.push(url)},CSS:{escape:value=>value},requestAnimationFrame:callback=>callback()});
+  run(`render=()=>{};mobileNotesDialog=()=>{};state.view={trace:{run_id:'r1'},notes:[
+    {id:'plain',quote:''},{id:'anchored',quote:'A claim',section:'detail'}]};state.screen='contacts';`);
+  run('jumpToComment("plain")');
+  assert.deepEqual(historyEntries,['#screen=contacts&run=r1','#screen=research&run=r1']);
+  run('state.screen="contacts";jumpToComment("anchored")');
+  assert.equal(historyEntries.length,3);
+  assert.equal(historyEntries[2],'#screen=research&run=r1');
+  run('jumpToComment("anchored")');
+  assert.equal(historyEntries.length,3);
+});
+
 test('Contacts exposes the mobile notepad button when its desktop notes rail is hidden', () => {
   const nodes=new Map();
   const run=browser({document:{querySelector:selector=>{if(!nodes.has(selector))nodes.set(selector,{});return nodes.get(selector)}}});

@@ -76,6 +76,22 @@ def test_extract_annual_revenue_rejects_quarterly_non_revenue_currencyless_and_f
     assert rev is None
 
 
+def test_extract_annual_revenue_picks_annual_revenue_over_earlier_profit_or_quarterly():
+    ref = date(2026, 11, 28)
+    url = "https://acme.example/ir/results"
+    profit_first = {
+        url: ("s_1", "2026-02-24 — Acme reported net profit of S$4.7 billion while FY25 total annual income reached S$14.3 billion."),
+    }
+    rev = extract_annual_revenue(profit_first, _sources(url), reference=ref)
+    assert rev is not None and rev["value"] == 14_300_000_000 and rev["display"] == "S$14.3 billion"
+
+    quarterly_first = {
+        url: ("s_1", "2026-02-15 — Acme reported Q4 revenue of $30 million, bringing full-year FY25 revenue to $120 million."),
+    }
+    rev2 = extract_annual_revenue(quarterly_first, _sources(url), reference=ref)
+    assert rev2 is not None and rev2["value"] == 120_000_000 and rev2["display"] == "$120 million"
+
+
 def test_annual_revenue_older_trace_fallback_and_missing_returns_none():
     empty_trace = {"research_date": "2026-11-28", "sources": [], "facts": []}
     assert annual_revenue(empty_trace) is None

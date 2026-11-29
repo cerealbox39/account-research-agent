@@ -366,8 +366,23 @@ def _parse_revenue_sentence(sentence):
         return None
     if NON_REVENUE_ONLY.search(sentence) and not re.search(r"\b(?:annual\s+(?:total\s+)?(?:revenue|income)|total\s+annual\s+(?:revenue|income)|full[- ]year\s+(?:total\s+)?(?:revenue|income)|FY\s*(?:20)?\d{2}\s+(?:total\s+)?(?:revenue|income))\b", sentence, re.I):
         return None
+    matches = list(AMOUNT_PATTERN.finditer(sentence))
     best = None
-    for match in AMOUNT_PATTERN.finditer(sentence):
+    for idx, match in enumerate(matches):
+        prev_end = matches[idx - 1].end() if idx > 0 else 0
+        next_start = matches[idx + 1].start() if idx + 1 < len(matches) else len(sentence)
+        before = sentence[prev_end:match.start()]
+        after = sentence[match.end():next_start]
+        rev_before = [m.end() for m in REVENUE_SIGNAL.finditer(before)]
+        bad_before = [m.end() for m in NON_REVENUE_ONLY.finditer(before)]
+        sub_before = [m.end() for m in SUB_ANNUAL_MARKER.finditer(before)]
+        ann_before = [m.end() for m in ANNUAL_PERIOD_MARKER.finditer(before)]
+        if bad_before and (not rev_before or bad_before[-1] > rev_before[-1]):
+            continue
+        if sub_before and (not ann_before or sub_before[-1] > ann_before[-1]):
+            continue
+        if not rev_before and not REVENUE_SIGNAL.search(after[:60]):
+            continue
         currency_raw = match.group("currency").strip().casefold()
         currency = CURRENCY_MAP.get(currency_raw)
         if not currency:

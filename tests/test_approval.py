@@ -943,6 +943,8 @@ def test_gmail_compose_returns_email_links_and_records_sequence_and_log(compose_
         assert parse_qs(urlsplit(compose["url"]).query) == {
             "view": ["cm"], "fs": ["1"], "to": [recipient], "su": [draft["subject"]], "body": [draft["text"]],
         }
+        saved = next(row for row in trace["outcomes"] if row["contact"] == draft["contact"])
+        assert (saved["to"], saved["compose_url"]) == (recipient, compose["url"])
     assert "delivery" not in result
     assert [(row["channel"], row["status"], row["send_mode"]) for row in result["outcomes"]] == [
         ("email", "sent", "gmail_compose"), ("email", "sent", "gmail_compose"), ("linkedin", "copy_ready", "gmail_compose"),
@@ -997,6 +999,7 @@ def test_gmail_compose_keeps_linkedin_copy_only(compose_run, without_gmail_api):
                        acknowledged_warnings=warnings(checks))
     assert result["compose"] == []
     assert [(row["channel"], row["status"]) for row in result["outcomes"]] == [("linkedin", "copy_ready")]
+    assert "compose_url" not in result["outcomes"][0]
 
 
 @pytest.mark.parametrize("mode", ["gmail_draft", "gmail_send"])

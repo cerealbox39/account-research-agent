@@ -340,9 +340,13 @@ def send(
                 record = outcome_entry(step, "copy_ready", send_mode, approval_event=event)
             copied.append(record)
     sent_ids = {row["id"] for row in delivery["delivered"]} if gmail_api else {row["id"] for row in drafts if row["channel"] == "email"}
+    compose_by_id = {row["id"]: row for row in result.get("compose", ())}
     for draft in drafts:
         if draft["channel"] == "email" and draft["id"] in sent_ids and send_mode != "gmail_draft":
-            result["outcomes"].append(outcome(trace, steps, draft["contact"], draft["touch"], "sent", None, send_mode))
+            record = outcome(trace, steps, draft["contact"], draft["touch"], "sent", None, send_mode)
+            if compose := compose_by_id.get(draft["id"]):
+                record.update(to=compose["to"], compose_url=compose["url"])
+            result["outcomes"].append(record)
     result["outcomes"].extend(copied)
     trace["outcomes"].extend(result["outcomes"])
     trace["exports"].append({"id": event, "send_mode": send_mode, "formats": result["exports"]})

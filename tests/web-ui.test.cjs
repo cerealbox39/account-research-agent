@@ -1325,10 +1325,12 @@ test('Open in Gmail uses the approval gates and renders one native link per appr
     state.recipients={mei:'mei+uob@example.test',wei:'wei@example.test'};
     state.checks=Array.from({length:6},(_,id)=>({id,result:'pass'}));
     state.checks[0]={id:'role_status',result:'warn'};
-    action=async (name,data)=>{calls.push({name,data});return {checks:state.checks,compose:[
+    action=async (name,data)=>{calls.push({name,data});const compose=[
       {id:'d_mei',contact:'mei',touch:1,to:state.recipients.mei,url:'https://mail.google.com/mail/?view=cm&fs=1&to=mei%2Buob%40example.test'},
       {id:'d_wei',contact:'wei',touch:1,to:state.recipients.wei,url:'https://mail.google.com/mail/?view=cm&fs=1&to=wei%40example.test'}
-    ]};};`);
+    ];
+    state.view.trace.outcomes=compose.map(row=>({...row,compose_url:row.url,channel:'email',status:'sent',send_mode:'gmail_compose'}));
+    return {checks:state.checks,compose};};`);
   const send = () => handlers.click({target:{closest:s=>s === '[data-action]' ? {dataset:{action:'send'}} : null}});
   await send();
   run('state.approved=true');
@@ -1356,13 +1358,33 @@ test('Open in Gmail uses the approval gates and renders one native link per appr
     outcomes:[{channel:'linkedin',status:'copy_ready'}]});state.approved=true;state.warnings.add('role_status');`);
   await send();
   assert.match(notices[1][0], /No emails to open in Gmail/);
-  assert.doesNotMatch(run('renderApprove()'), /Open in Gmail ↗/);
-  run(`action=async ()=>{resetRunState();return {compose:[
+  assert.equal((run('renderApprove()').match(/Open in Gmail ↗/g) || []).length, 2);
+  run(`action=async ()=>{resetRunState();state.view={trace:{run_id:'other'}};return {compose:[
     {id:'d_mei',contact:'mei',touch:1,to:'mei@example.test',url:'https://mail.google.com/mail/?view=cm&fs=1'}
   ]};};state.approved=true;state.warnings.add('role_status');`);
   await send();
   run("state.sendMode='gmail_compose'");
   assert.doesNotMatch(run('renderApprove()'), /Open in Gmail ↗/);
+  assert.equal(notices.length, 2);
+});
+
+test('after-send log restores saved Gmail compose links when a run is reopened', async () => {
+  const run = browser({
+    fetch: async () => ({ok:true,json:async()=>({trace:{
+      run_id:'uob',contacts:[{id:'mei',name:'Mei Tan'}],outcomes:[
+        {id:'o_compose',contact:'mei',touch:1,channel:'email',status:'sent',send_mode:'gmail_compose',
+          to:'mei+uob@example.test',compose_url:'https://mail.google.com/mail/?view=cm&fs=1&to=mei%2Buob%40example.test'},
+        {id:'o_legacy',contact:'mei',touch:2,channel:'email',status:'sent',send_mode:'gmail_compose'},
+        {id:'o_linkedin',contact:'mei',touch:3,channel:'linkedin',status:'copy_ready',send_mode:'gmail_compose'},
+      ]
+    }})}),
+  });
+  await run("loadRun('uob')");
+  assert.equal(run('state.sendMode'), 'dry_run');
+  const html = run('renderApprove()');
+  assert.match(html, /<h2>After-send log<\/h2>.*mei\+uob@example\.test/);
+  assert.match(html, /href="https:\/\/mail\.google\.com\/mail\/\?view=cm&amp;fs=1&amp;to=mei%2Buob%40example\.test" target="_blank"/);
+  assert.equal((html.match(/Open in Gmail ↗/g) || []).length, 1);
 });
 
 test('sequence deep link preserves its requested contact after loading a run', async () => {

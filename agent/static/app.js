@@ -52,7 +52,6 @@ const state = {
   warnings: new Set(),
   approved: false,
   sendMode: 'dry_run',
-  composeLinks: [],
   recipients: {},
   selection: null,
   notesDraft: null,
@@ -237,7 +236,6 @@ function resetRunState() {
   state.notesDraft = null;
   state.interestDraft = null;
   state.sendMode = 'dry_run';
-  state.composeLinks = [];
   resetHeaderSearch();
 }
 async function loadRun(id = runID()) {
@@ -1388,7 +1386,6 @@ async function enterApproval(contactOnly = false) {
   state.approved = false;
   state.warnings.clear();
   state.sendMode = 'dry_run';
-  state.composeLinks = [];
   state.recipients = {};
   navigate('approve');
   await runChecks();
@@ -1402,7 +1399,7 @@ function renderApprove() {
   const whatsappOnly = scope.length > 0 && state.approval.touch != null && scope.every(contact =>
     draftsFor(contact.id).some(draft => Number(draft.touch) === Number(state.approval.touch) && draft.channel === 'whatsapp'));
   const recipients = whatsappOnly ? [] : composeMode ? composeRecipientFields(scope) : scope;
-  return `${accountHeading()}<section class="narrow"><div class="heading"><div><h1>Review & approve</h1><p class="subtitle">${state.approval.touch ? `Step ${escape(state.approval.touch)}` : 'Selected outreach'} · ${scope.length} contacts</p></div></div><article class="panel">${scope.map(contact=>`<div class="row"><div class="row-body"><h3>${escape(contact.name)}</h3><p>${escape(contact.title)}</p></div>${tag(label(contact.role_status), contact.role_status === 'predicted' ? 'amber' : '')}</div>`).join('') || '<p class="empty">No contacts selected.</p>'}<p id="check-summary" class="check-summary">${escape(checkSummary())}</p>${blockingChecksHTML()}<div class="approval-options">${warnings.map(check=>`<label class="check-label warning-row"><input type="checkbox" data-action="acknowledge-warning" data-id="${escape(check.id)}" ${state.warnings.has(check.id) ? 'checked' : ''}><span>${escape(checkDetail(check))}</span></label>`).join('')}<label class="check-label"><input id="human-approval" type="checkbox" data-action="human-approval" ${state.approved ? 'checked' : ''}>I reviewed the selected drafts.</label></div><details><summary>Pre-send checks · Recipient details</summary><div class="detail-body">${state.checks?.map(check=>`<div class="row"><div class="row-body"><h3>${escape(checkName(check))}</h3><p>${escape(checkDetail(check))}</p></div>${tag(check.result, check.result === 'pass' ? 'green' : check.result === 'fail' ? 'red' : 'amber')}</div>`).join('') || '<p>Checks have not completed.</p>'}${recipients.map(contact=>`<label class="field" style="margin-top:15px">${escape(contact.name)} · recipient email (${composeMode ? 'supplied by you' : 'optional, supplied by you'})<input type="email" data-recipient="${escape(contact.id)}" value="${escape(state.recipients[contact.id] || '')}" autocomplete="off" placeholder="No email lookup"></label>`).join('')}<p class="note-hint">Changing a recipient clears the checks. Recheck before sending.</p></div></details><div class="sendbar"><div class="segmented" aria-label="Send mode"><button data-action="send-mode" data-mode="dry_run" class="${state.sendMode === 'dry_run' ? 'active' : ''}" aria-pressed="${state.sendMode === 'dry_run'}">Dry run</button><button data-action="send-mode" data-mode="gmail_compose" class="${composeMode ? 'active' : ''}" aria-pressed="${composeMode}">Open in Gmail</button></div><button id="send-button" class="primary" data-action="send" disabled>${whatsappOnly ? 'Prepare WhatsApp copy' : composeMode ? 'Open in Gmail' : 'Send (dry run)'}</button></div><p class="note-hint">${whatsappOnly ? 'Copy the approved draft and send it yourself in WhatsApp. Nothing is delivered.' : composeMode ? "Enter a recipient email for each email draft, then open each approved email in its own Gmail tab. Click Send in Gmail; the app can't confirm delivery." : 'Writes Markdown, CSV and a log. Nothing is delivered.'}</p><div class="actions" style="margin-top:18px"><button data-action="recheck">Recheck</button><button data-action="download-export" data-format="md">Export Markdown</button><button data-action="download-export" data-format="csv">CSV</button><button data-action="copy-export">Copy</button></div></article>${composeMode ? renderComposeLinks() : ''}${renderSendLog()}<div class="actions"><button data-action="navigate" data-screen="outreach">Back to plan</button><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div></section>`;
+  return `${accountHeading()}<section class="narrow"><div class="heading"><div><h1>Review & approve</h1><p class="subtitle">${state.approval.touch ? `Step ${escape(state.approval.touch)}` : 'Selected outreach'} · ${scope.length} contacts</p></div></div><article class="panel">${scope.map(contact=>`<div class="row"><div class="row-body"><h3>${escape(contact.name)}</h3><p>${escape(contact.title)}</p></div>${tag(label(contact.role_status), contact.role_status === 'predicted' ? 'amber' : '')}</div>`).join('') || '<p class="empty">No contacts selected.</p>'}<p id="check-summary" class="check-summary">${escape(checkSummary())}</p>${blockingChecksHTML()}<div class="approval-options">${warnings.map(check=>`<label class="check-label warning-row"><input type="checkbox" data-action="acknowledge-warning" data-id="${escape(check.id)}" ${state.warnings.has(check.id) ? 'checked' : ''}><span>${escape(checkDetail(check))}</span></label>`).join('')}<label class="check-label"><input id="human-approval" type="checkbox" data-action="human-approval" ${state.approved ? 'checked' : ''}>I reviewed the selected drafts.</label></div><details><summary>Pre-send checks · Recipient details</summary><div class="detail-body">${state.checks?.map(check=>`<div class="row"><div class="row-body"><h3>${escape(checkName(check))}</h3><p>${escape(checkDetail(check))}</p></div>${tag(check.result, check.result === 'pass' ? 'green' : check.result === 'fail' ? 'red' : 'amber')}</div>`).join('') || '<p>Checks have not completed.</p>'}${recipients.map(contact=>`<label class="field" style="margin-top:15px">${escape(contact.name)} · recipient email (${composeMode ? 'supplied by you' : 'optional, supplied by you'})<input type="email" data-recipient="${escape(contact.id)}" value="${escape(state.recipients[contact.id] || '')}" autocomplete="off" placeholder="No email lookup"></label>`).join('')}<p class="note-hint">Changing a recipient clears the checks. Recheck before sending.</p></div></details><div class="sendbar"><div class="segmented" aria-label="Send mode"><button data-action="send-mode" data-mode="dry_run" class="${state.sendMode === 'dry_run' ? 'active' : ''}" aria-pressed="${state.sendMode === 'dry_run'}">Dry run</button><button data-action="send-mode" data-mode="gmail_compose" class="${composeMode ? 'active' : ''}" aria-pressed="${composeMode}">Open in Gmail</button></div><button id="send-button" class="primary" data-action="send" disabled>${whatsappOnly ? 'Prepare WhatsApp copy' : composeMode ? 'Open in Gmail' : 'Send (dry run)'}</button></div><p class="note-hint">${whatsappOnly ? 'Copy the approved draft and send it yourself in WhatsApp. Nothing is delivered.' : composeMode ? "Enter a recipient email for each email draft, then open each approved email in its own Gmail tab. Click Send in Gmail; the app can't confirm delivery." : 'Writes Markdown, CSV and a log. Nothing is delivered.'}</p><div class="actions" style="margin-top:18px"><button data-action="recheck">Recheck</button><button data-action="download-export" data-format="md">Export Markdown</button><button data-action="download-export" data-format="csv">CSV</button><button data-action="copy-export">Copy</button></div></article>${renderSendLog()}<div class="actions"><button data-action="navigate" data-screen="outreach">Back to plan</button><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div></section>`;
 }
 
 function composeRecipientFields(scope) {
@@ -1421,15 +1418,17 @@ function composeRecipientFields(scope) {
   return [...recipients.values()];
 }
 
-function renderComposeLinks() {
-  if (!state.composeLinks.length) return '';
-  return `<article class="panel"><h2>Approved emails</h2>${state.composeLinks.map(draft =>
-    `<div class="row"><div class="row-body"><h3>${escape(person(draft.contact)?.name || draft.contact)}</h3><p>Step ${escape(draft.touch)} · ${escape(draft.to)}</p></div>${link(draft.url, 'Open in Gmail ↗', 'secondary-link', `Open in Gmail: step ${draft.touch} to ${draft.to}`)}</div>`).join('')}</article>`;
-}
-
 function renderSendLog() {
-  const outcomes = (trace().outcomes || []).map(row => ({...row, contact_id:contactId(row)}));
-  return `<article class="panel"><h2>After-send log</h2>${outcomes.length ? outcomes.map(outcome=>`<div class="row"><div class="row-body"><h3>${escape(person(contactId(outcome))?.name || contactId(outcome))}</h3><p>${escape(channelName(outcome.channel || ''))}${outcome.touch ? ` · Step ${escape(outcome.touch)}` : ''} · ${escape(outcome.send_mode === 'gmail_compose' ? 'Open in Gmail' : label(outcome.send_mode || outcome.mode || ''))}</p><p>${escape(outcome.detail || outcome.reason || '')}</p></div>${tag(outcome.send_mode === 'gmail_compose' && outcome.status === 'sent' ? 'Compose prepared' : label(outcome.reply_tag || outcome.status))}</div>`).join('') : '<p class="empty">Nothing sent by this run yet.</p>'}</article>`;
+  const outcomes = trace().outcomes || [];
+  const rows = outcomes.map(outcome => {
+    const mode = outcome.send_mode;
+    const compose = mode === 'gmail_compose' && outcome.channel === 'email' && outcome.status === 'sent';
+    const gmailLink = compose && outcome.compose_url
+      ? link(outcome.compose_url, 'Open in Gmail ↗', 'secondary-link', `Open in Gmail: step ${outcome.touch} to ${outcome.to}`)
+      : '';
+    return `<div class="row"><div class="row-body"><h3>${escape(person(contactId(outcome))?.name || contactId(outcome))}</h3><p>${escape(channelName(outcome.channel || ''))}${outcome.touch ? ` · Step ${escape(outcome.touch)}` : ''} · ${escape(mode === 'gmail_compose' ? 'Open in Gmail' : label(mode || outcome.mode || ''))}${compose && outcome.to ? ` · ${escape(outcome.to)}` : ''}</p><p>${escape(outcome.detail || outcome.reason || '')}</p></div>${tag(compose ? 'Compose prepared' : label(outcome.reply_tag || outcome.status))}${gmailLink}</div>`;
+  });
+  return `<article class="panel"><h2>After-send log</h2>${rows.join('') || '<p class="empty">Nothing sent by this run yet.</p>'}</article>`;
 }
 
 function renderFeedback() {
@@ -2156,11 +2155,10 @@ document.addEventListener('click', async event => {
         state.approved = false;
         state.checks = result.checks || null;
         state.warnings.clear();
-        state.composeLinks = result.compose || [];
         render();
-        const ready = state.composeLinks.length;
+        const ready = result.compose?.length || 0;
         if (ready) {
-          notice(`${ready} email${ready === 1 ? '' : 's'} ready to open in Gmail. Use the link for each email, then click Send in Gmail.`);
+          notice(`${ready} email${ready === 1 ? '' : 's'} ready to open in Gmail. Use the links in the After-send log, then click Send in Gmail.`);
         } else if (Object.keys(result.exports || {}).length) {
           if (result.outcomes?.length && result.outcomes.every(row => row.channel === 'whatsapp')) {
             const copied = result.outcomes.map(outcome => draftsFor(contactId(outcome))

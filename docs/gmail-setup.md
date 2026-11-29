@@ -4,7 +4,7 @@
 
 1. Choose **Open in Gmail**, enter a recipient email for each email draft, and recheck.
 2. Resolve failed checks, acknowledge any warnings, and tick **I reviewed the selected drafts**.
-3. Click **Open in Gmail** to prepare one link per approved email. At this point the app records the approval as `gmail_compose` in the sent log and advances the sequence. Click each link individually to open its prefilled Gmail compose tab without triggering a burst of pop-ups.
+3. Click **Open in Gmail** to prepare one link per approved email. At this point the app records the approval as `gmail_compose` in the sent log and advances the sequence. Click each link individually in the **After-send log** to open its prefilled Gmail compose tab without triggering a burst of pop-ups. The links stay in the log when you return to the run.
 4. Review the recipient, subject, and message in Gmail, then click **Send** there. The app can't confirm delivery. LinkedIn remains **Copy** and **Open profile**.
 
 ## Advanced: Gmail API setup for the CLI

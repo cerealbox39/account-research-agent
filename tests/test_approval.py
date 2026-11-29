@@ -951,6 +951,22 @@ def test_swap_the_name_recognizes_grounded_opener_with_abbreviated_company_name(
     assert checks["swap_the_name"]["result"] == "pass", checks["swap_the_name"]
 
 
+def test_swap_the_name_recognizes_grounded_opener_on_same_line_as_sourced_sentence(compose_run):
+    trace = core.load_trace(compose_run)
+    claim = "UOB announced a payments platform migration."
+    trace["facts"][0]["claim"] = claim
+    email = next(row for row in trace["drafts"] if row["contact"] == "c_mei")
+    email["cold_template"] = approval.ROLE_LED_FIRST_EMAIL
+    fixed = outreach_lines(trace, email)
+    email["subject"] = fixed["cold_subject"]
+    email["text"] = "\n".join([fixed["greeting"], f'{fixed["cold_account_opener"]} {claim}',
+                              fixed["signoff"], fixed["cold_signature"]])
+    core.save_trace(trace)
+
+    checks = {row["id"]: row for row in core.run_checks(compose_run, contact_ids=["c_mei"], touch=1)}
+    assert checks["swap_the_name"]["result"] == "pass", checks["swap_the_name"]
+
+
 def test_gmail_compose_url_encodes_compose_fields():
     url = gmail.compose_url("rep+uob@example.test", "UOB & #1", "Hi Mei,\n\nCafé + tea?")
     assert url == ("https://mail.google.com/mail/?view=cm&fs=1&to=rep%2Buob%40example.test"

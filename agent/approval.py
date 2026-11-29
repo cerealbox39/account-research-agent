@@ -181,7 +181,8 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
         translated = [outreach_lines(trace, row, language=language) for language in LOCALIZED_LINES]
         body = [line for line in text.replace("\r\n", "\n").split("\n") if line.strip()]
         role_led = row.get("cold_template") == ROLE_LED_FIRST_EMAIL
-        body_exclusions = {"subject", "cold_subject", "cold_signature"} | ({"cold_opener"} if role_led else set())
+        role_openers = {"cold_opener", "cold_account_opener"} if role_led else set()
+        body_exclusions = {"subject", "cold_subject", "cold_signature"} | role_openers
         allowed = {value for variant in [fixed, *translated] for key, value in variant.items() if key not in body_exclusions}
         fixed_subjects = {variant[key] for variant in [fixed, *translated]
                           for key in ("subject", "offer", "cta", "short_cta", "cold_subject") if key in variant}
@@ -208,7 +209,8 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
         signoff_at = None
         unsupported = False
         has_intro_ask = False
-        mapped = [mapped_line(line, quotes) or (role_led and line == fixed.get("cold_opener")) for line in body]
+        mapped_openers = {fixed.get(key) for key in role_openers}
+        mapped = [line in mapped_openers or mapped_line(line, quotes) for line in body]
         for i, (line, sourced) in enumerate(zip(body, mapped)):
             if signoff_at is None and line in allowed and (line != greeting or i == 0):
                 allowed.remove(line)

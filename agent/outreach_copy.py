@@ -274,15 +274,16 @@ def _modernisation_email_lines(trace, draft, target):
     else:
         return {}
 
+    account_opener = f"I thought Devin might be relevant to {company}’s {project} plans."
+    opener = account_opener
     title = " ".join((target.get("title") or "").split())
     if title and target.get("role_status") in {"confirmed", "rep-confirmed"}:
         head = re.fullmatch(r"Head(?:,\s*| of )(.+)", title)
         role = f"leading {head[1]}" if head else f"as {title}"
         opener = f"Given your role {role} at {company}, I thought Devin might be relevant to your {project} plans."
-    else:
-        opener = f"I thought Devin might be relevant to {company}’s {project} plans."
     return {
         "cold_opener": opener,
+        "cold_account_opener": account_opener,
         "cold_subject": f"{topic[0].upper()}{topic[1:]} at {company}",
         "cold_offer": MODERNISATION_VALUE,
         "cold_cta": f"If {roadmap} is on your roadmap, would you be open to a 15-minute intro?",

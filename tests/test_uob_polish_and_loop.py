@@ -68,6 +68,19 @@ def test_uob_drafts_role_led_intro_and_full_sequence(monkeypatch, tmp_path):
     assert by_id["verified_numbers"] == "pass"
 
 
+def test_role_confirmation_preserves_the_saved_account_only_opener(monkeypatch, tmp_path):
+    from agent.contacts import verify_contact
+
+    _isolate(monkeypatch, tmp_path)
+    run_id, trace = core.start_run("UOB", offline=True)
+    draft = next(row for row in trace["drafts"] if row["kind"] == "first_email" and row["recipient"] == "Lawrence Goh")
+    verify_contact(trace, draft["contact"])
+    assert outreach_lines(trace, draft)["cold_opener"].startswith("Given your role")
+    core.save_trace(trace)
+    checks = {row["id"]: row["result"] for row in core.run_checks(run_id, contact_ids=[draft["contact"]], touch=draft["touch"])}
+    assert checks["sourced_claims"] == "pass"
+
+
 def test_role_led_format_adapts_to_cited_work_at_another_account(monkeypatch, tmp_path):
     _isolate(monkeypatch, tmp_path)
     _, trace = core.start_run("UOB", offline=True)

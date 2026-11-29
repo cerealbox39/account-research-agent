@@ -1429,6 +1429,11 @@ form .field+.field {
   gap: 5px
 }
 
+.contact-verify {
+  font-size: 11px;
+  padding: 6px 10px
+}
+
 .contact-card p {
   font-size: 12px;
   color: var(--muted);
@@ -2468,6 +2473,15 @@ dialog .intro {
 
   .contact-card-head {
     flex-wrap: wrap
+  }
+
+  .contact-row .contact-card-head {
+    flex-wrap: nowrap
+  }
+
+  .contact-row .contact-card-head>div:first-child {
+    min-width: 0;
+    overflow-wrap: anywhere
   }
 
   .contact-card-head .tags {

@@ -683,6 +683,26 @@ test('Contacts includes centre counts, safe sourced cards, collapsed details and
   assert.doesNotMatch(html, /contact-detail|Include in outreach plan|data-action="verify-person" data-id="a"/);
 });
 
+test('Contacts verifies a role in the top-right header and replaces the button with its status', async () => {
+  const calls = [], handlers = {};
+  const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;}}});
+  const start = source.indexOf("document.addEventListener('click'");
+  run(source.slice(start,source.indexOf("document.addEventListener('submit'",start)));
+  run(`work=async (_name,callback)=>callback();render=()=>{};notice=()=>{};
+    const contact={id:'lead',name:'Lead',buyer_role:'champion',role_status:'predicted'};
+    state.view={trace:{contacts:[contact]}};
+    action=async (name,data)=>{calls.push([name,data]);contact.role_status='rep-confirmed';};`);
+  const card = () => run('renderContactCard(contact)');
+  const header = html => html.split('</header>')[0];
+  assert.match(header(card()), /<h3>Lead<\/h3>[\s\S]*<div class="tags"><button[^>]*data-action="verify-person" data-id="lead">I verified this role/);
+  assert.doesNotMatch(card().split('</header>')[1], /I verified this role/);
+  await handlers.click({target:{closest:selector=>selector === '[data-action]' ?
+    {dataset:{action:'verify-person',id:'lead'}} : null}});
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['verify-contact',{contact_id:'lead'}]]);
+  assert.match(header(card()), /<div class="tags"><span class="tag ">Role verified<\/span>/);
+  assert.doesNotMatch(card(), /I verified this role|Rep confirmed/);
+});
+
 test('Contacts opens and cancels the inline reason, then saves and restores the row', async () => {
   const calls = [], handlers = {};
   const field = {focus:()=>calls.push('reason focus')};

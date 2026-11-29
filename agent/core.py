@@ -241,6 +241,13 @@ def _draft_missing_intro(trace, config, steps, contact_id, via, focus_signal, no
         return []
     touch = 1 + max((row["touch"] for row in [*previous, *steps] if row["contact"] == contact_id), default=0)
     intro.update(id=f"d_{contact_id}_{touch:02}", touch=touch)
+    if "cold_backup_collapsed" in trace["route"]["actions"]:
+        delivered = {row["id"] for row in steps if row["status"] in DELIVERED_STATES}
+        previous = [
+            {**row, "collapsed": True, "label": "FALLBACK_COLD"}
+            if row["contact"] == contact_id and row["route"] == "direct" and row["id"] not in delivered else row
+            for row in previous
+        ]
     trace["drafts"] = [*previous, intro]
     trace["pipeline_status"]["drafts"] = "complete"
     save_trace(trace)

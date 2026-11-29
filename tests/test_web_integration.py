@@ -282,6 +282,23 @@ def test_drafting_a_missing_connector_intro_preserves_existing_buyer_copy(sequen
     assert post(client, view, "regenerate", contact_id=buyer, via=connector) == []
 
 
+def test_appending_an_intro_moves_saved_cold_copy_out_of_batch_approval(sequence_workspace):
+    client, view, _ = sequence_workspace
+    run_id = view["trace"]["run_id"]
+    post(client, view, "reroute", band="small", reason="Start with a cold plan")
+    post(client, view, "regenerate", contact_id="c_linh")
+    cold = next(row for row in core.load_trace(run_id)["drafts"]
+                if row["contact"] == "c_linh" and row["kind"] == "first_email")
+    assert not cold["collapsed"]
+    post(client, view, "reroute", band="large", reason="Use the cleared warm path")
+    intro, = post(client, view, "regenerate", contact_id="c_linh", via="c_maya")
+    trace = core.load_trace(run_id)
+    batch, _, _ = approval.select_steps(trace, core.load_sequence(run_id), ["c_linh"], None)
+    assert [row["id"] for row in batch] == [intro["id"]]
+    saved = next(row for row in trace["drafts"] if row["id"] == cold["id"])
+    assert saved == {**cold, "collapsed": True, "label": "FALLBACK_COLD"}
+
+
 def test_saved_uob_history_and_private_context_through_http(workspace, monkeypatch):
     client, saved, root = workspace
     run_id = saved['trace']['run_id']

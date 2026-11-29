@@ -184,8 +184,8 @@ test('Research keeps five complete numbered sections and independent source heal
   }
   for (const title of ['Brief description','Why now','Top pain points and signals','Suggested play for Cognition',
     'Similarity to current clients','What we don’t know','Competitive intel — AI coding tools','Account information and market position',
-    'Key contacts · Who to reach first','Missing roles','Owner and flags','Event attendance','Trials or product usage',
-    'Notes other reps have entered','Prior touches','Reason for interest','Notepad']) assert.ok(html.includes(title), title);
+    'Key contacts · Who to reach first','Missing roles',
+    'Prior touches','Reason for interest','Notepad']) assert.ok(html.includes(title), title);
   assert.match(html, /No won-account records available/);
   assert.match(html, /No prior-touch records supplied/);
   assert.match(html, /Technology<\/th>[\s\S]*Status<\/th>[\s\S]*How we know/);
@@ -222,7 +222,7 @@ test('Research follows the approved stat-card, rail and report hierarchy', () =>
   assert.match(rail, /In this report[\s\S]*My notes[\s\S]*Reason for interest[\s\S]*Notepad/);
   assert.doesNotMatch(rail, /Source health/);
   const internal = run('renderInternalInfo()');
-  const crmHeadings = ['Owner and flags','Event attendance','Trials or product usage','Notes other reps have entered','Prior touches'];
+  const crmHeadings = ['Prior touches','Existing CRM relationships'];
   for (let i=1;i<crmHeadings.length;i++) assert.ok(internal.indexOf(crmHeadings[i-1]) < internal.indexOf(crmHeadings[i]),crmHeadings[i]);
 });
 
@@ -593,7 +593,7 @@ test('structured technology and lifecycle sources remain distinct and never impl
   assert.doesNotMatch(html, /javascript:|<8>/);
 });
 
-test('rich CRM renders flags, events, trials, usage, rep notes and every touch field as internal data', () => {
+test('rich CRM renders prior touches as internal data and never the per-contact detail fields', () => {
   const run = browser();
   run(`state.view={trace:{},company:{crm:{relationships:[{name:'Linh',role:'Lead',status:'past_champion',
     owner:'Owner <one>',label:'Mock fixture',flags:['Sponsor <candidate>'],event_attendance:['Engineering roundtable'],
@@ -602,12 +602,14 @@ test('rich CRM renders flags, events, trials, usage, rep notes and every touch f
     contact:'Linh',label:'Mock fixture'},{date:'2026-08-01',type:'Email',owner:'Owner two',what:'Asked about a pilot.',
     outcome:'Reply pending.',contact:null,label:'Local CRM'}]}}};`);
   const html = run('renderInternalInfo()');
-  for (const text of ['Owner &lt;one&gt;','Sponsor &lt;candidate&gt;','Engineering roundtable','Sandbox walkthrough',
-    'No production usage.','Ask about &lt;scope&gt;.','2026-08-12','Event','Discussed &lt;tests&gt;.',
+  for (const text of ['2026-08-12','Event','Discussed &lt;tests&gt;.',
     'Follow-up sent.','Contact: Linh','Mock fixture','2026-08-01','Local CRM','Reply pending.']) assert.ok(html.includes(text), text);
+  for (const removed of ['Owner and flags','Event attendance','Trials or product usage','Notes other reps have entered',
+    'Sponsor &lt;candidate&gt;','Engineering roundtable','Sandbox walkthrough','No production usage.','Ask about &lt;scope&gt;.'])
+    assert.ok(!html.includes(removed), `removed section must not render: ${removed}`);
   assert.match(html, /Internal — from CRM/);
   assert.doesNotMatch(html, /<one>|<candidate>|<scope>|<tests>/);
-  assert.doesNotMatch(run('renderOutreach()'), /Engineering roundtable|Sandbox walkthrough|Reply pending\./);
+  assert.doesNotMatch(run('renderOutreach()'), /Reply pending\./);
   assert.equal(run('trace().crm'), undefined);
 });
 

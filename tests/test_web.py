@@ -47,6 +47,13 @@ def client():
     return TestClient(create_app(Backend()), base_url="http://localhost")
 
 
+def test_app_background_is_served_as_jpeg(client):
+    response = client.get("/static/cracker-background.jpg")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/jpeg"
+    assert response.content.startswith(b"\xff\xd8\xff")
+
+
 @pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.168.1.20", "other-host.example"])
 def test_server_cannot_expose_unauthenticated_workspace(host, monkeypatch):
     calls = []

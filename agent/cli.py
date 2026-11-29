@@ -22,7 +22,7 @@ from .core import (
 from .drafts import settings_for
 from .feedback import TAGS
 from .routing import BANNER
-from .sources import Exa, ResearchError, Snapshots, Spend
+from .sources import Exa, MissingSnapshot, ResearchError, Snapshots, Spend
 from .trace import RULES_SECTIONS
 
 
@@ -226,11 +226,31 @@ def review_draft(run_id, trace):
             outcome = record_outcome(run_id, contact, touch, status=status, reply_tag=reply_tag)
             print(json.dumps(outcome, indent=2, ensure_ascii=False))
 
-    tags = input(f"Feedback tags ({', '.join(sorted(TAGS))}; comma-separated, blank for none): ").strip()
+    tags = ask_feedback_tags()
     text = input("Feedback text (blank for none): ").strip()
     if tags or text:
-        candidates = submit_feedback(run_id, contact_id=contact, tags=tags.split(",") if tags else (), text=text)
+        try:
+            candidates = submit_feedback(run_id, contact_id=contact, tags=tags, text=text)
+        except MissingSnapshot as exc:
+            print("The dry-run send is saved, but offline mode has no recorded model response for this feedback. "
+                  "No rules were proposed and nothing was sent to the model. "
+                  "Use a preset tag, or run without --offline to turn free text into rules.", file=sys.stderr)
+            print(exc, file=sys.stderr)
+            return 1
         print(json.dumps(candidates, indent=2, ensure_ascii=False))
+
+
+def ask_feedback_tags():
+    while True:
+        answer = input(f"Feedback tags ({', '.join(sorted(TAGS))}; comma-separated, blank for none): ")
+        tags = [tag.strip() for tag in answer.split(",") if tag.strip()]
+        unknown = [tag for tag in tags if tag.casefold().replace("’", "'") not in TAGS]
+        if not unknown:
+            return tags
+        names = ", ".join(f'"{tag}"' for tag in unknown)
+        verb = "is not a preset tag" if len(unknown) == 1 else "are not preset tags"
+        print(f"{names} {verb}. Choose tags from the list, "
+              "or leave this blank and type your own note at the next prompt.", file=sys.stderr)
 
 
 def print_route(trace):

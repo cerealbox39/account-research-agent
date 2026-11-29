@@ -1,4 +1,4 @@
-# Rep rules (version 2)
+# Rep rules (version 1)
 
 Hard rules are enforced by code. Soft rules are passed into the drafting prompt. A candidate does nothing until the rep approves it.
 
@@ -8,7 +8,6 @@ Hard rules are enforced by code. Soft rules are passed into the drafting prompt.
 - Do not include unverified numbers.
 - WhatsApp only if the contact is warm.
 - Maximum first-email word count: 90 (starter; the rep can change this).
-- Keep the first email under 150 words. <!-- r_88fc4564706dc851 tag on -->
 
 ## Soft
 

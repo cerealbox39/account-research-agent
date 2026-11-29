@@ -116,68 +116,37 @@ def test_first_party_is_read_before_discovery_and_linkedin_is_not_fetched(tmp_pa
     assert spend.cost == pytest.approx(0.007)
 
 
-def test_edgar_configured_user_agent_can_be_overridden_and_pdf_is_cached_as_text(tmp_path, monkeypatch):
-    url = "https://www.sec.gov/Archives/sample.pdf"
-    calls = []
+def test_sec_filings_are_fetched_through_exa_and_recorded_as_edgar(tmp_path, monkeypatch):
+    called = []
 
-    def request(url, *, headers, public_only=False):
-        assert public_only
-        calls.append((url, headers))
+    def request(url, *, headers=None, payload=None, public_only=False):
+        called.append((url, payload))
         if url.endswith("robots.txt"):
-            return 404, {}, b""
-        return 200, {"Content-Type": "application/pdf"}, b"%PDF example"
+            return 200, {}, b"User-agent: *\n"
+        if url == "https://api.exa.ai/search":
+            return 200, {}, json.dumps({"results": [
+                {"url": "https://www.sec.gov/Archives/edgar/data/0000000/sample-10k.htm"},
+            ], "costDollars": {"total": 0.006}}).encode()
+        if url == "https://api.exa.ai/contents":
+            return 200, {}, json.dumps({"results": [
+                {"url": "https://www.sec.gov/Archives/edgar/data/0000000/sample-10k.htm",
+                 "text": "Annual report filing text", "publishedDate": "2026-02-01"},
+            ], "costDollars": {"total": 0.001}}).encode()
+        return 200, {}, b"<p>Company</p>"
 
-    monkeypatch.delenv("SEC_USER_AGENT", raising=False)
+    monkeypatch.setenv("EXA_API_KEY", "test-only")
     monkeypatch.setattr(sources, "request", request)
     monkeypatch.setattr(sources.time, "sleep", lambda _: None)
-    monkeypatch.setattr(sources, "pdf_text", lambda body: "Example filing" if body.startswith(b"%PDF") else "")
-    edgar = sources.Edgar(sources.Snapshots(False, tmp_path))
-    default = sources.load_run_config()["sec_user_agent"]
-    assert edgar.filing(url)["text"] == "Example filing"
-    assert calls[-1][1]["User-Agent"] == default
-
-    monkeypatch.setenv("SEC_USER_AGENT", "Fictional Test test@example.test")
-    assert edgar.filing(url)["text"] == "Example filing"
-    assert calls[-1][1]["User-Agent"] == "Fictional Test test@example.test"
-    offline = sources.Edgar(sources.Snapshots(True, tmp_path))
-    assert offline.filing(url)["text"] == "Example filing"
-    assert len(calls) == 4
-    cached = next((tmp_path / "snapshots" / "edgar").glob("*.json")).read_text()
-    assert "test@example.test" not in cached and default not in cached
-
-
-@pytest.mark.parametrize("value", ["", "'   '", "null", "123"])
-def test_edgar_uses_default_contact_when_yaml_contact_is_unusable(tmp_path, monkeypatch, value):
-    (tmp_path / "config").mkdir()
-    (tmp_path / "config" / "run.yml").write_text(f"sec_user_agent: {value}\n")
-    monkeypatch.setattr(config, "ROOT", tmp_path)
-    monkeypatch.delenv("SEC_USER_AGENT", raising=False)
-    monkeypatch.setattr(sources.time, "sleep", lambda _: None)
-
-    def request(url, *, headers, public_only=False):
-        assert headers["User-Agent"] == "Yonglin Chong yonglinchong39@gmail.com"
-        if url.endswith("robots.txt"):
-            return 404, {}, b""
-        return 200, {"Content-Type": "text/plain"}, b"Example filing"
-
-    monkeypatch.setattr(sources, "request", request)
-    edgar = sources.Edgar(sources.Snapshots(False, tmp_path))
-    assert edgar.filing("https://www.sec.gov/Archives/sample.txt")["text"] == "Example filing"
-
-
-def test_edgar_records_source_as_off_if_no_contact_is_available(tmp_path, monkeypatch):
-    monkeypatch.delenv("SEC_USER_AGENT", raising=False)
-    monkeypatch.setattr(sources, "load_run_config", lambda: {"sec_user_agent": None})
-    monkeypatch.setattr(sources, "DEFAULT_SEC_USER_AGENT", "")
-
-    def no_network(*args, **kwargs):
-        pytest.fail("EDGAR attempted a network request without a contact")
-
-    monkeypatch.setattr(sources, "request", no_network)
-    url = "https://www.sec.gov/Archives/sample.txt"
-    for offline in (False, True):
-        edgar = sources.Edgar(sources.Snapshots(offline, tmp_path))
-        assert edgar.filing(url)["status"] == "off"
+    snapshots = sources.Snapshots(False, tmp_path)
+    spend = sources.Spend(1.0)
+    rows, pages, publication_dates = company.collect_company_sources("acme.example", snapshots, sources.Exa(snapshots, spend), None)
+    filing = next(row for row in rows if row.get("url", "").startswith("https://www.sec.gov/"))
+    assert filing["type"] == "edgar"
+    assert filing["status"] == "ok"
+    assert "https://www.sec.gov/Archives/edgar/data/0000000/sample-10k.htm" in pages
+    # no direct sec.gov fetch: every network call is first-party or the Exa API
+    assert all("sec.gov" not in url or "api.exa.ai" in url for url, _ in called)
+    assert publication_dates["https://www.sec.gov/Archives/edgar/data/0000000/sample-10k.htm"] == "2026-02-01"
 
 
 def test_model_requests_temperature_zero_and_caches_redacted_inputs(tmp_path, monkeypatch):

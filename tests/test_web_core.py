@@ -28,7 +28,7 @@ class Core:
         return {name: {"present": name in self.keys or name in self.env_keys,
                        "source": "env" if name in self.env_keys else "local" if name in self.keys else "missing",
                        "local": name in self.keys}
-                for name in ("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SEC_USER_AGENT")}
+                for name in ("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY")}
 
     def local_key_settings(self):
         return {name: self.keys.get(name) for name in ("OPENAI_BASE_URL", "OPENAI_MODEL")}
@@ -225,9 +225,9 @@ def test_first_gemini_save_includes_connection_defaults_in_one_core_call(backend
 def test_blank_provider_fields_keep_saved_values_and_optional_edits_are_explicit(backend):
     backend.core.keys.update(OPENAI_API_KEY="old-key", OPENAI_MODEL="custom-model", OPENAI_BASE_URL="https://custom.example/v1")
     backend.save_settings({"operation": "local-keys", "keys": {
-        "OPENAI_API_KEY": "new-key", "OPENAI_MODEL": "  ", "EXA_API_KEY": "", "SEC_USER_AGENT": "Contact example@example.com",
+        "OPENAI_API_KEY": "new-key", "OPENAI_MODEL": "  ", "EXA_API_KEY": "exa-key",
     }})
-    assert backend.core.calls[1] == ("set-local-keys", {"OPENAI_API_KEY": "new-key", "SEC_USER_AGENT": "Contact example@example.com"})
+    assert backend.core.calls[1] == ("set-local-keys", {"OPENAI_API_KEY": "new-key", "EXA_API_KEY": "exa-key"})
     assert backend.core.keys["OPENAI_MODEL"] == "custom-model"
     assert backend.core.keys["OPENAI_BASE_URL"] == "https://custom.example/v1"
     backend.save_settings({"operation": "local-keys", "keys": {"OPENAI_MODEL": "replacement-model"}})

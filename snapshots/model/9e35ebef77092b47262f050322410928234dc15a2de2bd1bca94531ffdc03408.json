@@ -1,0 +1,28 @@
+{
+  "cost_usd": 0.00096825,
+  "data": {
+    "drafts": {
+      "d_c_072b1cd8f74e_01": {
+        "subject": "Modernizing UOB application platforms",
+        "text": "Hi Federico, I noticed you are currently driving the multi-year strategy for UOB's enterprise application platforms. {{fact}} {{offer}} Would you be open to a brief conversation about how we can support this roadmap?"
+      },
+      "d_c_072b1cd8f74e_02": {
+        "subject": "",
+        "text": "Hi Federico, I am following your work on UOB's platform strategy. {{fact}} {{offer}} Could you forward this to the right person if you are not the lead, or let me know if it is not a priority?"
+      },
+      "d_c_072b1cd8f74e_03": {
+        "subject": "Supporting UOB Wholesale Banking infrastructure",
+        "text": "{{fact}}\n\n{{offer}}"
+      },
+      "d_c_072b1cd8f74e_04": {
+        "subject": "Infrastructure efficiency at UOB",
+        "text": "Hi Federico, I am interested in how your team maintains regional connectivity while managing complex infrastructure. {{fact}} {{offer}} Would you be open to a quick chat to see if this aligns with your current transformation goals?"
+      }
+    }
+  },
+  "fetched_at": "2026-11-29T09:23:25+00:00",
+  "reason": "Structured model response",
+  "status": "ok",
+  "tokens_in": 1605,
+  "tokens_out": 378
+}

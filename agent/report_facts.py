@@ -824,7 +824,19 @@ def why_now(trace):
             "url": url,
             "event_date": day.isoformat(),
         })
-    return _select_why_now_rows(candidates, reference)
+    selected = _select_why_now_rows(candidates, reference)
+    company_name = trace.get("input", {}).get("name", "")
+    if company_name:
+        from .outreach_copy import plain_fact_opener
+        formatted = []
+        for row in selected:
+            plain = plain_fact_opener(row, company_name)
+            if plain and plain != row.get("text"):
+                formatted.append({**row, "text": plain, "claim": plain})
+            else:
+                formatted.append(row)
+        return formatted
+    return selected
 
 
 PARTNER_STOPWORDS = {

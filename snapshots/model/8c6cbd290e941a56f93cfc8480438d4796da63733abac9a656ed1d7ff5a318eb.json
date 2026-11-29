@@ -1,0 +1,28 @@
+{
+  "cost_usd": 0.0009795,
+  "data": {
+    "drafts": {
+      "d_c_a425382a0a57_01": {
+        "subject": "Modernizing UOB application platforms",
+        "text": "I am reaching out regarding your work on the enterprise application platform roadmap at UOB. {{fact}} {{offer}} Would you be open to a brief conversation about this?"
+      },
+      "d_c_a425382a0a57_02": {
+        "subject": "",
+        "text": "{{fact}}\n\n{{offer}}"
+      },
+      "d_c_a425382a0a57_03": {
+        "subject": "Supporting wholesale banking momentum",
+        "text": "{{fact}}\n\n{{offer}}"
+      },
+      "d_c_a425382a0a57_04": {
+        "subject": "Ownership of middleware modernization",
+        "text": "{{fact}}\n\n{{offer}}"
+      }
+    }
+  },
+  "fetched_at": "2026-11-29T09:19:23+00:00",
+  "reason": "Structured model response",
+  "status": "ok",
+  "tokens_in": 1590,
+  "tokens_out": 388
+}

@@ -21,7 +21,6 @@ from ._keys import _KeyStoreError, _resolve_keys
 from .config import ROOT, load_run_config
 
 USER_AGENT = "AccountResearchAgent/0.1"
-DEFAULT_SEC_USER_AGENT = "Yonglin Chong yonglinchong39@gmail.com"
 MAX_BYTES = 25_000_000
 EMAIL = re.compile(r"[\w.+%'-]+@[\w.-]+\.[a-z]{2,}", re.I)
 PHONE = re.compile(
@@ -443,32 +442,6 @@ class CompanySite:
 
     def fetch(self, url, domain, operation="company-http"):
         return self.snapshots.call(operation, (url, domain), lambda: self._fetch(url, domain))
-
-
-class Edgar:
-    def __init__(self, snapshots):
-        self.snapshots = snapshots
-        self.site = None
-
-    def filing(self, url):
-        def fetch():
-            agent = (_live_keys("SEC_USER_AGENT")["SEC_USER_AGENT"] or "").strip()
-            if not agent:
-                configured = load_run_config().get("sec_user_agent")
-                agent = configured.strip() if isinstance(configured, str) else ""
-                agent = agent or DEFAULT_SEC_USER_AGENT.strip()
-            if not agent:
-                return source_result("off", "Set SEC_USER_AGENT to an organization and contact address for EDGAR")
-            if self.site is None or self.site.user_agent != agent:
-                self.site = CompanySite(self.snapshots, agent)
-            try:
-                return self.site._fetch(url, "sec.gov")
-            except ValueError:
-                raise ResearchError("Unable to send the SEC request; check SEC_USER_AGENT.") from None
-
-        if not public_url(url) or not scope(url, "sec.gov"):
-            return source_result("skipped", "Not an SEC EDGAR URL")
-        return self.snapshots.call("edgar", (url,), fetch)
 
 
 class Spend:

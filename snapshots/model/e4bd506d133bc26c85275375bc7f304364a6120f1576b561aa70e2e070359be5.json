@@ -1,0 +1,17 @@
+{
+  "cost_usd": 8.175e-05,
+  "data": {
+    "candidates": [
+      {
+        "kind": "soft",
+        "origin": "tag",
+        "text": "Include specific data points or customer examples to support claims."
+      }
+    ]
+  },
+  "fetched_at": "2026-11-29T09:20:42+00:00",
+  "reason": "Structured model response",
+  "status": "ok",
+  "tokens_in": 141,
+  "tokens_out": 31
+}

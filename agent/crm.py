@@ -231,7 +231,8 @@ def ranked_customers(trace, cards):
         same_industry = industry is not None and customer.get("industry") == industry
         same_region = region is not None and customer.get("region") == region
         same_work = customer.get("work") in work
-        rank = 4 if same_industry and same_work else 3 if same_industry and same_region else 2 if same_work else int(same_industry)
+        rank = (5 if same_industry and same_region and same_work else 4 if same_industry and same_region
+                else 3 if same_industry and same_work else 2 if same_work else int(same_industry))
         scored.append((rank, customer["name"]))
     scored.sort(key=lambda row: (-row[0], row[1]))
     return [name for _, name in scored]

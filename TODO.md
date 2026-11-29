@@ -13,6 +13,15 @@ Source of truth for outstanding requests. Rules:
 
 Implementation merged in PR #62. Remaining: the user follows `docs/gmail-setup.md` (~10 min in Google Cloud console), runs `python -m agent.cli gmail-auth` once, then we send a real test email to an inbox the user owns and confirm it lands.
 
+### 2. Replace cold outreach templates with the user's own (user-approved copy spec)
+
+Replace the first and second cold outreach emails for UOB and all other accounts with the user's templates:
+
+- First email: "Hi `first name` - I saw that you are the `title` and are likely focused on `objective` so I wanted to send you a quick note about Devin. Devin helps companies `USP` which leads to `benefit`. Would you be open to a quick intro call on Friday?"
+- Second email: "Hey `first name` - I'm not sure if you've ever looked into `cool thing` but I thought you might find our `feature` interesting. We worked with `relevant client` to `do the cool thing` and they saw `impressive result`. Just wanted to send you a message and see if `company` might be interested in checking this out. If so, let me know and we can set up a quick call!"
+
+Constraints confirmed with user: TBD — USP/benefit/feature/cool-thing wording (derive from knowledge/positioning.md or user-supplied), whether "Friday" stays literal. Sourcing discipline still applies: the objective comes from dated account evidence; client names and results only from the verified customer fixture (no invented metrics). This supersedes the social-proof-line closer — implement templates FIRST, then re-record offline snapshots once (re-recording before this lands would be wasted work).
+
 ### 2. CRM-driven outreach routing — Option B (user approved)
 
 The sequence itself should act on CRM warmth, not just display the label. When the account has a current user or champion in CRM (e.g. Devon Lim at UOB), the plan leads with a re-engagement email to that warm contact — even if they are CRM-only and not in the discovered contacts — asking them to champion or connect. Cold outreach to the other contacts becomes the fallback. Also personalizes per-contact emails when the target has their own history.

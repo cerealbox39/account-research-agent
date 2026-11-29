@@ -2320,7 +2320,7 @@ document.addEventListener('click', async event => {
         const intros = drafts.filter(row => row.kind === 'intro_note' && row.route === 'warm_intro');
         const path = (trace().paths?.connectors || []).find(row => row.intro_gate);
         const retargeted = trace().route?.name === 'partner_or_warm_intro' && path && intros.length &&
-          !intros.some(row => contactId(row) === path.target_id && row.recipient === path.name);
+          !intros.some(row => contactId(row) === path.target_id);
         if (!drafts.length || retargeted) await action('regenerate');
         render();
         break;

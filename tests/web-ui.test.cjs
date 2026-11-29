@@ -435,12 +435,12 @@ test('building outreach after reranking regenerates the intro for the new warm t
   run(source.slice(start,source.indexOf("document.addEventListener('submit'",start)));
   run(`work=async (_name,callback)=>callback();navigate=()=>{};render=()=>{};
     const intro={contact:'old',kind:'intro_note',route:'warm_intro',recipient:'Maya'};
-    const path={target_id:'old',intro_gate:true,name:'Maya'};
-    state.view={trace:{route:{name:'partner_or_warm_intro'},drafts:[intro],paths:{connectors:[path]}}};
+    const paths=['Another cleared connector','Maya'].map(name=>({target_id:'old',intro_gate:true,name}));
+    state.view={trace:{route:{name:'partner_or_warm_intro'},drafts:[intro],paths:{connectors:paths}}};
     let target='old';
     action=async name=>{
       calls.push(name);
-      if (name==='reroute') path.target_id=target;
+      if (name==='reroute') paths.forEach(path=>{path.target_id=target;});
       if (name==='regenerate') trace().drafts=[{...intro,contact:target}];
     };`);
   const build = () => handlers.click({target:{closest:selector=>selector === '[data-action]' ?

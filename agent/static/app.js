@@ -45,6 +45,7 @@ const state = {
   screen: 'start',
   report: 'summary',
   contact: null,
+  contactGroup: 'all-contacts',
   touch: null,
   channel: null,
   checks: null,
@@ -229,6 +230,7 @@ function resetRunState() {
   state.recipients = {};
   state.commentsOpen = false;
   state.contact = null;
+  state.contactGroup = 'all-contacts';
   state.touch = null;
   state.channel = null;
   state.selection = null;
@@ -667,9 +669,9 @@ function renderReportingLines() {
     const ids = summary.direct_reports?.[row.id];
     const children = (ids || []).map(person).filter(child => child && !next.has(child.id));
     return `<li><article class="hierarchy-person ${firstTarget?.id === row.id ? 'first-target' : ''}">
-      ${centreName(row) ? `<div class="eyebrow">${escape(centreName(row))}</div>` : ''}<h4>${named(row)}</h4><div class="tags">${tag(label(row.role_status || 'Role status not supplied'))}
-      ${row.centre === 'connector' || row.relationship ? tag('Existing connection') : ''}${row.relationship_label ? tag(row.relationship_label,'amber') : ''}
-      ${firstTarget?.id === row.id ? tag('Reach out first','green') : ''}</div>
+      ${centreName(row) ? `<div class="eyebrow">${escape(centreName(row))}</div>` : ''}
+      <header class="contact-card-head"><div><h4>${escape(row.name)}</h4><p class="hierarchy-title">${escape(row.title || 'Role not supplied')}</p></div>
+      <div class="tags">${contactBadges(row)}${row.relationship_label ? tag(row.relationship_label,'amber') : ''}</div></header>
       <p>${researchText(row.reason,'detail') || 'No selection reason supplied.'}</p>${source(row.profile_url)}
       ${row.reports_to && person(row.reports_to) ? `<p class="small muted">Reports to: ${named(person(row.reports_to))} (predicted from title hierarchy).</p>` : ''}
       ${children.length ? '<p class="small muted">Direct reports (predicted from title hierarchy):</p>' :
@@ -1034,10 +1036,14 @@ function renderDetailedReport() {
   return `${renderAccountInformation()}${partners}${renderReportingLines()}`;
 }
 
-function renderExistingPartners() {
+function existingPartners() {
   const supplied = state.view?.company?.partners;
-  const rows = Array.isArray(supplied) ? supplied.filter(row => row.name && row.claim && safeURL(row.url)) : [];
-  return `<div class="report-subsection" id="report-partners"><h3>Existing partners</h3>
+  return Array.isArray(supplied) ? supplied.filter(row => row.name && row.claim && safeURL(row.url)) : [];
+}
+
+function renderExistingPartners() {
+  const rows = existingPartners();
+  return `<div class="report-subsection" id="report-partners" tabindex="-1"><h3>Existing partners</h3>
     <div class="table-wrap report-table-wrap" role="region" aria-label="Existing partners" tabindex="0"><table class="report-table"><thead><tr>
     ${['Partner','What they do for the company','Source + date',"On Devin's partner list"].map(text => `<th scope="col">${escape(text)}</th>`).join('')}
     </tr></thead><tbody>${rows.map(row => `<tr><td>${escape(row.name)}</td><td><p>${escape(row.role || 'Role not supplied.')}</p><p>${researchText(row.claim,'partners')}</p></td>
@@ -1078,12 +1084,15 @@ function renderAccountInformation() {
 function renderPartnerEvidence() {
   const partners = state.view.contacts?.partner_evidence || [];
   const findings = partners.filter(row => ['confirmed-with-source', 'possible-unconfirmed'].includes(row.status));
+  const params = new URLSearchParams({run:runID() || '',screen:'research',fact:'report-partners'});
+  const reference = existingPartners().length ? `<p>Sourced partners are listed in the <a class="report-reference" href="#${escape(params.toString())}">Existing partners table ↗</a>.</p>` : '';
   const account = trace().input?.name || trace().input?.domain || 'this account';
   const empty = partners.length ?
     `No public sources in this research confirm a partner working with ${account}.` :
     'Partner evidence is not available for this saved research.';
   return `<article class="panel partner-evidence" aria-labelledby="partner-evidence-title">
     <h2 id="partner-evidence-title">Partner evidence</h2>
+    ${reference}
     ${findings.length ? `<ul class="partner-list">${findings.map(row => {
       const confirmed = row.status === 'confirmed-with-source';
       const date = confirmed && row.event_date ? new Date(`${row.event_date}T00:00:00Z`) : null;
@@ -1097,7 +1106,7 @@ function renderPartnerEvidence() {
           <div class="partner-source">${safeURL(row.source_url) ? link(row.source_url, 'View source', 'source') : '<span class="small muted">Source unavailable.</span>'}${eventDate}</div>` :
           '<p>A possible link was found, but the work is not confirmed by a dated public source.</p>'}
       </li>`;
-    }).join('')}</ul>` : `<p>${escape(empty)}</p>`}
+    }).join('')}</ul>` : reference ? '' : `<p>${escape(empty)}</p>`}
   </article>`;
 }
 
@@ -1180,11 +1189,13 @@ function renderContacts() {
   const groups = contactGroups();
   const included = selected();
   const missing = state.view?.contacts?.missing_roles || [];
+  const navigation = [['all-contacts','All contacts',contacts().length],
+    ...Object.entries(groups).map(([name,rows],index) => [`group-${index}`,name,rows.length || 'None']),
+    ['missing-roles','Missing roles',missing.length]];
+  const activeGroup = navigation.some(([id]) => id === state.contactGroup) ? state.contactGroup : 'all-contacts';
   return `${accountHeading('','',true)}<div class="contacts-layout">
     <aside class="rail"><section class="rail-section"><h3>Buying centres</h3><nav class="rail-nav" aria-label="Buying centres">
-      <button data-action="scroll-group" data-group="all-contacts">All contacts <span>${contacts().length}</span></button>
-      ${Object.entries(groups).map(([name,rows],index) => `<button data-action="scroll-group" data-group="group-${index}">${escape(name)} <span>${rows.length || 'None'}</span></button>`).join('')}
-      <button data-action="scroll-group" data-group="missing-roles">Missing roles <span>${missing.length}</span></button>
+      ${navigation.map(([id,name,count]) => `<button data-action="scroll-group" data-group="${id}"${id === activeGroup ? ' class="selected" aria-current="location"' : ''}>${escape(name)} <span>${escape(count)}</span></button>`).join('')}
     </nav><button data-action="add-contact">Add contact</button></section>
     <section class="rail-section my-notes-panel"><h3>My notes</h3>${notepadHTML()}</section></aside>
     <section id="all-contacts">${renderMissingRoles()}${Object.entries(groups).map(([name,rows],index) => `<section class="contact-group" id="group-${index}"><h3 class="eyebrow">${escape(name)}</h3><div class="panel">${rows.length ? rows.map(renderContactCard).join('') : '<p class="empty">No public contact found. No name has been inferred.</p>'}</div></section>`).join('')}
@@ -1638,6 +1649,19 @@ function showReportSection(id) {
   }
 }
 
+function showContactGroup(id) {
+  const buttons = $$('.contacts-layout [data-action="scroll-group"]');
+  if (!buttons.some(button => button.dataset.group === id)) return;
+  state.contactGroup = id;
+  for (const button of buttons) {
+    const active = button.dataset.group === id;
+    button.classList.toggle('selected', active);
+    if (active) button.setAttribute('aria-current', 'location');
+    else button.removeAttribute('aria-current');
+  }
+  $(`#${CSS.escape(id)}`)?.scrollIntoView({behavior:'smooth',block:'start'});
+}
+
 function mobileNotesDialog(comments = false) {
   const count = state.view?.notes?.length || 0;
   openDialog(comments ? 'Comments' : 'My notes', comments ?
@@ -2033,10 +2057,7 @@ document.addEventListener('click', async event => {
         notice('Role marked rep-confirmed.');
         break;
       case 'scroll-group':
-        $(`#${CSS.escape(control.dataset.group)}`)?.scrollIntoView({
-          behavior: 'smooth',
-          block: 'start'
-        });
+        showContactGroup(control.dataset.group);
         break;
       case 'add-contact':
         openDialog('Add a contact',

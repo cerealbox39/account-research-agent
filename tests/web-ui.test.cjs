@@ -140,9 +140,9 @@ test('Detailed report shows named buying-centre contacts and predicted reports w
   assert.match(html, /Key contacts · Who to reach first/);
   assert.doesNotMatch(html, /Buying-centre leads and reporting lines/);
   assert.match(html, /Executive sponsor/);
-  assert.match(html, /Priya Example — Chief Technology Officer/);
+  assert.match(html, /<h4>Priya Example<\/h4><p class="hierarchy-title">Chief Technology Officer<\/p>/);
   assert.match(html, /Direct reports \(predicted from title hierarchy\):/);
-  assert.match(html, /<ul class="report-children"><li><article[\s\S]*Linh Example — Head of Modernisation/);
+  assert.match(html, /<ul class="report-children"><li><article[\s\S]*<h4>Linh Example<\/h4><p class="hierarchy-title">Head of Modernisation<\/p>/);
   assert.match(html, /Reports to: Priya Example — Chief Technology Officer \(predicted from title hierarchy\)/);
   assert.match(html, /No named direct reports in this research/);
   assert.match(html, /Reach out first/);
@@ -160,8 +160,8 @@ test('reporting lines escape names and roles and never invent missing reports', 
     direct_reports:{lead:['child','missing']}}};`);
   const html = run('renderReportingLines()');
   assert.match(html, /&lt;Executive&gt;/);
-  assert.match(html, /Lead &lt;img&gt; — CTO &amp; director/);
-  assert.match(html, /Child &lt;script&gt; — Head of &quot;platform&quot;/);
+  assert.match(html, /<h4>Lead &lt;img&gt;<\/h4><p class="hierarchy-title">CTO &amp; director<\/p>/);
+  assert.match(html, /<h4>Child &lt;script&gt;<\/h4><p class="hierarchy-title">Head of &quot;platform&quot;<\/p>/);
   assert.doesNotMatch(html, /<img>|<script>|External Connector|<li>missing/);
   run("state.view.contacts.direct_reports.lead=['missing']");
   assert.match(run('renderReportingLines()'), /Direct-report names are not available/);
@@ -336,6 +336,67 @@ test('connectors appear under Engineering and count as selected without changing
   assert.equal(run('state.view.contacts.buying_centres["Engineering / platform"].length'),1);
   run('state.view.trace.contacts[1].include_in_plan=false; state.view.contacts.buying_centres.Connectors[0].include_in_plan=false');
   assert.match(run('renderContacts()'), /1 selected<\/strong> — Engineer/);
+});
+
+test('UOB buying-centre navigation has one current location that survives selecting a person', () => {
+  const run = browser();
+  run(`const contact={id:'federico',name:'Federico Burgoni',title:'Head of Strategy',rank:1};
+    state.contact=contact.id;state.view={trace:{input:{name:'UOB'},contacts:[contact]},
+      contacts:{buying_centres:{'Executive sponsor':[], 'Modernisation programme':[contact]}},rules:{}};`);
+  let html = run('renderContacts()');
+  assert.match(html, /data-group="all-contacts" class="selected" aria-current="location">All contacts <span>1<\/span>/);
+  assert.equal((html.match(/aria-current="location"/g) || []).length, 1);
+  run(`state.contactGroup='group-1';state.contact='federico'`);
+  html = run('renderContacts()');
+  assert.match(html, /data-group="group-1" class="selected" aria-current="location">Modernisation programme <span>1<\/span>/);
+  assert.equal((html.match(/aria-current="location"/g) || []).length, 1);
+  assert.match(html, /Selected · Federico Burgoni/);
+  run(`state.contactGroup='group-99'`);
+  assert.match(run('renderContacts()'), /data-group="all-contacts" class="selected" aria-current="location"/);
+  run('resetRunState()');
+  assert.equal(run('state.contactGroup'), 'all-contacts');
+});
+
+test('changing buying-centre location updates the rail without redrawing unsaved notes or open Details', () => {
+  const scrolls = [];
+  const buttons = ['all-contacts','group-0','missing-roles'].map(group => ({
+    dataset:{group}, attributes:{}, selected:false,
+    classList:{toggle(name,value) {buttons.find(button => button.dataset.group === group).selected = value;}},
+    setAttribute(name,value) {this.attributes[name]=value;},
+    removeAttribute(name) {delete this.attributes[name];}
+  }));
+  const document = {
+    querySelectorAll:()=>buttons,
+    querySelector:selector=>({scrollIntoView:options=>scrolls.push([selector,options.block])}),
+  };
+  const run = browser({document,CSS:{escape:value=>value}});
+  run(`render=()=>{throw new Error('Must not redraw contacts or the notepad');};state.notesDraft='Keep UOB note';showContactGroup('group-0')`);
+  assert.equal(run('state.contactGroup'), 'group-0');
+  assert.equal(run('state.notesDraft'), 'Keep UOB note');
+  assert.deepEqual(buttons.map(button=>button.selected), [false,true,false]);
+  assert.equal(buttons[1].attributes['aria-current'], 'location');
+  run(`showContactGroup('missing-roles')`);
+  assert.deepEqual(buttons.map(button=>button.selected), [false,false,true]);
+  assert.equal(buttons[1].attributes['aria-current'], undefined);
+  assert.equal(buttons[2].attributes['aria-current'], 'location');
+  assert.deepEqual(scrolls, [['#group-0','start'],['#missing-roles','start']]);
+  run(`showContactGroup('not-a-group')`);
+  assert.equal(run('state.contactGroup'), 'missing-roles');
+  assert.equal(scrolls.length, 2);
+});
+
+test('UOB report hierarchy separates name and title while preserving buyer, role and first-target badges', () => {
+  const run = browser();
+  run(`const lead={id:'federico',name:'Federico <Burgoni>',title:'Head of Strategy & Transformation',rank:1,
+    buyer_role:'champion',role_status:'confirmed',relationship:'current_user',relationship_label:'Local CRM'};
+    state.view={trace:{contacts:[lead]},contacts:{buying_centres:{'Modernisation programme':[lead]},direct_reports:{federico:[]}}};`);
+  const html = run('renderReportingLines()');
+  assert.match(html, /<header class="contact-card-head"><div><h4>Federico &lt;Burgoni&gt;<\/h4><p class="hierarchy-title">Head of Strategy &amp; Transformation<\/p><\/div>/);
+  for (const badge of ['Champion','Confirmed','Existing connection','Reach out first','Local CRM']) {
+    assert.ok(html.includes(`>${badge}</span>`), badge);
+  }
+  assert.equal((html.match(/first-target/g) || []).length, 1);
+  assert.doesNotMatch(html, /Federico <Burgoni>|<h4>[^<]* — /);
 });
 
 test('a newly added connector explains why Open sequence is unavailable until an intro exists', () => {
@@ -569,8 +630,8 @@ test('report hierarchy survives malformed cycles and labels connectors without i
     {id:'c',name:'Connector <rep>',title:'VP',centre:'connector',reason:'Rep connection.'}]},
     contacts:{direct_reports:{a:['b'],b:['a'],c:[]},missing_roles:['Security & risk']}};`);
   const html = run('renderReportingLines()');
-  assert.equal((html.match(/<h4>Leader — CTO<\/h4>/g) || []).length, 1);
-  assert.equal((html.match(/<h4>Report — Head of platform<\/h4>/g) || []).length, 1);
+  assert.equal((html.match(/<h4>Leader<\/h4>/g) || []).length, 1);
+  assert.equal((html.match(/<h4>Report<\/h4>/g) || []).length, 1);
   assert.match(html, /Connector &lt;rep&gt;/);
   assert.match(html, /Existing connection/);
   assert.match(html, /Security &amp; risk — no named lead identified/);
@@ -1119,6 +1180,39 @@ function partnerContacts(partners) {
   })};`);
   return run('renderContacts()');
 }
+
+test('UOB Contacts links to sourced existing partners instead of denying their relationships', () => {
+  for (const partner_evidence of [[], [{partner:'Example Consulting',status:'none'}],
+    [{partner:'Another partner',status:'possible-unconfirmed'}]]) {
+    const run = browser();
+    run(`state.view = ${JSON.stringify({
+      trace:{run_id:'r_uob',input:{name:'UOB'},contacts:[]},
+      company:{partners:[
+        {name:'FPT',claim:'UOB signed a technology partnership with FPT.',url:'https://uob.com.sg/fpt',on_devin_partner_list:false},
+        {name:'OurCrowd',claim:'UOB partnered with OurCrowd.',url:'https://uob.com.sg/ourcrowd',on_devin_partner_list:false},
+      ]},contacts:{partner_evidence},
+    })};`);
+    const html = run('renderContacts()');
+    assert.match(html, /href="#run=r_uob&amp;screen=research&amp;fact=report-partners"/);
+    assert.match(html, /Existing partners table ↗/);
+    assert.doesNotMatch(html, /No public sources|Partner evidence is not available/);
+    if (partner_evidence[0]?.status === 'possible-unconfirmed') assert.match(html,/Another partner/);
+    const report = run('renderExistingPartners()');
+    assert.match(report,/id="report-partners" tabindex="-1"/);
+    assert.match(report,/FPT/);
+    assert.match(report,/OurCrowd/);
+  }
+});
+
+test('unusable existing partners do not replace an honest Contacts empty state with an empty table link', () => {
+  const run = browser();
+  run(`state.view = {trace:{input:{name:'UOB'},contacts:[]},
+    company:{partners:[{name:'Unsafe partner',claim:'Unverified.',url:'javascript:alert(1)'}]},
+    contacts:{partner_evidence:[{partner:'Other partner',status:'none'}]}};`);
+  const html = run('renderContacts()');
+  assert.match(html,/No public sources in this research confirm a partner working with UOB\./);
+  assert.doesNotMatch(html,/fact=report-partners|Existing partners table|Unsafe partner/);
+});
 
 test('Contacts shows a compact empty state rather than inventing partner relationships', () => {
   const html = partnerContacts([

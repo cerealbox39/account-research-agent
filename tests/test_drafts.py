@@ -330,7 +330,6 @@ def test_positioning_proposal_requires_explicit_approval(tmp_path, monkeypatch):
     active = "# Positioning (version 1)\n\nApproved copy.\n"
     path.write_text(active, encoding="utf-8")
     fixture = "2026-11-14 — The release notes describe a new migration workflow."
-    monkeypatch.setattr(positioning, "OFFLINE_PUBLIC_PAGES", positioning.PUBLIC_PAGES)
     monkeypatch.setattr(positioning.CompanySite, "fetch", lambda self, url, domain: {
         "status": "ok", "url": url, "text": fixture if domain == "docs.devin.ai" else "",
     })
@@ -347,6 +346,25 @@ def test_offline_positioning_cli_uses_bundled_public_snapshots(monkeypatch, caps
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline positioning used the network"))
     assert cli.main(["refresh-positioning", "--offline"]) == 0
     assert capsys.readouterr().out == "No dated positioning changes found\n"
+
+
+@pytest.mark.parametrize("corrupt", [False, True], ids=["recorded", "corrupt"])
+def test_offline_positioning_reuses_cached_release_notes(tmp_path, monkeypatch, positioning_replay_pages, corrupt):
+    path = tmp_path / "knowledge" / "positioning.md"
+    path.parent.mkdir()
+    path.write_text("# Positioning (version 1)\n\nApproved copy.\n", encoding="utf-8")
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline positioning used the network"))
+    if corrupt:
+        key = sources.stable_key(*positioning.RELEASE_NOTES)
+        (tmp_path / "snapshots" / "company-http" / f"{key}.json").write_text("{", encoding="utf-8")
+        with pytest.raises(sources.ResearchError, match="Invalid offline snapshot"):
+            positioning.propose_positioning(offline=True, root=tmp_path)
+        return
+
+    proposal = positioning.propose_positioning(offline=True, root=tmp_path)
+
+    assert proposal["status"] == "pending"
+    assert "The release notes describe a new migration workflow." in proposal["diff"]
 
 
 def test_offline_positioning_cli_replays_pending_proposal(

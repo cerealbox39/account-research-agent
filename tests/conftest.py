@@ -22,12 +22,11 @@ import pytest
 
 
 @pytest.fixture
-def positioning_replay_pages(tmp_path, monkeypatch):
+def positioning_replay_pages(tmp_path):
     from agent import positioning, sources
 
     directory = tmp_path / "snapshots" / "company-http"
     directory.mkdir(parents=True)
-    monkeypatch.setattr(positioning, "OFFLINE_PUBLIC_PAGES", positioning.PUBLIC_PAGES)
     for url, domain in positioning.PUBLIC_PAGES:
         filename = f"{sources.stable_key(url, domain)}.json"
         path = directory / filename

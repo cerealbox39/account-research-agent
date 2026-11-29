@@ -33,6 +33,9 @@ class Core:
     def local_key_settings(self):
         return {name: self.keys.get(name) for name in ("OPENAI_BASE_URL", "OPENAI_MODEL")}
 
+    def validate_provider_keys(self, keys):
+        self.calls.append(("validate-provider-keys", keys))
+
     def set_local_keys(self, **keys):
         self.calls.append(("set-local-keys", keys))
         self.keys.update(keys)
@@ -214,6 +217,9 @@ def test_first_gemini_save_includes_connection_defaults_in_one_core_call(backend
     result = backend.save_settings({"operation": "local-keys", "keys": {"GEMINI_API_KEY": "fake-gemini"}})
     assert backend.core.calls == [
         ("key-status",),
+        ("validate-provider-keys", {"GEMINI_API_KEY": "fake-gemini",
+                                    "OPENAI_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai/",
+                                    "OPENAI_MODEL": "gemini-3.1-flash-lite"}),
         ("set-local-keys", {"GEMINI_API_KEY": "fake-gemini",
                             "OPENAI_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai/",
                             "OPENAI_MODEL": "gemini-3.1-flash-lite"}),
@@ -227,7 +233,8 @@ def test_blank_provider_fields_keep_saved_values_and_optional_edits_are_explicit
     backend.save_settings({"operation": "local-keys", "keys": {
         "GEMINI_API_KEY": "new-key", "OPENAI_MODEL": "  ", "EXA_API_KEY": "exa-key",
     }})
-    assert backend.core.calls[1] == ("set-local-keys", {"GEMINI_API_KEY": "new-key", "EXA_API_KEY": "exa-key"})
+    assert backend.core.calls[1] == ("validate-provider-keys", {"GEMINI_API_KEY": "new-key", "EXA_API_KEY": "exa-key"})
+    assert backend.core.calls[2] == ("set-local-keys", {"GEMINI_API_KEY": "new-key", "EXA_API_KEY": "exa-key"})
     assert backend.core.keys["OPENAI_MODEL"] == "custom-model"
     assert backend.core.keys["OPENAI_BASE_URL"] == "https://custom.example/v1"
     backend.save_settings({"operation": "local-keys", "keys": {"OPENAI_MODEL": "replacement-model"}})
@@ -248,7 +255,7 @@ def test_gemini_defaults_use_local_presence_even_when_environment_shadows_it(bac
     if local_present:
         backend.core.keys.update(OPENAI_BASE_URL="https://local.example/v1", OPENAI_MODEL="local-model")
     backend.save_settings({"operation": "local-keys", "keys": {"GEMINI_API_KEY": "dummy-gemini"}})
-    write = backend.core.calls[1]
+    write = backend.core.calls[2]
     assert write[0] == "set-local-keys"
     assert write[1] == ({"GEMINI_API_KEY": "dummy-gemini"} if local_present else {
         "GEMINI_API_KEY": "dummy-gemini", "OPENAI_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai/",

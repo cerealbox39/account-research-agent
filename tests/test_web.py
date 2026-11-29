@@ -159,11 +159,20 @@ def test_provider_setup_uses_local_gemini_connection_and_never_returns_credentia
         monkeypatch.setenv("OPENAI_MODEL", "gpt-4o-mini")
     (tmp_path / "config").mkdir()
     monkeypatch.setattr(_keys, "ROOT", tmp_path)
+    validation_calls = []
+
+    def validation_request(url, *, headers, payload):
+        validation_calls.append(url)
+        return {"status": "ok", "reason": "JSON response", "data": {}}
+
+    monkeypatch.setattr(core, "json_request", validation_request)
     client = TestClient(create_app(CoreBackend(offline=True)), base_url="http://localhost")
     response = client.post("/api/settings", json={"data": {"operation": "local-keys", "keys": {
         "GEMINI_API_KEY": "dummy-gemini-key", "EXA_API_KEY": "dummy-exa-key",
     }}})
     assert response.status_code == 200
+    assert validation_calls == ["https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+                                "https://api.exa.ai/search"]
     assert response.headers["cache-control"] == "no-store"
     assert "dummy-" not in response.text
     settings = client.get("/api/settings")
@@ -188,6 +197,70 @@ def test_provider_setup_uses_local_gemini_connection_and_never_returns_credentia
     }}}, headers={"origin": "https://foreign.example"})
     assert blocked.status_code == 403
     assert "dummy-never-saved" not in (tmp_path / "config" / "local-keys.yml").read_text()
+
+
+@pytest.mark.parametrize("provider,keys,url,reason", [
+    ("Gemini", {"GEMINI_API_KEY": "dummy-rejected-gemini"},
+     "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "HTTP 400"),
+    ("Exa", {"EXA_API_KEY": "dummy-rejected-exa"}, "https://api.exa.ai/search", "HTTP 401"),
+])
+def test_rejected_provider_key_is_not_saved_and_never_echoed(tmp_path, monkeypatch, provider, keys, url, reason):
+    from agent import _keys, core
+    from agent.web_core import CoreBackend
+
+    for name in ("GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SEC_USER_AGENT"):
+        monkeypatch.delenv(name, raising=False)
+    (tmp_path / "config").mkdir()
+    monkeypatch.setattr(_keys, "ROOT", tmp_path)
+
+    def validation_request(seen_url, *, headers, payload):
+        assert seen_url == url
+        return {"status": "blocked", "reason": reason}
+
+    monkeypatch.setattr(core, "json_request", validation_request)
+    client = TestClient(create_app(CoreBackend(offline=True)), base_url="http://localhost")
+    response = client.post("/api/settings", json={"data": {"operation": "local-keys", "keys": keys}})
+    assert response.status_code == 400
+    assert response.json()["detail"] == f"{provider} rejected this API key. Check that you pasted the whole key."
+    assert "dummy-rejected" not in response.text
+    assert not (tmp_path / "config" / "local-keys.yml").exists()
+
+
+def test_unreachable_provider_is_not_saved_and_reports_connection(tmp_path, monkeypatch):
+    from agent import _keys, core
+    from agent.web_core import CoreBackend
+
+    for name in ("GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SEC_USER_AGENT"):
+        monkeypatch.delenv(name, raising=False)
+    (tmp_path / "config").mkdir()
+    monkeypatch.setattr(_keys, "ROOT", tmp_path)
+    monkeypatch.setattr(core, "json_request",
+                        lambda url, *, headers, payload: {"status": "blocked", "reason": "Request failed or timed out"})
+    client = TestClient(create_app(CoreBackend(offline=True)), base_url="http://localhost")
+    response = client.post("/api/settings", json={"data": {"operation": "local-keys", "keys": {
+        "GEMINI_API_KEY": "dummy-unreachable-gemini",
+    }}})
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Could not reach Gemini to check the key. Check your connection and try again."
+    assert not (tmp_path / "config" / "local-keys.yml").exists()
+
+
+def test_quota_or_provider_errors_still_pass_key_validation(tmp_path, monkeypatch):
+    from agent import _keys, core
+    from agent.web_core import CoreBackend
+
+    for name in ("GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SEC_USER_AGENT"):
+        monkeypatch.delenv(name, raising=False)
+    (tmp_path / "config").mkdir()
+    monkeypatch.setattr(_keys, "ROOT", tmp_path)
+    monkeypatch.setattr(core, "json_request",
+                        lambda url, *, headers, payload: {"status": "blocked", "reason": "HTTP 503"})
+    client = TestClient(create_app(CoreBackend(offline=True)), base_url="http://localhost")
+    response = client.post("/api/settings", json={"data": {"operation": "local-keys", "keys": {
+        "GEMINI_API_KEY": "dummy-quota-gemini",
+    }}})
+    assert response.status_code == 200
+    assert "dummy-quota-gemini" in (tmp_path / "config" / "local-keys.yml").read_text()
 
 
 def test_corrupt_local_key_file_keeps_offline_bootstrap_and_search_usable(tmp_path, monkeypatch):

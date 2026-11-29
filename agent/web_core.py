@@ -172,6 +172,7 @@ class CoreBackend:
                 if not status[name]["local"]:
                     keys.setdefault(name, value)
         if keys:
+            self._call(self.core.validate_provider_keys, keys)
             self._call(self.core.set_local_keys, **keys)
         return self.core.key_status()
 

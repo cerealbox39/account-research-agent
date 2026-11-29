@@ -477,7 +477,7 @@ function render() {
 }
 
 function renderStart() {
-  const needsSetup = ['OPENAI_API_KEY', 'EXA_API_KEY'].some(name => !state.settings.key_status?.[name]?.present);
+  const needsSetup = ['GEMINI_API_KEY', 'EXA_API_KEY'].some(name => !state.settings.key_status?.[name]?.present);
   return `<section class="start"><div class="eyebrow">Your next account</div><h1>Find the work.<br>Find the way in.</h1><p class="intro">Research, buying centres and a grounded outreach plan.</p><form id="search-form" class="search-form" role="search"><input id="company-search" name="query" aria-label="Company name or domain" autocomplete="off" maxlength="300" placeholder="Company name or domain" value="${escape(state.query)}" required><button class="primary" type="submit">Search</button></form><div id="search-results" class="search-results" aria-live="polite">${renderCandidates()}</div><p class="search-hint">Try UOB for an offline replay.</p><button type="button" data-action="navigate" data-screen="history">View history</button>${needsSetup ? `<article class="panel first-run-setup"><h2>Ready to research live accounts?</h2><p>Add your Gemini and Exa keys in Settings. The offline demo doesn’t need keys.</p><button type="button" data-action="navigate" data-screen="settings">Set up live research ↗</button></article>` : ''}</section>`;
 }
 
@@ -1482,7 +1482,7 @@ function renderProviderSettings() {
     <p class="small muted">Add your keys for live account research. They’re saved on this computer.</p>
     ${state.settings.offline ? '<p class="note-hint">This session uses the offline demo. Saved keys are used when you start a live session.</p>' : ''}
     <form id="provider-keys-form" class="detail-body">
-      ${providerField('OPENAI_API_KEY', 'Gemini API key', 'Paste your Gemini API key')}
+      ${providerField('GEMINI_API_KEY', 'Gemini API key', 'Paste your Gemini API key')}
       ${providerField('EXA_API_KEY', 'Exa API key', 'Paste your Exa API key')}
       <details><summary>Optional provider settings</summary><div class="detail-body">
         <p class="note-hint">The endpoint and model shown here belong to a local key. An environment key uses its environment settings instead.</p>
@@ -2368,7 +2368,7 @@ document.addEventListener('submit', async event => {
           $$('input[type="password"]', form).forEach(input => { input.value = ''; });
         }
         render();
-        notice('Provider settings saved. API keys stay hidden.');
+        notice('Keys checked with the provider and saved. API keys stay hidden.');
         break;
       }
       case 'settings-form': {

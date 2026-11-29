@@ -19,13 +19,13 @@ from .drafts import (
 from .evidence import evidence_summary, research_evidence
 from .exports import render_export
 from .feedback import PANEL_ORDER, approve_research, comment, outcome_metrics, propose_rules, queue_research, research_items, write_panel_order
-from .model import _parse_openai_base_url, _validate_openai_model
+from .model import DEFAULT_BASE_URL, DEFAULT_MODEL, _completions_url, _parse_openai_base_url, _validate_openai_model
 from .partner_evidence import PartnerEvidence
 from .positioning import apply_positioning, propose_positioning
 from .rep_rules import apply_candidate, clean_rule_text, enforceable, read_rulebook, update_rule
 from .routing import research_route, write_connectors
 from .run import list_runs, load_trace, normalize_company, offline_company_name, save_trace, start_trace, trace_path
-from .sources import Exa, MissingSnapshot, ResearchError, Snapshots, Spend
+from .sources import Exa, MissingSnapshot, ResearchError, Snapshots, Spend, json_request
 
 Record = dict[str, Any]
 
@@ -45,7 +45,7 @@ __all__ = [
     "submit_feedback", "list_rules", "approve_rule", "edit_rule",
     "list_research_notes", "add_research_comment", "list_research_feedback", "submit_research_feedback",
     "approve_research_feedback", "get_settings", "update_settings", "load_panel_order", "save_panel_order",
-    "reset_panel_order", "set_local_keys", "key_status", "local_key_settings",
+    "reset_panel_order", "set_local_keys", "key_status", "local_key_settings", "validate_provider_keys",
 ]
 
 
@@ -517,6 +517,43 @@ def set_local_keys(**keys: str) -> None:
     if (model := keys.get("OPENAI_MODEL")):
         _validate_openai_model(model)
     _write_local_keys(keys)
+
+
+
+def validate_provider_keys(keys: dict[str, str]) -> None:
+    """Live-check candidate credentials before they are saved. Never logs or returns key values."""
+    if not isinstance(keys, dict):
+        raise ValueError("Provider keys must be a mapping of names to values.")
+    local = _read_local_keys()
+    if key := keys.get("GEMINI_API_KEY"):
+        base_url = keys.get("OPENAI_BASE_URL") or local.get("OPENAI_BASE_URL") or DEFAULT_BASE_URL
+        model = keys.get("OPENAI_MODEL") or local.get("OPENAI_MODEL") or DEFAULT_MODEL
+        _parse_openai_base_url(base_url)
+        _validate_openai_model(model)
+        reply = json_request(
+            _completions_url(base_url),
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+            payload={"model": model, "messages": [{"role": "user", "content": "ping"}], "max_tokens": 1},
+        )
+        _check_validation_reply(reply, "Gemini")
+    if key := keys.get("EXA_API_KEY"):
+        reply = json_request(
+            "https://api.exa.ai/search",
+            headers={"x-api-key": key, "Content-Type": "application/json"},
+            payload={"query": "cognition ai", "type": "auto", "numResults": 1},
+        )
+        _check_validation_reply(reply, "Exa")
+
+
+def _check_validation_reply(reply: Record, provider: str) -> None:
+    if reply.get("status") == "ok":
+        return
+    reason = reply.get("reason", "")
+    if reason in ("HTTP 400", "HTTP 401", "HTTP 403"):
+        raise ValueError(f"{provider} rejected this API key. Check that you pasted the whole key.")
+    if reason == "Request failed or timed out":
+        raise ValueError(f"Could not reach {provider} to check the key. Check your connection and try again.")
+    # Quota or provider-side errors mean the key authenticated; they are not key problems.
 
 
 def key_status() -> dict[str, KeyStatus]:

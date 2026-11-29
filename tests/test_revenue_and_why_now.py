@@ -98,6 +98,12 @@ def test_extract_annual_revenue_picks_annual_revenue_over_earlier_profit_or_quar
     rev3 = extract_annual_revenue(trailing_fy, _sources(url), reference=ref)
     assert rev3 is not None and rev3["value"] == 120_000_000 and rev3["period"] == "FY25"
 
+    q4_for_fy = {
+        url: ("s_1", "2026-02-15 — Acme reported Q4 revenue of $25 million for FY25, with full-year FY25 revenue of $120 million."),
+    }
+    rev4 = extract_annual_revenue(q4_for_fy, _sources(url), reference=ref)
+    assert rev4 is not None and rev4["value"] == 120_000_000 and rev4["display"] == "$120 million"
+
 
 def test_annual_revenue_older_trace_fallback_and_missing_returns_none():
     empty_trace = {"research_date": "2026-11-28", "sources": [], "facts": []}

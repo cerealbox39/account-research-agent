@@ -380,9 +380,12 @@ def _parse_revenue_sentence(sentence):
         ann_before = [m.end() for m in ANNUAL_PERIOD_MARKER.finditer(before)]
         after_clause = re.split(r"[,;.]", after, maxsplit=1)[0]
         ann_after = ANNUAL_PERIOD_MARKER.search(after_clause[:40])
+        sub_modifies_revenue = bool(re.search(
+            rf"{SUB_ANNUAL_MARKER.pattern}\s+(?:total\s+)?(?:revenue|income)", before, re.I,
+        ))
         if bad_before and (not rev_before or bad_before[-1] > rev_before[-1]):
             continue
-        if sub_before and not ann_after and (not ann_before or sub_before[-1] > ann_before[-1]):
+        if sub_before and (sub_modifies_revenue or (not ann_after and (not ann_before or sub_before[-1] > ann_before[-1]))):
             continue
         if not rev_before and not REVENUE_SIGNAL.search(after[:60]):
             continue

@@ -1378,6 +1378,11 @@ function renderOutreachHistory() {
   </section>`;
 }
 
+function stopEditingDraft() {
+  state.editingDraft = null;
+  state.draftEdit = {};
+}
+
 const draftKey = draft => JSON.stringify([trace().run_id, contactId(draft), draft.channel, draft.touch, draft.subject, draft.text || draft.body]);
 
 function activeDraft() {
@@ -2366,6 +2371,7 @@ document.addEventListener('click', async event => {
         await action('regenerate', {
           contact_id: state.contact
         });
+        stopEditingDraft();
         render();
         notice('Draft regenerated.');
         break;
@@ -2396,8 +2402,7 @@ document.addEventListener('click', async event => {
         break;
       }
       case 'cancel-edit-draft':
-        state.editingDraft = null;
-        state.draftEdit = {};
+        stopEditingDraft();
         render();
         break;
       case 'copy-draft':
@@ -2584,8 +2589,7 @@ document.addEventListener('submit', async event => {
           text: data.get('text'),
           subject: data.get('subject')
         });
-        state.editingDraft = null;
-        state.draftEdit = {};
+        stopEditingDraft();
         state.checks = null;
         render();
         notice('Draft and edit diff saved.');
@@ -2597,6 +2601,7 @@ document.addEventListener('submit', async event => {
           focus_signal: data.get('focus_signal') || null,
           use_notes: data.has('use_notes')
         });
+        stopEditingDraft();
         render();
         notice('Draft regenerated.');
         break;

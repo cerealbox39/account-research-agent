@@ -255,8 +255,10 @@ test('Research follows the key-insight, stat-card, rail and report hierarchy', (
   const headings = ['Brief description','Why now','Top pain points and signals',
     'Similarity to current clients','What we don’t know'];
   for (let i=1;i<headings.length;i++) assert.ok(summary.indexOf(headings[i-1]) < summary.indexOf(headings[i]),headings[i]);
-  assert.doesNotMatch(summary, /Suggested play for Cognition|Propose a &lt;bounded&gt; pilot\./);
-  assert.match(summary, /See Key insight ↗/);
+  assert.doesNotMatch(summary, /Suggested play for Cognition/);
+  assert.doesNotMatch(summary, /See Key insight ↗/);
+  // The deduplicated reference names the pilot itself instead of repeating the claim as prose.
+  assert.match(summary, /class="report-reference"[^>]*>Propose a &lt;bounded&gt; pilot\. ↗/);
   assert.equal((html.match(/id="evidence"/g) || []).length,1);
   assert.equal((html.match(/data-action="copy-report-section"/g) || []).length,5);
   const rail = run('railHTML()');
@@ -1307,7 +1309,7 @@ test('evidence-only supporting claims retain the evidence location for notes', (
 test('evidence headlines and related signals use the same plain sentences', () => {
   const headlines = {
     legacy_stack_hiring: 'The company is hiring people to work on older systems.',
-    named_migration: 'A source names a system involved in a migration or upgrade.',
+    named_migration: 'Upcoming or ongoing migration effort',
     missing_role: 'A job posting suggests a need for developer support.',
     dependency_maintenance: 'A public project lists a software dependency that may need updating.',
     eng_hiring: 'The company is hiring engineers.',

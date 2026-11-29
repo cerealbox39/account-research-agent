@@ -12,7 +12,7 @@ const capitalize = value => String(value ?? '').replace(/\S/u, character => char
 const label = value => capitalize(String(value ?? '').replaceAll('_', ' ').replaceAll('-', ' '));
 const evidenceHeadlines = new Map([
   ['legacy_stack_hiring', 'The company is hiring people to work on older systems.'],
-  ['named_migration', 'A source names a system involved in a migration or upgrade.'],
+  ['named_migration', 'Upcoming or ongoing migration effort'],
   ['missing_role', 'A job posting suggests a need for developer support.'],
   ['dependency_maintenance', 'A public project lists a software dependency that may need updating.'],
   ['eng_hiring', 'The company is hiring engineers.'],
@@ -559,10 +559,11 @@ function researchText(text, section) {
     const home = researchClaims.get(key);
     if (home) {
       const params = new URLSearchParams({run:runID() || '',screen:'research',fact:home.id});
-      return `<a class="report-reference" href="#${escape(params.toString())}" data-research-fact="${home.id}">See ${escape(home.name)} ↗</a>`;
+      const label = home.name === 'Key insight' && home.pilot ? home.pilot : `See ${home.name}`;
+      return `<a class="report-reference" href="#${escape(params.toString())}" data-research-fact="${home.id}">${escape(label)} ↗</a>`;
     }
     const id = `research-claim-${researchClaims.size + 1}`;
-    researchClaims.set(key,{id,name});
+    researchClaims.set(key,{id,name,pilot:section === 'suggested-play' ? segment.trim() : null});
     return `<span id="${id}" tabindex="-1">${escape(segment.trim())}</span>`;
   }).join(' ');
 }

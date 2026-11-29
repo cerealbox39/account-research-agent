@@ -129,8 +129,8 @@ def test_live_source_paths_then_offline_replay_use_only_people_title_and_url(tmp
                 ]})
             return reply({"results": [{"url": url} for url in (job, annual, filing, talk, profile)]})
         if url == "https://api.exa.ai/contents":
-            assert payload["urls"] == [talk]
-            return reply({"results": [{"url": talk, "text": documents[talk]}]})
+            assert payload["urls"][0] in (filing, talk)
+            return reply({"results": [{"url": payload["urls"][0], "text": documents[payload["urls"][0]]}]})
         assert url == "https://api.openai.com/v1/chat/completions"
         assert payload["temperature"] == 0
         assert "Do not keep" not in payload["messages"][1]["content"]
@@ -141,7 +141,6 @@ def test_live_source_paths_then_offline_replay_use_only_people_title_and_url(tmp
 
     monkeypatch.setenv("EXA_API_KEY", "test-only")
     monkeypatch.setenv("OPENAI_API_KEY", "test-only")
-    monkeypatch.setenv("SEC_USER_AGENT", "Fictional Test test@example.test")
     monkeypatch.setattr(sources, "request", request)
     monkeypatch.setattr(sources.time, "sleep", lambda _: None)
 

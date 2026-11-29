@@ -11,7 +11,7 @@ from .drafts import NUMBERS, active_rules
 from .evidence import evidence_facts
 from .evidence_sources import iso_day
 from .exports import markdown, spreadsheet_cell
-from .outreach_copy import BLURB_WORD_LIMIT, LOCALIZED_LINES, email_word_limit, outreach_lines, split_intro
+from .outreach_copy import BLURB_WORD_LIMIT, LOCALIZED_LINES, email_word_limit, outreach_lines, plain_fact_opener, split_intro
 from .rep_rules import banned_phrases, word_limit
 from .sources import public_url, redact, scope, stable_key
 
@@ -71,8 +71,16 @@ def select_steps(trace, steps, contact_ids, touch):
     return sorted(drafts, key=lambda row: (row["contact"], row["touch"])), contacts, steps_by_id
 
 
-def supported_text(draft, facts):
-    quotes = [DATE_PREFIX.sub("", facts[key]["claim"]).strip() for key in draft["facts_used"] if key in facts]
+def supported_text(draft, facts, company_name=""):
+    quotes = []
+    for key in draft["facts_used"]:
+        if key in facts:
+            raw = DATE_PREFIX.sub("", facts[key]["claim"]).strip()
+            if raw:
+                quotes.append(raw)
+            plain = plain_fact_opener(facts[key], company_name)
+            if plain and plain != raw:
+                quotes.append(plain)
     if draft["channel"] == "linkedin":
         quotes.extend(match[0] for match in EXCERPT.finditer(draft["text"])
                       if any(value.startswith(match[1] + " ") for value in quotes))
@@ -154,13 +162,13 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
     limit = min((value for rule in hard_rules if (value := word_limit(rule)) is not None and value > 0), default=None)
     banned = [phrase.casefold() for rule in hard_rules for phrase in banned_phrases(rule)]
     for row in drafts:
-        quotes = supported_text(row, facts)
+        quotes = supported_text(row, facts, trace["input"].get("name", ""))
         text, subject = row["text"], row["subject"]
         fixed = outreach_lines(trace, row)
         translated = [outreach_lines(trace, row, language=language) for language in LOCALIZED_LINES]
         body = [line for line in text.replace("\r\n", "\n").split("\n") if line.strip()]
-        allowed = {value for variant in [fixed, *translated] for value in variant.values()}
-        fixed_subjects = {variant[key] for variant in [fixed, *translated] for key in ("offer", "cta", "short_cta")}
+        allowed = {value for variant in [fixed, *translated] for key, value in variant.items() if key != "subject"}
+        fixed_subjects = {variant[key] for variant in [fixed, *translated] for key in ("subject", "offer", "cta", "short_cta") if key in variant}
         intro_asks = {variant[key] for variant in [fixed, *translated]
                       for key in ("intro_ask", "intro_ask_short") if key in variant}
         greeting, signoff = fixed.get("greeting"), fixed["signoff"]

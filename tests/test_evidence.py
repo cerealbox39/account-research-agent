@@ -126,7 +126,7 @@ def test_tool_inventory_outside_dated_passages_is_reported_without_adoption(monk
 
 
 @pytest.mark.parametrize(("text", "tools", "position"), [
-    ("2026-11-01 — OtherCo uses GitHub Copilot.", [], "replaces"),
+    ("2026-11-01 — OtherCo uses GitHub Copilot.", [], "unknown"),
     ("2026-11-01 — Acme uses GitHub Copilot.", ["GitHub Copilot"], "complements"),
 ])
 def test_tool_mentions_from_third_party_search_results_must_relate_to_account(monkeypatch, text, tools, position):

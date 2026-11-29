@@ -451,6 +451,31 @@ def clean_evidence_snippet(text):
     return cleaned
 
 
+def _clean_inactive_claim(text, url=""):
+    cleaned = redact(clean_evidence_snippet(text))
+    if not cleaned:
+        return ""
+    is_job_blob = bool(
+        re.search(r"\b(?:On-site|Full-time|In-Office Job|Work mode|Our summary|Posted \d+|About [A-Z])\b", cleaned)
+        or re.search(r"hire\.moi|efinancialcareers|myworkdayjobs|/jobs?/", url or "", re.I)
+    )
+    if is_job_blob:
+        title = re.split(
+            r"\s+(?:On-site|Full-time|In-Office|Work mode|Our summary|Posted\s+\d|United Overseas Bank|About\s+[A-Z])\b|\s*\|\s*",
+            cleaned, maxsplit=1,
+        )[0].strip(" -·•|:")
+        if 8 <= len(title) <= 140:
+            return f"Job listing: {title}."
+    if len(cleaned) <= 240:
+        return cleaned if cleaned[-1] in ".!?" else cleaned.rstrip(",;: ") + "."
+    window = cleaned[:240]
+    sentence_end = max(window.rfind(". "), window.rfind("? "), window.rfind("! "))
+    if sentence_end >= 60:
+        return window[:sentence_end + 1].strip()
+    cut = window.rsplit(" ", 1)[0].rstrip(",;: ")
+    return cut + "..."
+
+
 def inactive_signals(groups, reference):
     rows = {}
     for signal, matches in groups.items():
@@ -458,7 +483,7 @@ def inactive_signals(groups, reference):
             recency = signal_recency(day, reference)
             if recency != "current":
                 event = day.isoformat() if day else None
-                claim = redact(clean_evidence_snippet(text))[:700]
+                claim = _clean_inactive_claim(text, url)
                 key = stable_key(signal, url, event, claim)[:12]
                 rows[key] = {"id": "inactive_" + key, "signal": signal, "claim": claim, "url": url,
                              "event_date": event, "recency": recency}
@@ -562,7 +587,7 @@ def devin_position(tools, inactive):
         detected.update(mentioned_tools(row["claim"]))
     named_tools = sorted(detected, key=str.casefold)
     if not detected:
-        return named_tools, "replaces", "No AI coding tools detected in sources; not proof of absence."
+        return named_tools, "unknown", "No AI coding tools detected in sources; not proof of absence."
     if any(row["recency"] == "current" and current_assistant_use(row["claim"]) for row in tools):
         return named_tools, "complements", "A current source reports use of a named coding assistant."
     return named_tools, "unknown", "Sources mention AI coding tools without clear current assistant use."
@@ -595,8 +620,25 @@ def evidence_summary(trace, *, preserve_batch_job=True):
         why = card.get("why_it_matters", "")
         pilot = card.get("suggested_pilot", "")
         if preserve_batch_job:
+            from .outreach_copy import OPENER_LEGACY_SYSTEMS, _concrete_migration_pilot, plain_fact_opener
+
+            company_name = trace.get("input", {}).get("name", "")
+            card_sources = [
+                {**row, "claim": plain_fact_opener(row, company_name) or row["claim"]}
+                for row in card_sources
+            ]
             why = _preserve_batch_job(why, card_sources)
             pilot = _preserve_batch_job(pilot, card_sources)
+            if card["signal"] == "named_migration":
+                concrete_task, _ = _concrete_migration_pilot(trace, sourced)
+                if concrete_task:
+                    cited_text = " ".join(facts[key].get("claim", "") for key in sourced)
+                    systems = [label for label, pat in OPENER_LEGACY_SYSTEMS if pat.search(cited_text)]
+                    systems_label = " and ".join(systems[:2]) if systems else "legacy"
+                    if systems and not any(s.casefold() in why.casefold() for s in systems):
+                        why = f"{company_name or 'The team'} is hiring to modernise its {systems_label} application platforms, creating a concrete opening for an automated migration pilot."
+                    if not any(s.casefold() in pilot.casefold() for s in systems):
+                        pilot = f"Propose {concrete_task} as a bounded pilot and verify parity."
         cards.append({
             **card,
             "why_it_matters": why,

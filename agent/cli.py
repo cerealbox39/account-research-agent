@@ -227,7 +227,11 @@ def print_route(trace):
         print(f"- {item['name']}: {item['value']} ({item['label']}; {item['pts']} pts; source: {item['source']})")
     if deal["override"]:
         print(f"REP band override: {deal['override']['reason']}")
-    print(f"Warm path checked: {paths['warm_path_checked']}")
+    held = [row["name"] for row in paths["connectors"] if not row.get("intro_gate")]
+    if paths["warm_path_checked"] == "none_found" and held:
+        print(f"Weak warm path: {', '.join(held)} (held)")
+    else:
+        print(f"Warm path checked: {paths['warm_path_checked']}")
     for row in paths["connectors"]:
         print(f"- {row['name']}: {row['level']} ({row['score']}); intro gate: {'pass' if row['intro_gate'] else 'hold'} — {row['evidence']}")
     for row in paths["partners"]:

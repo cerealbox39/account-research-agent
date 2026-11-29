@@ -151,7 +151,7 @@ class CoreBackend:
         return {**settings, "key_status": status, "local_key_settings": local}
 
     def _save_local_keys(self, *, keys):
-        names = {"OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SEC_USER_AGENT"}
+        names = {"OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY"}
         if not isinstance(keys, dict) or any(name not in names or not isinstance(value, str)
                                              for name, value in keys.items()):
             raise ValueError("Supply only supported provider settings as text.")

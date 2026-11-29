@@ -1,0 +1,28 @@
+{
+  "cost_usd": 0.000981,
+  "data": {
+    "drafts": {
+      "d_c_a425382a0a57_01": {
+        "subject": "Modernizing UOB application platforms",
+        "text": "I am reaching out to discuss your current efforts to modernize enterprise application platforms at UOB. {{fact}} {{offer}} Would you be open to a brief conversation about how we can support this roadmap?"
+      },
+      "d_c_a425382a0a57_02": {
+        "subject": "",
+        "text": "{{fact}}\n\n{{offer}}"
+      },
+      "d_c_a425382a0a57_03": {
+        "subject": "Supporting UOB regional connectivity",
+        "text": "I am following up to see if you have considered how automated migration tools might support your regional wholesale banking connectivity. {{fact}} I can provide a focused audit of a single legacy application to demonstrate the speed of our runtime transitions. {{offer}} Does this sound like a useful exercise for your team?"
+      },
+      "d_c_a425382a0a57_04": {
+        "subject": "Middleware migration strategy at UOB",
+        "text": "Lawrence, I am writing to see if you are the right person to speak with regarding the technical overhead of your current middleware environments. {{fact}} {{offer}} If this is not your priority, could you point me toward the person who manages your application platform strategy? If not, no worries."
+      }
+    }
+  },
+  "fetched_at": "2026-11-29T09:17:38+00:00",
+  "reason": "Structured model response",
+  "status": "ok",
+  "tokens_in": 1590,
+  "tokens_out": 389
+}

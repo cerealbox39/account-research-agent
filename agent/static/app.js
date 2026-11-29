@@ -1415,7 +1415,6 @@ function renderProviderSettings() {
         <p class="note-hint">The endpoint and model shown here belong to a local key. An environment key uses its environment settings instead.</p>
         ${providerField('OPENAI_BASE_URL', 'Provider endpoint', 'https://generativelanguage.googleapis.com/v1beta/openai/', 'url')}
         ${providerField('OPENAI_MODEL', 'Model', 'gemini-3.1-flash-lite', 'text')}
-        ${providerField('SEC_USER_AGENT', 'SEC contact identification', 'Your name and email', 'text')}
       </div></details>
       <p class="note-hint">Leave a field blank to keep its current setting. API keys stay hidden. Environment keys take priority.</p>
       <p class="note-hint">Saving a Gemini key also saves the shown endpoint and model if they haven’t been saved on this computer. Existing local values are kept.</p>

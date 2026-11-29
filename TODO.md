@@ -9,17 +9,9 @@ Source of truth for outstanding requests. Rules:
 
 ## Queue
 
-### 1. Gmail delivery (original Task 6 spec — oldest outstanding request)
+### 1. Verify Gmail delivery end-to-end (blocked on user action)
 
-- Default behavior: create a Gmail draft via the Gmail API (human-in-the-loop; the rep reviews and hits send)
-- `--send` switch sends directly through the same OAuth flow
-- One OAuth flow with the `gmail.compose` scope; no app passwords
-- Libraries: `google-api-python-client==2.202.0`, `google-auth-oauthlib==1.5.0`, keyring for macOS Keychain token storage
-- Tokens live outside the repo; `credentials.json` and `token.json` in `.gitignore`
-- Hardening before live use: enforce `approved` server-side in `core.send()`, require a recipient email per draft, per-draft recipient resolution, accurate partial-failure recording
-- LinkedIn stays copy-and-open-profile — no legitimate API exists for sending personal messages
-- Requires one-time user action: Google Cloud project + Gmail API enabled + `credentials.json` download (Devin provides exact steps)
-- Demo target: send once to a test inbox the user owns and show it land
+Implementation merged in PR #62. Remaining: the user follows `docs/gmail-setup.md` (~10 min in Google Cloud console), runs `python -m agent.cli gmail-auth` once, then we send a real test email to an inbox the user owns and confirm it lands.
 
 ### 2. CRM-driven outreach routing
 

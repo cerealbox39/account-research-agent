@@ -27,7 +27,7 @@ def scene(shot, demo, url):
     feedback = page.get_by_role("textbox", name="Your feedback")
     shot.click(feedback)
     feedback.fill(PILOT_FEEDBACK)
-    shot.click(shot.button("Propose rules"))
+    shot.click(shot.button("Send feedback"))
     candidate = page.locator(".rule-row").filter(has_text=PILOT_FEEDBACK)
     expect(candidate).to_contain_text("pending")
     shot.mark()

@@ -22,6 +22,109 @@ test('the landing screen offers UOB replay and saved history without a run', () 
   assert.match(html, /data-action="navigate" data-screen="history">View history/);
 });
 
+test('UOB claims have one home, safe references, and no duplicate-only detail blocks', () => {
+  const run = browser();
+  run(`const claim='UOB announced an investment in its regional banking platforms.';
+    const about='UOB provides banking services across its key markets.';
+    const row={claim,url:'https://www.uob.com.sg/newsroom',event_date:'2026-05-29'};
+    state.view={trace:{run_id:'uob-offline',research_date:'2026-11-29',facts:[],contacts:[]},
+      company:{sections:{'What they build':[{...row,claim:about}], 'Current pressure':[row], 'Non-obvious hook':[row]},
+        why_now:[{...row,text:claim}],recent_news:[row],tech_stack:[{...row,name:'Regional platforms'}]},
+      evidence:{cards:[{id:'uob-investment',signal:'funding',why_it_matters:claim,facts:[],suggested_pilot:'Start with a bounded platform pilot.'}]},contacts:{}};`);
+  const html = run('renderResearch()');
+  assert.equal(html.split('UOB announced an investment in its regional banking platforms.').length - 1,1);
+  assert.equal(html.split('UOB provides banking services across its key markets.').length - 1,1);
+  assert.match(html,/See Why now ↗/);
+  assert.match(html,/href="#run=uob-offline&amp;screen=research&amp;fact=research-claim-\d+"/);
+  const detail = html.split('id="report-detail"')[1].split('id="report-news"')[0];
+  assert.doesNotMatch(detail,/<h4>What they build|<h4>Current pressure|A less obvious angle/);
+  for (const [,id] of html.matchAll(/data-research-fact="([^"]+)"/g)) {
+    assert.ok(html.includes(`id="${id}"`),id);
+  }
+  assert.equal(run('renderResearch()'),html,'The ledger must reset between renders');
+  assert.match(run('renderNews()'),/UOB announced an investment/,'Other screens must remain self-contained');
+  assert.equal(run('researchClaims'),null);
+});
+
+test('research references share sentences, not whole paragraphs, and never turn data into markup', () => {
+  const run = browser();
+  run(`researchClaims=new Map();`);
+  const first = run(`researchText('UOB operates regional platforms. Its source contains <script>alert(1)</script>.','why-now')`);
+  assert.match(first,/&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  const next = run(`researchText('2026-05-29 — UOB operates regional platforms. A new platform detail adds depth.','detail')`);
+  assert.match(next,/See Why now ↗/);
+  assert.match(next,/A new platform detail adds depth/);
+  assert.doesNotMatch(next,/UOB operates regional platforms/);
+  run(`researchClaims=null;`);
+});
+
+test('UOB existing partners uses sourced Core rows and explicit Yes/No membership', () => {
+  const run = browser();
+  run(`state.view={company:{partners:[{name:'FPT',role:'Technology delivery partner',
+    claim:'UOB and FPT signed a memorandum of understanding.',
+    url:'https://www.uob.com.sg/uobgroup/newsroom/news-releases/2026/uob-fpt-mou.page',
+    event_date:'2026-05-29',on_devin_partner_list:false,devin_partner_id:null}]}};`);
+  const html = run('renderExistingPartners()');
+  for (const heading of ['Partner','What they do for the company','Source + date','On Devin&#39;s partner list']) {
+    assert.ok(html.includes(`<th scope="col">${heading}</th>`),heading);
+  }
+  assert.match(html,/<td>FPT<\/td>/);
+  assert.match(html,/Technology delivery partner/);
+  assert.match(html,/UOB and FPT signed/);
+  assert.match(html,/2026-05-29/);
+  assert.match(html,/<td>No<\/td>/);
+  run('state.view.company.partners[0].on_devin_partner_list=true');
+  assert.match(run('renderExistingPartners()'),/<td>Yes<\/td>/);
+  run('delete state.view.company.partners[0].on_devin_partner_list');
+  assert.match(run('renderExistingPartners()'),/<td>Not supplied<\/td>/);
+  run('state.view.company.partners=[]');
+  assert.match(run('renderExistingPartners()'),/No sourced existing partners supplied/);
+});
+
+test('partner rows escape text, reject unsafe sources and label missing or invalid dates', () => {
+  const run = browser();
+  run(`state.view={company:{partners:[{name:'Partner <script>',role:'SI & cloud',claim:'Sourced <img> claim.',
+    url:'https://example.test/partnership',event_date:'2026-02-30',on_devin_partner_list:false},
+    {name:'Unsafe',claim:'Bad source.',url:'javascript:alert(1)'},
+    {name:'Credentials',claim:'Private source.',url:'https://user:password@example.test'},
+    {name:'Protocol relative',claim:'No scheme.',url:'//example.test'}]}};`);
+  const html = run('renderExistingPartners()');
+  assert.match(html,/Partner &lt;script&gt;/);
+  assert.match(html,/SI &amp; cloud/);
+  assert.match(html,/Sourced &lt;img&gt; claim/);
+  assert.match(html,/Undated/i);
+  assert.doesNotMatch(html,/<script>|<img>|Unsafe|Credentials|Protocol relative|password|2026-02-30/);
+});
+
+test('the real click handler lets native card Details toggle without re-rendering', async () => {
+  const handlers = {};
+  const calls = [];
+  const run = browser({document:{addEventListener:(type,handler)=>{handlers[type]=handler;}},calls});
+  const start = source.indexOf("document.addEventListener('click'");
+  run(source.slice(start,source.indexOf("\ndocument.addEventListener(",start + 1)));
+  run('work=async name=>calls.push(name)');
+  const card = {dataset:{action:'select-person',id:'uob-contact'}};
+  const event = {target:{closest:selector=>selector === '[data-action]' ? card : selector === 'details' ? {} : null}};
+  await handlers.click(event);
+  assert.deepEqual(calls,[]);
+  await handlers.click({target:{closest:selector=>selector === '[data-action]' ? card : null}});
+  assert.deepEqual(calls,['select-person']);
+});
+
+test('research links open a collapsed home and focus it without changing the run route', async () => {
+  const handlers = {};
+  const calls = [];
+  const details = {tagName:'DETAILS',open:false,parentElement:null};
+  const target = {parentElement:details,scrollIntoView:()=>calls.push('scroll'),focus:()=>calls.push('focus')};
+  const run = browser({document:{addEventListener:(type,handler)=>{handlers[type]=handler;},getElementById:()=>target}});
+  const start = source.indexOf("document.addEventListener('click'");
+  run(source.slice(start,source.indexOf("\ndocument.addEventListener(",start + 1)));
+  await handlers.click({preventDefault:()=>calls.push('prevent'),target:{closest:selector=>
+    selector === 'a[data-research-fact]' ? {dataset:{researchFact:'research-claim-1'}} : null}});
+  assert.equal(details.open,true);
+  assert.deepEqual(calls,['prevent','scroll','focus']);
+});
+
 test('Detailed report shows named buying-centre contacts and predicted reports with roles', () => {
   const run = browser();
   run(`state.report='detail'; state.view={company:{sections:{}}, trace:{contacts:[

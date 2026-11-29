@@ -979,6 +979,7 @@ def extract_account_partners(pages, sources, *, publication_dates=None, referenc
             continue
         default_day = _page_default_day(text, url, publication_dates)
         first_party = source_types.get(source_id, "") in FIRST_PARTY_TYPES
+        own_site = first_party or _is_company_host(url, domain, aliases)
         for raw_sentence in _split_sentences(text):
             if len(raw_sentence) > 360 or raw_sentence != redact(raw_sentence):
                 continue
@@ -989,7 +990,7 @@ def extract_account_partners(pages, sources, *, publication_dates=None, referenc
             if reference and day and day > reference:
                 continue
             event_date = day.isoformat() if day else None
-            for name, role, claim in _extract_partner_mentions(raw_sentence, aliases, first_party=first_party):
+            for name, role, claim in _extract_partner_mentions(raw_sentence, aliases, first_party=own_site):
                 key = name.casefold()
                 devin_id = lookup.get(key)
                 entry = {

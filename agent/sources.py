@@ -298,7 +298,45 @@ class PageParser(HTMLParser):
             self.text.append(data.strip())
 
 
+def robots_path_matches(parts, anchored, target):
+    prefix, *rest = parts
+    if not target.startswith(prefix):
+        return False
+    start, end = len(prefix), len(target)
+    if not rest:
+        return not anchored or start == end
+    if anchored:
+        suffix = rest.pop()
+        end -= len(suffix)
+        if end < start or not target.endswith(suffix):
+            return False
+    for part in rest:
+        if part:
+            position = target.find(part, start, end)
+            if position == -1:
+                return False
+            start = position + len(part)
+    return True
+
+
 class Robots(RobotFileParser):
+    def __init__(self, url=""):
+        super().__init__(url)
+        self.patterns = {}
+
+    def parse(self, lines):
+        normalized = []
+        for line in lines:
+            directive, _, value = line.partition("#")[0].partition(":")
+            value = value.strip()
+            if value and directive.strip().lower() in {"allow", "disallow"}:
+                key = f"/{len(self.patterns)}"
+                parts = [quote(unquote(part)) for part in value.removesuffix("$").split("*")]
+                self.patterns[key] = (parts, value.endswith("$"), len(unquote(value)))
+                line = f"{directive}:{key}"
+            normalized.append(line)
+        super().parse(normalized)
+
     def can_fetch(self, useragent, url):
         if self.allow_all or self.disallow_all:
             return self.allow_all
@@ -312,21 +350,10 @@ class Robots(RobotFileParser):
         matches = []
         for entry in entries:
             for rule in entry.rulelines:
-                path = rule.path
-                if not path:
-                    continue
-                if hasattr(rule, "applies_to"):
-                    length = rule.applies_to(target)
-                    if type(length) is not bool:
-                        if length:
-                            matches.append((length, rule.allowance))
-                        continue
-                pattern = "".join(".*" if ch == "*" else re.escape(ch)
-                                  for ch in path.removesuffix("%24").replace("%2A", "*"))
-                if path.endswith("%24"):
-                    pattern += "$"
-                if re.match(pattern, target):
-                    matches.append((len(unquote(path)), rule.allowance))
+                if (pattern := self.patterns.get(rule.path)) is not None:
+                    parts, anchored, length = pattern
+                    if robots_path_matches(parts, anchored, target):
+                        matches.append((length, rule.allowance))
         return max(matches, default=(0, True))[1]
 
 

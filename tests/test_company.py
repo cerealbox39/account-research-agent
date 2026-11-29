@@ -637,6 +637,27 @@ def test_robots_follows_apex_www_redirect_and_enforces_policy(tmp_path, monkeypa
     assert requested == [f"https://{first}/robots.txt", f"https://{second}/robots.txt", f"https://{first}/news"]
 
 
+def test_robots_wildcards_match_without_using_a_regex(monkeypatch):
+    def unexpected_regex(*args, **kwargs):
+        pytest.fail("Robots path matching must not use a regex")
+
+    parser = sources.Robots()
+    parser.parse(["User-agent: *", "Disallow: /reports/*draft*final$", "Allow: /reports/public/*draft*final$"])
+    monkeypatch.setattr(sources.re, "match", unexpected_regex)
+    assert not parser.can_fetch(sources.USER_AGENT, "https://company.example/reports/q1-draft-final")
+    assert parser.can_fetch(sources.USER_AGENT, "https://company.example/reports/q1-draft-final.html")
+    assert parser.can_fetch(sources.USER_AGENT, "https://company.example/reports/public/q1-draft-final")
+
+
+def test_robots_percent_encoded_metacharacters_are_literal():
+    parser = sources.Robots()
+    parser.parse(["User-agent: *", "Disallow: /files/%2a.txt", "Disallow: /files/%24"])
+    assert not parser.can_fetch(sources.USER_AGENT, "https://company.example/files/%2A.txt")
+    assert not parser.can_fetch(sources.USER_AGENT, "https://company.example/files/%24.txt")
+    assert parser.can_fetch(sources.USER_AGENT, "https://company.example/files/report.txt")
+    assert parser.can_fetch(sources.USER_AGENT, "https://company.example/files/")
+
+
 @pytest.mark.parametrize("content, finish", [('{"cut":', "length"), ("{}", "length"), ("[]", "stop")])
 def test_bad_model_response_still_records_billed_usage(tmp_path, monkeypatch, content, finish):
     monkeypatch.setenv("GEMINI_API_KEY", "test-only")

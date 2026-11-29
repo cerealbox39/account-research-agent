@@ -65,6 +65,7 @@ def test_extract_annual_revenue_reported_estimated_and_undated():
     "2026-02-24 — Net interest income fell 3% year on year to S$9.4 billion.",
     "2026-02-24 — High-net-worth AUM reached S$201 billion in FY25.",
     "2026-05-01 — Acme raised $60 million in Series B funding.",
+    "2026-05-01 — Acme used revenue to fund its $50 million expansion.",
     "2026-05-01 — Acme reported annual revenue of 500 million for FY2025.",
     "2027-01-15 — Acme reported annual revenue of $900 million for FY2026.",
 ])

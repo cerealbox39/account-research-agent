@@ -161,8 +161,9 @@ REVENUE_SIGNAL = re.compile(
     r"|total\s+annual\s+(?:revenue|income)|annual\s+total\s+income|yearly\s+revenue"
     r"|fiscal[- ]year\s+(?:total\s+)?revenue|FY\s*(?:20)?\d{2}\s+(?:total\s+)?(?:revenue|income)"
     r"|(?:total\s+)?revenue(?:\s+for\s+(?:FY\s*(?:20)?\d{2}|fiscal\s+year|full[- ]year|20\d{2}))"
-    r"|(?:total\s+)?revenue\s+(?:of|was|reached|stood\s+at|grew\s+to|rose\s+to|surpassed|exceeded|hit|at|to)\b"
-    r"|annual\s+recurring\s+revenue|\bARR\b)\b",
+    r"|(?:total\s+)?revenue\s+(?:of|was|reached|stood\s+at|grew\s+to|rose\s+to|surpassed|exceeded|hit|at)\b"
+    rf"|(?:total\s+)?revenue\s+to\s+(?:nearly\s+|about\s+|approximately\s+|over\s+|roughly\s+)?(?={CURRENCY_TOKEN})"
+    r"|annual\s+recurring\s+revenue|\bARR\b)",
     re.I,
 )
 ANNUAL_PERIOD_MARKER = re.compile(
@@ -373,7 +374,7 @@ def _parse_revenue_sentence(sentence):
         next_start = matches[idx + 1].start() if idx + 1 < len(matches) else len(sentence)
         before = sentence[prev_end:match.start()]
         after = sentence[match.end():next_start]
-        rev_before = [m.end() for m in REVENUE_SIGNAL.finditer(before)]
+        rev_before = [m.end() for m in REVENUE_SIGNAL.finditer(before + match.group("currency"))]
         bad_before = [m.end() for m in NON_REVENUE_ONLY.finditer(before)]
         sub_before = [m.end() for m in SUB_ANNUAL_MARKER.finditer(before)]
         ann_before = [m.end() for m in ANNUAL_PERIOD_MARKER.finditer(before)]

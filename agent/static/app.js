@@ -783,7 +783,7 @@ function renderNews() {
   const rows = recentNews();
   if (!rows.length) return '<p class="muted">No dated, sourced news items found for this run.</p>';
   return `<div class="table-wrap report-table-wrap" role="region" aria-label="Recent news and activity" tabindex="0"><table class="report-table news-table"><thead><tr><th scope="col">Date</th><th scope="col">Activity</th></tr></thead><tbody>
-    ${rows.map(row => `<tr><td><time datetime="${escape(row.event_date)}">${escape(row.event_date)}</time></td><td><div data-commentable data-section="recent-news" data-fact-id="${escape(row.id)}"><p class="news-headline">${escape(row.claim)}</p><p class="small muted">${escape(row.category)}</p></div>${source(row.url, row.event_date, row.recency)}</td></tr>`).join('')}
+    ${rows.map(row => `<tr><td><time datetime="${escape(row.event_date)}">${escape(row.event_date)}</time></td><td><div data-commentable data-section="recent-news" data-fact-id="${escape(row.id)}"><p class="news-headline">${researchText(row.claim,'recent-news')}</p><p class="small muted">${escape(row.category)}</p></div>${source(row.url, row.event_date, row.recency)}</td></tr>`).join('')}
     </tbody></table></div>`;
 }
 

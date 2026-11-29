@@ -32,7 +32,11 @@ test('UOB claims have one home, safe references, and no duplicate-only detail bl
         why_now:[{...row,text:claim}],recent_news:[row],tech_stack:[{...row,name:'Regional platforms'}]},
       evidence:{cards:[{id:'uob-investment',signal:'funding',why_it_matters:claim,facts:[],suggested_pilot:'Start with a bounded platform pilot.'}]},contacts:{}};`);
   const html = run('renderResearch()');
-  assert.equal(html.split('UOB announced an investment in its regional banking platforms.').length - 1,2,'news always shows the full claim alongside its first home');
+  assert.equal(html.split('UOB announced an investment in its regional banking platforms.').length - 1,1,'news must refer back to the first home instead of repeating the claim');
+  const news = html.split('id="report-news"')[1].split('id="report-tech"')[0];
+  assert.match(news, /class="news-headline"><a [^>]*data-research-fact="research-claim-\d+">See Why now ↗<\/a>/);
+  assert.match(news, /<time datetime="2026-05-29">2026-05-29<\/time>/);
+  assert.match(news, /href="https:\/\/www\.uob\.com\.sg\/newsroom"/);
   assert.equal(html.split('UOB provides banking services across its key markets.').length - 1,1);
   assert.match(html,/See Why now ↗/);
   assert.match(html,/href="#run=uob-offline&amp;screen=research&amp;fact=research-claim-\d+"/);

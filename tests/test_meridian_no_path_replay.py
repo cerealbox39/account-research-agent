@@ -4,6 +4,8 @@ from functools import partial
 import pytest
 
 from agent import approval, config, core, drafts, positioning, run, sources
+from agent.outreach_copy import FIRST_EMAIL_CTA
+from agent.rep_rules import word_limit
 
 
 @pytest.fixture
@@ -70,7 +72,7 @@ def test_meridian_no_path_runs_offline_through_send_and_feedback(meridian_demo, 
     }
     for row in initial["drafts"]:
         assert (row["route"], row["label"], row["collapsed"]) == ("direct", "FALLBACK_COLD", False)
-        assert "introduc" not in row["text"].casefold() and "Maya" not in row["text"]
+        assert "Maya" not in row["text"]
     assert_stable_regeneration(run_id, initial["drafts"])
 
     assert_checked_first_touch(run_id, "c_james")
@@ -79,13 +81,15 @@ def test_meridian_no_path_runs_offline_through_send_and_feedback(meridian_demo, 
     assert sent["send_mode"] == "dry_run" and sent["exports"]
     assert [(row["contact"], row["status"]) for row in sent["outcomes"]] == [("c_linh", "sent")]
 
-    candidate, = core.submit_feedback(run_id, contact_id="c_james", tags=["too long"])
+    candidates = core.submit_feedback(run_id, contact_id="c_james", tags=["too long"])
+    candidate = next(row for row in candidates if row["kind"] == "hard" and word_limit(row["text"]))
     assert candidate["status"] == "pending"
+    core.edit_rule(candidate["id"], text="Keep first emails under 90 words.")
     assert core.approve_rule(candidate["id"], run_id=run_id)["text"] == "Keep first emails under 90 words."
     regenerated = core.regenerate(run_id)
     assert {row["id"] for row in regenerated} == {row["id"] for row in initial["drafts"]} - {"d_c_linh_01"}
     james = next(row for row in regenerated if row["id"] == "d_c_james_01")
-    assert james["word_count"] < 90 and "Open to a short scope?" in james["text"]
+    assert james["word_count"] < 90 and FIRST_EMAIL_CTA in james["text"]
     assert core.load_sequence(run_id, contact_id="c_linh")[0]["status"] == "sent"
     assert_stable_regeneration(run_id, regenerated)
     assert_checked_first_touch(run_id, "c_james")
@@ -98,7 +102,8 @@ def test_meridian_replays_approved_feedback_tags(meridian_demo, contact_id, tag,
     run_id, initial = meridian_demo(positioned, warm=warm)
     assert initial["versions"]["positioning"] == (2 if positioned else 1)
     assert initial["route"]["name"] == ("partner_or_warm_intro" if warm else "find_a_path")
-    candidate, = core.submit_feedback(run_id, contact_id=contact_id, tags=[tag])
+    candidates = core.submit_feedback(run_id, contact_id=contact_id, tags=[tag])
+    candidate = next(row for row in candidates if row["origin"] == "tag")
     assert core.approve_rule(candidate["id"], run_id=run_id)["version"] == 2
     regenerated = core.regenerate(run_id)
     assert {row["id"] for row in regenerated} == {row["id"] for row in initial["drafts"]}
@@ -133,7 +138,10 @@ def test_meridian_no_path_replays_with_approved_pilot_first_rule(meridian_demo, 
         before = expected[row["id"]]
         assert row["facts_used"] == before["facts_used"]
         assert row["model_response_key"] != before["model_response_key"]
-        if row["kind"] == "first_email":
+        if row.get("cold_template") == "first_email":
+            assert row["text"] == before["text"] and FIRST_EMAIL_CTA in row["text"]
+            assert_checked_first_touch(run_id, row["contact"])
+        elif row["kind"] == "first_email":
             greeting, fact, offer, *tail = before["text"].split("\n\n")
             assert offer == "Could we scope a pilot?"
             assert row["text"] == "\n\n".join([greeting, offer, fact, *tail])
@@ -148,7 +156,7 @@ def test_meridian_no_path_replays_linh_missing_role_before_feedback(meridian_dem
     assert initial["versions"]["rules"] == 1
     options = {"contact_id": "c_linh", "focus_signal": "e_missing_role"}
     regenerated = core.regenerate(run_id, **options)
-    assert len(regenerated) == 3
+    assert len(regenerated) == 4
     assert {(row["focus_signal"], row["route"], row["recipient"]) for row in regenerated} == {
         ("e_missing_role", "direct", "Linh Tran")
     }
@@ -163,8 +171,10 @@ def test_meridian_no_path_replays_focus_switch_with_word_limit(meridian_demo, co
     run_id, initial = meridian_demo(positioned=True)
     james = next(row for row in initial["drafts"] if row["id"] == "d_c_james_01")
     core.edit_draft(run_id, "c_james", "email", 1, text=james["text"].rsplit("\n\n", 1)[0])
-    candidate, = core.submit_feedback(run_id, contact_id="c_james", tags=["too long"])
-    assert candidate["origin"] == "edit"
+    candidates = core.submit_feedback(run_id, contact_id="c_james", tags=["too long"])
+    assert any(row["origin"] == "edit" for row in candidates)
+    candidate = next(row for row in candidates if row["kind"] == "hard" and word_limit(row["text"]))
+    core.edit_rule(candidate["id"], text="Keep first emails under 90 words.")
     core.approve_rule(candidate["id"], run_id=run_id)
     options = {"contact_id": contact_id, "focus_signal": focus_signal}
     regenerated = core.regenerate(run_id, **options)

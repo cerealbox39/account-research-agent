@@ -22,7 +22,17 @@ def warnings(checks):
 
 
 @pytest.fixture
-def legacy_meridian(meridian):
+def legacy_meridian(tmp_path, monkeypatch):
+    replay = drafts.model_json
+
+    def legacy_only(snapshots, spend, model, prompt, inputs):
+        if any("template_id" in slot for slot in inputs["slots"]):
+            raise sources.MissingSnapshot("Use the legacy snapshots to build this historical run")
+        return replay(snapshots, spend, model, prompt, inputs)
+
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setattr(drafts, "model_json", legacy_only)
+    meridian, _ = core.start_run("Meridian Bank", offline=True)
     trace = core.load_trace(meridian)
     lin = [row for row in trace["drafts"] if row["contact"] == "c_linh"]
     intro, *later = lin
@@ -198,10 +208,10 @@ def test_predicted_role_blocks_then_reply_pauses_james_and_suggests_linh(meridia
     reply = core.record_outcome(meridian, "c_james", 1, status="Replied", reply_tag="Interested")
     assert reply["suggested_referral"] == "c_linh"
     steps = core.load_sequence(meridian, contact_id="c_james")
-    assert [(row["day"], row["status"]) for row in steps] == [(0, "replied"), (3, "paused"), (7, "paused")]
+    assert [(row["day"], row["status"]) for row in steps] == [(0, "replied"), (0, "paused"), (3, "paused"), (7, "paused")]
     assert not core.send(meridian, contact_ids=["c_james"], touch=2, acknowledged_warnings=warnings(checks))["exports"]
     core.regenerate(meridian, contact_id="c_james")
-    assert [row["status"] for row in core.load_sequence(meridian, contact_id="c_james")] == ["replied", "paused", "paused"]
+    assert [row["status"] for row in core.load_sequence(meridian, contact_id="c_james")] == ["replied", "paused", "paused", "paused"]
     log = yaml.safe_load((tmp_path / "runs" / meridian / "sent-log.yml").read_text())
     assert [row["status"] for row in log] == ["sent", "replied"]
 
@@ -235,7 +245,7 @@ def test_linkedin_is_copy_only_and_unsubscribe_stops_remaining_steps(meridian):
     assert core.load_sequence(meridian, contact_id="c_james")[1]["status"] == "copy_ready"
     core.record_outcome(meridian, "c_james", 2, status="sent")
     core.record_outcome(meridian, "c_james", 2, status="replied", reply_tag="Unsubscribe")
-    assert [row["status"] for row in core.load_sequence(meridian, contact_id="c_james")] == ["stopped", "replied", "stopped"]
+    assert [row["status"] for row in core.load_sequence(meridian, contact_id="c_james")] == ["stopped", "replied", "stopped", "stopped"]
 
 
 def test_long_linkedin_fact_is_excerpted_and_still_passes_source_check(meridian, monkeypatch):
@@ -256,7 +266,8 @@ def test_long_linkedin_fact_is_excerpted_and_still_passes_source_check(meridian,
     rows = drafts.generated_drafts(trace, subject, [slot, other],
                                    {"id": draft["focus_signal"], "signal": "migration", "tier": "top",
                                     "suggested_pilot": "Propose a test-backed rewrite."},
-                                   facts, None, "", {"hard": [], "soft": []}, drafts.settings_for(), None, None)
+                                   facts, None, "", {"hard": [], "soft": []}, drafts.settings_for(), None, None,
+                                   templates={slot["id"]: draft["template_id"], other["id"]: "T03_email3_better_offer"})
     assert len(rows) == 2 and len(rows[0]["text"]) <= 300 and "…”" in rows[0]["text"]
     assert rows[0]["facts_used"] == [fact_id] and facts[fact_id]["url"] and facts[fact_id]["event_date"]
     draft.update(rows[0])
@@ -479,7 +490,7 @@ def test_editing_whatsapp_copy_requires_reapproval_only_when_contents_change(mer
 
     text, facts = draft["text"], draft["facts_used"]
     if change == "text":
-        text = text.replace("\n\nNo pressure if the timing isn't right.", "")
+        text = text.replace("\n\nFeel free to forward the blurb below.", "")
         assert text != draft["text"]
     else:
         extra_fact = next(key for key in evidence_facts(core.load_trace(meridian)) if key not in facts)
@@ -506,7 +517,7 @@ def test_whatsapp_edit_does_not_save_new_copy_if_reopening_fails(meridian, monke
     scope = {"contact_ids": [contact_id], "touch": touch}
     result = core.send(meridian, **scope, approved=True, acknowledged_warnings=warnings(core.run_checks(meridian, **scope)))
     assert [row["status"] for row in result["outcomes"]] == ["copy_ready"]
-    text = draft["text"].replace("\n\nNo pressure if the timing isn't right.", "")
+    text = draft["text"].replace("\n\nFeel free to forward the blurb below.", "")
     assert text != draft["text"]
 
     def fail_write(*args, **kwargs):
@@ -601,7 +612,6 @@ def test_regenerate_replaces_connector_without_reusing_sent_intro_touch(meridian
         **original_settings, "instructions": {"1": "Use the longer ask.", str(replacement_touch): replacement_instruction},
     })
     load_yaml = routing.load_yaml
-    replay = drafts.model_json
 
     def with_replacement(path):
         data = load_yaml(path)
@@ -613,19 +623,17 @@ def test_regenerate_replaces_connector_without_reusing_sent_intro_touch(meridian
         return data
 
     def model_json(snapshots, spend, model, prompt, inputs):
-        intro = next(row for row in inputs["slots"] if row["recipient"] == "Nina Lim" and row["kind"] == "intro_note")
-        assert (intro["id"], intro["instruction"]) == (replacement_id, replacement_instruction)
-        slots = []
-        for row in inputs["slots"]:
-            row = {key: value for key, value in row.items() if key != "instruction"}
-            if row["recipient"] == "Nina Lim":
-                row["recipient"] = "Maya Chen"
-            if row["id"] == replacement_id:
-                row["id"] = original["id"]
-            slots.append(row)
-        result = replay(snapshots, spend, model, prompt, {**inputs, "settings": original_settings, "slots": slots})
-        result["drafts"][replacement_id] = result["drafts"].pop(original["id"])
-        return result
+        result = {}
+        target = inputs["target"]
+        for slot in inputs["slots"]:
+            lines = []
+            if slot["kind"] == "intro_note":
+                assert (slot["id"], slot["recipient"], slot["instruction"]) == (replacement_id, "Nina Lim", replacement_instruction)
+                lines.append(f"Could you introduce me to {target['name']}, {target['title']}?")
+            if slot["proof"]:
+                lines.append("{{proof}}")
+            result[slot["id"]] = {"text": "\n\n".join([*lines, "{{fact}}", "{{offer}}"]), "subject": ""}
+        return {"drafts": result}
 
     monkeypatch.setattr(routing, "load_yaml", with_replacement)
     monkeypatch.setattr(drafts, "model_json", model_json)

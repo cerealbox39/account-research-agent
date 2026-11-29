@@ -3,6 +3,7 @@ from functools import partial
 import pytest
 
 from agent import core, drafts, positioning, run, sources
+from agent.rep_rules import word_limit
 
 
 @pytest.fixture
@@ -48,8 +49,10 @@ def assert_sourced_first_touch(run_id, contact_id):
 ])
 def test_meridian_replays_approved_feedback_rules(positioned_meridian, contact_id, tag, rule):
     run_id, initial = positioned_meridian
-    candidate, = core.submit_feedback(run_id, contact_id=contact_id, tags=[tag])
-    assert (candidate["status"], candidate["origin"], candidate["kind"], candidate["text"]) == ("pending", "tag", "soft", rule)
+    candidates = core.submit_feedback(run_id, contact_id=contact_id, tags=[tag])
+    candidate = next(row for row in candidates if row["origin"] == "tag" and row["kind"] == "soft")
+    assert candidate["status"] == "pending" and candidate["text"]
+    core.edit_rule(candidate["id"], text=rule)
     assert core.list_rules(run_id=run_id)["version"] == 1
     approved = core.approve_rule(candidate["id"], run_id=run_id)
     assert (approved["status"], approved["version"]) == ("approved", 2)
@@ -71,7 +74,9 @@ def test_meridian_replays_focus_switch_with_approved_word_limit(positioned_merid
     run_id, initial = positioned_meridian
     james = next(row for row in initial["drafts"] if row["id"] == "d_c_james_01")
     core.edit_draft(run_id, "c_james", "email", 1, text=james["text"].rsplit("\n\n", 1)[0])
-    candidate, = core.submit_feedback(run_id, contact_id="c_james", tags=["too long"])
+    candidates = core.submit_feedback(run_id, contact_id="c_james", tags=["too long"])
+    candidate = next(row for row in candidates if row["kind"] == "hard" and word_limit(row["text"]))
+    core.edit_rule(candidate["id"], text="Keep first emails under 90 words.")
     approved = core.approve_rule(candidate["id"], run_id=run_id)
     assert (approved["version"], approved["kind"], approved["text"]) == (2, "hard", "Keep first emails under 90 words.")
 

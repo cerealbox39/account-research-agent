@@ -421,4 +421,4 @@ def test_real_dry_run_exports_then_reply_pauses_sequence(workspace):
                  status="replied", reply_tag="Interested")
     assert reply["suggested_referral"] == "c_linh"
     sequence = post(client, view, "sequence", contact_id="c_james")
-    assert [step["status"] for step in sequence] == ["replied", "paused", "paused"]
+    assert [step["status"] for step in sequence] == ["replied", "paused", "paused", "paused"]

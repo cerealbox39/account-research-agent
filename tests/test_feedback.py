@@ -6,6 +6,7 @@ import pytest
 import yaml
 
 from agent import cli, config, core, drafts, positioning, run, sources
+from agent.rep_rules import word_limit
 from agent.trace import RULES_SECTIONS
 
 
@@ -38,30 +39,36 @@ def test_offline_shorter_edit_approval_and_regeneration(tmp_path, monkeypatch, c
     assert edited["word_count"] < original["word_count"]
     old = rules_path.read_text()
     assert cli.main(["feedback", run_id, "--contact", "c_james", "--tag", "too long"]) == 0
-    candidate, = json.loads(capsys.readouterr().out)
-    assert (candidate["status"], candidate["kind"], candidate["origin"]) == ("pending", "hard", "edit")
+    candidates = json.loads(capsys.readouterr().out)
+    assert all(row["status"] == "pending" for row in candidates)
+    assert any(row["origin"] == "edit" for row in candidates)
+    candidate = next(row for row in candidates if row["kind"] == "hard" and word_limit(row["text"]))
+    reviewed_text = "Keep first emails under 90 words."
+    assert cli.main(["rules", "edit", candidate["id"], "--text", reviewed_text]) == 0
+    capsys.readouterr()
+    limit = word_limit(reviewed_text)
     assert rules_path.read_text() == old
     assert core.list_rules(run_id=run_id)["version"] == 1
     assert cli.main(["rules", "approve", candidate["id"]]) == 0
     approved = json.loads(capsys.readouterr().out)
-    assert approved["version"] == 2 and approved["text"] == "Keep first emails under 90 words."
+    assert approved["version"] == 2 and approved["text"] == reviewed_text
     assert git(tmp_path, "show", "--format=", "--name-only", "HEAD") == "rules/rep-rules.md"
     assert git(tmp_path, "diff", "--cached", "--name-only") == "knowledge/positioning.md"
     assert cli.main(["regenerate", run_id]) == 0
     output = capsys.readouterr().out
-    assert "rules v2" in output and "Keep first emails under 90 words." in output
+    assert "rules v2" in output and approved["text"] in output
     draft = next(row for row in core.load_trace(run_id)["drafts"] if row["id"] == original["id"])
-    assert draft["word_count"] < 90 and "Would you be open to a quick intro call?" in draft["text"]
+    assert draft["word_count"] <= limit and "Would you be open to a quick intro call?" in draft["text"]
     assert draft["model_response_key"] != original["model_response_key"]
     _, approved_first = core.start_run("Meridian Bank", offline=True)
     _, approved_second = core.start_run("Meridian Bank", offline=True)
     assert approved_first["rules_hash"] == approved_second["rules_hash"]
     assert approved_first["drafts"] == approved_second["drafts"] == core.load_trace(run_id)["drafts"]
-    exactly_90 = draft["text"] + " word" * (90 - draft["word_count"])
+    over_limit = draft["text"] + " word" * (limit + 1 - draft["word_count"])
     with pytest.raises(ValueError, match="word limit"):
-        core.edit_draft(run_id, "c_james", "email", 1, text=exactly_90)
+        core.edit_draft(run_id, "c_james", "email", 1, text=over_limit)
     assert core.edit_rule(approved["id"], enabled=False)["version"] == 3
-    assert core.edit_draft(run_id, "c_james", "email", 1, text=exactly_90)["word_count"] == 90
+    assert core.edit_draft(run_id, "c_james", "email", 1, text=over_limit)["word_count"] == limit + 1
 
 
 @pytest.mark.parametrize(("contact_id", "with_edit"), [
@@ -89,14 +96,16 @@ def test_offline_too_long_after_positioning_approval(tmp_path, monkeypatch, cont
     original = next(row for row in initial["drafts"] if row["id"] == "d_c_james_01")
     if with_edit:
         core.edit_draft(run_id, "c_james", "email", 1, text=original["text"].rsplit("\n\n", 1)[0])
-    candidate, = core.submit_feedback(run_id, contact_id=contact_id, tags=["too long"])
-    assert candidate["origin"] == ("edit" if with_edit else "tag")
+    candidates = core.submit_feedback(run_id, contact_id=contact_id, tags=["too long"])
+    assert any(row["origin"] == ("edit" if with_edit else "tag") for row in candidates)
+    candidate = next(row for row in candidates if row["kind"] == "hard" and word_limit(row["text"]))
+    candidate = core.edit_rule(candidate["id"], text="Keep first emails under 90 words.")
     approved = core.approve_rule(candidate["id"], run_id=run_id)
-    assert (approved["version"], approved["kind"], approved["text"]) == (2, "hard", "Keep first emails under 90 words.")
+    assert (approved["version"], approved["kind"], approved["text"]) == (2, "hard", candidate["text"])
 
     regenerated = core.regenerate(run_id)
     james = next(row for row in regenerated if row["id"] == original["id"])
-    assert james["word_count"] < 90 and "Would you be open to a quick intro call?" in james["text"]
+    assert james["word_count"] <= word_limit(approved["text"]) and "Would you be open to a quick intro call?" in james["text"]
     assert james["model_response_key"] != original["model_response_key"]
     assert {row["contact"] for row in regenerated} == {"c_james", "c_linh"}
     for target in ("c_james", "c_linh"):

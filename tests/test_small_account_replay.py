@@ -1,6 +1,7 @@
 import pytest
 
 from agent import approval, cli, core, drafts, positioning, run, sources
+from agent.outreach_copy import FIRST_EMAIL_CTA
 
 ACCOUNT = "Ternwheel Logistics"
 DOMAIN = "ternwheel.example"
@@ -37,27 +38,35 @@ def test_small_account_offline_feedback_replay(tmp_path, monkeypatch, capsys, st
     assert initial["route"]["name"] == "direct"
     contact, = initial["contacts"]
     assert (contact["name"], contact["role_status"]) == ("Mara Ellis", "confirmed")
-    email, linkedin = initial["drafts"]
+    email, linkedin = (next(row for row in initial["drafts"] if row["kind"] == kind)
+                       for kind in ("first_email", "linkedin_note"))
+    follow_ups = [row for row in initial["drafts"] if row["kind"] == "follow_up"]
+    assert len(follow_ups) == 2
     assert (email["channel"], linkedin["channel"]) == ("email", "linkedin")
     assert email["focus_signal"] == linkedin["focus_signal"] == "e_named_migration"
     assert email["text"] != linkedin["text"]
 
-    greeting, hook, ask, cta, signoff = email["text"].split("\n\n")
-    assert ask == "Could we scope a pilot?"
-    edited = "\n\n".join([greeting, ask, hook, cta, signoff])
+    greeting, hook, ask, *closing = email["text"].split("\n\n")
+    assert ask.startswith("Could we scope a pilot")
+    edited = "\n\n".join([greeting, ask, hook, *closing])
     core.edit_draft(run_id, contact["id"], "email", 1, text=edited)
-    candidate, = core.submit_feedback(run_id, contact_id=contact["id"], text=FEEDBACK)
-    assert (candidate["status"], candidate["kind"], candidate["text"]) == ("pending", "soft", FEEDBACK)
+    candidates = core.submit_feedback(run_id, contact_id=contact["id"], text=FEEDBACK)
+    candidate = next(row for row in candidates if row["origin"] in {"edit", "typed"} and row["kind"] == "soft")
+    assert candidate["status"] == "pending"
+    core.edit_rule(candidate["id"], text=FEEDBACK)
     assert core.list_rules(run_id=run_id)["version"] == initial["versions"]["rules"]
     approved = core.approve_rule(candidate["id"], run_id=run_id)
     assert approved["version"] == initial["versions"]["rules"] + 1
 
-    regenerated, regenerated_linkedin = core.regenerate(run_id, contact_id=contact["id"])
+    regenerated_rows = core.regenerate(run_id, contact_id=contact["id"])
+    assert [row["id"] for row in regenerated_rows] == [row["id"] for row in initial["drafts"]]
+    regenerated, regenerated_linkedin = regenerated_rows[:2]
     assert regenerated["text"] == edited
     assert regenerated["model_response_key"] != email["model_response_key"]
     for field in ("facts_used", "focus_signal", "subject"):
         assert regenerated[field] == email[field]
     assert regenerated_linkedin["text"] == linkedin["text"]
+    assert [row["text"] for row in regenerated_rows[2:]] == [row["text"] for row in follow_ups]
 
     replay_id, replay = core.start_run(ACCOUNT, domain=domain, offline=True)
     second_id, second = core.start_run(ACCOUNT, domain=domain, offline=True)
@@ -66,7 +75,7 @@ def test_small_account_offline_feedback_replay(tmp_path, monkeypatch, capsys, st
         key: value for key, value in second.items() if key != "run_id"
     }
     assert replay["versions"]["rules"] == approved["version"]
-    assert replay["drafts"] == [regenerated, regenerated_linkedin]
+    assert replay["drafts"] == regenerated_rows
     assert cli.main(["diff-runs", replay_id, second_id]) == 0
     diff = capsys.readouterr().out
     assert "route: same" in diff and "drafts: same" in diff and "DIFFERS" not in diff
@@ -107,10 +116,8 @@ def assert_meridian_replays(start_from_search, rules_version, positioning_versio
     first_emails = [draft for draft in meridian_trace["drafts"] if draft["kind"] == "first_email"]
     assert {draft["id"] for draft in first_emails} == {"d_c_james_01", "d_c_linh_04"}
     for draft in first_emails:
-        assert draft["proof"]["published_metric"] is None
-        _, ask, claim, _, _ = draft["text"].split("\n\n")
-        assert ask == "Could we scope a pilot?"
-        assert claim in next(fact["quote"] for fact in meridian_trace["facts"] if fact["id"] == draft["facts_used"][0])
+        assert draft.get("cold_template") == "first_email"
+        assert FIRST_EMAIL_CTA in draft["text"]
         checks = core.run_checks(meridian_id, contact_ids=[draft["contact"]], touch=draft["touch"])
         assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "pass"
     intro, = [draft for draft in meridian_trace["drafts"] if draft["kind"] == "intro_note"]

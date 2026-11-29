@@ -4,6 +4,7 @@ from functools import partial
 import pytest
 
 from agent import approval, config, core, drafts, run, sources
+from agent.outreach_copy import outreach_lines
 
 
 @pytest.fixture
@@ -38,7 +39,9 @@ def test_bulk_regeneration_replays_standard_length(meridian):
     rows = core.regenerate(run_id)
     assert {row["id"] for row in rows} == {row["id"] for row in initial["drafts"]}
     assert {row["model_response_key"] for row in rows}.isdisjoint(row["model_response_key"] for row in initial["drafts"])
-    assert all("Could we scope a pilot?" in row["text"] for row in rows if row["channel"] == "linkedin")
+    for row in rows:
+        if row["channel"] == "linkedin":
+            assert outreach_lines(initial, row)["offer"] in row["linkedin_message"]
     assert_stable(run_id, rows)
     for contact_id in ("c_linh", "c_james"):
         assert first_touch_checks(run_id, contact_id)["sourced_claims"] == "pass"
@@ -48,7 +51,7 @@ def test_linh_regeneration_changes_copy_when_settings_change(meridian):
     run_id, initial = meridian
     options = {"contact_id": "c_linh"}
     before = [row for row in initial["drafts"] if row["contact"] == "c_linh"]
-    assert len(before) == 6
+    assert len(before) == 7
     assert core.regenerate(run_id, **options) == before
     core.update_settings("drafts", {"length": "standard"})
     rows = core.regenerate(run_id, **options)
@@ -66,13 +69,13 @@ def test_priya_can_draft_on_demand_offline(meridian):
     options = {"contact_id": "c_priya"}
     rows = core.regenerate(run_id, **options)
     assert [(row["recipient"], row["kind"], row["route"]) for row in rows] == [
-        ("Priya Natarajan", kind, "direct") for kind in ("first_email", "linkedin_note", "follow_up")
+        ("Priya Natarajan", kind, "direct") for kind in ("first_email", "linkedin_note", "follow_up", "follow_up")
     ]
     assert_stable(run_id, rows, **options)
     assert first_touch_checks(run_id, "c_priya")["sourced_claims"] == "pass"
 
 
-@pytest.mark.parametrize("phrase", ["Could we scope a pilot?", "six-year-old Java batch job"],
+@pytest.mark.parametrize("phrase", ["No pressure if you would rather check with them first.", "six-year-old Java batch job"],
                          ids=["boilerplate", "sourced-claim"])
 def test_approved_banned_phrase_leaves_regenerated_drafts(meridian, phrase):
     run_id, initial = meridian
@@ -109,7 +112,9 @@ def test_regeneration_blocks_touches_without_permitted_sourced_copy(meridian):
 
 def test_sent_touch_does_not_use_the_only_permitted_replacement_claim(meridian, monkeypatch):
     run_id, initial = meridian
-    sent, follow_up, _ = [row for row in initial["drafts"] if row["contact"] == "c_james"]
+    james = [row for row in initial["drafts"] if row["contact"] == "c_james"]
+    sent = next(row for row in james if row["kind"] == "first_email")
+    follow_up = next(row for row in james if row["kind"] == "follow_up")
     assert core.record_outcome(run_id, "c_james", sent["touch"], status="sent")["status"] == "sent"
     trace = core.load_trace(run_id)
     banned_id, permitted_id = sent["facts_used"][0], follow_up["facts_used"][0]

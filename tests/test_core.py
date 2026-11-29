@@ -149,7 +149,7 @@ def test_interactive_offline_loop_dry_run_reply_and_pending_feedback(offline_loo
     assert log[1]["reply_tag"] == "Interested"
     assert sorted(log, key=lambda row: row["id"]) == trace["outcomes"]
     assert [row["status"] for row in core.load_sequence(run_id, contact_id="c_james")] == [
-        "replied", "paused", "paused",
+        "replied", "paused", "paused", "paused",
     ]
     export, = trace["exports"]
     assert set(export["formats"]) == {"csv", "md"}

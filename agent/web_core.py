@@ -7,6 +7,9 @@ from inspect import signature
 from threading import RLock
 
 
+from .company import COMPANY_IDENTITY_FIELDS, preferred_company_identity
+
+
 class CoreRequestError(RuntimeError):
     def __init__(self, error):
         super().__init__(str(error))
@@ -46,6 +49,7 @@ class CoreBackend:
         self.core = core
         self.offline = offline
         self._lock = RLock()
+        self._searched_company_names = {}
 
     def _call(self, function, *args, **kwargs):
         # Validate only the public call boundary, not errors inside core code.
@@ -61,12 +65,30 @@ class CoreBackend:
     def search(self, query):
         if not query.strip():
             return []
-        return self._call(self.core.search_accounts, query.strip(), offline=self.offline)
+        candidates = self._call(self.core.search_accounts, query.strip(), offline=self.offline)
+        with self._lock:
+            for row in candidates:
+                key = (row["name"], row["domain"])
+                self._searched_company_names.pop(key, None)
+                if row.get("legal_name"):
+                    self._searched_company_names[key] = {field: row[field] for field in COMPANY_IDENTITY_FIELDS if field in row}
+            while len(self._searched_company_names) > 50:
+                del self._searched_company_names[next(iter(self._searched_company_names))]
+        return candidates
 
     def start(self, company, *, domain=None, view="ae"):
-        run_id, _trace = self._call(
+        with self._lock:
+            identity = self._searched_company_names.get((company, domain))
+        run_id, trace = self._call(
             self.core.start_run, company, domain=domain, view=view, offline=self.offline,
         )
+        if identity:
+            researched = trace.get("company_identity")
+            preferred = preferred_company_identity(researched, identity)
+            if preferred != researched:
+                trace["company_identity"] = preferred
+                with self._lock:
+                    self.core.save_trace(trace)
         return self.get(run_id)
 
     def trace(self, run_id):
@@ -76,6 +98,18 @@ class CoreBackend:
     def runs(self, *, limit=None):
         with self._lock:
             return self._call(self.core.list_runs, limit=limit)
+
+    def outreach_history(self, run_id):
+        from .outreach_history import load_history
+
+        with self._lock:
+            return load_history(run_id)
+
+    def update_outreach_history(self, run_id, outcome_id, **data):
+        from .outreach_history import update_history
+
+        with self._lock:
+            update_history(run_id, outcome_id, **data)
 
     def get(self, run_id):
         with self._lock:

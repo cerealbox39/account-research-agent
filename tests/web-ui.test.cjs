@@ -21,6 +21,76 @@ test('the landing screen offers UOB replay and saved history without a run', () 
   assert.match(html, /data-action="navigate" data-screen="history">View history/);
 });
 
+test('account outreach history groups recipients and distinguishes prepared and sent copy', () => {
+  const run = browser();
+  assert.match(run('renderOutreachHistory()'), /Nothing to review yet/);
+  run(`state.view={trace:{input:{name:'UOB'}}};
+    state.outreachHistory.entries=[
+      {id:'outbound-1',run_id:'current',recipient:'Alice <img>',to:'alice@example.test',channel:'email',touch:1,
+        status:'compose_prepared',subject:'Intro & pilot',body:'Hello <script>',prepared_copy:true,replies:[],can_confirm:true},
+      {id:'outbound-1',run_id:'previous',recipient:'Ben',channel:'email',touch:2,
+        status:'sent',subject:'Follow-up',body:'Hello!',replies:[{tag:'Not now',text:'<b>Next quarter</b>'}],can_reply:true}
+    ];`);
+  const html = run('renderOutreachHistory()');
+  assert.match(html, /Sent &amp; replies/);
+  assert.match(html, /All recipients/);
+  assert.match(html, /Alice &lt;img&gt;/);
+  assert.match(html, /Intro &amp; pilot/);
+  assert.match(html, /Hello &lt;script&gt;/);
+  assert.match(html, /Gmail compose prepared/);
+  assert.match(html, /data-action="confirm-history-sent" data-history-run="current"/);
+  assert.match(html, /data-action="log-history-reply" data-history-run="previous"/);
+  assert.match(html, /&lt;b&gt;Next quarter&lt;\/b&gt;/);
+  assert.doesNotMatch(html, /<script>|<img>|<b>Next quarter/);
+  run(`state.outreachHistoryRecipient='Ben'`);
+  const filtered = run('renderOutreachHistory()');
+  assert.match(filtered, /<h2>Ben<\/h2>/);
+  assert.doesNotMatch(filtered, /<h2>Alice/);
+});
+
+test('the Outreach heading has Sent & replies without a bulk review button', () => {
+  const run = browser();
+  run(`state.view={trace:{input:{name:'UOB'},contacts:[]}};`);
+  const html = run('renderOutreach()');
+  assert.match(html, /class="heading">[\s\S]*class="spacer"><\/div><div class="actions account-heading-actions"><button [^>]*data-screen="outreach-history"/);
+  assert.equal((html.match(/data-screen="outreach-history"/g) || []).length, 1);
+  assert.doesNotMatch(html, /approve-all|Review &amp; approve/);
+});
+
+test('filtering by recipient name includes addressless history without assuming its mailbox', () => {
+  const run = browser();
+  run(`const apiSend = {id:'one',run_id:'previous',recipient:'Avery',channel:'email',touch:1,status:'sent',
+    subject:'API message',replies:[]};
+    const compose = {...apiSend,id:'two',to:'avery@example.test',status:'compose_prepared',subject:'Compose message'};
+    state.outreachHistory.entries=[apiSend,compose,{...compose,to:'another@example.test',subject:'Other mailbox'},
+      {...apiSend,recipient:'Blair',subject:'Blair message'}];
+    state.outreachHistoryRecipient='Avery';`);
+  const grouped = run('renderOutreachHistory()');
+  assert.equal(grouped.match(/class="panel history-person"/g).length, 1);
+  assert.match(grouped, /API message/);
+  assert.match(grouped, /Recipient address not recorded/);
+  assert.match(grouped, /Compose message/);
+  assert.match(grouped, /To: avery@example.test/);
+  assert.match(grouped, /To: another@example.test/);
+  assert.doesNotMatch(grouped, /Blair message/);
+});
+
+test('both dropdowns and the research heading render the sourced company name', () => {
+  const run = browser();
+  run(`const candidate={name:'UOB',domain:'uob.com.sg',display_name:'United Overseas Bank Limited (UOB)'};
+    state.candidates=state.headerCandidates=[candidate,{name:'UOB Group',domain:'uobgroup.com'}];
+    state.view={trace:{input:{name:candidate.name,domain:candidate.domain},facts:[],contacts:[]},
+      company:{display_name:candidate.display_name},evidence:{},contacts:{}};`);
+  for (const render of ['renderCandidates()', 'renderHeaderSearchResults()']) {
+    assert.match(run(render), /<strong>United Overseas Bank Limited \(UOB\)<\/strong>/);
+    assert.match(run(render), /<strong>UOB Group<\/strong>/);
+  }
+  assert.match(run('renderResearch()'), /<h1[^>]*>United Overseas Bank Limited \(UOB\)<\/h1>/);
+  assert.match(run('accountHeading()'), /<h1[^>]*>UOB<\/h1>/);
+  run('delete state.view.company.display_name');
+  assert.match(run('renderResearch()'), /<h1[^>]*>UOB<\/h1>/);
+});
+
 test('UOB claims have one home, safe references, and no duplicate-only detail blocks', () => {
   const run = browser();
   run(`const claim='UOB announced an investment in its regional banking platforms.';
@@ -528,18 +598,18 @@ test('Brief description renders the sourced account overview with labeled citati
 test('Route header shows the plain-language route and never the unknown band', () => {
   const run = browser();
   run(`state.view={trace:{input:{name:'UOB'},deal_size:{band:'unknown'},route:{name:'direct'}},company:{route_display:{category:'crm_reengagement',label:'CRM re-engagement',detail:'Devon Lim · current user'}}};`);
-  const html = run(`accountHeading('','',true)`);
+  const html = run(`accountHeading({showRoute:true})`);
   assert.match(html,/Route:<\/strong> CRM re-engagement · Devon Lim · current user/);
   assert.doesNotMatch(html,/Unknown|Direct/);
 
   run(`state.view.company.route_display={category:'warm_intro',label:'Warm intro',detail:'via Cognizant'};`);
-  assert.match(run(`accountHeading('','',true)`),/Route:<\/strong> Warm intro · via Cognizant/);
+  assert.match(run(`accountHeading({showRoute:true})`),/Route:<\/strong> Warm intro · via Cognizant/);
 
   run(`state.view.company.route_display={category:'cold',label:'Cold outreach',detail:''};`);
-  assert.match(run(`accountHeading('','',true)`),/Route:<\/strong> Cold outreach/);
+  assert.match(run(`accountHeading({showRoute:true})`),/Route:<\/strong> Cold outreach/);
 
   run('delete state.view.company.route_display');
-  assert.match(run(`accountHeading('','',true)`),/Route:<\/strong> Cold outreach/);
+  assert.match(run(`accountHeading({showRoute:true})`),/Route:<\/strong> Cold outreach/);
 });
 
 test('Summary uses slim sizing cards and Detailed report keeps sizing inputs and sources', () => {
@@ -1334,13 +1404,12 @@ test('provider prefill includes only non-secret local settings and unchanged def
 
 test('all dynamic choice labels are capitalized without changing stored values', () => {
   const run = browser();
-  run(`state.settings = {drafts:{tone:'conversational',length:'short'},connectors:{connectors:[{path_type:'custom_connection'}]}};`);
+  run(`state.settings = {drafts:{tone:'conversational',length:'short'}};`);
   const html = run('renderSettings()');
   for (const option of html.matchAll(/<option[^>]*>([^<]+)<\/option>/g)) {
     assert.equal(option[1][0], option[1][0].toUpperCase());
   }
   assert.match(html, /<option value="short" selected>Short<\/option>/);
-  assert.match(html, /<option value="custom_connection" selected>Custom connection<\/option>/);
   assert.match(html, /name="tone" required value="Conversational"/);
   assert.equal(run("storedTone('Conversational')"), 'conversational');
   assert.equal(run("storedTone('A warmer tone')"), 'A warmer tone');
@@ -1355,9 +1424,77 @@ test('focus signal dropdown and feedback radios capitalize their displayed choic
     evidence:{cards:[{id:'signal-id',signal:'named_migration'}]},
     trace:{contacts:[{id:'james',name:'James'}],drafts:[]}};`);
   assert.match(run('renderSequence()'), /<option value="signal-id">Named migration<\/option>/);
-  run(`state.selection={quote:'Quoted claim'};openDialog=(title,html)=>{globalThis.dialogHTML=html;};researchFeedbackDialog();`);
-  assert.match(run('dialogHTML'), /name="kind" value="outdated" checked><span>Outdated<\/span>/);
-  assert.match(run('dialogHTML'), /name="kind" value="suggestion" ><span>Suggestion<\/span>/);
+  run(`state.feedbackCategory='research';`);
+  assert.match(run('renderFeedbackForm()'), /name="kind" value="outdated" checked><span>Outdated<\/span>/);
+  assert.match(run('renderFeedbackForm()'), /name="kind" value="suggestion" ><span>Suggestion<\/span>/);
+});
+
+test('a report highlight opens the shared feedback form with its research context', async () => {
+  const handlers = {};
+  const hashes = [];
+  const run = browser({
+    document:{addEventListener:(type,handler)=>{handlers[type]=handler;},querySelector:()=>({focus(){}})},
+    history:{pushState:(_,__,hash)=>hashes.push(hash)},
+    window:{getSelection:()=>({removeAllRanges(){}}),scrollTo(){}}
+  });
+  const start = source.indexOf("document.addEventListener('click'");
+  run(source.slice(start,source.indexOf("\ndocument.addEventListener(",start + 1)));
+  run(`state.view={trace:{run_id:'uob'}};
+    state.selection={quote:'UOB <claim>',section:'why now',fact_id:'uob-claim'};
+    work=async (_,callback)=>callback();render=()=>{};`);
+  const navigate = async (feedbackContext) => {
+    const control = {dataset:{action:'navigate',screen:'feedback',feedbackContext}};
+    await handlers.click({target:{closest:selector=>selector === '[data-action]' ? control : null}});
+    return run('renderFeedbackForm()');
+  };
+  const contextual = await navigate('selection');
+  const general = await navigate();
+  assert.deepEqual(hashes,['#screen=feedback&run=uob','#screen=feedback&run=uob']);
+  for (const html of [contextual,general]) {
+    assert.equal((html.match(/<form id="feedback-form">/g) || []).length,1);
+    assert.match(html,/type="submit">Send feedback<\/button>/);
+  }
+  assert.match(contextual,/<option value="research" selected>/);
+  assert.match(contextual,/UOB &lt;claim&gt;/);
+  assert.doesNotMatch(contextual,/<textarea[^>]*required/);
+  assert.match(general,/<option value="drafts" selected>/);
+  assert.doesNotMatch(general,/UOB &lt;claim&gt;/);
+});
+
+test('changing feedback type updates required fields without replacing the message', () => {
+  const groups = ['drafts','research','bug'].map(feedbackFields=>({dataset:{feedbackFields}}));
+  const form = {elements:{source_url:{},text:{value:'Keep my feedback'}},querySelectorAll:()=>groups};
+  const run = browser({form});
+  run("selectFeedbackCategory(form, 'research')");
+  assert.deepEqual(groups.map(group=>group.hidden),[true,false,true]);
+  assert.equal(form.elements.source_url.disabled,false);
+  assert.equal(form.elements.text.required,true);
+  run("selectFeedbackCategory(form, 'drafts')");
+  assert.deepEqual(groups.map(group=>group.hidden),[false,true,true]);
+  assert.equal(form.elements.source_url.disabled,true);
+  assert.equal(form.elements.text.required,false);
+  assert.equal(form.elements.text.value,'Keep my feedback');
+});
+
+test('the shared feedback submission routes each type to its existing backend action', async () => {
+  const calls = [];
+  const run = browser({record:(operation,data)=>calls.push([operation,JSON.parse(JSON.stringify(data))])});
+  run(`state.contact='uob-contact';
+    action=async (operation,data)=>{record(operation,data);return [{}];};
+    const send=values=>submitFeedback({get:key=>values[key],getAll:key=>values[key] || []});`);
+  assert.match(await run("send({category:'drafts',tags:['Too long'],text:''})"),/Candidate rules saved/);
+  run("state.feedbackExcerpt={quote:'UOB claim',section:'why now',fact_id:'uob-claim'}");
+  assert.equal(await run("send({category:'research',kind:'wrong',text:'',source_url:'https://uob.com.sg'})"),'Research review queued.');
+  assert.equal(run('state.feedbackExcerpt'),null);
+  await run("send({category:'research',kind:'missing',text:'Add the announcement'})");
+  assert.match(await run("send({category:'bug',text:'Layout issue',tags:['Wrong person']})"),/queued locally/);
+  await assert.rejects(run("send({category:'bug',text:'  '})"),/Enter your feedback/);
+  assert.deepEqual(calls,[
+    ['feedback',{contact_id:'uob-contact',tags:['Too long'],text:''}],
+    ['research-feedback',{quote:'UOB claim',section:'why now',fact_id:'uob-claim',kind:'wrong',text:'',source_url:'https://uob.com.sg'}],
+    ['research-feedback',{section:'General research',kind:'missing',text:'Add the announcement'}],
+    ['bug-feedback',{text:'Layout issue'}]
+  ]);
 });
 
 test('warm follow-up takes precedence over a collapsed cold backup', () => {
@@ -1677,12 +1814,6 @@ test('key instructions toggle reveals three steps each with links', () => {
   ]) assert.ok(open.includes(snippet), snippet);
   const steps = open.match(/<li>/g) || [];
   assert.equal(steps.length, 6, 'three steps for each of the two keys');
-});
-
-test('current colleague option uses the shared routing contract key', () => {
-  const run = browser();
-  run('state.settings = {connectors:{connectors:[{}]}}');
-  assert.match(run('renderSettings()'), /<option value="colleague"[^>]*>Current colleague<\/option>/);
 });
 
 test('rejected candidates are read-only while pending ones remain actionable', () => {

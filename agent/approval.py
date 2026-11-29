@@ -7,11 +7,14 @@ import yaml
 
 from .config import ROOT
 from .contacts import name_key
-from .drafts import NUMBERS, active_rules
+from .drafts import active_rules, unverified_numbers
 from .evidence import evidence_facts
 from .evidence_sources import iso_day
 from .exports import markdown, spreadsheet_cell
-from .outreach_copy import BLURB_WORD_LIMIT, LOCALIZED_LINES, email_word_limit, outreach_lines, plain_fact_opener, split_intro
+from .outreach_copy import (
+    BLURB_WORD_LIMIT, LOCALIZED_LINES, MIGRATION_FOLLOW_UP, ROLE_LED_FIRST_EMAIL, email_word_limit, outreach_lines,
+    plain_fact_opener, split_intro,
+)
 from .rep_rules import banned_phrases, word_limit
 from .sources import public_url, redact, scope, stable_key
 
@@ -178,8 +181,13 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
         fixed = outreach_lines(trace, row)
         translated = [outreach_lines(trace, row, language=language) for language in LOCALIZED_LINES]
         body = [line for line in text.replace("\r\n", "\n").split("\n") if line.strip()]
-        allowed = {value for variant in [fixed, *translated] for key, value in variant.items() if key != "subject"}
-        fixed_subjects = {variant[key] for variant in [fixed, *translated] for key in ("subject", "offer", "cta", "short_cta") if key in variant}
+        role_led = row.get("cold_template") == ROLE_LED_FIRST_EMAIL
+        sourced_openers = ({"cold_opener", "cold_account_opener"}
+                           if role_led else {"cold_opener"} if row.get("cold_template") == MIGRATION_FOLLOW_UP else set())
+        body_exclusions = {"subject", "cold_subject", "cold_signature"} | sourced_openers
+        allowed = {value for variant in [fixed, *translated] for key, value in variant.items() if key not in body_exclusions}
+        fixed_subjects = {variant[key] for variant in [fixed, *translated]
+                          for key in ("subject", "offer", "cta", "short_cta", "cold_subject") if key in variant}
         intro_asks = {variant[key] for variant in [fixed, *translated]
                       for key in ("intro_ask", "intro_ask_short") if key in variant}
         greeting, signoff = fixed.get("greeting"), fixed["signoff"]
@@ -200,21 +208,26 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
                     allowed.discard(line)
             if len(" ".join(blurb).split()) >= BLURB_WORD_LIMIT:
                 long_blurbs.append(row["id"])
-        signed_off = False
+        signoff_at = None
         unsupported = False
         has_intro_ask = False
-        mapped = [mapped_line(line, quotes) for line in body]
+        mapped_openers = {fixed.get(key) for key in sourced_openers}
+        mapped = [line in mapped_openers or mapped_line(line, quotes) for line in body]
         for i, (line, sourced) in enumerate(zip(body, mapped)):
-            if not signed_off and line in allowed and (line != greeting or i == 0):
+            if signoff_at is None and line in allowed and (line != greeting or i == 0):
                 allowed.remove(line)
-                signed_off = line == signoff
+                if line == signoff:
+                    signoff_at = i
                 has_intro_ask |= line in intro_asks
+            elif line == fixed.get("cold_signature") and signoff_at == i - 1 and i == len(body) - 1:
+                continue
             elif not sourced:
                 unsupported = True
         is_generic = row.get("outreach_angle") == "generic_opener" and not row["facts_used"]
         # Fixed cold-outreach templates carry no account claims beyond their pre-approved
         # lines, so they satisfy the required-claim check the way generic openers do.
-        has_required_claims = (True if is_generic or row.get("cold_template") and not is_intro
+        legacy_cold = row.get("cold_template") in {"first_email", "follow_up"}
+        has_required_claims = (True if is_generic or legacy_cold and not is_intro
                                else (blurb_sourced if is_intro else any(mapped)))
         if ("greeting" not in fixed or is_intro and not has_intro_ask
                 or any(key not in facts for key in row["facts_used"]) or not has_required_claims
@@ -222,7 +235,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
                 or unsupported
                 or subject and subject not in fixed_subjects and not mapped_line(subject, quotes)):
             claim_errors.append(row["id"])
-        if set(NUMBERS.findall(text + "\n" + subject)) - set(NUMBERS.findall("\n".join(quotes))):
+        if unverified_numbers(text, subject, "\n".join(quotes), meeting_ask=fixed.get("cold_cta") if role_led else None):
             number_errors.append(row["id"])
         if any(not any(value in sentence for value in quotes)
                for sentence in SENTENCE.split(text) if sentence.strip()):

@@ -43,6 +43,11 @@ const state = {
   view: null,
   settings: {},
   screen: 'start',
+  outreachHistory: {entries: [], reply_tags: []},
+  outreachHistoryRecipient: '',
+  outreachHistoryVersion: 0,
+  outreachHistoryLoading: false,
+  outreachHistoryError: '',
   report: 'summary',
   contact: null,
   contactGroup: 'all-contacts',
@@ -74,7 +79,8 @@ const state = {
   headerSearchController: null,
   busy: new Set(),
   panelOrder: [],
-  feedbackTags: new Set(),
+  feedbackCategory: 'drafts',
+  feedbackExcerpt: null,
   commentsOpen: false,
   collapsedReportSections: new Set(readCollapsedSections()),
 };
@@ -224,6 +230,8 @@ function resetHeaderSearch() {
   state.headerSearchError = '';
 }
 function resetRunState() {
+  state.outreachHistoryRecipient = '';
+  state.outreachHistoryVersion += 1;
   state.approval = {};
   state.checks = null;
   state.approved = false;
@@ -288,10 +296,13 @@ async function setting(data) {
   return result;
 }
 
-function navigate(screen, contact = state.contact) {
+function navigate(screen, contact = state.contact, {feedbackExcerpt = null} = {}) {
   if (!state.view && !['start', 'settings', 'history'].includes(screen)) screen = 'start';
   state.screen = screen;
   state.contact = contact;
+  state.feedbackExcerpt = feedbackExcerpt;
+  state.feedbackCategory = feedbackExcerpt ? 'research' : 'drafts';
+  if (feedbackExcerpt) window.getSelection()?.removeAllRanges();
   state.selection = null;
   $('#selection-tools').hidden = true;
   const params = new URLSearchParams({
@@ -301,6 +312,7 @@ function navigate(screen, contact = state.contact) {
   if (screen === 'sequence' && contact) params.set('contact', contact);
   lastHash = `#${params}`;
   history.pushState(null, '', lastHash);
+  if (screen === 'outreach-history') void loadOutreachHistory();
   render();
   if (screen === 'history') void loadRunHistory();
   window.scrollTo(0, 0);
@@ -309,13 +321,13 @@ function navigate(screen, contact = state.contact) {
   });
 }
 
-function accountHeading(button = '', actionName = '', showRoute = false) {
+function accountHeading({showRoute = false, displayName = '', action = ''} = {}) {
   const account = trace().input || {};
   const fictional = account.domain?.endsWith('.example');
   const hq = state.view?.company?.account_details?.hq_location?.value;
   const route = state.view?.company?.route_display || {};
   const routeText = [route.label, route.detail].filter(Boolean).join(' · ') || 'Cold outreach';
-  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(routeText)}</p><button class="primary" data-action="navigate" data-screen="outreach">Open drafts</button><button data-action="rerun-research">Re-run</button></div>` : button ? `<button class="primary" data-action="${escape(actionName)}">${escape(button)}</button>` : ''}</div>`;
+  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(displayName || account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(routeText)}</p><button class="primary" data-action="navigate" data-screen="outreach">Open drafts</button><button data-action="rerun-research">Re-run</button></div>` : action && `<div class="actions account-heading-actions">${action}</div>`}</div>`;
 }
 
 function accountDetailValue(key, fallback, prefix = '', suffix = '') {
@@ -348,7 +360,7 @@ function renderHeaderSearchResults() {
     return '<div class="header-search-status">No cached match. Try a domain or a more specific name.</div>';
   }
   return state.headerCandidates.map((candidate, index) =>
-    `<button type="button" class="header-search-item" data-action="header-start-run" data-index="${index}"><span><strong>${escape(candidate.name)}</strong><span class="sub">${escape(candidate.domain)}</span></span><span class="chevron" aria-hidden="true">↗</span></button>`
+    `<button type="button" class="header-search-item" data-action="header-start-run" data-index="${index}"><span><strong>${escape(candidate.display_name || candidate.name)}</strong><span class="sub">${escape(candidate.domain)}</span></span><span class="chevron" aria-hidden="true">↗</span></button>`
   ).join('');
 }
 
@@ -445,10 +457,10 @@ async function startCandidateRun(candidate, accountView = 'ae') {
 }
 
 function renderChrome() {
-  const active = ['sequence', 'approve', 'feedback'].includes(state.screen) ? 'outreach' : state.screen;
+  const active = ['sequence', 'approve', 'outreach-history'].includes(state.screen) ? 'outreach' : state.screen;
   const showHeaderSearch = Boolean(state.view && !['start', 'history'].includes(state.screen));
   $('#header').innerHTML =
-    `<button class="brand" data-action="new-search" aria-label="Account Cracker, new search"><img class="logo" src="/static/cracker.svg" alt="" width="29" height="29">Account Cracker <span class="local">LOCAL</span></button>${state.view ? `<nav class="nav" aria-label="Main navigation">${['research','contacts','outreach','history'].map(screen => `<button data-action="navigate" data-screen="${screen}" class="${active === screen ? 'active' : ''}" ${active === screen ? 'aria-current="page"' : ''}>${label(screen)[0].toUpperCase() + label(screen).slice(1)}</button>`).join('')}</nav>` : ''}<div class="spacer"></div>${renderHeaderSearch()}<div class="tools">${showHeaderSearch ? `<button type="button" class="mobile-search-toggle${state.headerSearchOpen ? ' active' : ''}" data-action="toggle-header-search" aria-label="Search another company" aria-expanded="${state.headerSearchOpen ? 'true' : 'false'}">${searchIcon}</button>` : ''}${state.view ? '<button data-action="bug-feedback">Bug feedback</button><button class="hide-mobile" data-action="navigate" data-screen="sources">Sources</button>' : ''}<button data-action="navigate" data-screen="settings">Settings</button></div>`;
+    `<button class="brand" data-action="new-search" aria-label="Account Cracker, new search"><img class="logo" src="/static/cracker.svg" alt="" width="29" height="29">Account Cracker <span class="local">LOCAL</span></button>${state.view ? `<nav class="nav" aria-label="Main navigation">${['research','contacts','outreach','history'].map(screen => `<button data-action="navigate" data-screen="${screen}" class="${active === screen ? 'active' : ''}" ${active === screen ? 'aria-current="page"' : ''}>${label(screen)[0].toUpperCase() + label(screen).slice(1)}</button>`).join('')}</nav>` : ''}<div class="spacer"></div>${renderHeaderSearch()}<div class="tools">${showHeaderSearch ? `<button type="button" class="mobile-search-toggle${state.headerSearchOpen ? ' active' : ''}" data-action="toggle-header-search" aria-label="Search another company" aria-expanded="${state.headerSearchOpen ? 'true' : 'false'}">${searchIcon}</button>` : ''}${state.view ? '<button data-action="navigate" data-screen="feedback">Feedback</button><button class="hide-mobile" data-action="navigate" data-screen="sources">Sources</button>' : ''}<button data-action="navigate" data-screen="settings">Settings</button></div>`;
   if (typeof window !== 'undefined') $('#header').classList.toggle('scrolled', window.scrollY > 4);
   $('#footer').innerHTML = state.view && !['start', 'history'].includes(state.screen) ?
     `<span>${escape(trace().input?.name)}${trace().input?.domain?.endsWith('.example') ? ' · Fictional demo' : ''}</span><span>Routing thresholds are placeholders.</span><span>${escape(trace().mode || '')} research · $${Number(trace().totals?.cost_usd || 0).toFixed(4)} actual cost</span>` :
@@ -464,6 +476,7 @@ function render() {
     research: renderResearch,
     contacts: renderContacts,
     outreach: renderOutreach,
+    'outreach-history': renderOutreachHistory,
     sequence: renderSequence,
     approve: renderApprove,
     feedback: renderFeedback,
@@ -484,7 +497,7 @@ function renderStart() {
 
 function renderCandidates() {
   return state.candidates.map((candidate, index) =>
-    `<button class="candidate" data-action="start-run" data-index="${index}"><span class="avatar" aria-hidden="true">${escape(candidate.name?.slice(0,2).toUpperCase())}</span><span><strong>${escape(candidate.name)}</strong><span class="small">${escape(candidate.domain)}</span><span class="small">${escape(candidate.industry || 'Industry unknown')} · ${escape(candidate.hq || 'HQ unknown')} · ${escape(candidate.funding_stage || 'Funding unknown')} · ${escape(candidate.employee_count || candidate.employees || 'Employee count unknown')}</span></span><span class="chevron" aria-hidden="true">↗</span></button>`
+    `<button class="candidate" data-action="start-run" data-index="${index}"><span class="avatar" aria-hidden="true">${escape(candidate.name?.slice(0,2).toUpperCase())}</span><span><strong>${escape(candidate.display_name || candidate.name)}</strong><span class="small">${escape(candidate.domain)}</span><span class="small">${escape(candidate.industry || 'Industry unknown')} · ${escape(candidate.hq || 'HQ unknown')} · ${escape(candidate.funding_stage || 'Funding unknown')} · ${escape(candidate.employee_count || candidate.employees || 'Employee count unknown')}</span></span><span class="chevron" aria-hidden="true">↗</span></button>`
     ).join('');
 }
 
@@ -1051,7 +1064,7 @@ function renderResearch() {
   const previous = researchClaims;
   researchClaims = new Map();
   try {
-    return `${accountHeading('','',true)}<div class="layout">${railHTML()}<section id="research-content">
+    return `${accountHeading({showRoute:true, displayName:state.view?.company?.display_name})}<div class="layout">${railHTML()}<section id="research-content">
     ${renderKeyInsight()}
     ${renderResearchMetrics()}
     ${renderSummarySection()}
@@ -1229,7 +1242,7 @@ function renderContacts() {
     ...Object.entries(groups).map(([name,rows],index) => [`group-${index}`,name,rows.length || 'None']),
     ['missing-roles','Missing roles',missing.length]];
   const activeGroup = navigation.some(([id]) => id === state.contactGroup) ? state.contactGroup : 'all-contacts';
-  return `${accountHeading('','',true)}<div class="contacts-layout">
+  return `${accountHeading({showRoute:true})}<div class="contacts-layout">
     <aside class="rail"><section class="rail-section"><h3>Buying centres</h3><nav class="rail-nav" aria-label="Buying centres">
       ${navigation.map(([id,name,count]) => `<button data-action="scroll-group" data-group="${id}"${id === activeGroup ? ' class="selected" aria-current="location"' : ''}>${escape(name)} <span>${escape(count)}</span></button>`).join('')}
     </nav><button data-action="add-contact">Add contact</button></section>
@@ -1268,12 +1281,98 @@ function signalStrengthTag(draft) {
 }
 
 function renderOutreach() {
-  return `${accountHeading('Review & approve','approve-all')}${routeBanner()}<section class="compact plan-list">${selected().length ? selected().map(contact => {
+  return `${accountHeading({action:outreachHistoryButton()})}${routeBanner()}<section class="compact plan-list">${selected().length ? selected().map(contact => {
     const step = nextStep(contact.id);
     const connector = contact.centre === 'connector';
     const drafts = connector ? draftsFor(outreachTarget(contact)?.id).filter(draft => draft.id === step?.id) : draftsFor(contact.id);
     return `<article class="panel"><div class="row"><span class="avatar">${escape(contact.name.split(' ').map(part=>part[0]).slice(0,2).join(''))}</span><div class="row-body"><h2>${escape(contact.name)}</h2><p>${escape(contact.title)}</p>${connector ? `<p class="small">${step ? `Introduction for ${escape(outreachTarget(contact)?.name || contact.linked_intro?.target_name || 'a contact')}.` : 'No open introduction is available for this connector.'}</p>` : ''}<div class="tags">${connector ? tag('Connector') : ''}${tag(label(drafts[0]?.route || trace().route?.name || 'Not routed'))}${tag(step?.status || (drafts.length ? 'Draft' : 'No draft'), step?.status === 'paused' ? 'amber' : '')}${signalStrengthTag(drafts.find(draft => draft.id === step?.id) || drafts[0] || step)}</div></div><div class="next-step">Next step<strong>${step ? `Day ${escape(step.day)} · ${escape(channelName(step.channel))}` : connector ? 'No linked intro ready' : drafts.length ? `${drafts.length} drafts ready` : 'Generate a draft'}</strong></div><button data-action="open-contact" data-id="${escape(contact.id)}" ${connector && !step ? 'disabled' : ''}>Open ↗</button></div></article>`;
   }).join('') : '<p class="empty">Select at least one contact to build a plan.</p>'}<div class="actions"><button data-action="regenerate-all">Generate / refresh drafts</button><button data-action="navigate" data-screen="contacts">Change contacts</button><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div><details><summary>Sequence settings · Proof · Rules · Talk tracks · Focus signal</summary><div class="detail-body"><p>Choose a contact to edit its draft, focus signal and use of notes.</p>${renderLookalike()}<p>Active rules version: ${escape(state.view.rules?.version || trace().versions?.rules || 'Unknown')}</p><p>Talk tracks are grounded in each contact’s saved evidence.</p><pre>${escape(JSON.stringify(state.view.sequence || [],null,2))}</pre></div></details></section>`;
+}
+
+function outreachHistoryButton() {
+  return '<button type="button" data-action="navigate" data-screen="outreach-history">Sent &amp; replies</button>';
+}
+
+async function loadOutreachHistory() {
+  const version = ++state.outreachHistoryVersion;
+  state.outreachHistoryLoading = true;
+  state.outreachHistoryError = '';
+  try {
+    const result = await api(`/api/runs/${encodeURIComponent(runID())}/outreach-history`);
+    if (version === state.outreachHistoryVersion) state.outreachHistory = result;
+  } catch (error) {
+    if (version === state.outreachHistoryVersion) state.outreachHistoryError = error.message;
+  } finally {
+    if (version === state.outreachHistoryVersion) {
+      state.outreachHistoryLoading = false;
+      if (state.screen === 'outreach-history') render();
+    }
+  }
+}
+
+async function updateOutreachHistory(run, id, data) {
+  await api(`/api/runs/${encodeURIComponent(run)}/outreach-history/${encodeURIComponent(id)}`, {
+    method: 'POST', data
+  });
+  if (run === runID() && data.operation === 'reply') await loadRun(run);
+  if (state.screen === 'outreach-history') await loadOutreachHistory();
+}
+
+function renderOutreachHistoryEntry(entry) {
+  const statuses = {
+    sent: ['Sent', 'green'], compose_prepared: ['Gmail compose prepared', 'amber'],
+    dry_run: ['Dry run · not sent', ''], bounced: ['Bounce recorded', 'amber'],
+    unverified: ['Delivery unverified', 'amber'], manual_sent: ['Manually marked sent', 'green'],
+  };
+  const actionData = `data-history-run="${escape(entry.run_id)}" data-history-id="${escape(entry.id)}"`;
+  const confirmation = entry.confirmed_at ? ` · Confirmed <time datetime="${escape(entry.confirmed_at)}">${escape(timestamp(entry.confirmed_at))}</time>` : '';
+  const replies = entry.replies.map(reply => `<div class="history-reply">
+    <strong>${reply.text ? 'Reply' : 'Reply outcome only'}</strong> ${reply.tag ? tag(reply.tag) : ''}
+    ${reply.recorded_at ? `<time class="small muted" datetime="${escape(reply.recorded_at)}">Logged ${escape(timestamp(reply.recorded_at))}</time>` : ''}
+    ${reply.text ? `<p class="history-message">${escape(reply.text)}</p>` : ''}
+  </div>`).join('');
+  return `<div class="history-entry">
+    <div class="panel-head"><h3>${escape(channelName(entry.channel))} · Step ${escape(entry.touch)}</h3>${tag(...(statuses[entry.status] || statuses.unverified))}</div>
+    ${entry.to ? `<p class="small muted">To: ${escape(entry.to)}</p>` :
+      entry.channel === 'email' ? '<p class="small muted">Recipient address not recorded.</p>' : ''}
+    ${confirmation ? `<p class="small muted">Marked sent by you${confirmation}</p>` : ''}
+    <details><summary>${entry.subject ? escape(entry.subject) : 'Message text'}</summary>
+      ${entry.prepared_copy ? '<p class="small muted">Original compose text. Edits made in Gmail aren’t captured.</p>' : ''}
+      <p class="detail-body history-message">${entry.body == null ? 'Message text was not saved.' : escape(entry.body)}</p>
+    </details>
+    ${replies || (entry.can_reply ? '<p class="small muted">No replies logged.</p>' : '')}
+    ${entry.can_confirm ? `<button type="button" data-action="confirm-history-sent" ${actionData}>Confirm sent in Gmail</button>` : ''}
+    ${entry.can_reply ? `<button type="button" data-action="log-history-reply" ${actionData}>Log a reply</button>` : ''}
+  </div>`;
+}
+
+function renderOutreachHistory() {
+  const account = trace().input || {};
+  const groups = new Map();
+  for (const entry of state.outreachHistory.entries) {
+    if (!groups.has(entry.recipient)) groups.set(entry.recipient, []);
+    groups.get(entry.recipient).push(entry);
+  }
+  const recipients = [...groups.keys()].sort((a, b) => a.localeCompare(b));
+  const recipient = groups.has(state.outreachHistoryRecipient) ? state.outreachHistoryRecipient : '';
+  const list = recipients.filter(name => !recipient || name === recipient).map(name => `
+    <article class="panel history-person">
+      <h2>${escape(name)}</h2>
+      ${groups.get(name).map(renderOutreachHistoryEntry).join('')}
+    </article>`).join('');
+  return `<section class="compact outreach-history">
+    <button type="button" data-action="navigate" data-screen="outreach">‹ Outreach plan</button>
+    <div class="heading"><div><div class="eyebrow">${escape(account.name || account.domain || 'Account')}</div>
+      <h1>Sent &amp; replies</h1><p class="subtitle">Review outreach and replies for this account.</p></div></div>
+    <p class="note-hint">There’s no inbox sync. Confirm messages after sending in Gmail, and log replies here when they arrive.</p>
+    ${state.outreachHistoryLoading ? '<p class="empty" role="status">Loading outreach history…</p>' :
+      state.outreachHistoryError ? `<p role="alert">${escape(state.outreachHistoryError)}</p><button data-action="refresh-outreach-history">Try again</button>` :
+      recipients.length ? `${recipients.length > 1 ? `<label class="field history-filter">Recipient
+        <select id="outreach-history-recipient"><option value="">All recipients</option>
+        ${recipients.map(name => `<option value="${escape(name)}" ${name === recipient ? 'selected' : ''}>${escape(name)}</option>`).join('')}
+        </select></label>` : ''}${list}` :
+      '<p class="empty">Nothing to review yet. Prepare an email from the Outreach plan to get started.</p>'}
+  </section>`;
 }
 
 function activeDraft() {
@@ -1558,15 +1657,83 @@ function renderSendLog() {
   return `<article class="panel"><h2>After-send log</h2>${rows.join('') || '<p class="empty">Nothing sent by this run yet.</p>'}</article>`;
 }
 
+function renderFeedbackForm() {
+  const category = state.feedbackCategory;
+  const excerpt = state.feedbackExcerpt;
+  const tags = ['Too long', 'Wrong person', 'Weak evidence', 'Wrong angle', 'Don’t lead with security'];
+  return `<h2>Give feedback</h2><form id="feedback-form">
+    <label class="field">Feedback type<select name="category">
+      ${Object.entries({drafts:'Drafts & rules',research:'Research',bug:'App bug'}).map(([value, text]) => `<option value="${value}"${value === category ? ' selected' : ''}>${escape(text)}</option>`).join('')}
+    </select></label>
+    <div data-feedback-fields="drafts"${category === 'drafts' ? '' : ' hidden'}>
+      <p class="note-hint">Draft feedback proposes rules for your approval. You can use text, tags, or a saved draft edit.</p>
+      <div class="feedback-tags">${tags.map(text => `<label><input type="checkbox" name="tags" value="${escape(text)}">${escape(text)}</label>`).join('')}</div>
+    </div>
+    <div data-feedback-fields="research"${category === 'research' ? '' : ' hidden'}>
+      <p class="note-hint">Research feedback goes into a local review queue.${excerpt ? ' Add a correction if needed.' : ' Describe what should change.'}</p>
+      ${excerpt ? `<blockquote>“${escape(excerpt.quote)}”</blockquote>` : ''}
+      <fieldset class="type-chips" aria-label="Research issue">${['outdated', 'wrong', 'missing', 'suggestion'].map(kind => `<label><input type="radio" name="kind" value="${kind}" ${kind === 'outdated' ? 'checked' : ''}><span>${escape(label(kind))}</span></label>`).join('')}</fieldset>
+      <label class="field">Source URL · optional<input name="source_url" type="url" placeholder="https://"${category === 'research' ? '' : ' disabled'}></label>
+    </div>
+    <p class="note-hint" data-feedback-fields="bug"${category === 'bug' ? '' : ' hidden'}>Bug reports stay in the local queue. No message is sent.</p>
+    <label class="field">Your feedback<textarea name="text" maxlength="10000"${feedbackTextRequired(category) ? ' required' : ''}></textarea></label>
+    <div class="form-actions"><button class="primary" type="submit">Send feedback</button></div>
+  </form>`;
+}
+
+function feedbackTextRequired(category) {
+  return category === 'bug' || (category === 'research' && !state.feedbackExcerpt);
+}
+
+function selectFeedbackCategory(form, category) {
+  state.feedbackCategory = category;
+  for (const group of form.querySelectorAll('[data-feedback-fields]')) {
+    group.hidden = group.dataset.feedbackFields !== category;
+  }
+  form.elements.source_url.disabled = category !== 'research';
+  form.elements.text.required = feedbackTextRequired(category);
+}
+
+async function submitFeedback(data) {
+  const category = data.get('category');
+  const text = data.get('text');
+  if (feedbackTextRequired(category) && !text.trim()) throw new Error('Enter your feedback before sending.');
+  switch (category) {
+    case 'drafts': {
+      const candidates = await action('feedback', {
+        contact_id: state.contact,
+        tags: data.getAll('tags'),
+        text
+      });
+      return candidates.length ? 'Candidate rules saved for your review.' : 'Feedback saved. No candidate rules were proposed.';
+    }
+    case 'research': {
+      const sourceUrl = data.get('source_url');
+      await action('research-feedback', {
+        ...(state.feedbackExcerpt || {section: 'General research'}),
+        kind: data.get('kind'),
+        text,
+        ...(sourceUrl ? {source_url: sourceUrl} : {})
+      });
+      state.feedbackExcerpt = null;
+      return 'Research review queued.';
+    }
+    case 'bug':
+      await action('bug-feedback', {text});
+      return 'Bug report queued locally. No message sent.';
+    default:
+      throw new Error('Choose a feedback type.');
+  }
+}
+
 function renderFeedback() {
   const rules = state.view.rules || {};
-  const tags = ['Too long', 'Wrong person', 'Weak evidence', 'Wrong angle', 'Don’t lead with security'];
   const activeRules = rules.rules || [];
   const candidateRows = (rules.candidates || trace().rule_candidates || []).map(rule => {
     const applied = rule.status === 'approved' && activeRules.some(active => active.id === rule.rule_id && active.enabled !== false);
     return `<article class="row rule-row"><div class="row-body"><p style="color:var(--ink)">${escape(rule.text)}</p><div class="meta">${escape(label(rule.kind))} · ${escape(typeof rule.origin === 'string' ? rule.origin : JSON.stringify(rule.origin))} · ${escape(rule.status)} · ${tag(applied ? 'Applied' : 'Not applied')}</div>${rule.status === 'pending' ? `<div class="actions"><button class="primary" data-action="approve-rule" data-id="${escape(rule.id)}">Approve rule</button><button class="icon" data-action="edit-rule" data-id="${escape(rule.id)}" aria-label="Edit candidate rule">✎</button><button class="danger" data-action="delete-rule" data-id="${escape(rule.id)}">Reject</button></div>` : ''}</div></article>`;
   }).join('') || '<p class="empty">No candidates yet.</p>';
-  return `${accountHeading()}<section class="compact"><div class="heading"><div><h1>Feedback & rules</h1><p class="subtitle">Candidates need your approval before they affect drafts.</p></div><div class="spacer"></div>${tag(`Version ${rules.version || trace().versions?.rules || 'Unknown'}`)}</div><section class="panel"><h2>What should change?</h2><form id="feedback-form"><div class="feedback-tags">${tags.map((text,index)=>`<label><input type="checkbox" name="tags" value="${escape(text)}" id="feedback-tag-${index}">${escape(text)}</label>`).join('')}</div><label class="field">Your feedback<textarea name="text" maxlength="10000" placeholder="What would you change?"></textarea></label><div class="form-actions"><button class="primary" type="submit">Propose rules</button></div></form><details><summary>Saved draft edits</summary><div class="detail-body">${(trace().drafts || []).filter(draft=>draft.diff || draft.edit_diff).map(draft=>`<h3>${escape(person(contactId(draft))?.name || contactId(draft))}</h3><pre>${escape(typeof (draft.diff || draft.edit_diff) === 'string' ? draft.diff || draft.edit_diff : JSON.stringify(draft.diff || draft.edit_diff,null,2))}</pre>`).join('') || '<p>No saved draft edits.</p>'}</div></details></section><section class="panel"><div class="panel-head"><h2>Candidate rules</h2></div>${candidateRows}</section><section class="panel"><div class="panel-head"><h2>Active rules</h2><button data-action="regenerate-all">Regenerate drafts</button></div>${activeRules.map(rule=>`<article class="row rule-row"><div class="row-body"><p style="color:var(--ink)">${escape(rule.text)}</p><div class="meta">${escape(label(rule.kind))} · ${escape(typeof rule.origin === 'string' ? rule.origin : JSON.stringify(rule.origin))}</div><div class="actions"><label class="check-label"><input type="checkbox" data-action="toggle-rule" data-id="${escape(rule.id)}" ${rule.enabled !== false ? 'checked' : ''}>Enabled</label><button class="icon" data-action="edit-rule" data-id="${escape(rule.id)}" aria-label="Edit rule">✎</button></div></div></article>`).join('') || '<p class="empty">Rules are awaiting the shared core.</p>'}</section><section class="panel"><h2>Research & app feedback queue</h2>${(state.view.research_feedback || []).map(item=>`<article class="row"><div class="row-body"><h3>${escape(item.section)} · ${escape(item.kind)}</h3><p>${escape(item.text || item.quote)}</p><div class="meta">${escape(item.status)}</div>${item.status !== 'approved' && item.section !== 'Application bug' ? `<div class="actions" style="margin-top:10px"><button data-action="approve-research-feedback" data-id="${escape(item.id)}">Approve review</button>${item.source_url ? `<button data-action="refresh-research-source" data-id="${escape(item.id)}">Approve & refresh source</button>` : ''}</div>` : ''}</div></article>`).join('') || '<p class="empty">No queued reviews.</p>'}<p class="note-hint">App bug reports stay in this local queue. The demo does not contact an engineer.</p></section></section>`;
+  return `${accountHeading()}<section class="compact"><div class="heading"><div><h1>Feedback & rules</h1><p class="subtitle">Candidates need your approval before they affect drafts.</p></div><div class="spacer"></div>${tag(`Version ${rules.version || trace().versions?.rules || 'Unknown'}`)}</div><section class="panel">${renderFeedbackForm()}<details><summary>Saved draft edits</summary><div class="detail-body">${(trace().drafts || []).filter(draft=>draft.diff || draft.edit_diff).map(draft=>`<h3>${escape(person(contactId(draft))?.name || contactId(draft))}</h3><pre>${escape(typeof (draft.diff || draft.edit_diff) === 'string' ? draft.diff || draft.edit_diff : JSON.stringify(draft.diff || draft.edit_diff,null,2))}</pre>`).join('') || '<p>No saved draft edits.</p>'}</div></details></section><section class="panel"><div class="panel-head"><h2>Candidate rules</h2></div>${candidateRows}</section><section class="panel"><div class="panel-head"><h2>Active rules</h2><button data-action="regenerate-all">Regenerate drafts</button></div>${activeRules.map(rule=>`<article class="row rule-row"><div class="row-body"><p style="color:var(--ink)">${escape(rule.text)}</p><div class="meta">${escape(label(rule.kind))} · ${escape(typeof rule.origin === 'string' ? rule.origin : JSON.stringify(rule.origin))}</div><div class="actions"><label class="check-label"><input type="checkbox" data-action="toggle-rule" data-id="${escape(rule.id)}" ${rule.enabled !== false ? 'checked' : ''}>Enabled</label><button class="icon" data-action="edit-rule" data-id="${escape(rule.id)}" aria-label="Edit rule">✎</button></div></div></article>`).join('') || '<p class="empty">Rules are awaiting the shared core.</p>'}</section><section class="panel"><h2>Research & app feedback queue</h2>${(state.view.research_feedback || []).map(item=>`<article class="row"><div class="row-body"><h3>${escape(item.section)} · ${escape(item.kind)}</h3><p>${escape(item.text || item.quote)}</p><div class="meta">${escape(item.status)}</div>${item.status !== 'approved' && item.section !== 'Application bug' ? `<div class="actions" style="margin-top:10px"><button data-action="approve-research-feedback" data-id="${escape(item.id)}">Approve review</button>${item.source_url ? `<button data-action="refresh-research-source" data-id="${escape(item.id)}">Approve & refresh source</button>` : ''}</div>` : ''}</div></article>`).join('') || '<p class="empty">No queued reviews.</p>'}<p class="note-hint">App bug reports stay in this local queue. The demo does not contact an engineer.</p></section></section>`;
 }
 
 function sourcesTable(inReport = false) {
@@ -1652,8 +1819,6 @@ function renderProviderSettings() {
         ${providerField('OPENAI_BASE_URL', 'Provider endpoint', 'https://generativelanguage.googleapis.com/v1beta/openai/', 'url')}
         ${providerField('OPENAI_MODEL', 'Model', 'gemini-3.1-flash-lite', 'text')}
       </div></details>
-      <p class="note-hint">Leave a field blank to keep its current setting. API keys stay hidden. Environment keys take priority.</p>
-      <p class="note-hint">Saving a Gemini key also saves the shown endpoint and model if they haven’t been saved on this computer. Existing local values are kept.</p>
       <div class="form-actions"><button class="primary" type="submit">Save keys</button></div>
     </form></article>`;
 }
@@ -1667,11 +1832,6 @@ function renderSettings() {
   const settings = state.settings;
   const config = settings.run || {};
   const drafts = settings.drafts || {};
-  const connectorRows = (settings.connectors?.connectors || []).map(row => ({...row,
-    path_type: row.path_type === 'current_colleague' ? 'colleague' : row.path_type}));
-  const pathTypes = {former_teammate:'Former teammate', customer:'Customer', investor:'Investor',
-    partner:'Partner', colleague:'Current colleague', moved_champion:'Moved champion',
-    alumni:'Alumni', connection:'Connection'};
   return `<section class="compact">
     <div class="heading"><div><h1>Settings</h1><p class="subtitle">Local preferences. Routing and signal thresholds are placeholders.</p></div></div>
     ${renderProviderSettings()}
@@ -1692,30 +1852,6 @@ function renderSettings() {
         <p class="note-hint">Saved preferences apply when you regenerate drafts.</p>
         <div class="form-actions"><button class="primary" type="submit">Save preferences</button></div>
       </form>
-    </article>
-    <article class="panel"><h2>Your connectors</h2>
-      <form id="connectors-form" class="detail-body">
-        ${connectorRows.map((row,index)=>`<fieldset class="connector-fields"><legend>Connector ${index+1}</legend>
-          <div class="form-row">
-            <label class="field">Name<input name="name-${index}" required value="${escape(row.name)}"></label>
-            <label class="field">Role<input name="title-${index}" value="${escape(row.title)}"></label>
-          </div>
-          <div class="form-row">
-            <label class="field">Account domain<input name="account_domain-${index}" required value="${escape(row.account_domain)}"></label>
-            <label class="field">Connection<select name="path_type-${index}">${Object.entries({...pathTypes,...(!pathTypes[row.path_type] && row.path_type ? {[row.path_type]:label(row.path_type)} : {})}).map(([key,text])=>`<option value="${escape(key)}" ${row.path_type === key ? 'selected' : ''}>${escape(text)}</option>`).join('')}</select></label>
-          </div>
-          <label class="field">Relationship<input name="relationship-${index}" value="${escape(row.relationship)}"></label>
-          <div class="actions"><button class="danger" type="button" data-action="remove-connector" data-index="${index}">Remove connector</button></div>
-        </fieldset>`).join('') || '<p class="empty">No rep-supplied connectors.</p>'}
-        <p class="note-hint">Saving connectors refreshes this account’s route, not its drafts.</p>
-        <div class="form-actions"><button type="button" data-action="add-connector">Add connector</button><button class="primary" type="submit">Save connectors</button></div>
-      </form>
-    </article>
-    <article class="panel"><div class="panel-head"><h2>Research sidebar</h2><button data-action="panel-order">Arrange panels</button></div><p class="small muted">Shared with your CLI preferences.</p></article>
-    <article class="panel"><div class="panel-head"><h2>Positioning</h2>${tag(settings.versions?.positioning || 'Unknown')}</div><p class="small muted">Propose an update first. Active positioning changes only after approval.</p><div class="actions" style="margin-top:16px"><button data-action="refresh-positioning">Check for update</button></div></article>
-    <article class="panel"><h2>Configuration & trace</h2>
-      ${['run','routing','signals','partners','versions'].map(name=>`<details><summary>${escape(name === 'run' ? 'Research defaults' : label(name))} · Read only</summary><pre>${escape(JSON.stringify(settings[name] || {},null,2))}</pre></details>`).join('')}
-      ${state.view ? '<div class="actions" style="margin-top:20px"><button data-action="navigate" data-screen="trace">View trace</button><button data-action="navigate" data-screen="feedback">Rules & feedback</button></div>' : ''}
     </article>
   </section>`;
 }
@@ -1819,13 +1955,6 @@ function mobileNotesDialog(comments = false) {
     `<button data-action="mobile-notes">‹ My notes</button>${commentsHTML()}` :
     `${notepadHTML(true)}<button class="wide" data-action="view-comments">View comments${count ? ` · ${count}` : ''}</button>`, false, true);
   $('#dialog').classList.add('notes-dialog');
-}
-
-function researchFeedbackDialog() {
-  if (!state.selection?.quote) return;
-  openDialog('Research feedback',
-    `<blockquote>“${escape(state.selection.quote)}”</blockquote><form id="research-feedback-form"><fieldset class="type-chips" aria-label="Feedback type">${['outdated', 'wrong', 'missing', 'suggestion'].map(kind => `<label><input type="radio" name="kind" value="${kind}" ${kind === 'outdated' ? 'checked' : ''}><span>${escape(label(kind))}</span></label>`).join('')}</fieldset><label class="field">Correction · optional<textarea name="text" maxlength="10000" placeholder="What should change?"></textarea></label><label class="field">Source URL · optional<input name="source_url" type="url" placeholder="https://"></label><div class="form-actions"><button type="button" data-action="close-dialog">Cancel</button><button class="primary" type="submit">Queue feedback</button></div></form>`, false, true);
-  $('#selection-tools').hidden = true;
 }
 
 function commentsHTML() {
@@ -2058,11 +2187,32 @@ document.addEventListener('click', async event => {
         $('#company-search').focus();
         break;
       case 'navigate':
-        navigate(control.dataset.screen);
+        navigate(control.dataset.screen, state.contact, {
+          feedbackExcerpt: control.dataset.feedbackContext === 'selection' ? state.selection : null
+        });
         break;
       case 'refresh-history':
         await loadRunHistory();
         break;
+      case 'refresh-outreach-history':
+        await loadOutreachHistory();
+        break;
+      case 'confirm-history-sent':
+        await updateOutreachHistory(control.dataset.historyRun, control.dataset.historyId, {operation:'confirm'});
+        notice('Marked sent. No message was sent by the app.');
+        break;
+      case 'log-history-reply': {
+        const {historyRun, historyId} = control.dataset;
+        const entry = state.outreachHistory.entries.find(row => row.run_id === historyRun && row.id === historyId);
+        if (!entry?.can_reply) break;
+        openDialog(`Log a reply from ${entry.recipient}`, `<form id="history-reply-form" data-history-run="${escape(historyRun)}" data-history-id="${escape(historyId)}">
+          <label class="field">Reply type<select name="reply_tag" required><option value="">Choose a type</option>${state.outreachHistory.reply_tags.map(value => `<option>${escape(value)}</option>`).join('')}</select></label>
+          <label class="field">Reply<textarea name="text" required maxlength="10000" placeholder="Paste the reply or summarize it"></textarea></label>
+          <p class="note-hint">This is saved on this computer. It won’t send a message.</p>
+          <div class="form-actions"><button type="button" data-action="close-dialog">Cancel</button><button class="primary" type="submit">Save reply</button></div>
+        </form>`);
+        break;
+      }
       case 'open-run':
         await openSavedRun(control.dataset.id);
         break;
@@ -2135,14 +2285,6 @@ document.addEventListener('click', async event => {
         break;
       case 'comment-selection':
         commentDialog();
-        break;
-      case 'bug-feedback':
-        openDialog('Bug feedback',
-          `<p class="intro">Queue a bug report for the GTM engineer. In this demo it stays local; no message is sent.</p><form id="bug-form"><label class="field">What happened?<textarea name="text" required maxlength="10000" placeholder="What did you expect? What happened instead?"></textarea></label><div class="form-actions"><button type="button" data-action="close-dialog">Cancel</button><button class="primary" type="submit">Queue feedback</button></div></form>`
-          );
-        break;
-      case 'research-feedback':
-        researchFeedbackDialog();
         break;
       case 'panel-order':
         showPanelOrder();
@@ -2408,30 +2550,6 @@ document.addEventListener('submit', async event => {
         render();
         notice('Comment pinned.');
         break;
-      case 'bug-form':
-        await action('bug-feedback', {
-          text: data.get('text')
-        });
-        closeDialog();
-        render();
-        notice('Queued locally for the GTM engineer. No message sent.');
-        break;
-      case 'research-feedback-form':
-        if (!state.selection?.quote) throw new Error('Highlight the information to review first.');
-        await action('research-feedback', {
-          ...state.selection,
-          kind: data.get('kind'),
-          text: data.get('text'),
-          ...(data.get('source_url') ? {
-            source_url: data.get('source_url')
-          } : {})
-        });
-        closeDialog();
-        state.selection = null;
-        window.getSelection()?.removeAllRanges();
-        render();
-        notice('Research review queued.');
-        break;
       case 'add-contact-form':
         await action('add-contact', {
           name: data.get('name'),
@@ -2477,15 +2595,19 @@ document.addEventListener('submit', async event => {
         render();
         notice('Outcome saved.');
         break;
-      case 'feedback-form':
-        await action('feedback', {
-          contact_id: state.contact,
-          tags: data.getAll('tags'),
-          text: data.get('text')
+      case 'history-reply-form':
+        await updateOutreachHistory(form.dataset.historyRun, form.dataset.historyId, {
+          operation:'reply', reply_tag:data.get('reply_tag'), text:data.get('text')
         });
-        render();
-        notice('Candidate rules saved for your review.');
+        closeDialog();
+        notice('Reply logged.');
         break;
+      case 'feedback-form': {
+        const message = await submitFeedback(data);
+        render();
+        notice(message);
+        break;
+      }
       case 'edit-rule-form':
         await action('edit-rule', {
           rule_id: form.dataset.ruleId,
@@ -2534,6 +2656,9 @@ document.addEventListener('submit', async event => {
   }, $('button[type="submit"]', form));
 });
 document.addEventListener('input', event => {
+  if (event.target.matches('#feedback-form select[name="category"]')) {
+    selectFeedbackCategory(event.target.form, event.target.value);
+  }
   if (event.target.matches('#notes-form textarea, #mobile-notes-form textarea')) state.notesDraft = event.target.value;
   if (event.target.matches('#notes-form select, #mobile-notes-form select')) state.interestDraft = event.target.value;
   if (event.target.id === 'company-search') {
@@ -2557,6 +2682,12 @@ document.addEventListener('input', event => {
     checksTimer = setTimeout(() => runChecks(version), 350);
     updateSendGate();
   }
+});
+document.addEventListener('change', event => {
+  if (event.target.id !== 'outreach-history-recipient') return;
+  state.outreachHistoryRecipient = event.target.value;
+  render();
+  $('#outreach-history-recipient')?.focus();
 });
 // Keep the chosen excerpt when pressing a selection action with a mouse.
 $('#selection-tools').addEventListener('mousedown', event => event.preventDefault());
@@ -2628,6 +2759,8 @@ async function readRoute() {
   const params = new URLSearchParams(location.hash.slice(1));
   const id = params.get('run');
   state.screen = params.get('screen') || 'start';
+  state.feedbackExcerpt = null;
+  state.feedbackCategory = 'drafts';
   const contact = params.get('contact');
   if (id && state.screen !== 'history' && id !== runID()) {
     try { await loadRun(id); } catch (error) {
@@ -2639,6 +2772,12 @@ async function readRoute() {
   }
   if (contact && person(contact)) state.contact = contact;
   if (!state.view && !['start', 'settings', 'history'].includes(state.screen)) state.screen = 'start';
+  if (state.screen === 'outreach-history') {
+    const loading = loadOutreachHistory();
+    render();
+    await loading;
+    return;
+  }
   render();
   if (state.screen === 'history') await loadRunHistory();
   if (state.screen === 'approve') await runChecks();

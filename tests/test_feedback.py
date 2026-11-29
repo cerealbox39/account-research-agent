@@ -51,7 +51,7 @@ def test_offline_shorter_edit_approval_and_regeneration(tmp_path, monkeypatch, c
     output = capsys.readouterr().out
     assert "rules v2" in output and "Keep first emails under 90 words." in output
     draft = next(row for row in core.load_trace(run_id)["drafts"] if row["id"] == original["id"])
-    assert draft["word_count"] < 90 and "Open to a short scope?" in draft["text"]
+    assert draft["word_count"] < 90 and "Would you be open to a quick intro call?" in draft["text"]
     assert draft["model_response_key"] != original["model_response_key"]
     _, approved_first = core.start_run("Meridian Bank", offline=True)
     _, approved_second = core.start_run("Meridian Bank", offline=True)
@@ -96,7 +96,7 @@ def test_offline_too_long_after_positioning_approval(tmp_path, monkeypatch, cont
 
     regenerated = core.regenerate(run_id)
     james = next(row for row in regenerated if row["id"] == original["id"])
-    assert james["word_count"] < 90 and "Open to a short scope?" in james["text"]
+    assert james["word_count"] < 90 and "Would you be open to a quick intro call?" in james["text"]
     assert james["model_response_key"] != original["model_response_key"]
     assert {row["contact"] for row in regenerated} == {"c_james", "c_linh"}
     for target in ("c_james", "c_linh"):

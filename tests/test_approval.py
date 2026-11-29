@@ -654,7 +654,7 @@ def test_regenerate_replaces_connector_without_reusing_sent_intro_touch(meridian
     assert original_draft in core.load_trace(meridian)["drafts"]
 
 
-@pytest.mark.parametrize("rule", ['Banned phrase: "would a short scope be useful?"', "Keep first emails under 25 words."])
+@pytest.mark.parametrize("rule", ['Banned phrase: "quick intro call"', "Keep first emails under 25 words."])
 def test_approved_hard_rules_block_saved_drafts_even_with_acknowledgement(meridian, rule, tmp_path, monkeypatch):
     (tmp_path / "rules").mkdir()
     (tmp_path / "rules" / "rep-rules.md").write_bytes((core.ROOT / "rules" / "rep-rules.md").read_bytes())
@@ -711,7 +711,7 @@ def test_generated_greetings_signoffs_and_intro_use_the_exact_exempt_lines(merid
     trace = core.load_trace(meridian)
     draft = next(row for row in trace["drafts"] if row["id"] == "d_c_james_01")
     text = draft["text"]
-    assert text.startswith("Hi James,\n\n") and text.endswith("\n\nBest,")
+    assert text.startswith("Hi James - I saw that you are the ") and text.endswith("\n\nBest,")
     core.edit_draft(meridian, "c_james", "email", 1, text=text.removesuffix("\n\nBest,"))
     core.edit_draft(meridian, "c_james", "email", 1, text=text)
     for row in trace["drafts"]:
@@ -753,7 +753,7 @@ def test_sourced_name_accepts_initials_and_combining_marks(meridian, name):
     intro["text"] = intro["text"].replace("Linh Tran?", f"{name}?")
     direct = next(row for row in trace["drafts"] if row["id"] == "d_c_linh_04")
     direct["recipient"] = name
-    direct["text"] = direct["text"].replace("Hi Linh,", f"Hi {name.split()[0]},")
+    direct["text"] = direct["text"].replace("Hi Linh -", f"Hi {name.split()[0]} -")
     core.save_trace(trace)
     for touch in (1, 4):
         checks = core.run_checks(meridian, contact_ids=["c_linh"], touch=touch)

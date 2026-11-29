@@ -185,8 +185,12 @@ def test_template_first_email_can_follow_an_approved_pilot_first_rule(tmp_path, 
     monkeypatch.setattr(drafts, "model_json", model)
     first, *_ = drafts.research_drafts(trace, {"max_spend": 0}, contact_id="c_james")
     assert first["template_id"] and first["kind"] == "first_email" and not first["proof"]
-    fact = drafts.evidence_facts(trace)[first["facts_used"][0]]["claim"]
-    assert first["text"].index("Could we scope a pilot") < first["text"].index(drafts.fact_copy(fact))
+    if first.get("cold_template"):
+        assert first["text"].startswith("Hi James - I saw that you are the ")
+        assert "Devin's an AI engineer that takes legacy migration work off your team's plate." in first["text"]
+    else:
+        fact = drafts.evidence_facts(trace)[first["facts_used"][0]]["claim"]
+        assert first["text"].index("Could we scope a pilot") < first["text"].index(drafts.fact_copy(fact))
 
 
 def test_light_touch_follow_ups_have_distinct_offers():

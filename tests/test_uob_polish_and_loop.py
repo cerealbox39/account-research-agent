@@ -43,8 +43,8 @@ def test_uob_drafts_plain_opener_distinct_subject_pilot_and_full_sequence(monkey
         day0 = seq[0]
         assert "Application Platform Strategy & Roadmap:" not in day0["text"]
         assert "while evaluating" not in day0["text"]
-        assert "UOB is hiring a lead to modernise its JBoss and WebSphere application platforms (job post, 16 Nov 2026)." in day0["text"]
-        assert "JBoss/WebSphere" in day0["text"] and "OpenShift" in day0["text"]
+        assert "are likely focused on modernising your JBoss and WebSphere application platforms" in day0["text"]
+        assert "Devin's an AI engineer that takes legacy migration work off your team's plate." in day0["text"]
         assert day0["subject"] == "JBoss/WebSphere to OpenShift pilot"
         assert day0["subject"] not in day0["text"]
         assert day0["facts_used"]

@@ -247,8 +247,13 @@ def research_route(trace, config=None, max_spend=None, *, band=None, reason=None
     partners, recruits = partner_paths(trace, claims, partner_config)
     if use_saved:
         recruits = trace["paths"]["partner_to_recruit"]
-    target = next(iter(sorted((row for row in trace["contacts"] if row["centre"] != "connector" and row["include_in_plan"]),
-                              key=lambda row: (row["rank"], row["id"]))), None)
+    buyers = {row["id"]: row for row in trace["contacts"] if row["centre"] != "connector" and row["include_in_plan"]}
+    target = None
+    if use_saved and trace.get("manual_contact_ranking"):
+        target = next((buyers[row["target_id"]] for row in trace["paths"]["connectors"]
+                       if row["target_id"] in buyers), None)
+    if target is None:
+        target = min(buyers.values(), key=lambda row: (row["rank"], row["id"]), default=None)
     eligible = any(card["tier"] == "top" and len(card["sources"]) >= 2 for card in evidence["cards"])
     connectors, checked = connector_paths(trace, load_yaml("config/connectors.yml"), partners, reference, root, target,
                                           deal["band"] == "large" or eligible, eligible, rules["routing"])

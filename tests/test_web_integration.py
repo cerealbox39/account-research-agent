@@ -292,7 +292,7 @@ def test_deprioritised_connector_cannot_route_or_approve_intro(sequence_workspac
     assert approval.current_route(core.load_trace(run_id), intro)
 
 
-def test_reranking_preserves_drafts_and_reroute_updates_warm_target(sequence_workspace):
+def test_reranking_and_reroute_preserve_the_existing_warm_intro(sequence_workspace):
     client, view, _ = sequence_workspace
     run_id = view["trace"]["run_id"]
     drafts = view["trace"]["drafts"]
@@ -300,13 +300,19 @@ def test_reranking_preserves_drafts_and_reroute_updates_warm_target(sequence_wor
     assert intro["contact"] == "c_linh"
 
     post(client, view, "rank-contact", contact_id="c_james", rank=1)
-    assert core.load_trace(run_id)["drafts"] == drafts
+    ranked = core.load_trace(run_id)
+    assert next(row["rank"] for row in ranked["contacts"] if row["id"] == "c_james") == 1
+    assert ranked["drafts"] == drafts
     post(client, view, "reroute")
     rerouted = core.load_trace(run_id)
     assert rerouted["drafts"] == drafts
-    assert any(path["target_id"] == "c_james" and path["intro_gate"]
-               for path in rerouted["paths"]["connectors"])
-    assert not approval.current_route(rerouted, intro)
+    assert {path["target_id"] for path in rerouted["paths"]["connectors"] if path["intro_gate"]} == {"c_linh"}
+    checks = post(client, view, "checks", contact_ids=["c_linh"], touch=intro["touch"])
+    assert next(row["result"] for row in checks if row["id"] == "route_current") == "pass"
+
+    post(client, view, "deprioritise-contact", contact_id="c_linh", reason="Buyer not pursuing this")
+    post(client, view, "reroute")
+    assert {path["target_id"] for path in core.load_trace(run_id)["paths"]["connectors"] if path["intro_gate"]} == {"c_james"}
 
 
 def test_saved_uob_history_and_private_context_through_http(workspace, monkeypatch):

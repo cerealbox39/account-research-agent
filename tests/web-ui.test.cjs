@@ -437,7 +437,7 @@ test('Build outreach plan reroutes without replacing existing drafts after a ran
     const paths=[{id:'maya',target_id:'old',intro_gate:true}];
     state.view={trace:{route:{name:'partner_or_warm_intro'},paths:{connectors:paths},drafts:[
       {contact:'old',kind:'intro_note',route:'warm_intro',recipient:'Maya',text:'Saved edit'}]}};
-    action=async name=>{calls.push(name);if(name==='reroute') paths[0].target_id='new';};`);
+    action=async name=>calls.push(name);`);
   const build = () => handlers.click({target:{closest:selector=>selector === '[data-action]' ?
     {dataset:{action:'build-plan'}} : null}});
   await build();

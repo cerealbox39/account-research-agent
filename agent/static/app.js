@@ -754,6 +754,9 @@ function reportCopyText(node) {
   if (!node.childNodes) return node.innerText || node.textContent || '';
   const text = [...node.childNodes].map(reportCopyText).join('');
   if (['TD','TH'].includes(node.tagName)) return `${text.replace(/\s+/gu,' ').trim()}\t`;
+  if (node.classList?.contains('why-now-index')) return `${text}. `;
+  if (node.classList?.contains('point')) return `- ${text}\n`;
+  if (node.classList?.contains('eyebrow')) return `${text}\n`;
   return /^(?:DIV|SECTION|ARTICLE|P|H[1-6]|UL|OL|LI|DL|DT|DD|TR|TABLE|THEAD|TBODY|DETAILS|SUMMARY)$/.test(node.tagName) ? `${text}\n` : text;
 }
 

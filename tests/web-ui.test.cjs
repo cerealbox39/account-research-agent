@@ -2238,3 +2238,14 @@ test('Why now splits each signal into bullet points without changing its sourced
   assert.match(run(`researchText(${JSON.stringify(text.split('. ')[0] + '.')}, 'detail')`), /See Why now ↗/);
   run('researchClaims=null');
 });
+
+test('copying Why now keeps each number, label and bullet on its own line', () => {
+  const run = browser();
+  run(`const text=value=>({nodeType:3,textContent:value});
+    const element=(tagName,className,...childNodes)=>({tagName,classList:{contains:name=>name===className},childNodes});
+    const item=element('LI','',element('SPAN','why-now-index',text('1')),element('DIV','why-now-body',
+      element('SPAN','eyebrow',text('AI investment')),
+      element('P','points',element('SPAN','point',text('UOB signed an MoU on 29 May 2026')),text(' '),element('SPAN','point',text('to advance AI.')))));`);
+  assert.equal(run('reportCopyText(item).replace(/[ \\t]*\\n[ \\t]*/g,"\\n")'),
+    '1. AI investment\n- UOB signed an MoU on 29 May 2026\n- to advance AI.\n\n\n\n');
+});

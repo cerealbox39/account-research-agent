@@ -15,7 +15,14 @@ TECHNOLOGIES = {
     "AngularJS": r"\bangularjs\b",
     "Oracle Forms": r"\boracle forms\b",
     "IBM WebSphere": r"\bibm websphere\b",
+    "Red Hat JBoss EAP": r"\b(?:red hat )?jboss eap\b",
+    "Apache HTTP Server": r"\bapache http server\b",
     "Ansible Automation Platform": r"\bansible automation platform\b",
+    "OpenShift": r"\bopenshift\b",
+    "Kubernetes": r"\bkubernetes\b",
+    "PostgreSQL": r"\bpostgresql\b",
+    "Hadoop": r"\bhadoop\b",
+    "Python": r"\bpython\b",
     "Core ledger migration": r"\bcore[- ]ledger migration\b",
 }
 TECH_PATTERNS = {name: re.compile(pattern, re.I) for name, pattern in TECHNOLOGIES.items()}
@@ -131,6 +138,16 @@ def _belongs_to_company(sentence, *, company_name, domain, url, first_party):
         entity = match.group("entity").strip()
         if not SELF_REFERENTIAL.match(entity) and not IMPERSONAL_FIRST_PARTY_SUBJECT.match(entity):
             return False
+    if match := re.match(
+        r"^As\s+(?:a|an|the)\s+[^,]{3,120},\s+(?P<entity>[A-Z][A-Za-z0-9&.'-]*(?:\s+[A-Z][A-Za-z0-9&.'-]*){0,3})\s+"
+        r"(?:is|are|was|were|has|have|had|brings|provides|offers|delivers|operates|serves|announced|launched|partnered)\b",
+        cleaned,
+    ):
+        entity = match.group("entity").strip()
+        if not SELF_REFERENTIAL.match(entity) and not IMPERSONAL_FIRST_PARTY_SUBJECT.match(entity):
+            return False
+    if re.match(r"^(?:Mr|Ms|Mrs|Dr)\.?\s+[A-Z][^:]{0,120}\bsaid\s*:", cleaned):
+        return False
     return True
 
 CURRENCY_MAP = {
@@ -349,14 +366,20 @@ def _page_default_day(text, url, publication_dates):
 
 
 def _split_sentences(text):
-    cleaned = " ".join(text.split())
-    if not cleaned:
-        return []
-    return [part.strip() for part in SENTENCE_SPLIT.split(cleaned) if part.strip()]
+    blocks = re.split(r"\n+(?=\s*(?:[-*•]\s+|\d+[.)]\s+|#{1,6}\s+))|\n{2,}", text)
+    parts = []
+    for block in blocks:
+        cleaned = " ".join(block.split())
+        if not cleaned:
+            continue
+        parts.extend(part.strip() for part in SENTENCE_SPLIT.split(cleaned) if part.strip())
+    return parts
 
 
 def _clean_plain_sentence(sentence):
     text = " ".join(sentence.split()).strip()
+    text = re.sub(r"^(?:[-*•]\s+|#{1,6}\s+)", "", text).strip()
+    text = text.replace("**", "")
     text = ACTIVITY_DATE_PREFIX.sub("", text).strip()
     text = CITY_DATELINE_PREFIX.sub("", text).strip()
     if not text:
@@ -433,6 +456,60 @@ def _parse_revenue_sentence(sentence):
     }
 
 
+REVENUE_TABLE_ROW = re.compile(
+    rf"^\|\s*(?P<label>[^|]*\btotal\s+(?:annual\s+)?(?:income|revenue)\s*\(\s*(?P<currency>{CURRENCY_TOKEN})\s*"
+    rf"(?P<scale>trillion|billion|million|thousand|tn|bn|mn)\s*\))[^|]*\|(?P<cells>[^\n]+)",
+    re.I | re.M,
+)
+TABLE_YEAR_SUBANNUAL = re.compile(r"\b(20\d{2})\s+(?:[1-4]Q\d{2}|[12]H\d{2}|9M\d{2})\b", re.I)
+TABLE_YEAR_TRAILING = re.compile(r"\b(20\d{2})\b")
+
+
+def _parse_revenue_tables(text):
+    results = []
+    for match in REVENUE_TABLE_ROW.finditer(text):
+        cells = [cell.strip() for cell in match.group("cells").split("|") if cell.strip()]
+        numbers = [cell for cell in cells if re.fullmatch(r"\d{1,3}(?:,\d{3})*(?:\.\d+)?", cell)]
+        if not numbers:
+            continue
+        before = text[max(0, match.start() - 700):match.start()]
+        sub_matches = list(TABLE_YEAR_SUBANNUAL.finditer(before))
+        if sub_matches and len(numbers) >= 2:
+            year = sub_matches[-1].group(1)
+            raw_num = numbers[-2]
+        else:
+            year_matches = list(TABLE_YEAR_TRAILING.finditer(before))
+            if not year_matches:
+                continue
+            year = year_matches[-1].group(1)
+            raw_num = numbers[-1]
+        currency_raw = match.group("currency").strip()
+        currency = CURRENCY_MAP.get(currency_raw.casefold())
+        scale_raw = match.group("scale").strip()
+        multiplier = SCALE_MAP.get(scale_raw.casefold(), 1)
+        if not currency:
+            continue
+        try:
+            value = float(raw_num.replace(",", "")) * multiplier
+        except ValueError:
+            continue
+        if value <= 0:
+            continue
+        numeric = int(round(value)) if abs(value - round(value)) < 1e-6 else round(value, 2)
+        period = f"FY{year}"
+        label = " ".join(match.group("label").split())
+        display = f"{currency_raw}{raw_num} {scale_raw}" if currency_raw.endswith("$") or currency_raw in {"€", "£", "¥", "₹"} else f"{currency_raw} {raw_num} {scale_raw}"
+        results.append({
+            "value": numeric,
+            "display": display,
+            "currency": currency,
+            "period": period,
+            "estimated": False,
+            "claim": f"{label}: {raw_num} ({period}).",
+        })
+    return results
+
+
 def extract_annual_revenue(pages, sources, *, publication_dates=None, reference=None, company_name=None, domain=None):
     source_types = {row["id"]: row.get("type", "") for row in sources}
     candidates = []
@@ -441,6 +518,26 @@ def extract_annual_revenue(pages, sources, *, publication_dates=None, reference=
             continue
         default_day = _page_default_day(text, url, publication_dates)
         first_party = source_types.get(source_id, "") in FIRST_PARTY_TYPES
+        for parsed in _parse_revenue_tables(text):
+            if reference and default_day and default_day > reference:
+                continue
+            event_date = default_day.isoformat() if default_day else None
+            claim = parsed["claim"]
+            if claim != redact(claim):
+                continue
+            row = {
+                "value": parsed["value"],
+                "display": parsed["display"],
+                "currency": parsed["currency"],
+                "period": parsed["period"],
+                "claim": claim,
+                "url": url,
+                "event_date": event_date,
+                "recency": signal_recency(default_day, reference),
+                "estimated": False,
+            }
+            rank = (0, 0 if event_date else 1, -(default_day.toordinal()) if default_day else 0, 0 if first_party else 1, url, claim)
+            candidates.append((rank, row))
         for raw_sentence in _split_sentences(text):
             if len(raw_sentence) > 500 or raw_sentence != redact(raw_sentence):
                 continue

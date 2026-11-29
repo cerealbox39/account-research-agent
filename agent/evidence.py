@@ -16,7 +16,9 @@ from .evidence_sources import (
     ats_jobs, github_versions, iso_day, lifecycle, linked_boards_and_repos, recorded_research_date, signal_recency,
 )
 from .model import model_json
-from .report_facts import tech_stack as detected_tech_stack
+from .report_facts import (
+    _select_why_now_rows, extract_annual_revenue, extract_why_now, tech_stack as detected_tech_stack,
+)
 from .run import normalize_company
 from .sources import CompanySite, Exa, MissingSnapshot, ResearchError, Snapshots, Spend, host, public_url, redact, scope, stable_key
 
@@ -459,6 +461,22 @@ def research_evidence(trace, config, max_spend=None, *, root=None):
                     card[field] = value.strip()
         trace["evidence"] = cards
         trace["tech_stack"] = detected_tech_stack(trace, docs)
+        all_pages = {
+            url: (source["id"], text)
+            for url, (source, text) in digest_pages(trace["sources"], snapshots, preserve_paragraphs=True).items()
+        }
+        company_name = trace["input"]["name"]
+        domain = trace["input"]["domain"]
+        if not trace.get("annual_revenue"):
+            trace["annual_revenue"] = extract_annual_revenue(
+                all_pages, trace["sources"], reference=reference, company_name=company_name, domain=domain,
+            )
+        extra_why_now = extract_why_now(
+            all_pages, trace["sources"], reference=reference, company_name=company_name, domain=domain,
+        )
+        if extra_why_now:
+            existing_why_now = trace.get("why_now") if isinstance(trace.get("why_now"), list) else []
+            trace["why_now"] = _select_why_now_rows([*existing_why_now, *extra_why_now], reference)
     finally:
         trace["totals"] = {"tokens_in": spend.tokens_in, "tokens_out": spend.tokens_out, "cost_usd": round(spend.cost, 8)}
 

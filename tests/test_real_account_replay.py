@@ -205,7 +205,10 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
     assert bare["input"]["domain"] == "uob.com.sg"
     assert bare["facts"]
     assert bare["contacts"]
-    assert len(bare["contacts"]) == 3
+    assert len(bare["contacts"]) == 4
+    assert {row["name"] for row in bare["contacts"] if row["include_in_plan"]} == {
+        "Federico Burgoni", "Lawrence Goh",
+    }
     assert bare["route"]["name"] == "brief_only"
     assert bare["drafts"]
     for draft in bare["drafts"]:

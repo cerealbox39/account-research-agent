@@ -299,6 +299,23 @@ def test_appending_an_intro_moves_saved_cold_copy_out_of_batch_approval(sequence
     assert saved == {**cold, "collapsed": True, "label": "FALLBACK_COLD"}
 
 
+def test_drafting_a_missing_direct_email_preserves_the_warm_intro(sequence_workspace):
+    client, view, _ = sequence_workspace
+    run_id = view["trace"]["run_id"]
+    trace = core.load_trace(run_id)
+    buyer = "c_linh"
+    trace["drafts"] = [row for row in trace["drafts"] if row["contact"] != buyer or row["route"] != "direct"]
+    core.save_trace(trace)
+    before = {row["id"]: row for row in trace["drafts"]}
+    direct, = post(client, view, "regenerate", contact_id=buyer, missing_direct=True)
+    assert (direct["route"], direct["kind"], direct["channel"]) == ("direct", "first_email", "email")
+    assert direct["collapsed"]
+    saved = {row["id"]: row for row in core.load_trace(run_id)["drafts"]}
+    saved.pop(direct["id"])
+    assert saved == before
+    assert post(client, view, "regenerate", contact_id=buyer, missing_direct=True) == []
+
+
 def test_saved_uob_history_and_private_context_through_http(workspace, monkeypatch):
     client, saved, root = workspace
     run_id = saved['trace']['run_id']

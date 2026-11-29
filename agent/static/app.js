@@ -1248,20 +1248,21 @@ function nextStep(id) {
   return steps.find(step => step.id === next) || (contact?.centre === 'connector' ? null : steps.find(step => !step.collapsed) || steps[0]);
 }
 
-function connectorIntro(draft, path) {
-  return path?.intro_gate && draft.kind === 'intro_note' && draft.route === 'warm_intro' &&
-    draft.recipient === path.name && trace().route?.name === 'partner_or_warm_intro';
+function outreachDrafts(id, via) {
+  const path = via && connectorPath(id, via);
+  return draftsFor(id).filter(draft => via ?
+    path?.intro_gate && trace().route?.name === 'partner_or_warm_intro' &&
+      ['email', 'whatsapp'].includes(draft.channel) && draft.kind === 'intro_note' &&
+      draft.route === 'warm_intro' && draft.recipient === path.name :
+    draft.channel === 'email' && draft.kind !== 'intro_note' && draft.kind !== 'forwardable' &&
+      (!draft.route || draft.route === 'direct'));
 }
 
 function sendDraft(id, via) {
-  const path = via && connectorPath(id, via);
   const steps = sequenceFor(id);
-  return draftsFor(id).find(draft => {
+  return outreachDrafts(id, via).find(draft => {
     const step = steps.find(row => row.id === draft.id);
-    if ((draft.channel !== 'email' && !(via && draft.channel === 'whatsapp')) ||
-        (step && !['draft', 'scheduled'].includes(step.status))) return false;
-    return via ? connectorIntro(draft, path) :
-      draft.kind !== 'intro_note' && draft.kind !== 'forwardable' && (!draft.route || draft.route === 'direct');
+    return !step || ['draft', 'scheduled'].includes(step.status);
   });
 }
 
@@ -1289,10 +1290,12 @@ async function prepareContactSend(id, via) {
   const path = via && connectorPath(id, via);
   if (via && !path?.intro_gate) throw new Error('No cleared introduction is available for this connector.');
   let draft = sendDraft(id, via);
-  const missing = via ? trace().route?.name === 'partner_or_warm_intro' &&
-    !draftsFor(id).some(row => connectorIntro(row, path)) : !draftsFor(id).length;
+  const missing = !outreachDrafts(id, via).length && (!via || trace().route?.name === 'partner_or_warm_intro');
   if (!draft && missing) {
-    await action('regenerate', via ? {contact_id: id, via} : {contact_id: id});
+    await action('regenerate', {
+      contact_id: id,
+      ...(via ? {via} : draftsFor(id).length ? {missing_direct: true} : {})
+    });
     draft = sendDraft(id, via);
   }
   if (!draft) throw new Error(via ? 'No open introduction is available for this connector.' : 'No open email draft is available for this contact.');

@@ -793,6 +793,12 @@ test('Contacts sends to the buyer directly or prepares the separate connector in
   await click('message-connector','c');
   assert.equal(run('state.channel'), 'whatsapp');
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['review','a',1]]);
+  run(`trace().drafts=[intro]; calls.length=0;
+    action=async (name,data)=>{calls.push([name,data]);trace().drafts.push(email);};`);
+  await click('draft-and-send');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
+    ['regenerate',{contact_id:'a',missing_direct:true}],['review','a',4]]);
+  assert.equal(run("draftsFor('a').find(row=>row.id==='warm').channel"), 'whatsapp');
 });
 
 test('reason for interest and notepad persist separately without crossing account boundaries', async () => {

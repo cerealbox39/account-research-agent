@@ -11,7 +11,7 @@ import subprocess
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import approval, core, crm, run, sources
+from agent import approval, core, crm, routing, run, sources
 from agent.web import create_app
 
 
@@ -313,6 +313,27 @@ def test_reranking_and_reroute_preserve_the_existing_warm_intro(sequence_workspa
     post(client, view, "deprioritise-contact", contact_id="c_linh", reason="Buyer not pursuing this")
     post(client, view, "reroute")
     assert {path["target_id"] for path in core.load_trace(run_id)["paths"]["connectors"] if path["intro_gate"]} == {"c_james"}
+
+
+def test_reroute_falls_back_to_top_buyer_when_saved_target_has_no_valid_connector(sequence_workspace, monkeypatch):
+    client, view, _ = sequence_workspace
+    run_id = view["trace"]["run_id"]
+    load_yaml = routing.load_yaml
+
+    def replace_connector(path):
+        config = load_yaml(path)
+        if path == "config/connectors.yml":
+            config = {**config, "connectors": [{**config["connectors"][0], "name": "Linh Tran"}]}
+        return config
+
+    monkeypatch.setattr(routing, "load_yaml", replace_connector)
+    post(client, view, "rank-contact", contact_id="c_james", rank=1)
+    post(client, view, "reroute")
+    trace = core.load_trace(run_id)
+    assert trace["drafts"] == view["trace"]["drafts"]
+    assert [(path["name"], path["target_id"]) for path in trace["paths"]["connectors"] if path["intro_gate"]] == [
+        ("Linh Tran", "c_james")
+    ]
 
 
 def test_saved_uob_history_and_private_context_through_http(workspace, monkeypatch):

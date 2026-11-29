@@ -248,15 +248,21 @@ def research_route(trace, config=None, max_spend=None, *, band=None, reason=None
     if use_saved:
         recruits = trace["paths"]["partner_to_recruit"]
     buyers = {row["id"]: row for row in trace["contacts"] if row["centre"] != "connector" and row["include_in_plan"]}
-    target = None
+    top_buyer = min(buyers.values(), key=lambda row: (row["rank"], row["id"]), default=None)
+    target = top_buyer
     if use_saved and trace.get("manual_contact_ranking"):
         target = next((buyers[row["target_id"]] for row in trace["paths"]["connectors"]
-                       if row["target_id"] in buyers), None)
-    if target is None:
-        target = min(buyers.values(), key=lambda row: (row["rank"], row["id"]), default=None)
+                       if row["intro_gate"] and row["target_id"] in buyers), top_buyer)
     eligible = any(card["tier"] == "top" and len(card["sources"]) >= 2 for card in evidence["cards"])
-    connectors, checked = connector_paths(trace, load_yaml("config/connectors.yml"), partners, reference, root, target,
-                                          deal["band"] == "large" or eligible, eligible, rules["routing"])
+    connector_config = load_yaml("config/connectors.yml")
+
+    def paths_for(buyer):
+        return connector_paths(trace, connector_config, partners, reference, root, buyer,
+                               deal["band"] == "large" or eligible, eligible, rules["routing"])
+
+    connectors, checked = paths_for(target)
+    if target is not top_buyer and not any(row["intro_gate"] for row in connectors):
+        connectors, checked = paths_for(top_buyer)
     primary = next((row for row in connectors if row["intro_gate"]), None)
     partner = next((row for row in partners if row["status"] == "confirmed"), None)
     trace["deal_size"] = deal

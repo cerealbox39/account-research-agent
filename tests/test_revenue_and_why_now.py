@@ -40,6 +40,22 @@ def test_why_now_drops_unnamed_partnership_before_selecting_triggers(origin):
     assert [row["claim"] for row in company.company_summary(trace)["why_now"]] == [named]
 
 
+def test_extract_why_now_keeps_named_partner_when_source_repeats_trigger():
+    url = "https://uob.com.sg/news"
+    day = "2026-05-29"
+    orphan = "The partnership aims to modernise how banking services are designed using AI across UOB’s markets."
+    named = "UOB and FPT announced a partnership to invest in AI and modernise banking services."
+    rows = extract_why_now(
+        {url: ("s_1", f"{orphan} {named}")},
+        _sources(url, "newsroom"),
+        publication_dates={url: day},
+        reference=date(2026, 11, 29),
+        company_name="UOB",
+        domain="uob.com.sg",
+    )
+    assert [(row["trigger"], row["claim"]) for row in rows] == [("ai_investment", named)]
+
+
 def test_extract_annual_revenue_reported_estimated_and_undated():
     ref = date(2026, 11, 28)
     url = "https://acme.example/investor-relations/fy25"

@@ -713,7 +713,7 @@ def _classify_why_now_trigger(sentence):
     return None
 
 
-def _select_why_now_rows(candidates, reference, limit=5):
+def _select_why_now_rows(candidates, reference, limit=5, *, company_name=None, domain=None):
     deduped = {}
     for row in candidates:
         url = public_url(row.get("url"))
@@ -726,6 +726,8 @@ def _select_why_now_rows(candidates, reference, limit=5):
             continue
         text = _clean_plain_sentence(row.get("text") or claim)
         if len(text.split()) < 4 or len(text) > 320 or text != redact(text):
+            continue
+        if unresolved_partnership_reference(text, company_name=company_name, domain=domain):
             continue
         recency = signal_recency(day, reference)
         event_date = day.isoformat()
@@ -798,7 +800,7 @@ def extract_why_now(pages, sources, *, publication_dates=None, reference=None, c
                 "url": url,
                 "event_date": day.isoformat(),
             })
-    return _select_why_now_rows(candidates, reference)
+    return _select_why_now_rows(candidates, reference, company_name=company_name, domain=domain)
 
 
 def why_now(trace):
@@ -826,12 +828,7 @@ def why_now(trace):
         })
     account = trace.get("input", {})
     company_name = account.get("name", "")
-    candidates = [
-        row for row in candidates
-        if isinstance(text := row.get("text") or row.get("claim"), str)
-        and not unresolved_partnership_reference(text, company_name=company_name, domain=account.get("domain"))
-    ]
-    selected = _select_why_now_rows(candidates, reference)
+    selected = _select_why_now_rows(candidates, reference, company_name=company_name, domain=account.get("domain"))
     if company_name:
         from .outreach_copy import plain_fact_opener
         formatted = []

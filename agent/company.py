@@ -448,7 +448,7 @@ def extract_company_facts(domain, pages, snapshots, spend, model, *, account_nam
                             have.add("hq")
                 if is_own_page and page_event and sentence[-1] in ".!?" and not re.match(r"^(?:This|These|It|They)\b", sentence):
                     years = [int(y) for y in re.findall(r"\b(19\d\d|20\d\d)\b", sentence)]
-                    if years and min(years) < page_day.year - 1:
+                    if years and max(years) < page_day.year - 1:
                         continue
                     for sec_key, sec_pat in section_patterns:
                         if sec_key in have and sec_key != "hook":

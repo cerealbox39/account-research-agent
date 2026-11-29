@@ -783,7 +783,7 @@ function renderNews() {
   const rows = recentNews();
   if (!rows.length) return '<p class="muted">No dated, sourced news items found for this run.</p>';
   return `<div class="table-wrap report-table-wrap" role="region" aria-label="Recent news and activity" tabindex="0"><table class="report-table news-table"><thead><tr><th scope="col">Date</th><th scope="col">Activity</th></tr></thead><tbody>
-    ${rows.map(row => `<tr><td><time datetime="${escape(row.event_date)}">${escape(row.event_date)}</time></td><td><div data-commentable data-section="recent-news" data-fact-id="${escape(row.id)}"><p class="news-headline">${escape(row.claim)}</p><p class="small muted">${escape(row.category)}</p></div>${source(row.url, row.event_date, row.recency)}</td></tr>`).join('')}
+    ${rows.map(row => `<tr><td><time datetime="${escape(row.event_date)}">${escape(row.event_date)}</time></td><td><div data-commentable data-section="recent-news" data-fact-id="${escape(row.id)}"><p class="news-headline">${researchText(row.claim,'recent-news')}</p><p class="small muted">${escape(row.category)}</p></div>${source(row.url, row.event_date, row.recency)}</td></tr>`).join('')}
     </tbody></table></div>`;
 }
 
@@ -1046,7 +1046,7 @@ function renderExistingPartners() {
   return `<div class="report-subsection" id="report-partners" tabindex="-1"><h3>Existing partners</h3>
     <div class="table-wrap report-table-wrap" role="region" aria-label="Existing partners" tabindex="0"><table class="report-table"><thead><tr>
     ${['Partner','What they do for the company','Source + date',"On Devin's partner list"].map(text => `<th scope="col">${escape(text)}</th>`).join('')}
-    </tr></thead><tbody>${rows.map(row => `<tr><td>${escape(row.name)}</td><td><p>${escape(row.role || 'Role not supplied.')}</p><p>${researchText(row.claim,'partners')}</p></td>
+    </tr></thead><tbody>${rows.map(row => `<tr><td>${escape(row.name)}</td><td><p>${escape(row.role || 'Role not supplied.')}</p><p data-commentable data-section="partners">${researchText(row.claim,'partners')}</p></td>
       <td>${source(row.url,datedDay(row.event_date) ? row.event_date : null,datedDay(row.event_date) ? undefined : 'undated')}</td><td>${row.on_devin_partner_list === true ? 'Yes' : row.on_devin_partner_list === false ? 'No' : 'Not supplied'}</td></tr>`).join('') || '<tr><td colspan="4">No sourced existing partners supplied for this research.</td></tr>'}
     </tbody></table></div></div>`;
 }

@@ -990,6 +990,17 @@ test('comment anchors prefer their saved section when a fact appears in multiple
   assert.equal(run('anchorFor({section:"old-location",fact_id:"f1",quote:"Moved claim"})'),summary);
 });
 
+test('Contacts exposes the mobile notepad button when its desktop notes rail is hidden', () => {
+  const nodes=new Map();
+  const run=browser({document:{querySelector:selector=>{if(!nodes.has(selector))nodes.set(selector,{});return nodes.get(selector)}}});
+  run('state.view={trace:{input:{}}};state.screen="contacts";renderChrome()');
+  assert.equal(nodes.get('#mobile-notes-button').hidden,false);
+  run('state.screen="research";renderChrome()');
+  assert.equal(nodes.get('#mobile-notes-button').hidden,false);
+  run('state.screen="outreach";renderChrome()');
+  assert.equal(nodes.get('#mobile-notes-button').hidden,true);
+});
+
 test('source-date selections retain quote offsets across rendered whitespace', () => {
   const makeNode = (textContent, kind='') => ({textContent, length:textContent.length,
     parentElement:{closest: selector => selector.includes(kind) && kind ? {} : null}});

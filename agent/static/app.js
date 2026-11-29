@@ -410,7 +410,7 @@ function renderChrome() {
   $('#footer').innerHTML = state.view && !['start', 'history'].includes(state.screen) ?
     `<span>${escape(trace().input?.name)}${trace().input?.domain?.endsWith('.example') ? ' · Fictional demo' : ''}</span><span>Routing thresholds are placeholders.</span><span>${escape(trace().mode || '')} research · $${Number(trace().totals?.cost_usd || 0).toFixed(4)} actual cost</span>` :
     '<span>Account Cracker · Local</span><span>No login. No enrichment.</span>';
-  $('#mobile-notes-button').hidden = !state.view || state.screen !== 'research';
+  $('#mobile-notes-button').hidden = !state.view || !['research','contacts'].includes(state.screen);
 }
 
 function render() {

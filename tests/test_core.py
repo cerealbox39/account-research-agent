@@ -1,5 +1,6 @@
 import io
 import sys
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -35,6 +36,36 @@ def test_offline_names_use_canonical_fixture_snapshots(tmp_path, monkeypatch, qu
     _, trace = core.start_run(query, offline=True)
     assert (trace["input"]["raw"], trace["input"]["name"], trace["input"]["domain"]) == (query, name, domain)
     assert trace["facts"] and trace["drafts"]
+
+
+def test_offline_lookup_prefers_recorded_name_before_demo_alias(tmp_path, monkeypatch):
+    domain = "different.example"
+    site = f"https://{domain}/"
+    snapshots = partial(sources.Snapshots, root=tmp_path)
+    candidate = {"name": "Meridian", "domain": domain, "url": site}
+    monkeypatch.setattr(core, "Snapshots", snapshots)
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: (
+        200, {}, b'{"results":[{"title":"Meridian","url":"https://different.example/"}]}',
+    ))
+    monkeypatch.setenv("EXA_API_KEY", "test-only")
+    exa = sources.Exa(snapshots(False), sources.Spend(1))
+    exa.search("Meridian", category="company", count=5)
+    exa.search(f"Meridian {domain}")
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline contacted the network"))
+
+    def evidence(trace, *_):
+        cached = sources.Exa(snapshots(True), sources.Spend(1))
+        cached.search(f"{trace['input']['name']} {trace['input']['domain']}")
+
+    for step in ("company", "contacts", "route", "drafts"):
+        monkeypatch.setattr(core, f"research_{step}", lambda *a, **kw: None)
+    monkeypatch.setattr(core, "research_evidence", evidence)
+    assert core.search_accounts("Meridian", offline=True) == [candidate]
+    _, trace = core.start_run("Meridian", domain=domain, offline=True)
+    assert trace["input"]["name"] == "Meridian"
+    assert trace["input"]["domain"] == domain
+    assert trace["pipeline_status"]["evidence"] == "complete"
 
 
 def test_cli_run_uses_shared_entry_point(tmp_path, monkeypatch):

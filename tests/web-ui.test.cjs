@@ -140,9 +140,9 @@ test('Detailed report shows named buying-centre contacts and predicted reports w
   assert.match(html, /Key contacts · Who to reach first/);
   assert.doesNotMatch(html, /Buying-centre leads and reporting lines/);
   assert.match(html, /Executive sponsor/);
-  assert.match(html, /Priya Example — Chief Technology Officer/);
+  assert.match(html, /<h4>Priya Example<\/h4><p class="hierarchy-title">Chief Technology Officer<\/p>/);
   assert.match(html, /Direct reports \(predicted from title hierarchy\):/);
-  assert.match(html, /<ul class="report-children"><li><article[\s\S]*Linh Example — Head of Modernisation/);
+  assert.match(html, /<ul class="report-children"><li><article[\s\S]*<h4>Linh Example<\/h4><p class="hierarchy-title">Head of Modernisation<\/p>/);
   assert.match(html, /Reports to: Priya Example — Chief Technology Officer \(predicted from title hierarchy\)/);
   assert.match(html, /No named direct reports in this research/);
   assert.match(html, /Reach out first/);
@@ -160,8 +160,8 @@ test('reporting lines escape names and roles and never invent missing reports', 
     direct_reports:{lead:['child','missing']}}};`);
   const html = run('renderReportingLines()');
   assert.match(html, /&lt;Executive&gt;/);
-  assert.match(html, /Lead &lt;img&gt; — CTO &amp; director/);
-  assert.match(html, /Child &lt;script&gt; — Head of &quot;platform&quot;/);
+  assert.match(html, /<h4>Lead &lt;img&gt;<\/h4><p class="hierarchy-title">CTO &amp; director<\/p>/);
+  assert.match(html, /<h4>Child &lt;script&gt;<\/h4><p class="hierarchy-title">Head of &quot;platform&quot;<\/p>/);
   assert.doesNotMatch(html, /<img>|<script>|External Connector|<li>missing/);
   run("state.view.contacts.direct_reports.lead=['missing']");
   assert.match(run('renderReportingLines()'), /Direct-report names are not available/);
@@ -336,6 +336,67 @@ test('connectors appear under Engineering and count as selected without changing
   assert.equal(run('state.view.contacts.buying_centres["Engineering / platform"].length'),1);
   run('state.view.trace.contacts[1].include_in_plan=false; state.view.contacts.buying_centres.Connectors[0].include_in_plan=false');
   assert.match(run('renderContacts()'), /1 selected<\/strong> — Engineer/);
+});
+
+test('UOB buying-centre navigation has one current location that survives selecting a person', () => {
+  const run = browser();
+  run(`const contact={id:'federico',name:'Federico Burgoni',title:'Head of Strategy',rank:1};
+    state.contact=contact.id;state.view={trace:{input:{name:'UOB'},contacts:[contact]},
+      contacts:{buying_centres:{'Executive sponsor':[], 'Modernisation programme':[contact]}},rules:{}};`);
+  let html = run('renderContacts()');
+  assert.match(html, /data-group="all-contacts" class="selected" aria-current="location">All contacts <span>1<\/span>/);
+  assert.equal((html.match(/aria-current="location"/g) || []).length, 1);
+  run(`state.contactGroup='group-1';state.contact='federico'`);
+  html = run('renderContacts()');
+  assert.match(html, /data-group="group-1" class="selected" aria-current="location">Modernisation programme <span>1<\/span>/);
+  assert.equal((html.match(/aria-current="location"/g) || []).length, 1);
+  assert.match(html, /Selected · Federico Burgoni/);
+  run(`state.contactGroup='group-99'`);
+  assert.match(run('renderContacts()'), /data-group="all-contacts" class="selected" aria-current="location"/);
+  run('resetRunState()');
+  assert.equal(run('state.contactGroup'), 'all-contacts');
+});
+
+test('changing buying-centre location updates the rail without redrawing unsaved notes or open Details', () => {
+  const scrolls = [];
+  const buttons = ['all-contacts','group-0','missing-roles'].map(group => ({
+    dataset:{group}, attributes:{}, selected:false,
+    classList:{toggle(name,value) {buttons.find(button => button.dataset.group === group).selected = value;}},
+    setAttribute(name,value) {this.attributes[name]=value;},
+    removeAttribute(name) {delete this.attributes[name];}
+  }));
+  const document = {
+    querySelectorAll:()=>buttons,
+    querySelector:selector=>({scrollIntoView:options=>scrolls.push([selector,options.block])}),
+  };
+  const run = browser({document,CSS:{escape:value=>value}});
+  run(`render=()=>{throw new Error('Must not redraw contacts or the notepad');};state.notesDraft='Keep UOB note';showContactGroup('group-0')`);
+  assert.equal(run('state.contactGroup'), 'group-0');
+  assert.equal(run('state.notesDraft'), 'Keep UOB note');
+  assert.deepEqual(buttons.map(button=>button.selected), [false,true,false]);
+  assert.equal(buttons[1].attributes['aria-current'], 'location');
+  run(`showContactGroup('missing-roles')`);
+  assert.deepEqual(buttons.map(button=>button.selected), [false,false,true]);
+  assert.equal(buttons[1].attributes['aria-current'], undefined);
+  assert.equal(buttons[2].attributes['aria-current'], 'location');
+  assert.deepEqual(scrolls, [['#group-0','start'],['#missing-roles','start']]);
+  run(`showContactGroup('not-a-group')`);
+  assert.equal(run('state.contactGroup'), 'missing-roles');
+  assert.equal(scrolls.length, 2);
+});
+
+test('UOB report hierarchy separates name and title while preserving buyer, role and first-target badges', () => {
+  const run = browser();
+  run(`const lead={id:'federico',name:'Federico <Burgoni>',title:'Head of Strategy & Transformation',rank:1,
+    buyer_role:'champion',role_status:'confirmed',relationship:'current_user',relationship_label:'Local CRM'};
+    state.view={trace:{contacts:[lead]},contacts:{buying_centres:{'Modernisation programme':[lead]},direct_reports:{federico:[]}}};`);
+  const html = run('renderReportingLines()');
+  assert.match(html, /<header class="contact-card-head"><div><h4>Federico &lt;Burgoni&gt;<\/h4><p class="hierarchy-title">Head of Strategy &amp; Transformation<\/p><\/div>/);
+  for (const badge of ['Champion','Confirmed','Existing connection','Reach out first','Local CRM']) {
+    assert.ok(html.includes(`>${badge}</span>`), badge);
+  }
+  assert.equal((html.match(/first-target/g) || []).length, 1);
+  assert.doesNotMatch(html, /Federico <Burgoni>|<h4>[^<]* — /);
 });
 
 test('a newly added connector explains why Open sequence is unavailable until an intro exists', () => {
@@ -569,8 +630,8 @@ test('report hierarchy survives malformed cycles and labels connectors without i
     {id:'c',name:'Connector <rep>',title:'VP',centre:'connector',reason:'Rep connection.'}]},
     contacts:{direct_reports:{a:['b'],b:['a'],c:[]},missing_roles:['Security & risk']}};`);
   const html = run('renderReportingLines()');
-  assert.equal((html.match(/<h4>Leader — CTO<\/h4>/g) || []).length, 1);
-  assert.equal((html.match(/<h4>Report — Head of platform<\/h4>/g) || []).length, 1);
+  assert.equal((html.match(/<h4>Leader<\/h4>/g) || []).length, 1);
+  assert.equal((html.match(/<h4>Report<\/h4>/g) || []).length, 1);
   assert.match(html, /Connector &lt;rep&gt;/);
   assert.match(html, /Existing connection/);
   assert.match(html, /Security &amp; risk — no named lead identified/);
@@ -1120,6 +1181,39 @@ function partnerContacts(partners) {
   return run('renderContacts()');
 }
 
+test('UOB Contacts links to sourced existing partners instead of denying their relationships', () => {
+  for (const partner_evidence of [[], [{partner:'Example Consulting',status:'none'}],
+    [{partner:'Another partner',status:'possible-unconfirmed'}]]) {
+    const run = browser();
+    run(`state.view = ${JSON.stringify({
+      trace:{run_id:'r_uob',input:{name:'UOB'},contacts:[]},
+      company:{partners:[
+        {name:'FPT',claim:'UOB signed a technology partnership with FPT.',url:'https://uob.com.sg/fpt',on_devin_partner_list:false},
+        {name:'OurCrowd',claim:'UOB partnered with OurCrowd.',url:'https://uob.com.sg/ourcrowd',on_devin_partner_list:false},
+      ]},contacts:{partner_evidence},
+    })};`);
+    const html = run('renderContacts()');
+    assert.match(html, /href="#run=r_uob&amp;screen=research&amp;fact=report-partners"/);
+    assert.match(html, /Existing partners table ↗/);
+    assert.doesNotMatch(html, /No public sources|Partner evidence is not available/);
+    if (partner_evidence[0]?.status === 'possible-unconfirmed') assert.match(html,/Another partner/);
+    const report = run('renderExistingPartners()');
+    assert.match(report,/id="report-partners" tabindex="-1"/);
+    assert.match(report,/FPT/);
+    assert.match(report,/OurCrowd/);
+  }
+});
+
+test('unusable existing partners do not replace an honest Contacts empty state with an empty table link', () => {
+  const run = browser();
+  run(`state.view = {trace:{input:{name:'UOB'},contacts:[]},
+    company:{partners:[{name:'Unsafe partner',claim:'Unverified.',url:'javascript:alert(1)'}]},
+    contacts:{partner_evidence:[{partner:'Other partner',status:'none'}]}};`);
+  const html = run('renderContacts()');
+  assert.match(html,/No public sources in this research confirm a partner working with UOB\./);
+  assert.doesNotMatch(html,/fact=report-partners|Existing partners table|Unsafe partner/);
+});
+
 test('Contacts shows a compact empty state rather than inventing partner relationships', () => {
   const html = partnerContacts([
     {id:'example', partner:'Example Consulting', status:'none', source_url:null, event_date:null, summary:null},
@@ -1285,6 +1379,181 @@ test('explicit approval does not depend on inclusion in the global plan', () => 
   assert.equal(run('canSend()'), true);
   run('state.approval.contact_ids = []');
   assert.equal(run('canSend()'), false);
+});
+
+test('approval defaults to dry run and offers only Open in Gmail as the other mode', () => {
+  const run = browser();
+  const modes = html => Array.from(html.matchAll(/data-action="send-mode" data-mode="([^"]+)"/g), match => match[1]);
+  const dryRun = run('renderApprove()');
+  assert.deepEqual(modes(dryRun), ['dry_run', 'gmail_compose']);
+  assert.match(dryRun, /data-mode="dry_run" class="active" aria-pressed="true">Dry run/);
+  assert.match(dryRun, /data-action="send" disabled>Send \(dry run\)/);
+  assert.doesNotMatch(dryRun, /Gmail draft|Send live/);
+
+  run("state.sendMode = 'gmail_compose'");
+  const compose = run('renderApprove()');
+  assert.match(compose, /data-action="send" disabled>Open in Gmail/);
+  assert.match(compose, /Click Send in Gmail.*can't confirm delivery/);
+  assert.doesNotMatch(compose, /Open in Gmail ↗/);
+});
+
+test('a Gmail compose approval lets the rep enter the actual warm intro recipient', () => {
+  const run = browser();
+  run(`state.view={trace:{contacts:[{id:'mei',name:'Mei Tan'},{id:'wei',name:'Wei Lim',centre:'connector'}],
+    drafts:[{id:'intro',contact:'mei',touch:1,day:0,channel:'email',kind:'intro_note',recipient:'Wei Lim'}]}};
+    state.approval={contact_ids:['mei'],touch:1};`);
+  assert.doesNotMatch(run('renderApprove()'), /data-recipient="wei"/);
+  run("state.sendMode='gmail_compose'");
+  assert.match(run('renderApprove()'), /Wei Lim · recipient email .*data-recipient="wei"/);
+});
+
+test('Gmail compose offers a recipient field for a warm connector saved only in Settings', () => {
+  const run = browser();
+  run(`state.view={trace:{contacts:[{id:'mei',name:'Mei Tan'}],
+    paths:{connectors:[{id:'connector_kai',name:'Kai Goh',target_id:'mei',intro_gate:true},
+      {id:'connector_other',name:'Kai Goh',target_id:'other',intro_gate:true}]},
+    drafts:[{id:'intro',contact:'mei',touch:1,day:0,channel:'email',kind:'intro_note',route:'warm_intro',recipient:'Kai Goh'}]}};
+    state.approval={contact_ids:['mei'],touch:1};state.sendMode='gmail_compose';`);
+  const html = run('renderApprove()');
+  assert.match(html, /Kai Goh · recipient email .*data-recipient="connector_kai"/);
+  assert.doesNotMatch(html, /data-recipient="connector_other"/);
+});
+
+test('recheck omits a Settings connector recipient once its intro field disappears', async () => {
+  const calls = [];
+  const run = browser({calls});
+  run(`render=()=>{};action=async (name,data)=>{calls.push(data);return [];};
+    const intro={id:'intro',contact:'mei',touch:1,day:0,channel:'email',kind:'intro_note',route:'warm_intro',recipient:'Kai Goh'};
+    const followUp={id:'follow',contact:'mei',touch:2,day:3,channel:'email',kind:'follow_up',route:'direct',recipient:'Mei Tan'};
+    state.view={next_steps:{mei:'intro'},sequence:[intro,followUp],trace:{
+      contacts:[{id:'mei',name:'Mei Tan'}],drafts:[intro,followUp],
+      paths:{connectors:[{id:'connector_kai',name:'Kai Goh',target_id:'mei',intro_gate:true}]}
+    }};
+    state.approval={contact_ids:['mei']};state.sendMode='gmail_compose';
+    state.recipients={mei:'mei@example.test',connector_kai:'kai@example.test'};`);
+  await run('runChecks()');
+  assert.equal(calls[0].recipient_emails.connector_kai, 'kai@example.test');
+  run("state.view.next_steps.mei='follow'");
+  assert.doesNotMatch(run('renderApprove()'), /data-recipient="connector_kai"/);
+  await run('runChecks()');
+  assert.equal(calls[1].recipient_emails.mei, 'mei@example.test');
+  assert.equal(calls[1].recipient_emails.connector_kai, undefined);
+  run('delete state.recipients.mei');
+  await run('runChecks()');
+  assert.equal(calls[2].recipient_emails, undefined);
+});
+
+test('switching send mode rechecks when the offered recipient fields change', async () => {
+  const handlers = {};
+  const calls = [];
+  const run = browser({document:{addEventListener:(type,handler)=>{handlers[type]=handler;}},calls});
+  const start = source.indexOf("document.addEventListener('click'");
+  run(source.slice(start, source.indexOf("\ndocument.addEventListener(", start + 1)));
+  run(`render=()=>{};updateSendGate=()=>{};
+    state.view={trace:{contacts:[{id:'mei',name:'Mei Tan'}],
+      paths:{connectors:[{id:'connector_kai',name:'Kai Goh',target_id:'mei',intro_gate:true}]},
+      drafts:[{id:'intro',contact:'mei',touch:1,channel:'email',kind:'intro_note',route:'warm_intro',recipient:'Kai Goh'}]}};
+    state.approval={contact_ids:['mei'],touch:1};state.sendMode='gmail_compose';
+    state.recipients={connector_kai:'kai@wrong.example'};
+    const checksFor = bad => [...Array.from({length:5},(_,id)=>({id,result:'pass'})),
+      {id:'domain_match',result:bad ? 'fail' : 'pass'}];
+    state.checks=checksFor(true);
+    action=async (name,data)=>{
+      calls.push({name,data,checksCleared:state.checks===null});
+      return checksFor(Boolean(data.recipient_emails?.connector_kai));
+    };`);
+  const select = mode => handlers.click({target:{closest:s=>s === '[data-action]' ? {dataset:{action:'send-mode',mode}} : null}});
+  await select('dry_run');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].name, 'checks');
+  assert.equal(calls[0].checksCleared, true);
+  assert.equal(calls[0].data.recipient_emails, undefined);
+  run('state.approved=true');
+  assert.equal(run('canSend()'), true);
+  await select('gmail_compose');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].data.recipient_emails.connector_kai, 'kai@wrong.example');
+  assert.equal(run('state.approved'), false);
+  run('state.approved=true');
+  assert.equal(run('canSend()'), false);
+  await select('gmail_compose');
+  assert.equal(calls.length, 2);
+});
+
+test('Open in Gmail uses the approval gates and renders one native link per approved email', async () => {
+  const handlers = {};
+  const calls = [];
+  const notices = [];
+  const run = browser({document:{addEventListener:(type,handler)=>{handlers[type]=handler;}},calls,notices});
+  const start = source.indexOf("document.addEventListener('click'");
+  run(source.slice(start, source.indexOf("\ndocument.addEventListener(", start + 1)));
+  run(`render=()=>{}; notice=(...args)=>notices.push(args); updateSendGate=()=>{};
+    state.view={trace:{contacts:[{id:'mei',name:'Mei Tan'},{id:'wei',name:'Wei Lim'}]}};
+    state.approval={contact_ids:['mei','wei'],touch:1}; state.sendMode='gmail_compose';
+    state.recipients={mei:'mei+uob@example.test',wei:'wei@example.test',connector_kai:'kai@example.test'};
+    state.checks=Array.from({length:6},(_,id)=>({id,result:'pass'}));
+    state.checks[0]={id:'role_status',result:'warn'};
+    action=async (name,data)=>{calls.push({name,data});const compose=[
+      {id:'d_mei',contact:'mei',touch:1,to:state.recipients.mei,url:'https://mail.google.com/mail/?view=cm&fs=1&to=mei%2Buob%40example.test'},
+      {id:'d_wei',contact:'wei',touch:1,to:state.recipients.wei,url:'https://mail.google.com/mail/?view=cm&fs=1&to=wei%40example.test'}
+    ];
+    state.view.trace.outcomes=compose.map(row=>({...row,compose_url:row.url,channel:'email',status:'sent',send_mode:'gmail_compose'}));
+    return {checks:state.checks,compose};};`);
+  const send = () => handlers.click({target:{closest:s=>s === '[data-action]' ? {dataset:{action:'send'}} : null}});
+  await send();
+  run('state.approved=true');
+  await send();
+  assert.equal(calls.length, 0);
+  run("state.warnings.add('role_status');state.checks[1].result='fail'");
+  await send();
+  assert.equal(calls.length, 0);
+  run("state.checks[1].result='pass'");
+  await send();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].name, 'send');
+  assert.equal(calls[0].data.send_mode, 'gmail_compose');
+  assert.equal(calls[0].data.recipient_emails.mei, 'mei+uob@example.test');
+  assert.equal(calls[0].data.recipient_emails.connector_kai, undefined);
+  const html = run('renderApprove()');
+  const links = Array.from(html.matchAll(/<a href="(https:\/\/mail\.google\.com\/mail\/\?[^"]+)" target="_blank" rel="noopener noreferrer"[^>]*>Open in Gmail ↗<\/a>/g), match => match[1]);
+  assert.deepEqual(links, [
+    'https://mail.google.com/mail/?view=cm&amp;fs=1&amp;to=mei%2Buob%40example.test',
+    'https://mail.google.com/mail/?view=cm&amp;fs=1&amp;to=wei%40example.test',
+  ]);
+  assert.match(html, /mei\+uob@example\.test/);
+  assert.match(notices[0][0], /2 emails ready to open in Gmail/);
+  assert.equal(run('state.approved'), false);
+  run(`action=async ()=>({send_mode:'gmail_compose',checks:state.checks,compose:[],exports:{md:'outbox.md'},
+    outcomes:[{channel:'linkedin',status:'copy_ready'}]});state.approved=true;state.warnings.add('role_status');`);
+  await send();
+  assert.match(notices[1][0], /No emails to open in Gmail/);
+  assert.equal((run('renderApprove()').match(/Open in Gmail ↗/g) || []).length, 2);
+  run(`action=async ()=>{resetRunState();state.view={trace:{run_id:'other'}};return {compose:[
+    {id:'d_mei',contact:'mei',touch:1,to:'mei@example.test',url:'https://mail.google.com/mail/?view=cm&fs=1'}
+  ]};};state.approved=true;state.warnings.add('role_status');`);
+  await send();
+  run("state.sendMode='gmail_compose'");
+  assert.doesNotMatch(run('renderApprove()'), /Open in Gmail ↗/);
+  assert.equal(notices.length, 2);
+});
+
+test('after-send log restores saved Gmail compose links when a run is reopened', async () => {
+  const run = browser({
+    fetch: async () => ({ok:true,json:async()=>({trace:{
+      run_id:'uob',contacts:[{id:'mei',name:'Mei Tan'}],outcomes:[
+        {id:'o_compose',contact:'mei',touch:1,channel:'email',status:'sent',send_mode:'gmail_compose',
+          to:'mei+uob@example.test',compose_url:'https://mail.google.com/mail/?view=cm&fs=1&to=mei%2Buob%40example.test'},
+        {id:'o_legacy',contact:'mei',touch:2,channel:'email',status:'sent',send_mode:'gmail_compose'},
+        {id:'o_linkedin',contact:'mei',touch:3,channel:'linkedin',status:'copy_ready',send_mode:'gmail_compose'},
+      ]
+    }})}),
+  });
+  await run("loadRun('uob')");
+  assert.equal(run('state.sendMode'), 'dry_run');
+  const html = run('renderApprove()');
+  assert.match(html, /<h2>After-send log<\/h2>.*mei\+uob@example\.test/);
+  assert.match(html, /href="https:\/\/mail\.google\.com\/mail\/\?view=cm&amp;fs=1&amp;to=mei%2Buob%40example\.test" target="_blank"/);
+  assert.equal((html.match(/Open in Gmail ↗/g) || []).length, 1);
 });
 
 test('sequence deep link preserves its requested contact after loading a run', async () => {

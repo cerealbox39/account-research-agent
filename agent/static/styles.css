@@ -596,6 +596,15 @@ main {
   padding: 0
 }
 
+.layout>.rail,
+.contacts-layout>.rail {
+  position: sticky;
+  top: calc(var(--header-height, 76px) + 20px);
+  max-height: calc(100dvh - var(--header-height, 76px) - 40px);
+  overflow-y: auto;
+  scrollbar-width: thin
+}
+
 .rail-section {
   background: #ffffff61;
   border-radius: 18px;
@@ -1027,8 +1036,18 @@ details[open]>summary::before {
 }
 
 .hierarchy-person h4 {
-  margin: 0 0 8px;
+  margin: 0;
   font-size: 14px
+}
+
+.hierarchy-person .eyebrow {
+  margin-bottom: 10px
+}
+
+.hierarchy-person .hierarchy-title {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 13px
 }
 
 .hierarchy-person.first-target {
@@ -1148,9 +1167,11 @@ details[open]>summary::before {
   justify-content: space-between;
   align-items: center;
   gap: 18px;
-  padding: 18px 0;
+  padding: 20px 24px;
   margin-top: 24px;
-  border-top: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
   overflow-wrap: anywhere
 }
 
@@ -1344,8 +1365,15 @@ form .field+.field {
 
 .contacts-layout {
   display: grid;
-  grid-template-columns: 175px minmax(0, 1fr) 260px;
+  grid-template-columns: 217px minmax(0, 1fr) 320px;
   gap: 25px
+}
+
+.contacts-layout .missing-roles {
+  padding: 16px 18px;
+  border: 0;
+  border-radius: 14px;
+  background: #ffffff61
 }
 
 .contacts-layout .rail {
@@ -1354,6 +1382,13 @@ form .field+.field {
 
 .contact-group {
   margin-bottom: 23px
+}
+
+#report-contacts,
+#all-contacts,
+.contact-group,
+.missing-roles {
+  scroll-margin-top: calc(var(--header-height, 76px) + 20px)
 }
 
 .contact-group>.eyebrow {
@@ -1393,8 +1428,10 @@ form .field+.field {
 
 .contact-card-head .tags {
   margin: 0;
-  align-content: start;
-  justify-content: flex-end
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+  gap: 5px
 }
 
 .contact-card p {
@@ -1525,7 +1562,9 @@ form .field+.field {
 }
 
 .contact-detail h2 {
-  margin: 10px 0
+  margin: 0 0 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line)
 }
 
 .contact-detail h3 {
@@ -2197,7 +2236,7 @@ dialog .intro {
   }
 
   .contacts-layout {
-    grid-template-columns: 155px minmax(0, 1fr);
+    grid-template-columns: 195px minmax(0, 1fr);
     gap: 20px
   }
 
@@ -2424,6 +2463,13 @@ dialog .intro {
   .layout>.rail {
     order: 2;
     width: 100%
+  }
+
+  .layout>.rail,
+  .contacts-layout>.rail {
+    position: static;
+    max-height: none;
+    overflow: visible
   }
 
   .rail {

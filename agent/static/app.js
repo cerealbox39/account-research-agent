@@ -45,6 +45,7 @@ const state = {
   screen: 'start',
   report: 'summary',
   contact: null,
+  contactGroup: 'all-contacts',
   touch: null,
   channel: null,
   checks: null,
@@ -229,6 +230,7 @@ function resetRunState() {
   state.recipients = {};
   state.commentsOpen = false;
   state.contact = null;
+  state.contactGroup = 'all-contacts';
   state.touch = null;
   state.channel = null;
   state.selection = null;
@@ -667,9 +669,9 @@ function renderReportingLines() {
     const ids = summary.direct_reports?.[row.id];
     const children = (ids || []).map(person).filter(child => child && !next.has(child.id));
     return `<li><article class="hierarchy-person ${firstTarget?.id === row.id ? 'first-target' : ''}">
-      ${centreName(row) ? `<div class="eyebrow">${escape(centreName(row))}</div>` : ''}<h4>${named(row)}</h4><div class="tags">${tag(label(row.role_status || 'Role status not supplied'))}
-      ${row.centre === 'connector' || row.relationship ? tag('Existing connection') : ''}${row.relationship_label ? tag(row.relationship_label,'amber') : ''}
-      ${firstTarget?.id === row.id ? tag('Reach out first','green') : ''}</div>
+      ${centreName(row) ? `<div class="eyebrow">${escape(centreName(row))}</div>` : ''}
+      <header class="contact-card-head"><div><h4>${escape(row.name)}</h4><p class="hierarchy-title">${escape(row.title || 'Role not supplied')}</p></div>
+      <div class="tags">${contactBadges(row)}${row.relationship_label ? tag(row.relationship_label,'amber') : ''}</div></header>
       <p>${researchText(row.reason,'detail') || 'No selection reason supplied.'}</p>${source(row.profile_url)}
       ${row.reports_to && person(row.reports_to) ? `<p class="small muted">Reports to: ${named(person(row.reports_to))} (predicted from title hierarchy).</p>` : ''}
       ${children.length ? '<p class="small muted">Direct reports (predicted from title hierarchy):</p>' :
@@ -1034,10 +1036,14 @@ function renderDetailedReport() {
   return `${renderAccountInformation()}${partners}${renderReportingLines()}`;
 }
 
-function renderExistingPartners() {
+function existingPartners() {
   const supplied = state.view?.company?.partners;
-  const rows = Array.isArray(supplied) ? supplied.filter(row => row.name && row.claim && safeURL(row.url)) : [];
-  return `<div class="report-subsection" id="report-partners"><h3>Existing partners</h3>
+  return Array.isArray(supplied) ? supplied.filter(row => row.name && row.claim && safeURL(row.url)) : [];
+}
+
+function renderExistingPartners() {
+  const rows = existingPartners();
+  return `<div class="report-subsection" id="report-partners" tabindex="-1"><h3>Existing partners</h3>
     <div class="table-wrap report-table-wrap" role="region" aria-label="Existing partners" tabindex="0"><table class="report-table"><thead><tr>
     ${['Partner','What they do for the company','Source + date',"On Devin's partner list"].map(text => `<th scope="col">${escape(text)}</th>`).join('')}
     </tr></thead><tbody>${rows.map(row => `<tr><td>${escape(row.name)}</td><td><p>${escape(row.role || 'Role not supplied.')}</p><p>${researchText(row.claim,'partners')}</p></td>
@@ -1078,12 +1084,15 @@ function renderAccountInformation() {
 function renderPartnerEvidence() {
   const partners = state.view.contacts?.partner_evidence || [];
   const findings = partners.filter(row => ['confirmed-with-source', 'possible-unconfirmed'].includes(row.status));
+  const params = new URLSearchParams({run:runID() || '',screen:'research',fact:'report-partners'});
+  const reference = existingPartners().length ? `<p>Sourced partners are listed in the <a class="report-reference" href="#${escape(params.toString())}">Existing partners table ↗</a>.</p>` : '';
   const account = trace().input?.name || trace().input?.domain || 'this account';
   const empty = partners.length ?
     `No public sources in this research confirm a partner working with ${account}.` :
     'Partner evidence is not available for this saved research.';
   return `<article class="panel partner-evidence" aria-labelledby="partner-evidence-title">
     <h2 id="partner-evidence-title">Partner evidence</h2>
+    ${reference}
     ${findings.length ? `<ul class="partner-list">${findings.map(row => {
       const confirmed = row.status === 'confirmed-with-source';
       const date = confirmed && row.event_date ? new Date(`${row.event_date}T00:00:00Z`) : null;
@@ -1097,7 +1106,7 @@ function renderPartnerEvidence() {
           <div class="partner-source">${safeURL(row.source_url) ? link(row.source_url, 'View source', 'source') : '<span class="small muted">Source unavailable.</span>'}${eventDate}</div>` :
           '<p>A possible link was found, but the work is not confirmed by a dated public source.</p>'}
       </li>`;
-    }).join('')}</ul>` : `<p>${escape(empty)}</p>`}
+    }).join('')}</ul>` : reference ? '' : `<p>${escape(empty)}</p>`}
   </article>`;
 }
 
@@ -1180,11 +1189,13 @@ function renderContacts() {
   const groups = contactGroups();
   const included = selected();
   const missing = state.view?.contacts?.missing_roles || [];
+  const navigation = [['all-contacts','All contacts',contacts().length],
+    ...Object.entries(groups).map(([name,rows],index) => [`group-${index}`,name,rows.length || 'None']),
+    ['missing-roles','Missing roles',missing.length]];
+  const activeGroup = navigation.some(([id]) => id === state.contactGroup) ? state.contactGroup : 'all-contacts';
   return `${accountHeading('','',true)}<div class="contacts-layout">
     <aside class="rail"><section class="rail-section"><h3>Buying centres</h3><nav class="rail-nav" aria-label="Buying centres">
-      <button data-action="scroll-group" data-group="all-contacts">All contacts <span>${contacts().length}</span></button>
-      ${Object.entries(groups).map(([name,rows],index) => `<button data-action="scroll-group" data-group="group-${index}">${escape(name)} <span>${rows.length || 'None'}</span></button>`).join('')}
-      <button data-action="scroll-group" data-group="missing-roles">Missing roles <span>${missing.length}</span></button>
+      ${navigation.map(([id,name,count]) => `<button data-action="scroll-group" data-group="${id}"${id === activeGroup ? ' class="selected" aria-current="location"' : ''}>${escape(name)} <span>${escape(count)}</span></button>`).join('')}
     </nav><button data-action="add-contact">Add contact</button></section>
     <section class="rail-section my-notes-panel"><h3>My notes</h3>${notepadHTML()}</section></aside>
     <section id="all-contacts">${renderMissingRoles()}${Object.entries(groups).map(([name,rows],index) => `<section class="contact-group" id="group-${index}"><h3 class="eyebrow">${escape(name)}</h3><div class="panel">${rows.length ? rows.map(renderContactCard).join('') : '<p class="empty">No public contact found. No name has been inferred.</p>'}</div></section>`).join('')}
@@ -1346,7 +1357,7 @@ function checkSummary() {
 
 function canSend(ignorePending = false) {
   const ids = state.approval.contact_ids || approvalContactIDs();
-  return ['dry_run', 'gmail_draft', 'gmail_send'].includes(state.sendMode) && ids.length > 0 && state.checks?.length >= 6 &&
+  return ['dry_run', 'gmail_compose'].includes(state.sendMode) && ids.length > 0 && state.checks?.length >= 6 &&
     state.checks.every(check => check.result === 'pass' || check.result === 'warn' && state.warnings.has(check.id)) &&
     state.approved && (ignorePending || !state.busy.has('send'));
 }
@@ -1368,9 +1379,7 @@ async function runChecks() {
   render();
   const result = await action('checks', {
     ...state.approval,
-    ...(Object.keys(state.recipients).length ? {
-      recipient_emails: state.recipients
-    } : {})
+    ...approvalRecipientPayload()
   });
   state.checks = Array.isArray(result) ? result : result.checks;
   render();
@@ -1391,18 +1400,71 @@ async function enterApproval(contactOnly = false) {
   await runChecks();
 }
 
-function renderApprove() {
+function approvalScope() {
   const ids = state.approval.contact_ids || approvalContactIDs();
-  const scope = contacts().filter(contact => ids.includes(contact.id));
-  const warnings = state.checks?.filter(check => check.result === 'warn') || [];
-  const whatsappOnly = scope.length > 0 && state.approval.touch != null && scope.every(contact =>
+  return contacts().filter(contact => ids.includes(contact.id));
+}
+
+function isWhatsAppApproval(scope) {
+  return scope.length > 0 && state.approval.touch != null && scope.every(contact =>
     draftsFor(contact.id).some(draft => Number(draft.touch) === Number(state.approval.touch) && draft.channel === 'whatsapp'));
-  return `${accountHeading()}<section class="narrow"><div class="heading"><div><h1>Review & approve</h1><p class="subtitle">${state.approval.touch ? `Step ${escape(state.approval.touch)}` : 'Selected outreach'} · ${scope.length} contacts</p></div></div><article class="panel">${scope.map(contact=>`<div class="row"><div class="row-body"><h3>${escape(contact.name)}</h3><p>${escape(contact.title)}</p></div>${tag(label(contact.role_status), contact.role_status === 'predicted' ? 'amber' : '')}</div>`).join('') || '<p class="empty">No contacts selected.</p>'}<p id="check-summary" class="check-summary">${escape(checkSummary())}</p>${blockingChecksHTML()}<div class="approval-options">${warnings.map(check=>`<label class="check-label warning-row"><input type="checkbox" data-action="acknowledge-warning" data-id="${escape(check.id)}" ${state.warnings.has(check.id) ? 'checked' : ''}><span>${escape(checkDetail(check))}</span></label>`).join('')}<label class="check-label"><input id="human-approval" type="checkbox" data-action="human-approval" ${state.approved ? 'checked' : ''}>I reviewed the selected drafts.</label></div><details><summary>Pre-send checks · Recipient details</summary><div class="detail-body">${state.checks?.map(check=>`<div class="row"><div class="row-body"><h3>${escape(checkName(check))}</h3><p>${escape(checkDetail(check))}</p></div>${tag(check.result, check.result === 'pass' ? 'green' : check.result === 'fail' ? 'red' : 'amber')}</div>`).join('') || '<p>Checks have not completed.</p>'}${(whatsappOnly ? [] : scope).map(contact=>`<label class="field" style="margin-top:15px">${escape(contact.name)} · recipient email (optional, supplied by you)<input type="email" data-recipient="${escape(contact.id)}" value="${escape(state.recipients[contact.id] || '')}" autocomplete="off" placeholder="No email lookup"></label>`).join('')}<p class="note-hint">Changing a recipient clears the checks. Recheck before sending.</p></div></details><div class="sendbar"><div class="segmented" aria-label="Send mode"><button data-action="send-mode" data-mode="dry_run" class="${state.sendMode === 'dry_run' ? 'active' : ''}" aria-pressed="${state.sendMode === 'dry_run'}">Dry run</button><button data-action="send-mode" data-mode="gmail_draft" class="${state.sendMode === 'gmail_draft' ? 'active' : ''}" aria-pressed="${state.sendMode === 'gmail_draft'}">Gmail draft</button><button data-action="send-mode" data-mode="gmail_send" class="${state.sendMode === 'gmail_send' ? 'active' : ''}" aria-pressed="${state.sendMode === 'gmail_send'}">Send live</button></div><button id="send-button" class="primary" data-action="send" disabled>${whatsappOnly ? 'Prepare WhatsApp copy' : state.sendMode === 'gmail_draft' ? 'Create Gmail drafts' : state.sendMode === 'gmail_send' ? 'Send live email' : 'Send (dry run)'}</button></div><p class="note-hint">${whatsappOnly ? 'Copy the approved draft and send it yourself in WhatsApp. Nothing is delivered.' : state.sendMode === 'gmail_draft' ? 'Creates drafts in your Gmail. You review and send them yourself.' : state.sendMode === 'gmail_send' ? 'Sends the approved emails from your Gmail account. LinkedIn remains copy-only.' : 'Writes Markdown, CSV and a log. Nothing is delivered.'}</p><div class="actions" style="margin-top:18px"><button data-action="recheck">Recheck</button><button data-action="download-export" data-format="md">Export Markdown</button><button data-action="download-export" data-format="csv">CSV</button><button data-action="copy-export">Copy</button></div></article>${renderSendLog()}<div class="actions"><button data-action="navigate" data-screen="outreach">Back to plan</button><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div></section>`;
+}
+
+function approvalRecipientFields(scope, whatsappOnly = isWhatsAppApproval(scope)) {
+  if (whatsappOnly) return [];
+  return state.sendMode === 'gmail_compose' ? composeRecipientFields(scope) : scope;
+}
+
+function approvalRecipientPayload() {
+  const entries = approvalRecipientFields(approvalScope())
+    .filter(({id}) => state.recipients[id])
+    .map(({id}) => [id, state.recipients[id]]);
+  return entries.length ? {recipient_emails: Object.fromEntries(entries)} : {};
+}
+
+function renderApprove() {
+  const scope = approvalScope();
+  const warnings = state.checks?.filter(check => check.result === 'warn') || [];
+  const composeMode = state.sendMode === 'gmail_compose';
+  const whatsappOnly = isWhatsAppApproval(scope);
+  const recipients = approvalRecipientFields(scope, whatsappOnly);
+  return `${accountHeading()}<section class="narrow"><div class="heading"><div><h1>Review & approve</h1><p class="subtitle">${state.approval.touch ? `Step ${escape(state.approval.touch)}` : 'Selected outreach'} · ${scope.length} contacts</p></div></div><article class="panel">${scope.map(contact=>`<div class="row"><div class="row-body"><h3>${escape(contact.name)}</h3><p>${escape(contact.title)}</p></div>${tag(label(contact.role_status), contact.role_status === 'predicted' ? 'amber' : '')}</div>`).join('') || '<p class="empty">No contacts selected.</p>'}<p id="check-summary" class="check-summary">${escape(checkSummary())}</p>${blockingChecksHTML()}<div class="approval-options">${warnings.map(check=>`<label class="check-label warning-row"><input type="checkbox" data-action="acknowledge-warning" data-id="${escape(check.id)}" ${state.warnings.has(check.id) ? 'checked' : ''}><span>${escape(checkDetail(check))}</span></label>`).join('')}<label class="check-label"><input id="human-approval" type="checkbox" data-action="human-approval" ${state.approved ? 'checked' : ''}>I reviewed the selected drafts.</label></div><details><summary>Pre-send checks · Recipient details</summary><div class="detail-body">${state.checks?.map(check=>`<div class="row"><div class="row-body"><h3>${escape(checkName(check))}</h3><p>${escape(checkDetail(check))}</p></div>${tag(check.result, check.result === 'pass' ? 'green' : check.result === 'fail' ? 'red' : 'amber')}</div>`).join('') || '<p>Checks have not completed.</p>'}${recipients.map(contact=>`<label class="field" style="margin-top:15px">${escape(contact.name)} · recipient email (${composeMode ? 'supplied by you' : 'optional, supplied by you'})<input type="email" data-recipient="${escape(contact.id)}" value="${escape(state.recipients[contact.id] || '')}" autocomplete="off" placeholder="No email lookup"></label>`).join('')}<p class="note-hint">Changing a recipient clears the checks. Recheck before sending.</p></div></details><div class="sendbar"><div class="segmented" aria-label="Send mode"><button data-action="send-mode" data-mode="dry_run" class="${state.sendMode === 'dry_run' ? 'active' : ''}" aria-pressed="${state.sendMode === 'dry_run'}">Dry run</button><button data-action="send-mode" data-mode="gmail_compose" class="${composeMode ? 'active' : ''}" aria-pressed="${composeMode}">Open in Gmail</button></div><button id="send-button" class="primary" data-action="send" disabled>${whatsappOnly ? 'Prepare WhatsApp copy' : composeMode ? 'Open in Gmail' : 'Send (dry run)'}</button></div><p class="note-hint">${whatsappOnly ? 'Copy the approved draft and send it yourself in WhatsApp. Nothing is delivered.' : composeMode ? "Enter a recipient email for each email draft, then open each approved email in its own Gmail tab. Click Send in Gmail; the app can't confirm delivery." : 'Writes Markdown, CSV and a log. Nothing is delivered.'}</p><div class="actions" style="margin-top:18px"><button data-action="recheck">Recheck</button><button data-action="download-export" data-format="md">Export Markdown</button><button data-action="download-export" data-format="csv">CSV</button><button data-action="copy-export">Copy</button></div></article>${renderSendLog()}<div class="actions"><button data-action="navigate" data-screen="outreach">Back to plan</button><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div></section>`;
+}
+
+function composeRecipientFields(scope) {
+  const recipients = new Map(scope.map(contact => [contact.id, contact]));
+  const touch = state.approval.touch;
+  const paths = trace().paths?.connectors || [];
+  const people = contacts();
+  for (const contact of scope) {
+    if (contact.centre === 'connector') continue;
+    const next = touch == null ? nextStep(contact.id) : null;
+    for (const draft of draftsFor(contact.id)) {
+      if (draft.channel !== 'email' || draft.kind !== 'intro_note' ||
+          !(touch == null ? next && Number(draft.day) === Number(next.day) : Number(draft.touch) === Number(touch))) continue;
+      const matched = new Map(draft.route === 'warm_intro' ? paths
+        .filter(row => row.id && row.id !== contact.id && row.intro_gate &&
+          row.target_id === contact.id && row.name === draft.recipient)
+        .map(row => [row.id,row]) : []);
+      const connector = matched.size === 1 ? matched.values().next().value :
+        people.find(row => row.id !== contact.id && row.name === draft.recipient);
+      if (connector) recipients.set(connector.id, connector);
+    }
+  }
+  return [...recipients.values()];
 }
 
 function renderSendLog() {
-  const outcomes = (trace().outcomes || []).map(row => ({...row, contact_id:contactId(row)}));
-  return `<article class="panel"><h2>After-send log</h2>${outcomes.length ? outcomes.map(outcome=>`<div class="row"><div class="row-body"><h3>${escape(person(contactId(outcome))?.name || contactId(outcome))}</h3><p>${escape(channelName(outcome.channel || ''))}${outcome.touch ? ` · Step ${escape(outcome.touch)}` : ''} · ${escape(label(outcome.send_mode || outcome.mode || ''))}</p><p>${escape(outcome.detail || outcome.reason || '')}</p></div>${tag(label(outcome.reply_tag || outcome.status))}</div>`).join('') : '<p class="empty">Nothing sent by this run yet.</p>'}</article>`;
+  const outcomes = trace().outcomes || [];
+  const rows = outcomes.map(outcome => {
+    const mode = outcome.send_mode;
+    const compose = mode === 'gmail_compose' && outcome.channel === 'email' && outcome.status === 'sent';
+    const gmailLink = compose && outcome.compose_url
+      ? link(outcome.compose_url, 'Open in Gmail ↗', 'secondary-link', `Open in Gmail: step ${outcome.touch} to ${outcome.to}`)
+      : '';
+    return `<div class="row"><div class="row-body"><h3>${escape(person(contactId(outcome))?.name || contactId(outcome))}</h3><p>${escape(channelName(outcome.channel || ''))}${outcome.touch ? ` · Step ${escape(outcome.touch)}` : ''} · ${escape(mode === 'gmail_compose' ? 'Open in Gmail' : label(mode || outcome.mode || ''))}${compose && outcome.to ? ` · ${escape(outcome.to)}` : ''}</p><p>${escape(outcome.detail || outcome.reason || '')}</p></div>${tag(compose ? 'Compose prepared' : label(outcome.reply_tag || outcome.status))}${gmailLink}</div>`;
+  });
+  return `<article class="panel"><h2>After-send log</h2>${rows.join('') || '<p class="empty">Nothing sent by this run yet.</p>'}</article>`;
 }
 
 function renderFeedback() {
@@ -1636,6 +1698,19 @@ function showReportSection(id) {
     heading.tabIndex = -1;
     heading.focus({preventScroll:true});
   }
+}
+
+function showContactGroup(id) {
+  const buttons = $$('.contacts-layout [data-action="scroll-group"]');
+  if (!buttons.some(button => button.dataset.group === id)) return;
+  state.contactGroup = id;
+  for (const button of buttons) {
+    const active = button.dataset.group === id;
+    button.classList.toggle('selected', active);
+    if (active) button.setAttribute('aria-current', 'location');
+    else button.removeAttribute('aria-current');
+  }
+  $(`#${CSS.escape(id)}`)?.scrollIntoView({behavior:'smooth',block:'start'});
 }
 
 function mobileNotesDialog(comments = false) {
@@ -2033,10 +2108,7 @@ document.addEventListener('click', async event => {
         notice('Role marked rep-confirmed.');
         break;
       case 'scroll-group':
-        $(`#${CSS.escape(control.dataset.group)}`)?.scrollIntoView({
-          behavior: 'smooth',
-          block: 'start'
-        });
+        showContactGroup(control.dataset.group);
         break;
       case 'add-contact':
         openDialog('Add a contact',
@@ -2108,44 +2180,43 @@ document.addEventListener('click', async event => {
         state.approved = control.checked;
         updateSendGate();
         break;
-      case 'send-mode':
+      case 'send-mode': {
+        const scope = approvalScope();
+        const previousRecipients = new Set(approvalRecipientFields(scope).map(({id}) => id));
         state.sendMode = control.dataset.mode;
         state.approved = false;
-        render();
+        const recipients = approvalRecipientFields(scope);
+        if (recipients.length !== previousRecipients.size || recipients.some(({id}) => !previousRecipients.has(id))) {
+          await runChecks();
+        } else render();
         break;
+      }
       case 'send': {
         if (!canSend(true)) return;
+        const approval = state.approval;
         const result = await action('send', {
-          ...state.approval,
+          ...approval,
           send_mode: state.sendMode,
           approved: state.approved,
           acknowledged_warnings: [...state.warnings],
-          ...(Object.keys(state.recipients).length ? {
-            recipient_emails: state.recipients
-          } : {})
+          ...approvalRecipientPayload()
         });
+        if (state.approval !== approval) return;
         state.approved = false;
         state.checks = result.checks || null;
         state.warnings.clear();
         render();
-        if (result.delivery) {
-          const delivered = result.delivery.delivered?.length || 0;
-          const failed = result.delivery.failed?.length || 0;
-          if (!delivered && failed) {
-            notice(`${failed} email${failed === 1 ? '' : 's'} failed to send. Check the Gmail connection and try again.`, 'error', true);
-          } else if (failed) {
-            notice(`${delivered} email${delivered === 1 ? '' : 's'} ${state.sendMode === 'gmail_send' ? 'sent' : 'drafted'}, ${failed} failed. Check the failed rows in the log.`, 'error', true);
-          } else if (delivered) {
-            notice(state.sendMode === 'gmail_send'
-              ? `${delivered} email${delivered === 1 ? '' : 's'} sent from your Gmail account.`
-              : `${delivered} draft${delivered === 1 ? '' : 's'} created in Gmail. Review and send them yourself.`);
-          } else notice('Nothing was due to send for this selection.');
+        const ready = result.compose?.length || 0;
+        if (ready) {
+          notice(`${ready} email${ready === 1 ? '' : 's'} ready to open in Gmail. Use the links in the After-send log, then click Send in Gmail.`);
         } else if (Object.keys(result.exports || {}).length) {
           if (result.outcomes?.length && result.outcomes.every(row => row.channel === 'whatsapp')) {
             const copied = result.outcomes.map(outcome => draftsFor(contactId(outcome))
               .find(draft => Number(draft.touch) === Number(outcome.touch))?.text || '').join('\n\n');
             await copyText(copied);
             notice('WhatsApp draft ready. Nothing was delivered.');
+          } else if (result.send_mode === 'gmail_compose') {
+            notice('No emails to open in Gmail. Non-email drafts are ready to copy.');
           } else notice('Dry run saved. Nothing was delivered.');
         } else {
           notice('Send blocked. Review the failed checks and warnings.', 'error', true);

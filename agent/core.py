@@ -5,7 +5,7 @@ from typing import Any, Iterable, Literal, TypedDict
 from ._keys import _NAMES, _read_local_keys, _resolve_keys, _write_local_keys
 from .approval import (
     OPEN, append_outcomes, canonical_domain, check_plan, current_route, outcome, outcome_entry,
-    save_sequence, select_steps, warm_connectors, write_dry_run,
+    save_sequence, select_steps, warm_connectors, warm_intro_recipient_id, write_dry_run,
 )
 from .company import company_summary, normalize_domain, research_company, search_company_candidates
 from .config import ROOT, load_run_config, load_yaml, positioning_version, rules_version
@@ -239,17 +239,22 @@ def account_aliases(trace):
             if canonical_domain(account) == domain for alias in aliases]
 
 
-def recipient_for(draft, contacts, recipient_emails):
+def recipient_for(draft, contacts, recipient_emails, *, require_connector=False, connector_id=None):
     """Resolve the recipient email for one draft. Intro notes go to the connector, not the target."""
-    target_id = draft["contact"]
-    if draft.get("kind") == "intro_note" and draft.get("recipient"):
-        connector = next((cid for cid, row in contacts.items()
-                          if name_key(row["name"]) == name_key(draft["recipient"])), None)
-        if connector:
-            target_id = connector
-    contact = contacts.get(target_id, {})
     supplied = {key.strip(): value.strip() for key, value in (recipient_emails or {}).items()
                 if isinstance(value, str) and value.strip()}
+    target_id = draft["contact"]
+    if draft.get("kind") == "intro_note":
+        if require_connector and connector_id:
+            return supplied.get(connector_id)
+        recipient_name = name_key(draft.get("recipient") or "")
+        connectors = [cid for cid, row in contacts.items()
+                      if recipient_name and name_key(row["name"]) == recipient_name]
+        if require_connector and (len(connectors) != 1 or connectors[0] == target_id):
+            return None
+        if connectors:
+            target_id = connectors[0]
+    contact = contacts.get(target_id, {})
     for key in (target_id, contact.get("name") or "", name_key(contact.get("name") or "")):
         if key and key in supplied:
             return supplied[key]
@@ -261,11 +266,14 @@ def send(
     send_mode: str = "dry_run", acknowledged_warnings: Iterable[str] = (), approved: bool = False,
     recipient_emails: dict[str, str] | None = None, gmail_service=None,
 ) -> Record:
-    if send_mode not in {"dry_run", "gmail_draft", "gmail_send"}:
-        raise ValueError("Choose dry_run, gmail_draft or gmail_send")
-    live = send_mode in {"gmail_draft", "gmail_send"}
+    gmail_api = send_mode in {"gmail_draft", "gmail_send"}
+    gmail_compose = send_mode == "gmail_compose"
+    live = gmail_api or gmail_compose
+    if send_mode != "dry_run" and not live:
+        raise ValueError("Choose dry_run, gmail_draft or gmail_send (CLI), or gmail_compose (web)")
+    gmail_action = "Open in Gmail" if gmail_compose else "Live Gmail delivery"
     if live and not approved:
-        raise ValueError("Live Gmail delivery requires explicit approval; review the checks and approve first")
+        raise ValueError(f"{gmail_action} requires explicit approval; review the checks and approve first")
     trace = load_trace(run_id)
     path = trace_path(run_id)
     steps = load_sequence(run_id)
@@ -285,20 +293,29 @@ def send(
         for draft in drafts:
             if draft["channel"] != "email":
                 continue
-            email = recipient_for(draft, contacts, recipient_emails or {})
+            connector_id = warm_intro_recipient_id(trace, draft) if gmail_compose else None
+            email = recipient_for(draft, contacts, recipient_emails, require_connector=gmail_compose,
+                                  connector_id=connector_id)
             if email and "@" in email:
                 recipients[draft["id"]] = email
             else:
                 missing.append(draft["id"])
         if missing:
             save_trace(trace)
-            raise ValueError("Live Gmail delivery needs a recipient email for every email draft; missing: "
+            raise ValueError(f"{gmail_action} needs a recipient email for every email draft; missing: "
                              + ", ".join(sorted(missing)))
     event = f"send-{len(trace['approvals']) + 1:03}"
     result["exports"] = write_dry_run(path.parents[2] / "outbox" / run_id / event, drafts, contacts)
     copies = {row["id"] for row in drafts if row["channel"] != "email"}
     delivery = {"delivered": [], "failed": []}
-    if live:
+    if gmail_compose:
+        from .gmail import compose_url
+        result["compose"] = [
+            {"id": draft["id"], "contact": draft["contact"], "touch": draft["touch"], "to": recipients[draft["id"]],
+             "url": compose_url(recipients[draft["id"]], draft["subject"], draft["text"])}
+            for draft in drafts if draft["channel"] == "email"
+        ]
+    elif gmail_api:
         if gmail_service is None:
             from .gmail import build_service
             gmail_service = build_service()
@@ -326,16 +343,20 @@ def send(
             if record["id"] in prior_outcome_ids:
                 record = outcome_entry(step, "copy_ready", send_mode, approval_event=event)
             copied.append(record)
-    sent_ids = {row["id"] for row in delivery["delivered"]} if live else {row["id"] for row in drafts if row["channel"] == "email"}
+    sent_ids = {row["id"] for row in delivery["delivered"]} if gmail_api else {row["id"] for row in drafts if row["channel"] == "email"}
+    compose_by_id = {row["id"]: row for row in result.get("compose", ())}
     for draft in drafts:
         if draft["channel"] == "email" and draft["id"] in sent_ids and send_mode != "gmail_draft":
-            result["outcomes"].append(outcome(trace, steps, draft["contact"], draft["touch"], "sent", None, send_mode))
+            record = outcome(trace, steps, draft["contact"], draft["touch"], "sent", None, send_mode)
+            if compose := compose_by_id.get(draft["id"]):
+                record.update(to=compose["to"], compose_url=compose["url"])
+            result["outcomes"].append(record)
     result["outcomes"].extend(copied)
     trace["outcomes"].extend(result["outcomes"])
     trace["exports"].append({"id": event, "send_mode": send_mode, "formats": result["exports"]})
     approval = {"id": event, "drafts": [row["id"] for row in drafts], "send_mode": send_mode,
                 "acknowledged_warnings": sorted(acknowledged & {row["id"] for row in checks if row["result"] == "warn"})}
-    if live:
+    if gmail_api:
         approval["delivery"] = delivery
     trace["approvals"].append(approval)
     if not delivery["failed"]:

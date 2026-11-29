@@ -9,9 +9,9 @@ Source of truth for outstanding requests. Rules:
 
 ## Queue
 
-### 1. Verify Gmail delivery end-to-end (blocked on user action)
+### 1. Verify Open in Gmail end-to-end (blocked on user action)
 
-Implementation merged in PR #62. Remaining: the user follows `docs/gmail-setup.md` (~10 min in Google Cloud console), runs `python -m agent.cli gmail-auth` once, then we send a real test email to an inbox the user owns and confirm it lands.
+The rep uses [Open in Gmail](docs/gmail-setup.md) on an approved test email addressed to a real inbox they own, clicks **Send** in Gmail, and confirms it lands. No OAuth setup is needed.
 
 ### 1b. In-app API key setup (web UI instead of terminal)
 

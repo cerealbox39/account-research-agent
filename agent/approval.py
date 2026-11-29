@@ -106,7 +106,7 @@ def canonical_domain(value):
     return value.strip().casefold().rstrip(".").removeprefix("www.")
 
 
-def matching_domain(trace, facts, emails, contacts, aliases):
+def matching_domain(trace, facts, emails, recipient_ids, aliases):
     account = trace["input"]
     domain = canonical_domain(account.get("domain") or "")
     if not domain or account.get("domain_source") not in {"resolved", "given", "picked"}:
@@ -120,7 +120,7 @@ def matching_domain(trace, facts, emails, contacts, aliases):
              or any(canonical_domain(row["domain"]) == domain and row["name"].casefold() == account.get("name", "").casefold()
                     for row in account.get("candidates", [])))
     allowed = {domain, *(canonical_domain(value) for value in aliases)}
-    return known and match and all(key in contacts and isinstance(value, str)
+    return known and match and all(key in recipient_ids and isinstance(value, str)
                                    and (email := EMAIL.fullmatch(value.strip()))
                                    and canonical_domain(email[1]) in allowed for key, value in emails.items())
 
@@ -128,6 +128,14 @@ def matching_domain(trace, facts, emails, contacts, aliases):
 def warm_connectors(trace, contact_id):
     return [row for row in trace["paths"]["connectors"]
             if row.get("intro_gate") and row["target_id"] == contact_id]
+
+
+def warm_intro_recipient_id(trace, draft):
+    if (draft["channel"], draft["kind"], draft["route"]) != ("email", "intro_note", "warm_intro"):
+        return None
+    ids = {row["id"] for row in warm_connectors(trace, draft["contact"])
+           if row.get("id") and row["id"] != draft["contact"] and row["name"] == draft["recipient"]}
+    return next(iter(ids)) if len(ids) == 1 else None
 
 
 def current_route(trace, draft):
@@ -154,6 +162,9 @@ def awaits_warm_intro(step, steps):
 
 def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
     drafts, contacts, by_id = select_steps(trace, steps, contact_ids, touch)
+    recipient_ids = contacts.keys() | {
+        cid for draft in drafts if (cid := warm_intro_recipient_id(trace, draft))
+    }
     facts = {key: fact for key, fact in evidence_facts(trace).items()
              if public_url(fact["url"]) and iso_day(fact["event_date"])}
     role = [contacts[row["contact"]]["role_status"] for row in drafts]
@@ -246,7 +257,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
                "Missing or unsupported claims: " + ", ".join(claim_errors) if claim_errors else "Claims mapped to dated facts"),
         result("verified_numbers", "fail" if number_errors else "pass",
                "Unverified figures: " + ", ".join(number_errors) if number_errors else "Figures come from dated facts"),
-        result("domain_match", "pass" if matching_domain(trace, facts, recipient_emails, contacts, aliases) else "fail",
+        result("domain_match", "pass" if matching_domain(trace, facts, recipient_emails, recipient_ids, aliases) else "fail",
                "Company identity and any supplied email domains must match the researched account or an alias"),
         result("role_status", "fail" if any(value not in {"confirmed", "rep-confirmed", "predicted"} for value in role)
                else "warn" if "predicted" in role else "pass", "Acknowledge any predicted roles before Send"),
@@ -321,6 +332,9 @@ def outcome(trace, steps, contact, touch, status, reply_tag, send_mode):
         raise ValueError("Send the warm intro before later steps")
     step["status"] = status
     record = outcome_entry(step, status, send_mode)
+    if status == "sent" and send_mode == "gmail_compose":
+        step["send_mode"] = send_mode
+        record["detail"] = "Gmail compose prepared. You send it in Gmail; the app can't confirm delivery."
     if tag:
         step["reply_tag"] = record["reply_tag"] = tag
         for other in steps:

@@ -894,7 +894,7 @@ function renderSelectedContact(current) {
   if (!current) return '<p class="empty">Select a contact.</p>';
   const related = evidence().filter(card => card.contacts?.includes(current.id));
   const draft = draftsFor(current.id).find(row => row.text && !row.collapsed && row.recipient === current.name);
-  const introUnavailable = current.centre === 'connector' && !nextStep(current.id);
+  const introUnavailable = current.centre === 'connector' && !outreachTarget(current);
   return `<h2>Selected · ${escape(current.name)}</h2><p>${escape(current.title)} · Rank ${escape(current.reach_out_rank ?? current.rank ?? 'Not supplied')}</p>
     <div class="tags">${contactBadges(current)}</div>
     <h3>Why this person</h3><ul class="plain-list"><li>${escape(current.reason || 'No reason supplied.')}${source(current.profile_url)}</li>

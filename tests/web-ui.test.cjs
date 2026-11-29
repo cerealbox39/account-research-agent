@@ -178,6 +178,11 @@ test('a newly added connector explains why Open sequence is unavailable until an
     state.view.next_steps={maya:'intro'};state.view.sequence=[{id:'intro',contact:'linh',touch:1,channel:'email'}];`);
   html = run('renderSelectedContact(person("maya"))');
   assert.ok(!/data-action="open-contact" data-id="maya" disabled/.test(html));
+  run(`state.view.next_steps={};state.view.sequence[0].status='sent';
+    state.view.trace.contacts[0].linked_intro={draft_id:'intro',target_contact_id:'linh'};`);
+  assert.equal(run('nextStep("maya")'),null);
+  html = run('renderSelectedContact(person("maya"))');
+  assert.ok(!/data-action="open-contact" data-id="maya" disabled/.test(html), 'A saved introduction must still open its buyer sequence after sending');
 });
 
 test('connector plan rows use the existing intro and keep connector IDs for Core approval', async () => {

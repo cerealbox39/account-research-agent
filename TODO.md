@@ -13,6 +13,10 @@ Source of truth for outstanding requests. Rules:
 
 Implementation merged in PR #62. Remaining: the user follows `docs/gmail-setup.md` (~10 min in Google Cloud console), runs `python -m agent.cli gmail-auth` once, then we send a real test email to an inbox the user owns and confirm it lands.
 
+### 1b. In-app API key setup (web UI instead of terminal)
+
+Let users paste their Gemini or Exa API key in the webapp settings instead of editing config/local-keys.yml or setting env vars. Backend support partially exists: `_write_local_keys` in agent/_keys.py already writes the gitignored local keys file. Needs: a settings screen or panel in the UI, a write endpoint in web.py/web_core.py, validation with a test call before saving, and care never to echo key values back to the frontend (store-only, display as "configured"). Security note: keys must never be logged or committed.
+
 ### 2. Replace cold outreach templates with the user's own (user-approved copy spec)
 
 Replace the first and second cold outreach emails for UOB and all other accounts with the user's templates:

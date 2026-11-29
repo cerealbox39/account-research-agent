@@ -1487,7 +1487,8 @@ function composeRecipientFields(scope) {
       const step = steps.get(draft.id);
       if (draft.channel !== 'email' || draft.kind === 'forwardable' ||
           (step?.status && !['draft', 'scheduled'].includes(step.status)) ||
-          !(touch == null ? next && Number(draft.day) === Number(next.day) : Number(draft.touch) === Number(touch))) continue;
+          !(touch == null ? next && Boolean(draft.collapsed) === Boolean(next.collapsed) &&
+            Number(draft.day) === Number(next.day) : Number(draft.touch) === Number(touch))) continue;
       if (draft.kind !== 'intro_note') {
         recipients.set(contact.id, contact);
         continue;

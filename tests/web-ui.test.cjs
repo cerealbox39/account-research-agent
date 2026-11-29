@@ -1462,6 +1462,28 @@ test('automatic checks omit a Settings connector recipient once its intro field 
   assert.equal(calls[2].recipient_emails, undefined);
 });
 
+test('bulk Gmail approval requires only the open primary recipients, not same-day backups', () => {
+  const run = browser();
+  run(`const intro={id:'intro',contact:'mei',touch:1,day:0,channel:'email',kind:'intro_note',route:'warm_intro',recipient:'Kai Goh'};
+    const backup={id:'backup',contact:'mei',touch:2,day:0,channel:'email',kind:'first_email',collapsed:true};
+    state.view={next_steps:{mei:'intro'},sequence:[intro,backup],trace:{
+      contacts:[{id:'mei',name:'Mei Tan'}],drafts:[intro,backup],
+      paths:{connectors:[{id:'connector_kai',name:'Kai Goh',target_id:'mei',intro_gate:true}]}
+    }};
+    state.approval={contact_ids:['mei']};
+    state.approved=true;
+    state.recipients={connector_kai:'kai@example.test'};`);
+  assert.match(run('renderApprove()'), /data-recipient="connector_kai"/);
+  assert.doesNotMatch(run('renderApprove()'), /data-recipient="mei"/);
+  assert.equal(run('canSend()'), true);
+  run("state.view.next_steps.mei='backup'");
+  assert.match(run('renderApprove()'), /data-recipient="mei"/);
+  assert.doesNotMatch(run('renderApprove()'), /data-recipient="connector_kai"/);
+  assert.equal(run('canSend()'), false);
+  run('state.approval.touch=2');
+  assert.match(run('renderApprove()'), /data-recipient="mei"/);
+});
+
 test('recipient input rechecks automatically after a debounce and preserves approval', async () => {
   const handlers = {};
   const calls = [];

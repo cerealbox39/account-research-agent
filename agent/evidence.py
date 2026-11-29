@@ -25,9 +25,10 @@ HIRING = re.compile(r"\b(?:hir(?:e|ing)|jobs?|roles?|vacanc\w*|open|apply)\b", r
 FUNDING = re.compile(r"\b(?:raised|secured|closed|announced)\b.{0,100}\b(?:funding|series [a-e]|seed round)\b", re.I)
 APPOINTMENT = re.compile(r"\b(?:appoint\w*|nam(?:es|ed)|joins|joined|promoted)\b", re.I)
 LEADER = re.compile(r"\b(?:CIO|CTO|CISO|chief (?:technology|information(?: security)?) officer|(?:head|vp|vice president) of (?:software |platform )?engineering)\b", re.I)
-TOOLS = re.compile(r"\b(?:GitHub Copilot|Windsurf|Cursor|Claude Code|Devin|OpenCode|AI coding assistant)\b", re.I)
-ADOPTION = re.compile(r"\b(?:us(?:e|es|ed|ing)|familiarity|experience|adopt\w*|deploy\w*|roll(?:ed|ing)? out|replac\w*|retir\w*|evaluat\w*|standardiz\w*|no pilot)\b", re.I)
 ASSISTANT_TOOLS = ("GitHub Copilot", "Windsurf", "Cursor", "Claude Code")
+TOOL_NAMES = {name.casefold(): name for name in (*ASSISTANT_TOOLS, "Devin", "OpenCode", "AI coding assistant")}
+TOOLS = re.compile(rf"\b(?:{'|'.join(TOOL_NAMES)})\b", re.I)
+ADOPTION = re.compile(r"\b(?:us(?:e|es|ed|ing)|familiarity|experience|adopt\w*|deploy\w*|roll(?:ed|ing)? out|replac\w*|retir\w*|evaluat\w*|standardiz\w*|no pilot)\b", re.I)
 TOOL_USE = re.compile(r"\b(?:uses?|using|adopted|deployed|rolled out|standardized on)\b", re.I)
 UNCERTAIN_TOOL_USE = re.compile(r"\b(?:no|not|never|might|may|could|consider\w*|evaluat\w*|familiarity|experience)\b|n['’]t\b", re.I)
 WORDING_PROMPT = """Write concise Devin evidence-card wording from the supplied dated quotations only. Return JSON with cards keyed by signal, each containing why_it_matters and suggested_pilot. Use one or two complete, plain, professional sentences per field, understandable on the first read. No fragments, stacked jargon, or headline shorthand. Explain why migration, upgrade, or recurring maintenance is relevant. Pilot language must be an explicitly proposed action, not a claim. Do not introduce named systems, tools, people, figures, prior outcomes, or promises not in the quotations. Do not write a regulation-led pitch."""
@@ -66,6 +67,10 @@ def register_fact(trace, source, day, text, category="evidence", *, anchor=None)
 
 def local_name(value):
     return " ".join(re.findall(r"\w+", value.casefold()))
+
+
+def mentioned_tools(text):
+    return {TOOL_NAMES[match[0].casefold()] for match in TOOLS.finditer(text)}
 
 
 def document_kind(url, source):
@@ -142,12 +147,14 @@ def collect_documents(trace, snapshots, spend):
                 add_source(trace, "evidence_page", result.get("url", url), result)
             else:
                 add_source(trace, "exa_contents", url, exa.contents(url))
-    docs = []
+    docs, tool_sources = [], {}
     for url, (source, raw_text) in digest_pages(trace["sources"], snapshots, preserve_paragraphs=True).items():
         text = " ".join(raw_text.split())
+        kind = document_kind(url, source)
+        for tool in mentioned_tools(text):
+            tool_sources.setdefault(tool, (url, kind, None, tool, source))
         if not scope(url, domain) and not re.search(rf"(?<!\w){re.escape(account)}(?!\w)", local_name(text)):
             continue
-        kind = document_kind(url, source)
         dated = [f for f in trace["facts"] if f["source"] == source["id"] and iso_day(f["event_date"])]
         published = [f for f in dated if f["quote"] in text and not evidence_date(f["event_date"], text)]
         contexts = list(publication_contexts(raw_text, published) if published else dated_contexts(text))
@@ -173,6 +180,11 @@ def collect_documents(trace, snapshots, spend):
         parser.feed(content)
         source = add_source(trace, "ats_job", url, {"status": "ok", "reason": "Dated public ATS record"})
         docs.append((url, "jobs", day, f"{title}: {' '.join(parser.parts)}", source))
+    for url, kind, _, text, source in docs:
+        for tool in mentioned_tools(text):
+            tool_sources.setdefault(tool, (url, kind, None, tool, source))
+    if tool_sources:
+        docs.extend(row for _, row in sorted(tool_sources.items()))
     return docs, links
 
 
@@ -241,10 +253,10 @@ def classify(trace, docs, reference):
             groups["funding"].append(row)
         if APPOINTMENT.search(text) and LEADER.search(text):
             groups["new_tech_eng_leader"].append(row)
-        if TOOLS.search(text) and ADOPTION.search(text):
-            if signal_recency(day, reference) == "current":
+        if TOOLS.search(text):
+            if signal_recency(day, reference) == "current" and ADOPTION.search(text):
                 register_fact(trace, source, day, text, "aitool", anchor=TOOLS)
-            else:
+            elif signal_recency(day, reference) != "current":
                 groups["ai_footprint"].append(row)
     groups["named_migration"] += modern
     # A filing about the same core stack can corroborate hiring. A generic
@@ -449,17 +461,15 @@ def public_lookalike(cards):
 
 def devin_position(tools, inactive, angle):
     inactive_tools = [row for row in inactive if row["signal"] == "ai_footprint"]
-    detected = {}
+    detected = set()
     for row in [*tools, *inactive_tools]:
-        for match in TOOLS.finditer(row["claim"]):
-            detected.setdefault(match[0].casefold(), match[0])
-    assistants = {tool.casefold(): tool for tool in ASSISTANT_TOOLS}
-    named_tools = [assistants.get(key, detected[key]) for key in sorted(detected) if key != "ai coding assistant"]
+        detected.update(mentioned_tools(row["claim"]))
+    named_tools = sorted(detected, key=str.casefold)
     if not detected:
         return named_tools, "replaces", "No AI coding tools detected in sources; not proof of absence."
     if angle == "complement" and any(
             row["recency"] == "current" and TOOL_USE.search(row["claim"]) and not UNCERTAIN_TOOL_USE.search(row["claim"])
-            and any(match[0].casefold() in assistants for match in TOOLS.finditer(row["claim"])) for row in tools):
+            and mentioned_tools(row["claim"]).intersection(ASSISTANT_TOOLS) for row in tools):
         return named_tools, "complements", "A current source reports use of a named coding assistant."
     return named_tools, "unknown", "Sources mention AI coding tools without clear current assistant use."
 

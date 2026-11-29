@@ -38,7 +38,7 @@ def test_meridian_api_labels_mock_crm_and_ambiguous_tool_evidence(workspace):
     assert {row["status"] for row in crm_view["relationships"]} == {"past_champion", "current_user", "replied"}
     assert all(row["owner"] for row in crm_view["relationships"])
     footprint = view["evidence"]["ai_footprint"]
-    assert footprint["tools"] == []
+    assert footprint["tools"] == ["AI coding assistant"]
     assert footprint["devin_position"] == "unknown"
     assert footprint["devin_position_basis"]
 

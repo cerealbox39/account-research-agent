@@ -284,7 +284,10 @@ def test_connectors_can_be_selected_as_outreach_targets(tmp_path, monkeypatch):
     updated = client.get(f"/api/runs/{run_id}").json()
     selected_ids = {row["id"] for row in updated["trace"]["contacts"] if row["include_in_plan"]}
     assert connector["id"] in selected_ids
-    # Connectors are accepted by select_steps rather than rejected as unknown outreach contacts.
+    # Connectors resolve their linked intro draft in select_steps and do not block bulk approval checks.
     steps = core.load_sequence(run_id)
-    _, known_contacts, _ = approval.select_steps(updated["trace"], steps, [connector["id"]], None)
+    drafts, known_contacts, _ = approval.select_steps(updated["trace"], steps, [connector["id"]], None)
     assert connector["id"] in known_contacts
+    assert [d["id"] for d in drafts] == [connector["linked_intro"]["draft_id"]]
+    bulk_checks = core.run_checks(run_id, contact_ids=[connector["id"], "c_linh"])
+    assert next(c["result"] for c in bulk_checks if c["id"] == "sequence") == "pass"

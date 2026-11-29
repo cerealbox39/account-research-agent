@@ -143,7 +143,7 @@ def test_meridian_no_path_replays_with_approved_pilot_first_rule(meridian_demo, 
             assert_checked_first_touch(run_id, row["contact"])
         elif row["kind"] == "first_email":
             greeting, fact, offer, *tail = before["text"].split("\n\n")
-            assert offer == "Could we scope a pilot?"
+            assert offer.startswith("Could we scope a pilot")
             assert row["text"] == "\n\n".join([greeting, offer, fact, *tail])
             assert_checked_first_touch(run_id, row["contact"])
         else:

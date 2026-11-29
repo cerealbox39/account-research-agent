@@ -122,6 +122,6 @@ def assert_meridian_replays(start_from_search, rules_version, positioning_versio
         assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "pass"
     intro, = [draft for draft in meridian_trace["drafts"] if draft["kind"] == "intro_note"]
     assert "Would you feel comfortable introducing me to Linh Tran?" in intro["text"]
-    assert "Could we scope a pilot?" in intro["text"].split("--- Forwardable blurb ---")[1]
+    assert "Could we scope a pilot for one part of the migration?" in intro["text"].split("--- Forwardable blurb ---")[1]
     checks = core.run_checks(meridian_id, contact_ids=[intro["contact"]], touch=intro["touch"])
     assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "pass"

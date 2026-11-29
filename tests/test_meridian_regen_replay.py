@@ -81,6 +81,8 @@ def test_approved_banned_phrase_leaves_regenerated_drafts(meridian, phrase):
     run_id, initial = meridian
     text = f'Banned phrase: "{phrase}"'
     candidate, = core.submit_feedback(run_id, contact_id="c_linh", text=text)
+    assert candidate["kind"] == "hard"
+    core.edit_rule(candidate["id"], text=text)
     approved = core.approve_rule(candidate["id"], run_id=run_id)
     assert (approved["kind"], approved["text"], approved["version"]) == ("hard", text, 2)
     assert any(phrase in row["text"] or phrase in row["subject"] for row in initial["drafts"])

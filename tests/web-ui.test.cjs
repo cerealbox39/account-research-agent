@@ -428,6 +428,31 @@ test('Contacts shows global rank buttons and a collapsed direct-reports disclosu
   assert.match(html, /<details class="contact-card-details contact-direct-reports"><summary>Direct reports \(2\)<\/summary>[\s\S]*Third &lt;rep&gt; — Lead &amp; engineer/);
 });
 
+test('building outreach after reranking regenerates the intro for the new warm target', async () => {
+  const calls = [], handlers = {};
+  const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;}}});
+  const start = source.indexOf("document.addEventListener('click'");
+  run(source.slice(start,source.indexOf("document.addEventListener('submit'",start)));
+  run(`work=async (_name,callback)=>callback();navigate=()=>{};render=()=>{};
+    const intro={contact:'old',kind:'intro_note',route:'warm_intro',recipient:'Maya'};
+    const path={target_id:'old',intro_gate:true,name:'Maya'};
+    state.view={trace:{route:{name:'partner_or_warm_intro'},drafts:[intro],paths:{connectors:[path]}}};
+    let target='old';
+    action=async name=>{
+      calls.push(name);
+      if (name==='reroute') path.target_id=target;
+      if (name==='regenerate') trace().drafts=[{...intro,contact:target}];
+    };`);
+  const build = () => handlers.click({target:{closest:selector=>selector === '[data-action]' ?
+    {dataset:{action:'build-plan'}} : null}});
+  await build();
+  assert.deepEqual(calls.splice(0), ['reroute']);
+  run("target='new'");
+  await build();
+  assert.deepEqual(calls, ['reroute','regenerate']);
+  assert.equal(run('trace().drafts[0].contact'), 'new');
+});
+
 test('Contacts rank button opens a move dialog and submits the chosen position to Core', async () => {
   const calls = [], handlers = {};
   const run = browser({calls,FormData:class { get() {return '1';} },

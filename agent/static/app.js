@@ -2247,12 +2247,18 @@ document.addEventListener('click', async event => {
           `<form id="add-contact-form"><label class="field">Name<input name="name" required maxlength="200"></label><label class="field">Role / title<input name="title" required maxlength="300"></label><label class="field">Public profile URL (optional)<input name="url" type="url" placeholder="https://"></label><label class="check-label" style="margin-top:16px"><input type="checkbox" name="connector">A connector I know</label><p class="note-hint">Starts as predicted until you verify the role. No email or phone lookup.</p><div class="form-actions"><button class="primary" type="submit">Add contact</button></div></form>`
           );
         break;
-      case 'build-plan':
+      case 'build-plan': {
         navigate('outreach');
         await action('reroute');
-        if (!(trace().drafts || []).length) await action('regenerate');
+        const drafts = trace().drafts || [];
+        const intros = drafts.filter(row => row.kind === 'intro_note' && row.route === 'warm_intro');
+        const path = (trace().paths?.connectors || []).find(row => row.intro_gate);
+        const retargeted = trace().route?.name === 'partner_or_warm_intro' && path && intros.length &&
+          !intros.some(row => contactId(row) === path.target_id && row.recipient === path.name);
+        if (!drafts.length || retargeted) await action('regenerate');
         render();
         break;
+      }
       case 'regenerate-all':
         await action('regenerate');
         render();

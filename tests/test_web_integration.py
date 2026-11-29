@@ -292,6 +292,25 @@ def test_deprioritised_connector_cannot_route_or_approve_intro(sequence_workspac
     assert approval.current_route(core.load_trace(run_id), intro)
 
 
+def test_regenerated_warm_intro_targets_the_promoted_buyer(sequence_workspace):
+    client, view, _ = sequence_workspace
+    run_id = view["trace"]["run_id"]
+    initial = next(row for row in view["trace"]["drafts"] if row["kind"] == "intro_note")
+    assert initial["contact"] == "c_linh"
+
+    post(client, view, "rank-contact", contact_id="c_james", rank=1)
+    post(client, view, "reroute")
+    rerouted = core.load_trace(run_id)
+    assert any(path["target_id"] == "c_james" and path["intro_gate"]
+               for path in rerouted["paths"]["connectors"])
+    assert not approval.current_route(rerouted, initial)
+
+    post(client, view, "regenerate")
+    refreshed = core.load_trace(run_id)
+    assert [(row["contact"], row["recipient"]) for row in refreshed["drafts"]
+            if row["kind"] == "intro_note"] == [("c_james", "Maya Chen")]
+
+
 def test_saved_uob_history_and_private_context_through_http(workspace, monkeypatch):
     client, saved, root = workspace
     run_id = saved['trace']['run_id']

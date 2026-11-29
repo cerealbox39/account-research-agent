@@ -212,7 +212,7 @@ def candidate_page_name(row, query, site):
     operation = "company-http" if site.snapshots.offline else "company-search-http"
     try:
         page = site.fetch(url, domain, operation=operation)
-    except MissingSnapshot:
+    except (MissingSnapshot, UnicodeError):
         return {}
     if page["status"] != "ok":
         return {}

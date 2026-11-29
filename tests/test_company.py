@@ -1,5 +1,7 @@
 import json
 import shutil
+from http.client import HTTPConnection
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -442,6 +444,26 @@ def test_live_company_candidates_use_sourced_names_or_keep_the_original(monkeypa
     assert candidates[1]["display_name"] == "UOB Asset Management Ltd"
     assert candidates[2] == {"name": "UOB Group", "domain": "uobgroup.com", "url": "https://uobgroup.com/"}
     assert core.search_accounts("uob.com.sg")[0]["display_name"] == candidates[0]["display_name"]
+
+
+def test_live_candidate_search_survives_a_non_ascii_page_url(tmp_path, monkeypatch):
+    bad_url = "https://uob.com.sg/关于"
+    good_url = "https://uobgroup.com/"
+    exa = sources.Exa(sources.Snapshots(False, tmp_path), sources.Spend(1))
+    monkeypatch.setattr(exa, "search", lambda *a, **kw: {"results": [
+        {"title": "UOB", "url": bad_url},
+        {"title": "UOB Group", "url": good_url},
+    ]})
+
+    def fetch(_, url, domain, **kwargs):
+        HTTPConnection(domain).putrequest("GET", urlsplit(url).path)
+        return {"status": "ok", "text": "Copyright © United Overseas Bank Limited (UOB)."}
+
+    monkeypatch.setattr(sources.CompanySite, "fetch", fetch)
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Unexpected network request"))
+    rows, _ = company.search_company_candidates("UOB", exa)
+    assert rows[0] == {"name": "UOB", "domain": "uob.com.sg", "url": bad_url}
+    assert rows[1]["display_name"] == "United Overseas Bank Limited (UOB)"
 
 
 @pytest.mark.parametrize(("url", "text", "expected"), [

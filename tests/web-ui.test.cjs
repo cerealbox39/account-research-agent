@@ -1565,6 +1565,9 @@ test('Open in Gmail uses the approval gates and renders one native link per appr
   run("state.recipients.wei='wei@example.test';state.checks[1]={id:'sequence',result:'fail'}");
   await send();
   assert.equal(calls.length, 0);
+  run("state.checks[1]={id:'whatsapp_warm',result:'fail'}");
+  await send();
+  assert.equal(calls.length, 0);
   run("state.checks[1]={id:'domain_match',result:'fail'}");
   await send();
   assert.equal(calls.length, 1);

@@ -1354,7 +1354,7 @@ function groupApprovalChecks(checks) {
 }
 
 function checkBlocksSend(check, whatsappOnly) {
-  return check.result === 'fail' && (check.id === 'sequence' || whatsappOnly);
+  return check.result === 'fail' && (['sequence', 'whatsapp_warm'].includes(check.id) || whatsappOnly);
 }
 
 function approvalCheckSummary(groups, whatsappOnly, unavailable = false) {
@@ -2242,7 +2242,7 @@ document.addEventListener('click', async event => {
             notice('No emails to open in Gmail. Non-email drafts are ready to copy.');
           }
         } else {
-          notice(whatsappOnly ? 'Preparation blocked. Review the failed checks.' : 'The selected sequence step is not open.', 'error', true);
+          notice('Preparation blocked. See Pre-send checks for details.', 'error', true);
         }
         break;
       }

@@ -107,7 +107,7 @@ save_trace(trace)
 
 ## Approval and feedback
 
-**Open in Gmail** needs no API setup. In **Review & approve**, enter the recipient email for each email draft and tick **I reviewed the selected drafts**. Checks refresh automatically and are grouped into five categories. They're advisory for Gmail compose, except that the sequence step must be open. Click **Open in Gmail** to prepare the links, then use one link per email and send from Gmail. See [Gmail setup](docs/gmail-setup.md) for this workflow and the advanced CLI-only Gmail API modes.
+**Open in Gmail** needs no API setup. In **Review & approve**, enter the recipient email for each email draft and tick **I reviewed the selected drafts**. Checks refresh automatically and are grouped into five categories. They're advisory for Gmail compose, except that the sequence step must be open and any selected WhatsApp draft must have a confirmed warm path. Click **Open in Gmail** to prepare the links, then use one link per email and send from Gmail. See [Gmail setup](docs/gmail-setup.md) for this workflow and the advanced CLI-only Gmail API modes.
 
 In the interactive loop, choose a contact ID and touch number to review the draft and pre-send checks. Failed checks block send. Acknowledge each warning and answer yes to approve the dry run; blank input or EOF never approves. The loop writes local artifacts only. After a simulated send, you can log a reply or bounce and submit optional feedback. For UOB, choose a contact from the saved sequence, then optionally log an `Interested` reply and submit the `too long` tag with no feedback text. Other offline feedback needs a matching snapshot; a missing snapshot is reported without making a live request. Proposed rules remain pending for separate approval.
 

@@ -944,7 +944,7 @@ def test_gmail_compose_rejects_empty_recipient_domain_labels(compose_run, withou
 
 
 @pytest.mark.parametrize("mode", ["gmail_compose", "dry_run", "gmail_draft", "gmail_send"])
-def test_compose_only_treats_non_sequence_checks_as_advisory(compose_run, without_gmail_api, mode):
+def test_compose_only_treats_failed_domain_and_predicted_roles_as_advisory(compose_run, without_gmail_api, mode):
     result = core.send(compose_run, contact_ids=["c_mei", "c_wei"], touch=1, approved=True,
                        send_mode=mode, recipient_emails={"c_mei": "mei@elsewhere.example", "c_wei": "wei@uob.example"})
     checks = {row["id"]: row["result"] for row in result["checks"]}
@@ -955,6 +955,24 @@ def test_compose_only_treats_non_sequence_checks_as_advisory(compose_run, withou
         assert len(result["compose"]) == 2
     else:
         assert not result["outcomes"] and not result["exports"]
+
+
+def test_bulk_gmail_compose_blocks_whatsapp_without_a_warm_path(compose_run, without_gmail_api):
+    trace = core.load_trace(compose_run)
+    whatsapp = next(row for row in trace["drafts"] if row["contact"] == "c_jon")
+    whatsapp.update(channel="whatsapp", kind="intro_note")
+    core.save_trace(trace)
+    path = run.trace_path(compose_run)
+    drafts.write_sequence(path.with_name("sequence.yml"), trace, "dry_run")
+
+    result = core.send(compose_run, contact_ids=["c_mei", "c_jon"], approved=True,
+                       send_mode="gmail_compose", recipient_emails={"c_mei": "mei@uob.example"})
+    checks = {row["id"]: row["result"] for row in result["checks"]}
+    assert checks["whatsapp_warm"] == "fail"
+    assert checks["sequence"] == "pass"
+    assert not result.get("compose") and not result["outcomes"] and not result["exports"]
+    assert not core.load_trace(compose_run)["outcomes"]
+    assert not path.with_name("sent-log.yml").exists()
 
 
 def test_gmail_compose_returns_email_links_and_records_sequence_and_log(compose_run, without_gmail_api):

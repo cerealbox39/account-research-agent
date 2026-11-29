@@ -102,9 +102,24 @@ const person = id => contacts().find(contact => contact.id === id);
 const contactId = row => row.contact ?? row.contact_id;
 const orderedContacts = () => contacts().sort((a, b) => (a.reach_out_rank ?? a.rank ?? Infinity) - (b.reach_out_rank ?? b.rank ?? Infinity));
 const evidence = () => state.view?.evidence?.cards || trace().evidence || [];
-const draftsFor = id => (trace().drafts || []).filter(draft => contactId(draft) === id).sort((a, b) => a.touch - b
-  .touch);
-const sequenceFor = id => (state.view?.sequence || []).filter(step => contactId(step) === id);
+const linkedIntroId = id => person(id)?.linked_intro?.draft_id || state.view?.next_steps?.[id] || null;
+const draftsFor = id => {
+  const direct = (trace().drafts || []).filter(draft => contactId(draft) === id);
+  if (direct.length) return direct.sort((a, b) => a.touch - b.touch);
+  const contact = person(id);
+  if (contact?.centre !== 'connector') return [];
+  const introId = linkedIntroId(id);
+  if (!introId) return [];
+  return (trace().drafts || []).filter(draft => draft.id === introId).sort((a, b) => a.touch - b.touch);
+};
+const sequenceFor = id => {
+  const direct = (state.view?.sequence || []).filter(step => contactId(step) === id);
+  if (direct.length) return direct;
+  const contact = person(id);
+  if (contact?.centre !== 'connector') return [];
+  const ids = new Set([linkedIntroId(id), ...draftsFor(id).map(draft => draft.id)].filter(Boolean));
+  return (state.view?.sequence || []).filter(step => ids.has(step.id));
+};
 const unavailable = name => state.view?.unavailable?.includes(name);
 const timestamp = value => value && !Number.isNaN(Date.parse(value)) ? new Date(value).toLocaleString([], {
   dateStyle: 'medium',
@@ -876,9 +891,7 @@ function renderConnectorPath(contact) {
 function renderSelectedContact(current) {
   if (!current) return '<p class="empty">Select a contact.</p>';
   const related = evidence().filter(card => card.contacts?.includes(current.id));
-  const draft = draftsFor(current.id).find(row => row.text && !row.collapsed && row.recipient === current.name) ||
-    (current.centre === 'connector' ? (trace().drafts || []).find(row =>
-      row.kind === 'intro_note' && !row.collapsed && row.recipient === current.name) : null);
+  const draft = draftsFor(current.id).find(row => row.text && !row.collapsed && row.recipient === current.name);
   return `<h2>Selected · ${escape(current.name)}</h2><p>${escape(current.title)} · Rank ${escape(current.reach_out_rank ?? current.rank ?? 'Not supplied')}</p>
     <div class="tags">${contactBadges(current)}</div>
     <h3>Why this person</h3><ul class="plain-list"><li>${escape(current.reason || 'No reason supplied.')}${source(current.profile_url)}</li>
@@ -931,7 +944,7 @@ function outreachTarget(contact) {
   return contact?.centre === 'connector' ? person(contactId(nextStep(contact.id) || {}) || contact.linked_intro?.target_contact_id) : contact;
 }
 
-const approvalContactIDs = () => [...new Set(selected().filter(contact => contact.centre !== 'connector' || nextStep(contact.id)).map(outreachTarget).filter(Boolean).map(contact => contact.id))];
+const approvalContactIDs = () => [...new Set(selected().map(contact => contact.id))];
 
 function nextStep(id) {
   const contact = person(id);
@@ -1988,7 +2001,7 @@ document.addEventListener('submit', async event => {
       case 'edit-draft-form': {
         const draft = activeDraft();
         await action('edit-draft', {
-          contact_id: state.contact,
+          contact_id: contactId(draft) || state.contact,
           channel: draft.channel,
           touch: draft.touch,
           text: data.get('text'),
@@ -2002,7 +2015,7 @@ document.addEventListener('submit', async event => {
       }
       case 'regenerate-form':
         await action('regenerate', {
-          contact_id: state.contact,
+          contact_id: contactId(activeDraft()) || person(state.contact)?.linked_intro?.target_contact_id || state.contact,
           focus_signal: data.get('focus_signal') || null,
           use_notes: data.has('use_notes')
         });
@@ -2011,7 +2024,7 @@ document.addEventListener('submit', async event => {
         break;
       case 'outcome-form':
         await action('outcome', {
-          contact_id: state.contact,
+          contact_id: contactId(activeDraft()) || state.contact,
           touch: activeDraft()?.touch || 1,
           status: data.get('status'),
           reply_tag: data.get('status') === 'replied' ? data.get('reply_tag') : null

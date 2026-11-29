@@ -6,7 +6,9 @@ from urllib.parse import urlsplit
 from .crm import proprietary_context
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .model import configured_model, model_json, model_snapshot_identity
-from .report_facts import recent_news, tech_stack
+from .report_facts import (
+    annual_revenue, extract_annual_revenue, extract_why_now, recent_news, tech_stack, why_now,
+)
 from .run import normalize_company
 from .sources import (
     CompanySite, Edgar, Exa, MissingSnapshot, ResearchError, Snapshots, Spend, _required_live_keys, host, public_url, redact, scope,
@@ -420,6 +422,16 @@ def research_company(trace, config, max_spend=None, *, root=None):
             domain, pages, snapshots, spend, model,
             account_name=trace["input"]["name"], publication_dates=publication_dates, versions=trace["versions"],
         )
+        reference = recorded_research_date(trace)
+        company_name = trace["input"]["name"]
+        trace["annual_revenue"] = extract_annual_revenue(
+            pages, trace["sources"], publication_dates=publication_dates, reference=reference,
+            company_name=company_name, domain=domain,
+        )
+        trace["why_now"] = extract_why_now(
+            pages, trace["sources"], publication_dates=publication_dates, reference=reference,
+            company_name=company_name, domain=domain,
+        )
     finally:
         trace["totals"] = {
             "tokens_in": spend.tokens_in, "tokens_out": spend.tokens_out, "cost_usd": round(spend.cost, 8),
@@ -461,7 +473,8 @@ def company_summary(trace):
         gaps.append("No dated news or activity found in the run sources.")
     notes, crm = proprietary_context(trace)
     return {
-        "account_details": details, "deal_band": trace["deal_size"]["band"], "sections": sections,
+        "account_details": details, "annual_revenue": annual_revenue(trace), "why_now": why_now(trace),
+        "deal_band": trace["deal_size"]["band"], "sections": sections,
         "what_we_dont_know": gaps, "source_health": trace["sources"],
         "tech_stack": stack, "recent_news": news,
         "proprietary_info": notes, "crm": crm,

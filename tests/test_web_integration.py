@@ -73,7 +73,7 @@ def test_offline_report_payload_runs_through_actual_ui(workspace, company, displ
     assert rendered.returncode == 0, rendered.stderr
     if company == "Meridian Bank":
         ids = json.loads(rendered.stdout)["approval"]
-        assert "c_linh" in ids and "c_maya" not in ids
+        assert "c_linh" in ids and "c_maya" in ids
         checks = post(client, view, "checks", contact_ids=ids)
         assert checks and not any(check["result"] == "fail" for check in checks)
 

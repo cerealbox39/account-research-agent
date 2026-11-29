@@ -11,7 +11,7 @@ from .company import company_summary, normalize_domain, research_company, search
 from .config import ROOT, load_run_config, load_yaml, positioning_version, rules_version
 from .contact_report import contact_summary
 from .contact_research import research_contacts
-from .contacts import add_contact, set_included, verify_contact
+from .contacts import add_contact, name_key, set_included, verify_contact
 from .drafts import (
     DELIVERED_STATES, LEGACY_DRAFT_DEFAULTS, copy_contents, edit_saved_draft, read_sequence, research_drafts,
     settings_for, use_whatsapp_copy, write_draft_settings, write_sequence,
@@ -294,11 +294,20 @@ def load_sequence(run_id: str, *, contact_id: str | None = None) -> list[Record]
 def next_steps(run_id: str) -> dict[str, str]:
     """Recommend each contact's next draft using the same selection as checks/send."""
     trace = load_trace(run_id)
-    contacts = [row["id"] for row in trace["contacts"] if row["centre"] != "connector"]
-    rows, _, _ = select_steps(trace, load_sequence(run_id), contacts, None)
+    steps = load_sequence(run_id)
+    contacts = [row["id"] for row in trace["contacts"]]
+    rows, _, steps_by_id = select_steps(trace, steps, contacts, None)
     result = {}
     for row in rows:
         result.setdefault(row["contact"], row["id"])
+    connectors = {name_key(row["name"]): row["id"] for row in trace["contacts"] if row["centre"] == "connector"}
+    if connectors:
+        for draft in sorted(trace.get("drafts", ()), key=lambda d: (d.get("collapsed", False), d["touch"], d["id"])):
+            if (draft.get("kind") == "intro_note" and not draft.get("collapsed")
+                    and current_route(trace, draft)
+                    and steps_by_id.get(draft["id"], {}).get("status") in OPEN):
+                if connector_id := connectors.get(name_key(draft.get("recipient", ""))):
+                    result.setdefault(connector_id, draft["id"])
     return result
 
 

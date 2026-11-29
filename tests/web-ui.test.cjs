@@ -152,7 +152,7 @@ test('connectors appear under Engineering and count as selected without changing
   assert.match(run('renderContacts()'), /1 selected<\/strong> — Engineer/);
 });
 
-test('connector plan rows use the existing intro and approval deduplicates its target', async () => {
+test('connector plan rows use the existing intro and keep connector IDs for Core approval', async () => {
   const calls=[];
   const run = browser({calls});
   run(`const target={id:'linh',name:'Linh',include_in_plan:true};
@@ -166,18 +166,18 @@ test('connector plan rows use the existing intro and approval deduplicates its t
   assert.equal(run('nextStep("maya").id'),'intro');
   assert.match(run('renderOutreach()'), /Introduction for Linh\.[\s\S]*Day 1 · Email[\s\S]*data-action="open-contact" data-id="maya" >Open/);
   await run('enterApproval()');
-  assert.deepEqual(JSON.parse(calls[0]),{contact_ids:['linh']});
+  assert.deepEqual(JSON.parse(calls[0]),{contact_ids:['linh','maya']});
   run('state.view.trace.contacts[0].include_in_plan=false');
   await run('enterApproval()');
-  assert.deepEqual(JSON.parse(calls[1]),{contact_ids:['linh']});
+  assert.deepEqual(JSON.parse(calls[1]),{contact_ids:['maya']});
   run('state.view.next_steps={};');
   assert.equal(run('nextStep("maya")'),null);
-  assert.equal(run('approvalContactIDs().length'),0);
+  assert.equal(run('JSON.stringify(approvalContactIDs())'),'["maya"]');
   run('state.view.contacts.buying_centres.Connectors[0].linked_intro=null;');
   const html = run('renderOutreach()');
   assert.match(html, /No open introduction is available for this connector/);
   assert.match(html, /No linked intro ready[\s\S]*data-id="maya" disabled/);
-  assert.equal(run('approvalContactIDs().length'),0);
+  assert.equal(run('JSON.stringify(approvalContactIDs())'),'["maya"]');
 });
 
 test('annual revenue is sourced, escaped and explicit about estimates and missing dates', () => {
@@ -470,8 +470,8 @@ test('contact annotations are consumed from the API view without mutating the sa
 
 test('warm connector follow-ups cannot be mistaken for an opener to the target', () => {
   const run=browser();
-  run(`state.view={trace:{contacts:[{id:'target',name:'Target',title:'CTO'},{id:'via',name:'Connector',title:'Advisor',centre:'connector'}],drafts:[
-    {contact:'target',recipient:'Connector',kind:'intro_note',text:'Dear connector, intro please.',touch:1},
+  run(`state.view={trace:{contacts:[{id:'target',name:'Target',title:'CTO'},{id:'via',name:'Connector',title:'Advisor',centre:'connector',linked_intro:{draft_id:'intro',target_contact_id:'target'}}],drafts:[
+    {id:'intro',contact:'target',recipient:'Connector',kind:'intro_note',text:'Dear connector, intro please.',touch:1},
     {contact:'target',recipient:'Connector',kind:'linkedin_note',text:'Connector-only follow-up.',touch:2}]}};`);
   const target=run('renderSelectedContact(person("target"))');
   assert.match(target,/No saved opener supplied/);

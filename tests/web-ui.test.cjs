@@ -21,6 +21,34 @@ test('the landing screen offers UOB replay and saved history without a run', () 
   assert.match(html, /data-action="navigate" data-screen="history">View history/);
 });
 
+test('account outreach history groups recipients and distinguishes prepared and sent copy', () => {
+  const run = browser();
+  assert.match(run('outreachHistoryButton()'), /data-screen="outreach-history"/);
+  assert.match(run('renderOutreachHistory()'), /Nothing to review yet/);
+  run(`state.view={trace:{input:{name:'UOB'}}};
+    state.outreachHistory.entries=[
+      {id:'outbound-1',run_id:'current',recipient:'Alice <img>',to:'alice@example.test',channel:'email',touch:1,
+        status:'compose_prepared',subject:'Intro & pilot',body:'Hello <script>',prepared_copy:true,replies:[],can_confirm:true},
+      {id:'outbound-1',run_id:'previous',recipient:'Ben',channel:'email',touch:2,
+        status:'sent',subject:'Follow-up',body:'Hello!',replies:[{tag:'Not now',text:'<b>Next quarter</b>'}],can_reply:true}
+    ];`);
+  const html = run('renderOutreachHistory()');
+  assert.match(html, /Sent &amp; replies/);
+  assert.match(html, /All recipients/);
+  assert.match(html, /Alice &lt;img&gt;/);
+  assert.match(html, /Intro &amp; pilot/);
+  assert.match(html, /Hello &lt;script&gt;/);
+  assert.match(html, /Gmail compose prepared/);
+  assert.match(html, /data-action="confirm-history-sent" data-history-run="current"/);
+  assert.match(html, /data-action="log-history-reply" data-history-run="previous"/);
+  assert.match(html, /&lt;b&gt;Next quarter&lt;\/b&gt;/);
+  assert.doesNotMatch(html, /<script>|<img>|<b>Next quarter/);
+  run(`state.outreachHistoryRecipient=JSON.stringify(['Ben',''])`);
+  const filtered = run('renderOutreachHistory()');
+  assert.match(filtered, /<h2>Ben<\/h2>/);
+  assert.doesNotMatch(filtered, /<h2>Alice/);
+});
+
 test('both dropdowns and the research heading render the sourced company name', () => {
   const run = browser();
   run(`const candidate={name:'UOB',domain:'uob.com.sg',display_name:'United Overseas Bank Limited (UOB)'};

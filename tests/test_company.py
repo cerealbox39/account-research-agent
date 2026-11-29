@@ -446,6 +446,23 @@ def test_live_company_candidates_use_sourced_names_or_keep_the_original(monkeypa
     assert core.search_accounts("uob.com.sg")[0]["display_name"] == candidates[0]["display_name"]
 
 
+@pytest.mark.parametrize("title", [
+    "UOB | Careers at United Overseas Bank Limited",
+    "Careers at United Overseas Bank Limited (UOB)",
+])
+def test_live_candidate_rejects_prefixed_legal_name_in_title(title, tmp_path, monkeypatch):
+    url = "https://uob.com.sg/careers"
+    exa = sources.Exa(sources.Snapshots(False, tmp_path), sources.Spend(1))
+    monkeypatch.setattr(exa, "search", lambda *a, **kw: {"results": [{"title": title, "url": url}]})
+    monkeypatch.setattr(sources.CompanySite, "_fetch", lambda *_: {
+        "status": "ok", "text": "Copyright © United Overseas Bank Limited (UOB).", "url": url,
+    })
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Unexpected network request"))
+
+    rows, _ = company.search_company_candidates("UOB", exa)
+    assert rows[0]["display_name"] == "United Overseas Bank Limited (UOB)"
+
+
 def test_live_candidate_search_survives_a_non_ascii_page_url(tmp_path, monkeypatch):
     bad_url = "https://uob.com.sg/关于"
     good_url = "https://uobgroup.com/"

@@ -146,14 +146,18 @@ def compact_name(value):
     return "".join(name_key(value).split())
 
 
-def legal_name_fields(legal_name, short, aliases, url, *, require_match):
+def legal_name_fields(legal_name, short, aliases, url, *, match_abbreviation=True):
     brand = brand_form(legal_name)
-    initials = "".join(word[0] for word in name_key(brand).split() if word not in {"and", "of", "the"})
+    words = [word for word in re.findall(r"\w+", brand) if word.casefold() not in {"and", "of", "the"}]
+    initials = "".join(word[0] for word in words).casefold()
+    brand_initials = "".join(word if word.isupper() else word[0] for word in words).casefold()
     keys = {compact_name(alias) for alias in aliases}
-    matches = {compact_name(brand), compact_name(legal_name), initials, compact_name(short or "")}
+    matches = {compact_name(brand), compact_name(legal_name), initials, brand_initials}
+    if match_abbreviation and short:
+        matches.add(compact_name(short))
     if DOMAIN.fullmatch(brand):
         matches.add(brand.split(".")[0].casefold())
-    if require_match and not keys.intersection(matches - {""}):
+    if not keys.intersection(matches - {""}):
         return {}
     if not short and len(initials) >= 2 and initials in keys:
         short = initials.upper()
@@ -174,7 +178,7 @@ def sourced_legal_name(text, aliases, url, *, title=False):
     for match in matches:
         groups = match.groupdict()
         legal = groups["legal"] or groups.get("expanded")
-        fields = legal_name_fields(legal, groups["short"] or groups.get("before"), aliases, url, require_match=not title)
+        fields = legal_name_fields(legal, groups["short"] or groups.get("before"), aliases, url, match_abbreviation=not title)
         if fields.get("abbreviation"):
             return fields
         best = best or fields
@@ -188,7 +192,7 @@ def company_name_from_pages(name, domain, pages, facts=(), sources=()):
     for fact in facts:
         url = public_url(source_urls.get(fact["source"]))
         if fact.get("legal_name") and url and scope(url, domain):
-            best = legal_name_fields(fact["legal_name"], None, aliases, url, require_match=True)
+            best = legal_name_fields(fact["legal_name"], None, aliases, url)
             if best:
                 break
     for url, (_, text) in pages.items():
@@ -249,10 +253,10 @@ def search_company_candidates(name, exa):
         if domain == "sec.gov":
             continue
         row = {"name": title, "domain": domain, "url": url}
-        aliases = (name, title, domain.split(".")[0])
+        aliases = (name, domain.split(".")[0])
         row.update(preferred_company_identity(
             sourced_legal_name(title, aliases, url, title=True),
-            sourced_legal_name(result.get("text"), aliases, url),
+            sourced_legal_name(result.get("text"), (*aliases, title), url),
         ))
         key = (name_key(title) != target, name_key(title), url)
         if domain not in candidates or key < candidates[domain][0]:

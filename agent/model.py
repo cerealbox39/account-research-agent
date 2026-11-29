@@ -22,7 +22,7 @@ TRANSIENT_ERRORS = {"HTTP 500", "HTTP 502", "HTTP 503", "HTTP 504"}
 
 def _openai_connection():
     try:
-        return _resolve_key_group("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL")
+        return _resolve_key_group("GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL")
     except _KeyStoreError as exc:
         raise ResearchError(str(exc)) from None
 
@@ -214,8 +214,8 @@ def model_json(snapshots, spend, model, prompt, inputs, *, schema=None):
 
     def live():
         connection = _openai_connection()
-        _check_required_live_keys(connection, "OPENAI_API_KEY")
-        key = connection["OPENAI_API_KEY"]
+        _check_required_live_keys(connection, "GEMINI_API_KEY")
+        key = connection["GEMINI_API_KEY"]
         try:
             _validate_openai_model(model)
         except ValueError as exc:
@@ -239,7 +239,7 @@ def model_json(snapshots, spend, model, prompt, inputs, *, schema=None):
                     break
                 time.sleep(1)
         except ValueError:
-            raise ResearchError("Unable to send the model request; check OPENAI_BASE_URL and OPENAI_API_KEY.") from None
+            raise ResearchError("Unable to send the model request; check OPENAI_BASE_URL and GEMINI_API_KEY.") from None
         if "data" not in reply:
             raise ResearchError(f"OpenAI extraction failed: {reply['reason']}")
         data = reply["data"]

@@ -152,7 +152,7 @@ def test_provider_setup_uses_local_gemini_connection_and_never_returns_credentia
     from agent import _keys, core, model, sources
     from agent.web_core import CoreBackend
 
-    for name in ("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SEC_USER_AGENT"):
+    for name in ("GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SEC_USER_AGENT"):
         monkeypatch.delenv(name, raising=False)
     if environment_provider_settings:
         monkeypatch.setenv("OPENAI_BASE_URL", "https://environment.example/v1")
@@ -161,7 +161,7 @@ def test_provider_setup_uses_local_gemini_connection_and_never_returns_credentia
     monkeypatch.setattr(_keys, "ROOT", tmp_path)
     client = TestClient(create_app(CoreBackend(offline=True)), base_url="http://localhost")
     response = client.post("/api/settings", json={"data": {"operation": "local-keys", "keys": {
-        "OPENAI_API_KEY": "dummy-gemini-key", "EXA_API_KEY": "dummy-exa-key",
+        "GEMINI_API_KEY": "dummy-gemini-key", "EXA_API_KEY": "dummy-exa-key",
     }}})
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
@@ -169,7 +169,7 @@ def test_provider_setup_uses_local_gemini_connection_and_never_returns_credentia
     settings = client.get("/api/settings")
     assert settings.status_code == 200
     assert "dummy-" not in settings.text
-    assert settings.json()["key_status"]["OPENAI_API_KEY"] == {"present": True, "source": "local", "local": True}
+    assert settings.json()["key_status"]["GEMINI_API_KEY"] == {"present": True, "source": "local", "local": True}
 
     calls = []
 
@@ -184,7 +184,7 @@ def test_provider_setup_uses_local_gemini_connection_and_never_returns_credentia
     assert calls == [("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
                       "Bearer dummy-gemini-key", "gemini-3.1-flash-lite")]
     blocked = client.post("/api/settings", json={"data": {"operation": "local-keys", "keys": {
-        "OPENAI_API_KEY": "dummy-never-saved",
+        "GEMINI_API_KEY": "dummy-never-saved",
     }}}, headers={"origin": "https://foreign.example"})
     assert blocked.status_code == 403
     assert "dummy-never-saved" not in (tmp_path / "config" / "local-keys.yml").read_text()
@@ -195,7 +195,7 @@ def test_corrupt_local_key_file_keeps_offline_bootstrap_and_search_usable(tmp_pa
     from agent.web_core import CoreBackend
 
     (tmp_path / "config").mkdir()
-    (tmp_path / "config" / "local-keys.yml").write_text("OPENAI_API_KEY: [dummy-private-value")
+    (tmp_path / "config" / "local-keys.yml").write_text("GEMINI_API_KEY: [dummy-private-value")
     monkeypatch.setattr(_keys, "ROOT", tmp_path)
     client = TestClient(create_app(CoreBackend(offline=True)), base_url="http://localhost")
     response = client.get("/api/settings")
@@ -218,16 +218,16 @@ def test_provider_validation_surfaces_core_error_without_partial_save(tmp_path, 
     from agent import _keys
     from agent.web_core import CoreBackend
 
-    for name in ("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SEC_USER_AGENT"):
+    for name in ("GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SEC_USER_AGENT"):
         monkeypatch.delenv(name, raising=False)
     (tmp_path / "config").mkdir()
     path = tmp_path / "config" / "local-keys.yml"
-    original = "OPENAI_API_KEY: dummy-existing-key\n"
+    original = "GEMINI_API_KEY: dummy-existing-key\n"
     path.write_text(original)
     monkeypatch.setattr(_keys, "ROOT", tmp_path)
     client = TestClient(create_app(CoreBackend(offline=True)), base_url="http://localhost")
     response = client.post("/api/settings", json={"data": {"operation": "local-keys", "keys": {
-        "OPENAI_API_KEY": "dummy-rejected-key", **options,
+        "GEMINI_API_KEY": "dummy-rejected-key", **options,
     }}})
     assert response.status_code == 400
     assert response.json()["detail"] == error

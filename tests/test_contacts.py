@@ -140,7 +140,7 @@ def test_live_source_paths_then_offline_replay_use_only_people_title_and_url(tmp
         })
 
     monkeypatch.setenv("EXA_API_KEY", "test-only")
-    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-only")
     monkeypatch.setattr(sources, "request", request)
     monkeypatch.setattr(sources.time, "sleep", lambda _: None)
 

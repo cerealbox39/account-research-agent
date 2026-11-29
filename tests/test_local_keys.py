@@ -7,7 +7,7 @@ import yaml
 
 from agent import _keys, company, core, model, run, sources
 
-NAMES = ("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY")
+NAMES = ("GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY")
 
 
 @pytest.fixture
@@ -23,18 +23,18 @@ def local_file(tmp_path, monkeypatch):
 def test_local_keys_save_partial_updates_and_return_status_only(local_file, monkeypatch):
     assert core.key_status() == {name: {"present": False, "source": "missing", "local": False} for name in NAMES}
     assert not local_file.exists()
-    assert core.set_local_keys(OPENAI_API_KEY="fake-local-openai") is None
+    assert core.set_local_keys(GEMINI_API_KEY="fake-local-openai") is None
     assert core.set_local_keys(EXA_API_KEY="fake-local-exa", OPENAI_MODEL="gpt-4o-mini") is None
     assert yaml.safe_load(local_file.read_text()) == {
-        "OPENAI_API_KEY": "fake-local-openai", "EXA_API_KEY": "fake-local-exa", "OPENAI_MODEL": "gpt-4o-mini",
+        "GEMINI_API_KEY": "fake-local-openai", "EXA_API_KEY": "fake-local-exa", "OPENAI_MODEL": "gpt-4o-mini",
     }
     if os.name == "posix":
         assert stat.S_IMODE(local_file.stat().st_mode) == 0o600
-    monkeypatch.setenv("OPENAI_API_KEY", "fake-environment-openai")
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-environment-openai")
     monkeypatch.setenv("EXA_API_KEY", "")
     status = core.key_status()
     assert status == {
-        "OPENAI_API_KEY": {"present": True, "source": "env", "local": True},
+        "GEMINI_API_KEY": {"present": True, "source": "env", "local": True},
         "OPENAI_BASE_URL": {"present": False, "source": "missing", "local": False},
         "OPENAI_MODEL": {"present": True, "source": "local", "local": True},
         "EXA_API_KEY": {"present": True, "source": "local", "local": True},
@@ -49,7 +49,7 @@ def test_local_key_settings_prefill_only_saved_url_and_model(local_file, monkeyp
     assert core.key_status()["OPENAI_MODEL"] == {"present": True, "source": "env", "local": False}
 
     core.set_local_keys(OPENAI_BASE_URL="https://local.example/v1", OPENAI_MODEL="gemini-3.1-flash-lite",
-                        OPENAI_API_KEY="fake-local-openai", EXA_API_KEY="fake-local-exa")
+                        GEMINI_API_KEY="fake-local-openai", EXA_API_KEY="fake-local-exa")
     status = core.key_status()
     assert status["OPENAI_BASE_URL"] == status["OPENAI_MODEL"] == {"present": True, "source": "env", "local": True}
     assert core.local_key_settings() == {
@@ -63,7 +63,7 @@ def test_local_key_settings_prefill_only_saved_url_and_model(local_file, monkeyp
 
 def test_live_provider_clients_use_local_settings_with_environment_override(local_file, monkeypatch):
     core.set_local_keys(
-        OPENAI_API_KEY="fake-local-openai", OPENAI_BASE_URL="https://models.example/v1",
+        GEMINI_API_KEY="fake-local-openai", OPENAI_BASE_URL="https://models.example/v1",
         OPENAI_MODEL="openai/gpt-4o-mini", EXA_API_KEY="fake-local-exa",
     )
     monkeypatch.setenv("EXA_API_KEY", "fake-environment-exa")
@@ -91,11 +91,11 @@ def test_live_provider_clients_use_local_settings_with_environment_override(loca
 @pytest.mark.parametrize("use_env_key", [True, False])
 def test_openai_request_uses_only_settings_from_its_keys_source(local_file, monkeypatch, use_env_key):
     core.set_local_keys(
-        OPENAI_API_KEY="fake-local-key", OPENAI_BASE_URL="https://local.example/v1",
+        GEMINI_API_KEY="fake-local-key", OPENAI_BASE_URL="https://local.example/v1",
         OPENAI_MODEL="openai/gpt-4o-mini",
     )
     if use_env_key:
-        monkeypatch.setenv("OPENAI_API_KEY", "fake-env-key")
+        monkeypatch.setenv("GEMINI_API_KEY", "fake-env-key")
         expected = ("https://api.openai.com/v1/chat/completions", "Bearer fake-env-key", "gpt-4o-mini")
     else:
         monkeypatch.setenv("OPENAI_BASE_URL", "https://env.example/v1")
@@ -115,7 +115,7 @@ def test_openai_request_uses_only_settings_from_its_keys_source(local_file, monk
 @pytest.mark.parametrize("with_bad_store", [False, True])
 def test_offline_replay_never_reads_keys(local_file, monkeypatch, tmp_path, with_bad_store):
     if with_bad_store:
-        local_file.write_text("OPENAI_API_KEY: [invalid")
+        local_file.write_text("GEMINI_API_KEY: [invalid")
         monkeypatch.setenv("OPENAI_MODEL", "ignored-invalid-model")
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "request", lambda *args, **kwargs: pytest.fail("Offline made a network request"))
@@ -124,9 +124,9 @@ def test_offline_replay_never_reads_keys(local_file, monkeypatch, tmp_path, with
     assert trace["pipeline_status"]["drafts"] == "complete"
 
 
-@pytest.mark.parametrize("keys,missing", [({}, "EXA_API_KEY, OPENAI_API_KEY"),
-                                          ({"EXA_API_KEY": "fake-exa"}, "OPENAI_API_KEY"),
-                                          ({"OPENAI_API_KEY": "fake-openai"}, "EXA_API_KEY")])
+@pytest.mark.parametrize("keys,missing", [({}, "EXA_API_KEY, GEMINI_API_KEY"),
+                                          ({"EXA_API_KEY": "fake-exa"}, "GEMINI_API_KEY"),
+                                          ({"GEMINI_API_KEY": "fake-openai"}, "EXA_API_KEY")])
 def test_live_research_error_lists_only_missing_required_keys(local_file, keys, missing):
     core.set_local_keys(**keys)
     with pytest.raises(sources.ResearchError) as error:
@@ -139,7 +139,7 @@ def test_invalid_settings_errors_do_not_echo_contents(local_file):
     with pytest.raises(ValueError, match="supported local key names") as error:
         core.set_local_keys(UNKNOWN="fake-unrecognized-value")
     assert "fake-unrecognized-value" not in str(error.value)
-    local_file.write_text("OPENAI_API_KEY: [fake-malformed-value")
+    local_file.write_text("GEMINI_API_KEY: [fake-malformed-value")
     with pytest.raises(ValueError, match="Cannot read config/local-keys.yml") as error:
         core.key_status()
     assert "fake-malformed-value" not in str(error.value)
@@ -152,7 +152,7 @@ def test_invalid_settings_errors_do_not_echo_contents(local_file):
 ])
 def test_invalid_local_base_url_does_not_create_store(local_file, base_url):
     with pytest.raises(ValueError) as error:
-        core.set_local_keys(OPENAI_BASE_URL=base_url, OPENAI_API_KEY="fake-openai")
+        core.set_local_keys(OPENAI_BASE_URL=base_url, GEMINI_API_KEY="fake-openai")
     assert str(error.value) == "OPENAI_BASE_URL must be an absolute HTTPS URL without credentials or a fragment"
     assert not local_file.exists()
 

@@ -51,7 +51,7 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
     gemini = "gemini-3.1-flash-lite"
     endpoint = "https://generativelanguage.googleapis.com/v1beta/openai"
     monkeypatch.setenv("EXA_API_KEY", "test-only")
-    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-only")
     monkeypatch.setenv("OPENAI_BASE_URL", endpoint)
     monkeypatch.setenv("OPENAI_MODEL", gemini)
     monkeypatch.setattr(run, "ROOT", tmp_path)
@@ -168,7 +168,7 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
     assert live["drafts"] and all(draft["facts_used"] for draft in live["drafts"])
     assert {row["id"]: row["result"] for row in core.run_checks(live_id)}["domain_match"] == "pass"
 
-    for var in ("EXA_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL"):
+    for var in ("EXA_API_KEY", "GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr(sources, "request", lambda *args, **kwargs: pytest.fail("Offline replay used the network"))
     _, replay = core.start_run(domain if domain_only else "Acme", domain=None if domain_only else domain, offline=True)
@@ -186,7 +186,7 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
     def fail_network(*args, **kwargs):
         raise AssertionError("Offline replay must not make network requests")
 
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("EXA_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
     monkeypatch.delenv("OPENAI_MODEL", raising=False)

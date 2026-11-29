@@ -57,7 +57,7 @@ class Demo:
     def __init__(self, root):
         self.root = root
         self.env = {**os.environ, "PYTHONPATH": str(root), "PYTHONUTF8": "1"}
-        for key in ("EXA_API_KEY", "OPENAI_API_KEY"):
+        for key in ("EXA_API_KEY", "GEMINI_API_KEY"):
             self.env.pop(key, None)
 
     def run(self, *args, code=0):

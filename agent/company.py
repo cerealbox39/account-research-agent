@@ -580,7 +580,7 @@ def research_company(trace, config, max_spend=None, *, root=None):
     snapshots = Snapshots(trace["mode"] == "offline", **({"root": root} if root is not None else {}))
     spend = Spend(config["max_spend"] if max_spend is None else max_spend)
     if not snapshots.offline:
-        _required_live_keys("EXA_API_KEY", "OPENAI_API_KEY")
+        _required_live_keys("EXA_API_KEY", "GEMINI_API_KEY")
     model = configured_model(config.get("model"), offline=snapshots.offline)
     trace["versions"]["model"] = model
     try:

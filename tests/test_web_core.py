@@ -28,7 +28,7 @@ class Core:
         return {name: {"present": name in self.keys or name in self.env_keys,
                        "source": "env" if name in self.env_keys else "local" if name in self.keys else "missing",
                        "local": name in self.keys}
-                for name in ("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY")}
+                for name in ("GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY")}
 
     def local_key_settings(self):
         return {name: self.keys.get(name) for name in ("OPENAI_BASE_URL", "OPENAI_MODEL")}
@@ -190,9 +190,9 @@ def test_saved_failure_retains_recoverable_run_id(backend):
 
 
 def test_settings_returns_only_key_presence_and_source(backend):
-    backend.core.keys["OPENAI_API_KEY"] = "fake-secret-not-for-response"
+    backend.core.keys["GEMINI_API_KEY"] = "fake-secret-not-for-response"
     result = backend.settings()
-    assert result["key_status"]["OPENAI_API_KEY"] == {"present": True, "source": "local", "local": True}
+    assert result["key_status"]["GEMINI_API_KEY"] == {"present": True, "source": "local", "local": True}
     assert result["offline"] is True
     assert "fake-secret" not in str(result)
 
@@ -211,10 +211,10 @@ def test_unreadable_provider_settings_do_not_block_offline_startup(backend, monk
 
 
 def test_first_gemini_save_includes_connection_defaults_in_one_core_call(backend):
-    result = backend.save_settings({"operation": "local-keys", "keys": {"OPENAI_API_KEY": "fake-gemini"}})
+    result = backend.save_settings({"operation": "local-keys", "keys": {"GEMINI_API_KEY": "fake-gemini"}})
     assert backend.core.calls == [
         ("key-status",),
-        ("set-local-keys", {"OPENAI_API_KEY": "fake-gemini",
+        ("set-local-keys", {"GEMINI_API_KEY": "fake-gemini",
                             "OPENAI_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai/",
                             "OPENAI_MODEL": "gemini-3.1-flash-lite"}),
         ("key-status",),
@@ -223,18 +223,18 @@ def test_first_gemini_save_includes_connection_defaults_in_one_core_call(backend
 
 
 def test_blank_provider_fields_keep_saved_values_and_optional_edits_are_explicit(backend):
-    backend.core.keys.update(OPENAI_API_KEY="old-key", OPENAI_MODEL="custom-model", OPENAI_BASE_URL="https://custom.example/v1")
+    backend.core.keys.update(GEMINI_API_KEY="old-key", OPENAI_MODEL="custom-model", OPENAI_BASE_URL="https://custom.example/v1")
     backend.save_settings({"operation": "local-keys", "keys": {
-        "OPENAI_API_KEY": "new-key", "OPENAI_MODEL": "  ", "EXA_API_KEY": "exa-key",
+        "GEMINI_API_KEY": "new-key", "OPENAI_MODEL": "  ", "EXA_API_KEY": "exa-key",
     }})
-    assert backend.core.calls[1] == ("set-local-keys", {"OPENAI_API_KEY": "new-key", "EXA_API_KEY": "exa-key"})
+    assert backend.core.calls[1] == ("set-local-keys", {"GEMINI_API_KEY": "new-key", "EXA_API_KEY": "exa-key"})
     assert backend.core.keys["OPENAI_MODEL"] == "custom-model"
     assert backend.core.keys["OPENAI_BASE_URL"] == "https://custom.example/v1"
     backend.save_settings({"operation": "local-keys", "keys": {"OPENAI_MODEL": "replacement-model"}})
     assert backend.core.keys["OPENAI_MODEL"] == "replacement-model"
 
 
-@pytest.mark.parametrize("keys", [{"UNSUPPORTED": "secret-not-for-errors"}, {"OPENAI_API_KEY": 123}, []])
+@pytest.mark.parametrize("keys", [{"UNSUPPORTED": "secret-not-for-errors"}, {"GEMINI_API_KEY": 123}, []])
 def test_bad_provider_payloads_never_echo_secrets_or_reach_core(backend, keys):
     with pytest.raises(ValueError, match="supported provider settings") as error:
         backend.save_settings({"operation": "local-keys", "keys": keys})
@@ -247,11 +247,11 @@ def test_gemini_defaults_use_local_presence_even_when_environment_shadows_it(bac
     backend.core.env_keys = {"OPENAI_BASE_URL": "https://environment.example/v1", "OPENAI_MODEL": "env-model"}
     if local_present:
         backend.core.keys.update(OPENAI_BASE_URL="https://local.example/v1", OPENAI_MODEL="local-model")
-    backend.save_settings({"operation": "local-keys", "keys": {"OPENAI_API_KEY": "dummy-gemini"}})
+    backend.save_settings({"operation": "local-keys", "keys": {"GEMINI_API_KEY": "dummy-gemini"}})
     write = backend.core.calls[1]
     assert write[0] == "set-local-keys"
-    assert write[1] == ({"OPENAI_API_KEY": "dummy-gemini"} if local_present else {
-        "OPENAI_API_KEY": "dummy-gemini", "OPENAI_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai/",
+    assert write[1] == ({"GEMINI_API_KEY": "dummy-gemini"} if local_present else {
+        "GEMINI_API_KEY": "dummy-gemini", "OPENAI_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai/",
         "OPENAI_MODEL": "gemini-3.1-flash-lite",
     })
     assert backend.core.keys["OPENAI_MODEL"] == ("local-model" if local_present else "gemini-3.1-flash-lite")
@@ -259,9 +259,9 @@ def test_gemini_defaults_use_local_presence_even_when_environment_shadows_it(bac
 
 
 def test_environment_credentials_are_not_replaced_and_safe_local_settings_are_exposed(backend):
-    backend.core.env_keys.update(OPENAI_API_KEY="dummy-env-gemini", EXA_API_KEY="dummy-env-exa")
+    backend.core.env_keys.update(GEMINI_API_KEY="dummy-env-gemini", EXA_API_KEY="dummy-env-exa")
     backend.core.keys.update(OPENAI_BASE_URL="https://local.example/v1", OPENAI_MODEL="local-model", SEC_USER_AGENT="Private Contact")
-    backend.save_settings({"operation": "local-keys", "keys": {"OPENAI_API_KEY": "ignored-key", "EXA_API_KEY": "ignored-exa"}})
+    backend.save_settings({"operation": "local-keys", "keys": {"GEMINI_API_KEY": "ignored-key", "EXA_API_KEY": "ignored-exa"}})
     assert not any(call[0] == "set-local-keys" for call in backend.core.calls)
     result = backend.settings()
     assert result["local_key_settings"] == {"OPENAI_BASE_URL": "https://local.example/v1", "OPENAI_MODEL": "local-model"}
@@ -271,8 +271,8 @@ def test_environment_credentials_are_not_replaced_and_safe_local_settings_are_ex
 
 def test_explicit_endpoint_and_model_edits_win_over_gemini_defaults(backend):
     backend.save_settings({"operation": "local-keys", "keys": {
-        "OPENAI_API_KEY": "dummy-custom", "OPENAI_BASE_URL": "https://custom.example/v1", "OPENAI_MODEL": "custom-model",
+        "GEMINI_API_KEY": "dummy-custom", "OPENAI_BASE_URL": "https://custom.example/v1", "OPENAI_MODEL": "custom-model",
     }})
     assert backend.core.keys == {
-        "OPENAI_API_KEY": "dummy-custom", "OPENAI_BASE_URL": "https://custom.example/v1", "OPENAI_MODEL": "custom-model",
+        "GEMINI_API_KEY": "dummy-custom", "OPENAI_BASE_URL": "https://custom.example/v1", "OPENAI_MODEL": "custom-model",
     }

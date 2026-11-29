@@ -151,17 +151,17 @@ class CoreBackend:
         return {**settings, "key_status": status, "local_key_settings": local}
 
     def _save_local_keys(self, *, keys):
-        names = {"OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY"}
+        names = {"GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY"}
         if not isinstance(keys, dict) or any(name not in names or not isinstance(value, str)
                                              for name, value in keys.items()):
             raise ValueError("Supply only supported provider settings as text.")
         keys = {name: value.strip() for name, value in keys.items() if value.strip()}
         status = self.core.key_status()
         # Do not store a replacement for a credential owned by the environment.
-        for name in ("OPENAI_API_KEY", "EXA_API_KEY"):
+        for name in ("GEMINI_API_KEY", "EXA_API_KEY"):
             if status[name]["source"] == "env":
                 keys.pop(name, None)
-        if "OPENAI_API_KEY" in keys:
+        if "GEMINI_API_KEY" in keys:
             defaults = {
                 "OPENAI_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai/",
                 "OPENAI_MODEL": "gemini-3.1-flash-lite",

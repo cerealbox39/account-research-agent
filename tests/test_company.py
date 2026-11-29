@@ -13,7 +13,7 @@ def test_meridian_cli_replays_dated_research_without_network(monkeypatch, tmp_pa
 
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.delenv("EXA_API_KEY", raising=False)
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
 
     def no_network(*args, **kwargs):
         pytest.fail("Offline company research attempted a network request")
@@ -160,7 +160,7 @@ def test_model_requests_temperature_zero_and_caches_redacted_inputs(tmp_path, mo
             "usage": {"prompt_tokens": 50, "completion_tokens": 20},
         }}
 
-    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-only")
     monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
     monkeypatch.setattr(model, "json_request", request)
     snapshots = sources.Snapshots(False, tmp_path)
@@ -176,7 +176,7 @@ def test_model_requests_temperature_zero_and_caches_redacted_inputs(tmp_path, mo
     with pytest.raises(sources.ResearchError, match="spend cap"):
         model.model_json(snapshots, sources.Spend(0), model.DEFAULT_MODEL, "different prompt", args[-1])
     monkeypatch.setenv("OPENAI_BASE_URL", "https://models.example/inference")
-    monkeypatch.delenv("OPENAI_API_KEY")
+    monkeypatch.delenv("GEMINI_API_KEY")
     assert model.model_json(sources.Snapshots(True, tmp_path), sources.Spend(0), *args)
     assert len(requests) == 1
     assert "8123" not in next((tmp_path / "snapshots" / "model").glob("*.json")).read_text()
@@ -192,7 +192,7 @@ def test_model_requests_temperature_zero_and_caches_redacted_inputs(tmp_path, mo
 ])
 def test_live_research_uses_custom_endpoint_and_model(tmp_path, monkeypatch, base_url, endpoint, model_id, cost):
     monkeypatch.setenv("EXA_API_KEY", "test-only")
-    monkeypatch.setenv("OPENAI_API_KEY", "provider-token")
+    monkeypatch.setenv("GEMINI_API_KEY", "provider-token")
     monkeypatch.setenv("OPENAI_BASE_URL", base_url)
     monkeypatch.setenv("OPENAI_MODEL", model_id)
     monkeypatch.setattr(company, "account_domain", lambda *args: ("acme.example", None))
@@ -223,7 +223,7 @@ def test_live_research_uses_custom_endpoint_and_model(tmp_path, monkeypatch, bas
     "https://models.example:bad/v1", "https://user@example.com/v1", "https://models.example/v1#fragment",
 ])
 def test_model_rejects_invalid_endpoint_before_sending_data(tmp_path, monkeypatch, base_url):
-    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-only")
     monkeypatch.setenv("OPENAI_BASE_URL", base_url)
     monkeypatch.setattr(model, "json_request", lambda *a, **kw: pytest.fail("Unexpected model request"))
     with pytest.raises(sources.ResearchError, match="OPENAI_BASE_URL must be an absolute HTTPS URL"):
@@ -248,7 +248,7 @@ def test_model_json_schema_and_offline_non_default_model_replay(tmp_path, monkey
             "usage": {"prompt_tokens": 20, "completion_tokens": 5},
         }}
 
-    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-only")
     monkeypatch.setattr(model, "json_request", request)
     args = ("fixed prompt", {"account": "example.com"})
     live_out = model.model_json(
@@ -257,7 +257,7 @@ def test_model_json_schema_and_offline_non_default_model_replay(tmp_path, monkey
     assert live_out == {"contacts": []}
     assert captured[0]["response_format"] == {"type": "json_schema", "json_schema": schema}
 
-    monkeypatch.delenv("OPENAI_API_KEY")
+    monkeypatch.delenv("GEMINI_API_KEY")
     offline_out = model.model_json(
         sources.Snapshots(True, tmp_path), sources.Spend(1), model.DEFAULT_MODEL, *args, schema=schema,
     )
@@ -284,7 +284,7 @@ def test_model_retries_transient_server_failure_only_once(tmp_path, monkeypatch,
         requests.append(payload)
         return next(replies)
 
-    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-only")
     monkeypatch.setattr(model, "json_request", request)
     monkeypatch.setattr(model.time, "sleep", lambda _: None)
     snapshots = sources.Snapshots(False, tmp_path)
@@ -650,7 +650,7 @@ def test_robots_follows_apex_www_redirect_and_enforces_policy(tmp_path, monkeypa
 
 @pytest.mark.parametrize("content, finish", [('{"cut":', "length"), ("{}", "length"), ("[]", "stop")])
 def test_bad_model_response_still_records_billed_usage(tmp_path, monkeypatch, content, finish):
-    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-only")
     monkeypatch.setattr(model, "json_request", lambda *args, **kwargs: {
         "data": {"choices": [{"message": {"content": content}, "finish_reason": finish}],
                  "usage": {"prompt_tokens": 500, "completion_tokens": 100}},

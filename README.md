@@ -49,11 +49,11 @@ Live and offline research save [partner evidence under the contacts API](docs/co
 To set up live research, use **Settings** in the local web UI to save your API keys. Settings stores them in the gitignored `config/local-keys.yml`; keep that file private. For CLI-only setup, you can set the same names as environment variables instead or edit the local YAML file directly. Environment credentials take precedence over saved credentials.
 
 - `EXA_API_KEY` (required): key for search and indexed content.
-- `OPENAI_API_KEY` (required): bearer token for the provider you configure.
+- `GEMINI_API_KEY` (required): bearer token for the provider you configure.
 - `OPENAI_BASE_URL` (optional): trusted HTTPS OpenAI-compatible API base, default `https://api.openai.com/v1`. The agent appends `/chat/completions` to the path.
 - `OPENAI_MODEL` (optional): model ID for new live runs, overriding `model` in `config/run.yml` (default `gpt-4o-mini`). The spend cap uses estimated rates for `gpt-4o-mini`, `openai/gpt-4o-mini`, and `gemini-3.1-flash-lite`; other model IDs need a configured rate. Provider charges may differ from the estimate.
 
-Keep your OpenAI settings together: an environment `OPENAI_API_KEY` uses only environment URL and model overrides; a saved key uses only saved overrides. Missing overrides fall back to the defaults above, not to the other source.
+Keep your OpenAI settings together: an environment `GEMINI_API_KEY` uses only environment URL and model overrides; a saved key uses only saved overrides. Missing overrides fall back to the defaults above, not to the other source.
 
 Offline runs do not require keys and ignore both environment and local provider settings. Snapshots still match on model ID, prompt, and inputs, not the provider URL.
 
@@ -73,7 +73,7 @@ A domain can be supplied with `--domain` if the name does not resolve uniquely. 
 
 ### Free option: Gemini 3.1 Flash-Lite
 
-Create a [Gemini API key in Google AI Studio](https://aistudio.google.com/apikey) and save it in **Settings → Research tools → Gemini API key** (stored as `OPENAI_API_KEY`). The UI prefills the Gemini endpoint and model under **Optional provider settings**. Saving the key also saves `OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/` and `OPENAI_MODEL=gemini-3.1-flash-lite` locally in the same call, but only for values missing locally—even if environment values exist. Existing local values are preserved unless explicitly edited. Environment-owned API keys are disabled in the UI and replacement keys are not saved. Google documents the [OpenAI-compatible base URL](https://ai.google.dev/gemini-api/docs/openai) and the [model ID with free API quota](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite). If you use environment variables instead, set `OPENAI_API_KEY` in your shell environment and use:
+Create a [Gemini API key in Google AI Studio](https://aistudio.google.com/apikey) and save it in **Settings → Research tools → Gemini API key** (stored as `GEMINI_API_KEY`). The UI prefills the Gemini endpoint and model under **Optional provider settings**. Saving the key also saves `OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/` and `OPENAI_MODEL=gemini-3.1-flash-lite` locally in the same call, but only for values missing locally—even if environment values exist. Existing local values are preserved unless explicitly edited. Environment-owned API keys are disabled in the UI and replacement keys are not saved. Google documents the [OpenAI-compatible base URL](https://ai.google.dev/gemini-api/docs/openai) and the [model ID with free API quota](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite). If you use environment variables instead, set `GEMINI_API_KEY` in your shell environment and use:
 
 ```sh
 export OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/

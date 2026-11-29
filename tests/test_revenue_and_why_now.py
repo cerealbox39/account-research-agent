@@ -294,7 +294,7 @@ def test_live_company_research_extracts_annual_revenue_and_why_now_with_mocked_p
     ir_url = f"{base}/investor-relations"
 
     monkeypatch.setenv("EXA_API_KEY", "test-only")
-    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-only")
     monkeypatch.setenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
     monkeypatch.setenv("OPENAI_MODEL", "gpt-4o-mini")
     monkeypatch.setattr(run, "ROOT", tmp_path)

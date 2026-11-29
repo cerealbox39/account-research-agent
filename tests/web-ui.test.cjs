@@ -1176,13 +1176,13 @@ test('missing metadata and unsafe source URLs never become fabricated links or d
 
 test('provider setup shows presence and source but never credential values', () => {
   const run = browser();
-  run(`state.settings = {key_status:{OPENAI_API_KEY:{present:true,source:'env'},EXA_API_KEY:{present:true,source:'local'}}};`);
+  run(`state.settings = {key_status:{GEMINI_API_KEY:{present:true,source:'env'},EXA_API_KEY:{present:true,source:'local'}}};`);
   const html = run('renderSettings()');
   assert.match(html, /Gemini API key/);
   assert.doesNotMatch(html, /OpenAI API key/);
   assert.match(html, /Set in environment/);
   assert.match(html, /Saved on this computer/);
-  assert.match(html, /name="OPENAI_API_KEY" type="password"[^>]+disabled/);
+  assert.match(html, /name="GEMINI_API_KEY" type="password"[^>]+disabled/);
   assert.match(html, /No replacement is saved here/);
   assert.doesNotMatch(html, /type="password"[^>]*\bvalue=/);
   assert.match(html, /Optional provider settings/);
@@ -1208,7 +1208,7 @@ test('first-run setup is optional and disappears once both required keys are pre
   assert.match(run('renderStart()'), /Ready to research live accounts/);
   assert.match(run('renderStart()'), /offline demo doesn’t need keys/);
   assert.match(run('renderStart()'), /id="search-form"/);
-  run(`state.settings.key_status = {OPENAI_API_KEY:{present:true,source:'local'},EXA_API_KEY:{present:true,source:'env'}};`);
+  run(`state.settings.key_status = {GEMINI_API_KEY:{present:true,source:'local'},EXA_API_KEY:{present:true,source:'env'}};`);
   assert.doesNotMatch(run('renderStart()'), /Ready to research live accounts/);
 });
 
@@ -1218,15 +1218,15 @@ test('provider prefill includes only non-secret local settings and unchanged def
   assert.match(html, /name="OPENAI_BASE_URL"[^>]*value="https:\/\/generativelanguage.googleapis.com\/v1beta\/openai\/"/);
   assert.match(html, /name="OPENAI_MODEL"[^>]*value="gemini-3.1-flash-lite"/);
   assert.equal(run(`JSON.stringify(providerKeys(new Map([
-    ['OPENAI_API_KEY','dummy-key'],['EXA_API_KEY',''],
+    ['GEMINI_API_KEY','dummy-key'],['EXA_API_KEY',''],
     ['OPENAI_BASE_URL',providerValue('OPENAI_BASE_URL')],['OPENAI_MODEL',providerValue('OPENAI_MODEL')]
-  ])))`), '{"OPENAI_API_KEY":"dummy-key"}');
+  ])))`), '{"GEMINI_API_KEY":"dummy-key"}');
   run(`state.settings = {local_key_settings:{OPENAI_BASE_URL:'https://local.example/v1',OPENAI_MODEL:'saved-model'},
     key_status:{OPENAI_BASE_URL:{present:true,source:'env',local:true}}};`);
   html = run('renderProviderSettings()');
   assert.match(html, /name="OPENAI_BASE_URL"[^>]*value="https:\/\/local.example\/v1"/);
   assert.match(html, /name="OPENAI_MODEL"[^>]*value="saved-model"/);
-  assert.doesNotMatch(html, /name="(?:OPENAI_API_KEY|EXA_API_KEY|SEC_USER_AGENT)"[^>]*\bvalue=/);
+  assert.doesNotMatch(html, /name="(?:GEMINI_API_KEY|EXA_API_KEY|SEC_USER_AGENT)"[^>]*\bvalue=/);
   assert.equal(run(`JSON.stringify(providerKeys(new Map([['OPENAI_MODEL','edited-model'],['OPENAI_BASE_URL','']])))`),
     '{"OPENAI_MODEL":"edited-model"}');
 });

@@ -84,7 +84,7 @@ def test_cli_run_uses_shared_entry_point(tmp_path, monkeypatch):
 def test_cli_loop_replays_full_pipeline_without_network(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.delenv("EXA_API_KEY", raising=False)
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline contacted the network"))
     stdin = io.StringIO("c_james\n1\ny\ny\ny\n")
     monkeypatch.setattr(sys, "stdin", stdin)
@@ -118,7 +118,7 @@ class TerminalInput(io.StringIO):
 def offline_loop(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.delenv("EXA_API_KEY", raising=False)
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline loop contacted the network"))
 
     def invoke(input_text):

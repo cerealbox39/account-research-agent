@@ -10,10 +10,10 @@ from agent.web import create_app
 
 
 def test_doctor_status_only_and_optional_web(monkeypatch, capsys):
-    monkeypatch.setenv("OPENAI_API_KEY", "do-not-print-secret")
+    monkeypatch.setenv("GEMINI_API_KEY", "do-not-print-secret")
     monkeypatch.delenv("EXA_API_KEY", raising=False)
     monkeypatch.setattr(cli, "key_status", lambda: {
-        "OPENAI_API_KEY": {"present": True, "source": "env"},
+        "GEMINI_API_KEY": {"present": True, "source": "env"},
         "EXA_API_KEY": {"present": False, "source": "missing"},
     })
 
@@ -24,7 +24,7 @@ def test_doctor_status_only_and_optional_web(monkeypatch, capsys):
     assert cli.main(["doctor"]) == 0
     output = capsys.readouterr().out
     assert "do-not-print-secret" not in output
-    assert "OPENAI_API_KEY: environment" in output
+    assert "GEMINI_API_KEY: environment" in output
     assert "Config files: all 9 parse and load." in output
     assert "Offline fixture for Meridian Bank: found" in output
     assert "Offline fixture for UOB: found" in output

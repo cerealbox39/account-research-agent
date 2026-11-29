@@ -455,6 +455,7 @@ test('Brief description renders the sourced account overview with labeled citati
   assert.match(html,/Services · Employees, 2025-12-31<\/a>/);
   assert.match(html,/Annual revenue<\/a>/);
   assert.doesNotMatch(html,/javascript:|Unsafe<\/a>/);
+  assert.match(run('renderResearch()'),/banking products and services, including deposits/);
   run('delete state.view.company.account_overview');
   assert.equal(run('renderAccountOverview()'),'');
 });

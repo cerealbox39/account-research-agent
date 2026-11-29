@@ -981,6 +981,15 @@ def _extract_partner_mentions(sentence, company_aliases, *, first_party=False):
     return found
 
 
+def unresolved_partnership_reference(claim, *, company_name=None, domain=None):
+    text = _clean_plain_sentence(claim)
+    return bool(re.match(
+        r"^(?:(?:under|through|as part of)\s+)?(?:the|this|that|its|our|their)\s+"
+        r"(?:(?:strategic|technology)\s+)?(?:partnership|collaboration|MoU|memorandum of understanding)\b",
+        text, re.I,
+    )) and not _extract_partner_mentions(text, _company_aliases(company_name, domain), first_party=True)
+
+
 def extract_account_partners(pages, sources, *, publication_dates=None, reference=None, company_name=None, domain=None):
     source_types = {row["id"]: row.get("type", "") for row in sources}
     aliases = _company_aliases(company_name, domain)

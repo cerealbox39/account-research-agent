@@ -8,7 +8,7 @@ from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .model import configured_model, model_json, model_snapshot_identity
 from .report_facts import (
     account_partners, annual_revenue, extract_account_partners, extract_annual_revenue, extract_why_now,
-    recent_news, tech_stack, why_now,
+    recent_news, tech_stack, unresolved_partnership_reference, why_now,
 )
 from .run import normalize_company
 from .sources import (
@@ -710,6 +710,16 @@ def route_display(trace, crm):
 
 
 def company_summary(trace):
+    account = trace.get("input", {})
+    trace = {
+        **trace,
+        "facts": [
+            fact for fact in trace["facts"]
+            if not (fact["id"].startswith("f_hook_") and unresolved_partnership_reference(
+                fact["claim"], company_name=account.get("name"), domain=account.get("domain"),
+            ))
+        ],
+    }
     sources = {source["id"]: source for source in trace["sources"]}
     sections = {title: [] for title in SECTIONS.values()}
     details = {key: None for key, _ in ACCOUNT_DETAILS.values()}

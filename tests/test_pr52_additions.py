@@ -249,3 +249,28 @@ def test_extract_account_partners_rejects_negated_and_third_party_deals():
     assert "Infosys" not in names
     assert "RivalSoft" not in names
     assert "FakeCorp" not in names
+
+
+def test_extract_account_partners_splits_bullet_joined_timeline_into_one_plain_claim():
+    text = (
+        "2016 \u25aa UOB\u2019s Manila branch commenced operations under its new commercial banking licence, "
+        "taking over the banking business from United \nOverseas Bank Philippines. \n"
+        "\u25aa UOB partnered with OurCrowd, a leading global equity crowdfunding platform, to provide equity crowdfunding in Asia. \n"
+    )
+    url = "https://www.uobgroup.com/investor-relations/corp-factsheet.pdf"
+    partners = report_facts.extract_account_partners(
+        {url: ("s_fs", text)}, [{"id": "s_fs", "type": "ir", "url": url}],
+        reference=date(2026, 11, 29), company_name="UOB", domain="uob.com.sg",
+    )
+    ourcrowd = next(row for row in partners if row["name"] == "OurCrowd")
+    assert ourcrowd["claim"] == (
+        "UOB partnered with OurCrowd, a leading global equity crowdfunding platform, to provide equity crowdfunding in Asia."
+    )
+
+
+def test_uob_offline_ourcrowd_partner_claim_is_a_plain_sentence(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    _, uob = core.start_run("UOB", offline=True)
+    ourcrowd = next(p for p in core.company_summary(uob)["partners"] if p["name"] == "OurCrowd")
+    assert ourcrowd["claim"].startswith("UOB partnered with OurCrowd")
+    assert not any(mark in ourcrowd["claim"] for mark in "\u2022\u25aa")

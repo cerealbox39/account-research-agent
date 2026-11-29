@@ -1,5 +1,6 @@
 """Company research: bounded source discovery and sourced fact extraction."""
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from urllib.parse import urlsplit
 
@@ -85,6 +86,7 @@ AS_OF_DATE = (
     rf"|\d{{1,2}}{ORDINAL}?\s+[a-z]+\.?\s+\d{{4}}),\s+"
 )
 DETAIL_DOCUMENT = re.compile(r"condensed-financial-statements?-4q", re.I)
+DISCOVERY_QUERY = "{domain} company newsroom annual report IR earnings engineering modernisation SEC filings"
 HEADCOUNT_LABEL = re.compile(rf"\bEmployees\s*\(number\)\s+({COUNT})\b", re.I)
 REPORTING_PERIOD = re.compile(
     r"\b(?:financial|fiscal)\s+year\s+ended\s+"
@@ -104,6 +106,25 @@ CORPORATE_SUFFIX = re.compile(
     r"\s+(?:Limited|Ltd\.?|Incorporated|Inc\.?|Corporation|Corp\.?|Group|Holdings)\b\.?$",
     re.I,
 )
+LEGAL_SUFFIX = (
+    r"(?i:(?:Pte\.?\s+Ltd\.?|Private\s+Limited|Pty\.?\s+Ltd\.?|"
+    r"Co\.?[,]?\s+Ltd\.?|Limited|Ltd\.?|Incorporated|Inc\.?|Corporation|Corp\.?|"
+    r"LLC|L\.L\.C\.|LLP|PLC|GmbH|AG|S\.?A\.?|SAS|SE|B\.?V\.?|N\.?V\.?|AB|Oy|KK|"
+    r"Sdn\.?\s+Bhd\.?|Berhad|Bhd\.?|A/S|ApS|S\.?p\.?A\.?|S\.?r\.?l\.?|OÜ))"
+)
+NAME_WORD = r"(?:[^\W\d_][\w’'&.\-]*|[0-9][\w\-]+|&)"
+LEGAL_NAME = rf"{NAME_WORD}(?:\s+{NAME_WORD}){{0,9}}?(?:,\s*|\s+){LEGAL_SUFFIX}(?![\w.])"
+ABBREVIATION = r"[A-Z][A-Z0-9&]{1,11}"
+LEGAL_ENTITY = (
+    rf"(?:(?P<before>{ABBREVIATION})\s*\((?P<expanded>{LEGAL_NAME})\)|"
+    rf"(?P<legal>{LEGAL_NAME})(?:\s*\((?P<short>{ABBREVIATION})\))?)"
+)
+LEGAL_PAIR = re.compile(LEGAL_ENTITY)
+LEGAL_MENTION = re.compile(
+    rf"(?:^|(?i:copyright\s*(?:©\s*)?|©\s*|legal name:\s*)|[.!?;]\s+)"
+    rf"(?:(?:19|20)\d{{2}}(?:\s*[-–]\s*(?:19|20)\d{{2}})?\s+)?{LEGAL_ENTITY}"
+)
+COMPANY_IDENTITY_FIELDS = ("legal_name", "abbreviation", "display_name", "legal_name_url")
 
 
 def normalize_domain(value):
@@ -117,26 +138,136 @@ def name_key(name):
     return " ".join(re.findall(r"\w+", name.casefold()))
 
 
+def brand_form(legal_name):
+    return re.sub(rf"(?:,\s*|\s+){LEGAL_SUFFIX}$", "", legal_name)
+
+
+def compact_name(value):
+    return "".join(name_key(value).split())
+
+
+def legal_name_fields(legal_name, short, aliases, url, *, require_match):
+    brand = brand_form(legal_name)
+    initials = "".join(word[0] for word in name_key(brand).split() if word not in {"and", "of", "the"})
+    keys = {compact_name(alias) for alias in aliases}
+    matches = {compact_name(brand), compact_name(legal_name), initials, compact_name(short or "")}
+    if DOMAIN.fullmatch(brand):
+        matches.add(brand.split(".")[0].casefold())
+    if require_match and not keys.intersection(matches - {""}):
+        return {}
+    if not short and len(initials) >= 2 and initials in keys:
+        short = initials.upper()
+    return {
+        "legal_name": legal_name, "display_name": overview_display_name(legal_name, legal_name, abbreviation=short),
+        "legal_name_url": url, **({"abbreviation": short} if short else {}),
+    }
+
+
+def sourced_legal_name(text, aliases, url, *, title=False):
+    if not isinstance(text, str):
+        return {}
+    if title:
+        matches = filter(None, (LEGAL_PAIR.fullmatch(part.strip()) for part in re.split(r"\s+[|–—-]\s+|\s*\|\s*", text)))
+    else:
+        matches = (match for line in text.splitlines() for match in LEGAL_MENTION.finditer(" ".join(line.split())))
+    best = {}
+    for match in matches:
+        groups = match.groupdict()
+        legal = groups["legal"] or groups.get("expanded")
+        fields = legal_name_fields(legal, groups["short"] or groups.get("before"), aliases, url, require_match=not title)
+        if fields.get("abbreviation"):
+            return fields
+        best = best or fields
+    return best
+
+
+def company_name_from_pages(name, domain, pages, facts=(), sources=()):
+    aliases = (name, domain.split(".")[0])
+    source_urls = {row["id"]: row.get("url") for row in sources}
+    best = {}
+    for fact in facts:
+        url = public_url(source_urls.get(fact["source"]))
+        if fact.get("legal_name") and url and scope(url, domain):
+            best = legal_name_fields(fact["legal_name"], None, aliases, url, require_match=True)
+            if best:
+                break
+    for url, (_, text) in pages.items():
+        if not scope(url, domain):
+            continue
+        best = preferred_company_identity(best, sourced_legal_name(text, aliases, url))
+    return best
+
+
+def preferred_company_identity(current, alternate):
+    if not current:
+        return alternate
+    if (not current.get("abbreviation") and alternate.get("abbreviation")
+            and name_key(current["legal_name"]) == name_key(alternate["legal_name"])):
+        return alternate
+    return current
+
+
+def candidate_page_name(row, query, site):
+    url, domain = row["url"], row["domain"]
+    try:
+        page = site.fetch(url, domain)
+    except MissingSnapshot:
+        return {}
+    if page["status"] != "ok":
+        return {}
+    aliases = (query, row["name"], domain.split(".")[0])
+    return sourced_legal_name(page.get("text"), aliases, page.get("url", url))
+
+
+def cached_candidate_name(name, domain, exa):
+    try:
+        discovery = Exa(exa.snapshots, Spend(0)).search(DISCOVERY_QUERY.format(domain=domain))
+    except MissingSnapshot:
+        return {}
+    site = CompanySite(exa.snapshots)
+    for hit in discovery.get("results", []):
+        url = public_url(hit.get("url"))
+        if not url or not scope(url, domain) or not FIRST_PARTY.search(urlsplit(url).path):
+            continue
+        fields = candidate_page_name({"url": url, "domain": domain, "name": name}, name, site)
+        if fields:
+            return fields
+    return {}
+
+
 def search_company_candidates(name, exa):
     search = exa.search(name, category="company", count=5)
     candidates = {}
     target = name_key(name)
     for result in search.get("results", []):
         url = public_url(result.get("url"))
-        name = result.get("title")
-        if not url or not isinstance(name, str) or not DOMAIN.fullmatch(host(url)):
+        title = result.get("title")
+        if not url or not isinstance(title, str) or not DOMAIN.fullmatch(host(url)):
             continue
         domain = normalize_domain(host(url))
         if domain == "sec.gov":
             continue
-        row = {"name": name, "domain": domain, "url": url}
-        key = (name_key(name) != target, name_key(name), url)
+        row = {"name": title, "domain": domain, "url": url}
+        aliases = (name, title, domain.split(".")[0])
+        row.update(preferred_company_identity(
+            sourced_legal_name(title, aliases, url, title=True),
+            sourced_legal_name(result.get("text"), aliases, url),
+        ))
+        key = (name_key(title) != target, name_key(title), url)
         if domain not in candidates or key < candidates[domain][0]:
             candidates[domain] = (key, row)
     if exa.snapshots.offline and target == "uob" and "uob.com.sg" in candidates:
-        return [{"name": "UOB", "domain": domain, "url": f"https://{domain}/"}
-                for domain in UOB_OFFLINE_DOMAINS if domain in candidates], search
+        return [
+            {"name": "UOB", "domain": domain, "url": f"https://{domain}/", **cached_candidate_name(name, domain, exa)}
+            for domain in UOB_OFFLINE_DOMAINS if domain in candidates
+        ], search
     ranked = sorted(candidates.values(), key=lambda candidate: candidate[0])
+    unresolved = [row for _, row in ranked if "legal_name" not in row]
+    if not exa.snapshots.offline and unresolved:
+        with ThreadPoolExecutor(max_workers=min(5, len(unresolved))) as pool:
+            identities = pool.map(lambda row: candidate_page_name(row, name, CompanySite(exa.snapshots)), unresolved)
+            for row, identity in zip(unresolved, identities):
+                row.update(identity)
     return [row for _, row in ranked], search
 
 
@@ -185,15 +316,16 @@ def financial_statement_business(text):
         r"(?:Limited|Ltd\.?|Incorporated|Inc\.?|Corporation|Corp\.?|Group|Holdings))\b",
         first,
     )
-    company_name = None
-    if name_match:
-        company_name = CORPORATE_SUFFIX.sub("", name_match[1]).strip()
+    legal_match = LEGAL_MENTION.match(first)
+    legal_name = (legal_match["legal"] or legal_match["expanded"]) if legal_match else None
+    company_name = CORPORATE_SUFFIX.sub("", name_match[1]).strip() if name_match else None
     period = REPORTING_PERIOD.search(normalized)
     day = parse_source_date(period[1]) if period else None
     return {
         "services": " ".join(services["services"].split()),
         "quote": services["quote"],
         "company_name": company_name,
+        **({"legal_name": legal_name} if legal_name else {}),
         "event_date": day if day and len(day) == 10 else None,
     }
 
@@ -262,8 +394,7 @@ def collect_company_sources(domain, snapshots, exa, resolution):
         direct(url)
 
     # Search locates pages; primary sources are read directly before indexed third-party text.
-    query = f'{domain} company newsroom annual report IR earnings engineering modernisation SEC filings'
-    discovery = exa.search(query)
+    discovery = exa.search(DISCOVERY_QUERY.format(domain=domain))
     record("exa_search", "https://api.exa.ai/search", discovery)
     hits = set()
     reported_dates = {}
@@ -323,6 +454,8 @@ def collect_company_sources(domain, snapshots, exa, resolution):
             }
             if business["company_name"]:
                 fact["company_name"] = business["company_name"]
+            if business.get("legal_name"):
+                fact["legal_name"] = business["legal_name"]
             detail_facts.append(fact)
         if any(fact["id"].startswith("f_employees_") for fact in detail_facts):
             break
@@ -593,11 +726,29 @@ def research_company(trace, config, max_spend=None, *, root=None):
             account_name=trace["input"]["name"], publication_dates=publication_dates, versions=trace["versions"],
         )
         trace["facts"].extend(fact for fact in detail_facts if not any(row["id"] == fact["id"] for row in trace["facts"]))
+        company_name = trace["input"]["name"]
+        identity_pages = dict(pages)
+        for source in trace["sources"]:
+            url, snapshot = source.get("url"), source.get("snapshot")
+            if url in pages and scope(url, domain) and snapshot and source["type"] != "exa_contents":
+                try:
+                    text = snapshots.read_source(snapshot).get("text")
+                except ResearchError:
+                    continue
+                if text:
+                    identity_pages[url] = (source["id"], text)
+        identity = company_name_from_pages(company_name, domain, identity_pages, detail_facts, trace["sources"])
+        candidate_identity = next((
+            {key: row[key] for key in COMPANY_IDENTITY_FIELDS if key in row}
+            for row in trace["input"].get("candidates", []) if row["domain"] == domain and row.get("legal_name")
+        ), {})
+        identity = preferred_company_identity(identity, candidate_identity)
+        if identity:
+            trace["company_identity"] = identity
         news_sources, news_facts = collect_recent_news(trace, domain, exa)
         trace["sources"].extend(row for row in news_sources if not any(src["id"] == row["id"] for src in trace["sources"]))
         trace["facts"].extend(fact for fact in news_facts if not any(row["id"] == fact["id"] for row in trace["facts"]))
         reference = recorded_research_date(trace)
-        company_name = trace["input"]["name"]
         trace["annual_revenue"] = extract_annual_revenue(
             pages, trace["sources"], publication_dates=publication_dates, reference=reference,
             company_name=company_name, domain=domain,
@@ -616,11 +767,13 @@ def research_company(trace, config, max_spend=None, *, root=None):
         }
 
 
-def overview_display_name(input_name, legal_name):
+def overview_display_name(input_name, legal_name, *, abbreviation=None):
     input_name = " ".join(str(input_name or "").split())
     legal_name = " ".join(str(legal_name or "").split())
     if not legal_name:
         return input_name
+    if abbreviation:
+        return f"{legal_name} ({abbreviation})"
     if input_name and input_name.casefold() == legal_name.casefold():
         return legal_name
     initials = "".join(word[0].upper() for word in re.findall(r"[A-Za-z0-9]+", legal_name) if word)
@@ -765,6 +918,7 @@ def company_summary(trace):
     notes, crm = proprietary_context(trace)
     revenue = annual_revenue(trace)
     return {
+        **trace.get("company_identity", {}),
         "account_details": details, "annual_revenue": revenue, "account_overview": account_overview(trace, details, revenue),
         "why_now": why_now_rows,
         "deal_band": trace["deal_size"]["band"], "sections": sections,

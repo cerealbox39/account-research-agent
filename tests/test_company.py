@@ -380,8 +380,65 @@ def test_financial_statement_business_extracts_services_and_legal_name():
         "quote": "Customers have access to a diverse range of products and services, including deposits, insurance, card, "
                  "wealth management, investment and loan products which are available across the Group’s global branch network.",
         "company_name": "United Overseas Bank",
+        "legal_name": "United Overseas Bank Limited",
         "event_date": "2025-12-31",
     }
+
+
+def test_live_company_candidates_use_sourced_names_or_keep_the_original(monkeypatch):
+    from agent import core
+
+    monkeypatch.setattr(core, "load_run_config", lambda: {"mode": "live", "max_spend": 5})
+    hits = [
+        {"title": "UOB", "url": "https://uob.com.sg/"},
+        {"title": "UOB Asset Management Ltd", "url": "https://uobam.com.sg/"},
+        {"title": "UOB Group", "url": "https://uobgroup.com/"},
+    ]
+    calls = []
+
+    def search(exa, query, **kwargs):
+        assert not exa.snapshots.offline and query == "UOB"
+        assert kwargs == {"category": "company", "count": 5}
+        return {"status": "ok", "results": hits}
+
+    def fetch(site, url, domain):
+        calls.append(domain)
+        if domain == "uob.com.sg":
+            return {"status": "ok", "text": "Copyright © 2026 United Overseas Bank Limited (UOB). All rights reserved."}
+        return {"status": "blocked", "reason": "robots.txt"}
+
+    monkeypatch.setattr(sources.Exa, "search", search)
+    monkeypatch.setattr(sources.CompanySite, "fetch", fetch)
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Unexpected network request"))
+    candidates = core.search_accounts("UOB")
+    assert sorted(calls) == ["uob.com.sg", "uobgroup.com"]
+    assert candidates[0] == {
+        "name": "UOB", "domain": "uob.com.sg", "url": "https://uob.com.sg/",
+        "legal_name": "United Overseas Bank Limited", "abbreviation": "UOB",
+        "display_name": "United Overseas Bank Limited (UOB)", "legal_name_url": "https://uob.com.sg/",
+    }
+    assert candidates[1]["display_name"] == "UOB Asset Management Ltd"
+    assert candidates[2] == {"name": "UOB Group", "domain": "uobgroup.com", "url": "https://uobgroup.com/"}
+    assert core.search_accounts("uob.com.sg")[0]["display_name"] == candidates[0]["display_name"]
+
+
+@pytest.mark.parametrize(("url", "text", "expected"), [
+    ("https://www.uob.com.sg/about", "UOB (United Overseas Bank Limited) serves Asia.", "United Overseas Bank Limited (UOB)"),
+    ("https://www.uob.com.sg/about", "UOB serves Asia. Its partner is Example Services LLC.", None),
+    ("https://publisher.example/uob", "United Overseas Bank Limited (UOB) serves Asia.", None),
+])
+def test_live_company_research_saves_only_matching_first_party_names(monkeypatch, tmp_path, url, text, expected):
+    monkeypatch.setattr(company, "_required_live_keys", lambda *_: None)
+    monkeypatch.setattr(company, "collect_company_sources", lambda *_: (
+        [{"id": "s1", "url": url}], {url: ("s1", text)}, {}, [],
+    ))
+    monkeypatch.setattr(company, "extract_company_facts", lambda *a, **kw: [])
+    monkeypatch.setattr(company, "collect_recent_news", lambda *_: ([], []))
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Unexpected network request"))
+    trace = {"mode": "live", "input": {"name": "UOB", "domain": "uob.com.sg"}, "versions": {}}
+    company.research_company(trace, {"model": "gpt-4o-mini", "max_spend": 1}, root=tmp_path)
+    assert trace.get("company_identity", {}).get("display_name") == expected
+    assert trace["input"]["name"] == "UOB"
 
 
 def test_account_overview_requires_complete_sourced_components():

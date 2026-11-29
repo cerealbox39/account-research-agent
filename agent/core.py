@@ -7,7 +7,7 @@ from .approval import (
     OPEN, append_outcomes, canonical_domain, check_plan, current_route, outcome, outcome_entry,
     save_sequence, select_steps, warm_connectors, warm_intro_recipient_id, write_dry_run,
 )
-from .company import company_summary, normalize_domain, research_company, search_company_candidates
+from .company import candidate_page_name, company_summary, normalize_domain, research_company, search_company_candidates
 from .config import ROOT, load_run_config, load_yaml, positioning_version, rules_version
 from .contact_report import contact_summary
 from .contact_research import research_contacts
@@ -25,7 +25,7 @@ from .positioning import apply_positioning, propose_positioning
 from .rep_rules import apply_candidate, clean_rule_text, enforceable, read_rulebook, update_rule
 from .routing import research_route, write_connectors
 from .run import list_runs, load_trace, normalize_company, offline_company_name, save_trace, start_trace, trace_path
-from .sources import Exa, MissingSnapshot, ResearchError, Snapshots, Spend, json_request
+from .sources import CompanySite, Exa, MissingSnapshot, ResearchError, Snapshots, Spend, json_request
 
 Record = dict[str, Any]
 
@@ -60,11 +60,12 @@ def search_accounts(query: str, *, offline: bool = False, max_spend: float | Non
     name, domain = normalize_company(query)
     if not name:
         return []
-    if domain:
-        domain = normalize_domain(domain)
-        return [{"name": domain, "domain": domain, "url": f"https://{domain}/"}]
     config = load_run_config()
     snapshots = Snapshots(offline or config["mode"] == "offline")
+    if domain:
+        domain = normalize_domain(domain)
+        row = {"name": domain, "domain": domain, "url": f"https://{domain}/"}
+        return [{**row, **candidate_page_name(row, name, CompanySite(snapshots))}]
     spend = Spend(config["max_spend"] if max_spend is None else max_spend)
     exa = Exa(snapshots, spend)
     try:

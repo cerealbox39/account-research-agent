@@ -1292,6 +1292,7 @@ function renderOutreachHistoryEntry(entry) {
   </div>`).join('');
   return `<div class="history-entry">
     <div class="panel-head"><h3>${escape(channelName(entry.channel))} · Step ${escape(entry.touch)}</h3>${tag(...(statuses[entry.status] || statuses.unverified))}</div>
+    ${entry.channel === 'email' && !entry.to ? '<p class="small muted">Recipient address not recorded.</p>' : ''}
     ${confirmation ? `<p class="small muted">Marked sent by you${confirmation}</p>` : ''}
     <details><summary>${entry.subject ? escape(entry.subject) : 'Message text'}</summary>
       ${entry.prepared_copy ? '<p class="small muted">Original compose text. Edits made in Gmail aren’t captured.</p>' : ''}
@@ -1305,18 +1306,27 @@ function renderOutreachHistoryEntry(entry) {
 
 function renderOutreachHistory() {
   const account = trace().input || {};
+  const knownAddresses = new Map();
+  for (const entry of state.outreachHistory.entries) {
+    if (!entry.to) continue;
+    if (!knownAddresses.has(entry.recipient)) knownAddresses.set(entry.recipient, new Set());
+    knownAddresses.get(entry.recipient).add(entry.to.toLowerCase());
+  }
   const groups = new Map();
   for (const entry of state.outreachHistory.entries) {
-    const key = JSON.stringify([entry.recipient, entry.to?.toLowerCase() || '']);
+    const addresses = knownAddresses.get(entry.recipient);
+    const address = entry.to?.toLowerCase() || (addresses?.size === 1 ? [...addresses][0] : '');
+    const key = JSON.stringify([entry.recipient, address]);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(entry);
   }
-  const recipients = [...groups].sort(([, [a]], [, [b]]) =>
-    a.recipient.localeCompare(b.recipient) || (a.to || '').localeCompare(b.to || ''));
+  const recipients = [...groups].map(([key, entries]) => ({
+    key, entries, name: entries[0].recipient, address: entries.find(entry => entry.to)?.to || ''
+  })).sort((a, b) => a.name.localeCompare(b.name) || a.address.localeCompare(b.address));
   const recipient = groups.has(state.outreachHistoryRecipient) ? state.outreachHistoryRecipient : '';
-  const list = recipients.filter(([key]) => !recipient || key === recipient).map(([, entries]) => `
+  const list = recipients.filter(({key}) => !recipient || key === recipient).map(({entries, name, address}) => `
     <article class="panel history-person">
-      <h2>${escape(entries[0].recipient)}</h2>${entries[0].to ? `<p class="small muted">${escape(entries[0].to)}</p>` : ''}
+      <h2>${escape(name)}</h2>${address ? `<p class="small muted">${escape(address)}</p>` : ''}
       ${entries.map(renderOutreachHistoryEntry).join('')}
     </article>`).join('');
   return `<section class="compact outreach-history">
@@ -1328,7 +1338,7 @@ function renderOutreachHistory() {
       state.outreachHistoryError ? `<p role="alert">${escape(state.outreachHistoryError)}</p><button data-action="refresh-outreach-history">Try again</button>` :
       recipients.length ? `${recipients.length > 1 ? `<label class="field history-filter">Recipient
         <select id="outreach-history-recipient"><option value="">All recipients</option>
-        ${recipients.map(([key, [entry]]) => `<option value="${escape(key)}" ${key === recipient ? 'selected' : ''}>${escape(entry.recipient)}${entry.to ? ` · ${escape(entry.to)}` : ''}</option>`).join('')}
+        ${recipients.map(({key, name, address}) => `<option value="${escape(key)}" ${key === recipient ? 'selected' : ''}>${escape(name)}${address ? ` · ${escape(address)}` : ''}</option>`).join('')}
         </select></label>` : ''}${list}` :
       '<p class="empty">Nothing to review yet. Prepare an email from the Outreach plan to get started.</p>'}
   </section>`;

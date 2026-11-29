@@ -49,6 +49,22 @@ test('account outreach history groups recipients and distinguishes prepared and 
   assert.doesNotMatch(filtered, /<h2>Alice/);
 });
 
+test('addressless Gmail API history appears with a unique matching recipient', () => {
+  const run = browser();
+  run(`const apiSend = {id:'one',run_id:'previous',recipient:'Avery',channel:'email',touch:1,status:'sent',
+    subject:'API message',replies:[]};
+    const compose = {...apiSend,id:'two',to:'avery@example.test',status:'compose_prepared',subject:'Compose message'};
+    state.outreachHistory.entries=[apiSend,compose];
+    state.outreachHistoryRecipient=JSON.stringify(['Avery','avery@example.test']);`);
+  const grouped = run('renderOutreachHistory()');
+  assert.equal(grouped.match(/class="panel history-person"/g).length, 1);
+  assert.match(grouped, /API message/);
+  assert.match(grouped, /Recipient address not recorded/);
+  assert.match(grouped, /Compose message/);
+  run(`state.outreachHistory.entries.push({...compose,to:'another@example.test'});`);
+  assert.doesNotMatch(run('renderOutreachHistory()'), /API message/, 'ambiguous names must not be assigned an address');
+});
+
 test('both dropdowns and the research heading render the sourced company name', () => {
   const run = browser();
   run(`const candidate={name:'UOB',domain:'uob.com.sg',display_name:'United Overseas Bank Limited (UOB)'};

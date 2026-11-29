@@ -173,7 +173,7 @@ test('reporting lines escape names and roles and never invent missing reports', 
 
 test('Research keeps five complete numbered sections and independent source health visible', () => {
   const run = browser();
-  run('state.view={trace:{},company:{account_details:{funding_stage:{value:"Public"}}},contacts:{}}');
+  run('state.view={trace:{},company:{account_details:{funding_stage:{value:"Public"}}},contacts:{},evidence:{cards:[{suggested_pilot:"Try a bounded pilot."}]}}');
   const html = run('renderResearch()');
   const titles = ['1. Summary','2. Detailed report','3. Recent news and activity','4. Tech stack','5. Internal proprietary info'];
   for (const title of titles) assert.ok(html.includes(title), title);
@@ -422,12 +422,12 @@ test('Summary uses slim sizing cards and Detailed report keeps sizing inputs and
       funding_stage:{value:'Series <C>',url:'https://example.test/stage',event_date:'2026-05-20'}},
       what_we_dont_know:['Who owns <pilot>?'],sections:{'What they build':[
       {claim:'They build <payments>.',url:'https://example.test/news',event_date:'2026-05-29'}]}},
-    evidence:{icp_strength:'strong',lookalike:{why:'Comparable <bank>.'},cards:[
+    evidence:{icp_strength:'strong',lookalike:{name:'Comparable <bank>',why:'Comparable <bank>.'},cards:[
       {id:'one',signal:'eng_hiring',tier:'top',facts:['f1'],why_it_matters:'A named <capacity> gap.',suggested_pilot:'Try a <pilot>.'},
       {id:'two',signal:'funding',tier:'mid',facts:[]}]}};`);
   const metrics = run('renderResearchMetrics()');
   assert.match(metrics, /<div class="metric"><div class="eyebrow">Company size<\/div><div class="metric-facts"><p><strong>Employee(?:s| count)?:<\/strong> 12,000<\/p><p><strong>Annual revenue:<\/strong> US\$500 million \(USD\) for FY2026<\/p><\/div><\/div>/);
-  for (const text of ['1 top · 1 mid','Comparable &lt;bank&gt;.']) assert.ok(metrics.includes(text), text);
+  for (const text of ['1 top · 1 mid','Comparable &lt;bank&gt;','Similarity heuristic']) assert.ok(metrics.includes(text), text);
   assert.doesNotMatch(metrics, /<a\s|href=|Engineers|Series|Large deal band|8 points|inputs known/i);
   const detail = run('renderDetailedReport()');
   for (const text of ['Account information and market position','Series &lt;C&gt;','Annual revenue: US$500 million (USD) for FY2026.',
@@ -651,7 +651,7 @@ test('technology rows use compact Details links for public and lifecycle sources
   assert.match(html, /Technology<\/th><th scope="col">Status<\/th><th scope="col">Details<\/th>/);
   for (const text of ['Java &lt;8&gt;','Dated public mention','Undated public mention','Lifecycle reference available',
     'Public mention, 2026-05-12','Lifecycle reference, 2022-03-01','No source link supplied.']) assert.ok(html.includes(text), text);
-  assert.match(html, /href="https:\/\/example.test\/engineering"[^>]*>Public mention, 2026-05-12<\/a>/);
+  assert.match(html, /href="https:\/\/example.test\/engineering"[^>]*aria-label="Public mention for Java &lt;8&gt;"[^>]*>Public mention, 2026-05-12<\/a>/);
   assert.match(html, /href="https:\/\/endoflife.date\/oracle-jdk"[^>]*>Lifecycle reference, 2022-03-01<\/a>/);
   assert.doesNotMatch(html, /How we know|A page mentions Java|Premier support ended|Public mentions do not confirm current usage|support agreement|javascript:|<8>/);
 });
@@ -882,12 +882,13 @@ test('light-touch drafts remain available on brief-only routes without a focus s
 
 test('research shows private CRM context separately from drafts and public facts', () => {
   const run = browser();
-  run(`state.view={company:{sections:{},proprietary_info:'Private <note> & context'},evidence:{icp_strength:'strong'}};`);
+  run(`state.view={company:{sections:{},proprietary_info:'Private <note> & context',crm:{notes_label:'Mock fixture'}},evidence:{icp_strength:'strong'}};`);
   const html = run('renderResearch()');
   assert.match(html, /Private CRM notes/);
   assert.match(html, /Private &lt;note&gt; &amp; context/);
   assert.doesNotMatch(html, /Not included in outreach or exports|Internal — from CRM/);
   assert.match(html, /<p class="crm-notes">/);
+  assert.match(html, /<span class="tag amber">Mock fixture<\/span>/);
   assert.doesNotMatch(html, /<note>/);
   assert.doesNotMatch(run('renderOutreach()'), /Private &lt;note&gt;/);
   for (const strength of ['strong','mid','weak']) {
@@ -1683,8 +1684,34 @@ test('top Devin use cases escape labels and evidence and reject unsafe links', (
   assert.match(html, /<span class="">Source, 2026-01-01<\/span>/);
 });
 
-test('use-case fit stays empty when the run has no fit rows', () => {
+test('use-case fit stays empty when the run has no scored fit rows', () => {
   const run = browser();
   run(`state.view={trace:{run_id:'no-fit',facts:[],contacts:[]},company:{sections:{}},evidence:{cards:[]},contacts:{}};`);
   assert.doesNotMatch(run('renderSummarySection()'), /use-case-fit|Top Devin use cases/);
+  withFit(run, [
+    {axis:'legacy_modernization',label:'Legacy code modernization',score:1,evidence_ids:[],evidence:[]},
+    {axis:'test_coverage_qa',label:'Test coverage and QA',score:1,evidence_ids:[],evidence:[]},
+  ]);
+  assert.doesNotMatch(run('renderSummarySection()'), /use-case-fit|Top Devin use cases/);
+});
+
+test('use-case fit falls back to trace rows and hydrates evidence from trace facts', () => {
+  const run = browser();
+  run(`state.view={trace:{run_id:'trace-fit',facts:[{id:'f1',claim:'The ledger migration is active.',source:'s1',event_date:'2026-10-01'}],
+    sources:[{id:'s1',url:'https://acme.example/source'}],contacts:[],
+    use_case_fit:[{axis:'legacy_modernization',label:'Legacy code modernization',score:2,evidence_ids:['f1']}]},
+    company:{sections:{}},contacts:{},evidence:{cards:[]}};`);
+  const html = run('renderSummarySection()');
+  assert.match(html, /Legacy code modernization/);
+  assert.match(html, /The ledger migration is active\./);
+  assert.match(html, /href="https:\/\/acme\.example\/source"/);
+});
+
+test('key insight uses the first available pilot and stays hidden without one', () => {
+  const run = browser();
+  run(`state.view={trace:{},company:{},contacts:{},evidence:{cards:[{id:'empty',signal:'eng_hiring'},{id:'play',signal:'funding',suggested_pilot:'Try the later pilot.'}]}};`);
+  assert.match(run('renderKeyInsight()'), /Try the later pilot\./);
+  run(`state.view.evidence.cards=[{id:'empty',signal:'eng_hiring'}]`);
+  assert.equal(run('renderKeyInsight()'), '');
+  assert.doesNotMatch(run('renderResearch()'), /key-insight|No suggested play supplied/);
 });

@@ -1062,7 +1062,8 @@ details[open]>summary::before {
 .report-metrics .metric-facts strong {
   font-size: inherit;
   line-height: inherit;
-  letter-spacing: inherit
+  letter-spacing: inherit;
+  text-transform: none
 }
 
 .key-insight {

@@ -1533,23 +1533,54 @@ test('recipient input rechecks automatically after a debounce and preserves appr
   assert.equal(run('canSend()'), true);
 });
 
-test('approval groups eleven checks into five categories by worst result', () => {
+test('approval displays just two categories by worst result and puts blocking reasons by Send', () => {
   const run = browser();
-  run(`const results={sourced_claims:'warn',verified_numbers:'fail',role_status:'warn',sequence:'fail'};
-    const checks=approvalCheckCategories.flatMap(([,ids])=>ids.map(id=>({id,result:results[id] || 'pass',detail:id})));
-    state.checks=checks;`);
-  assert.equal(run('checks.length'), 11);
+  run(`state.view={trace:{contacts:[{id:'mei',name:'Mei Tan'}],drafts:[
+      {id:'d_mei',contact:'mei',touch:1,channel:'email',kind:'first_email'}
+    ]}};
+    state.approval={contact_ids:['mei'],touch:1};
+    state.approved=true;
+    state.recipients={mei:'mei@example.test'};
+    const advisory=[
+      {id:'sourced_claims',result:'warn',detail:'Review the claim'},
+      {id:'verified_numbers',result:'fail',detail:'Review the number'},
+      {id:'role_status',result:'pass'},
+      {id:'length',result:'warn',detail:'Long but allowed'},
+      {id:'whatsapp_warm',result:'pass'}
+    ];
+    const blocking=[
+      {id:'hard_rules',result:'fail',detail:'Active hard rule violated: d_mei'},
+      {id:'length',result:'fail',detail:'Blurb exceeds the limit'},
+      {id:'whatsapp_warm',result:'fail',detail:'WhatsApp requires a confirmed warm path'},
+      {id:'warm_path_checked',result:'fail',detail:'Warm-path research must be recorded'},
+      {id:'route_current',result:'fail',detail:'Regenerate the stale route'},
+      {id:'sequence',result:'fail',detail:'Only open steps can be sent'}
+    ];
+    state.checks=advisory;`);
   assert.equal(run('groupApprovalChecks([]).length'), 0);
-  const groups = JSON.parse(run('JSON.stringify(groupApprovalChecks(checks))'));
+  const groups = JSON.parse(run('JSON.stringify(groupApprovalChecks(state.checks))'));
   assert.deepEqual(groups.map(({name,result})=>[name,result]), [
-    ['Claims & facts sourced','fail'], ['Right person & company','warn'],
-    ['Rules & length','pass'], ['Warm path','pass'], ['Sequence step open','fail'],
+    ['Claims & facts sourced','fail'], ['Right person & company','pass'],
   ]);
   assert.deepEqual(groups[0].details.map(check=>check.id), ['sourced_claims','verified_numbers']);
-  const html = run('renderApprove()');
-  assert.match(html, /2 passed · 2 to look over · 1 blocked/);
-  assert.equal((html.match(/>Look over</g) || []).length, 2);
-  assert.equal((html.match(/>Blocked</g) || []).length, 1);
+  const ready = run('renderApprove()');
+  assert.match(ready, /1 passed · 1 to look over/);
+  assert.doesNotMatch(ready, /Rules &amp; length|Warm path|Sequence step open|Long but allowed/);
+  assert.match(ready, /id="approval-blockers" role="status"><\/div>/);
+  assert.equal(run('canSend()'), true);
+  assert.equal(run('blocking.every(check=>{state.checks=[...advisory,check];return !canSend();})'), true);
+  run('state.checks=[...advisory,...blocking]');
+  const blocked = run('renderApprove()');
+  const [checklist, sendArea] = blocked.split('<div class="sendbar">');
+  assert.match(checklist, /1 passed · 1 to look over/);
+  assert.doesNotMatch(checklist, /Active hard rule violated|Only open steps can be sent/);
+  assert.match(sendArea, /data-action="send" disabled/);
+  const reasons = Array.from(sendArea.matchAll(/<p class="small amber">([^<]+)<\/p>/g), match => match[1]);
+  assert.deepEqual(reasons, [
+    'Active hard rule violated: Mei Tan, step 1', 'Blurb exceeds the limit',
+    'WhatsApp requires a confirmed warm path', 'Warm-path research must be recorded',
+    'Regenerate the stale route', 'Only open steps can be sent',
+  ]);
 });
 
 test('Open in Gmail uses the approval gates and renders one native link per approved email', async () => {

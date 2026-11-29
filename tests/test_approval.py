@@ -975,6 +975,31 @@ def test_bulk_gmail_compose_blocks_whatsapp_without_a_warm_path(compose_run, wit
     assert not path.with_name("sent-log.yml").exists()
 
 
+def test_gmail_compose_blocks_draft_above_hard_word_limit(compose_run, without_gmail_api):
+    trace = core.load_trace(compose_run)
+    next(row for row in trace["drafts"] if row["contact"] == "c_mei")["text"] = "word " * 100
+    core.save_trace(trace)
+    result = core.send(compose_run, contact_ids=["c_mei"], touch=1, approved=True,
+                       send_mode="gmail_compose", recipient_emails={"c_mei": "mei@uob.example"})
+    checks = {row["id"]: row["result"] for row in result["checks"]}
+    assert checks["hard_rules"] == "fail"
+    assert checks["sequence"] == "pass"
+    assert not result.get("compose") and not result["outcomes"] and not result["exports"]
+    assert not run.trace_path(compose_run).with_name("sent-log.yml").exists()
+
+
+def test_gmail_compose_allows_advisory_length_warning(compose_run, without_gmail_api):
+    trace = core.load_trace(compose_run)
+    next(row for row in trace["drafts"] if row["contact"] == "c_jon")["text"] = "word " * 70
+    core.save_trace(trace)
+    result = core.send(compose_run, contact_ids=["c_mei", "c_jon"], touch=1, approved=True,
+                       send_mode="gmail_compose", recipient_emails={"c_mei": "mei@uob.example"})
+    checks = {row["id"]: row["result"] for row in result["checks"]}
+    assert checks["length"] == "warn"
+    assert checks["hard_rules"] == "pass"
+    assert [row["to"] for row in result["compose"]] == ["mei@uob.example"]
+
+
 def test_gmail_compose_returns_email_links_and_records_sequence_and_log(compose_run, without_gmail_api):
     recipients = {"c_mei": "mei+outreach@uob.example", "c_wei": "wei@uob.example"}
     scope = {"contact_ids": [*recipients, "c_jon"], "touch": 1, "recipient_emails": recipients}

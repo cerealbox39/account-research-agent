@@ -690,7 +690,7 @@ function renderWhyNow() {
   }
   const reference = datedDay(trace().research_date) ? trace().research_date : new Date().toISOString().slice(0,10);
   const rows = supplied.filter(row => (row.text || row.claim) && safeURL(row.url) && datedDay(row.event_date) && row.event_date <= reference);
-  return rows.length ? `<ul class="plain-list">${rows.map(row => `<li><span class="small muted">${escape(row.label || label(row.trigger || 'Trigger')))}</span>${summaryClaimHTML({...row,claim:row.text || row.claim},'why-now')}</li>`).join('')}</ul>` : '<p class="muted">No dated trigger events found in the sourced research.</p>';
+  return rows.length ? `<ul class="plain-list">${rows.map(row => `<li><span class="small muted">${escape(row.label || label(row.trigger || 'Trigger'))}</span>${summaryClaimHTML({...row,claim:row.text || row.claim},'why-now')}</li>`).join('')}</ul>` : '<p class="muted">No dated trigger events found in the sourced research.</p>';
 }
 
 function renderResearchMetrics() {

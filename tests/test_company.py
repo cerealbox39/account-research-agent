@@ -139,7 +139,7 @@ def test_sec_filings_are_fetched_through_exa_and_recorded_as_edgar(tmp_path, mon
     monkeypatch.setattr(sources.time, "sleep", lambda _: None)
     snapshots = sources.Snapshots(False, tmp_path)
     spend = sources.Spend(1.0)
-    rows, pages, publication_dates = company.collect_company_sources("acme.example", snapshots, sources.Exa(snapshots, spend), None)
+    rows, pages, publication_dates, detail_facts = company.collect_company_sources("acme.example", snapshots, sources.Exa(snapshots, spend), None)
     filing = next(row for row in rows if row.get("url", "").startswith("https://www.sec.gov/"))
     assert filing["type"] == "edgar"
     assert filing["status"] == "ok"

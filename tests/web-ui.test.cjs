@@ -271,10 +271,10 @@ test('report copy keeps table cells, rows, and paragraph boundaries without brow
   run(`const text=value=>({nodeType:3,textContent:value});
     const element=(tagName,...childNodes)=>({tagName,childNodes});
     const table=element('TABLE',element('TR',element('TH',text('Date')),element('TH',text('Activity'))),
-      element('TR',element('TD',text('2026-05-29')),element('TD',element('P',text('UOB announced its programme.')))),
+      element('TR',element('TD',text('2026-05-29')),element('TD',element('P',text('UOB announced its programme.')),element('A',text('uob.com.sg')))),
       element('TR',element('TD',text('2026-04-01')),element('TD',text('Earlier activity.'))));`);
   assert.equal(run('reportCopyText(table)'),
-    'Date\tActivity\t\n2026-05-29\tUOB announced its programme.\n\t\n2026-04-01\tEarlier activity.\t\n\n');
+    'Date\tActivity\t\n2026-05-29\tUOB announced its programme. uob.com.sg\t\n2026-04-01\tEarlier activity.\t\n\n');
 });
 
 test('connectors appear under Engineering and count as selected without changing Core grouping', () => {

@@ -939,6 +939,29 @@ details[open]>summary::before {
   border: 0
 }
 
+.plain-list.numbered li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px
+}
+
+.gap-index {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  transform: translateY(3px)
+}
+
 .report-help {
   display: flex;
   justify-content: space-between;

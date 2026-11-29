@@ -184,9 +184,10 @@ test('Research keeps five complete numbered sections and independent source heal
     assert.ok(html.includes(`id="report-${id}"`), id);
   }
   for (const title of ['Brief description','Why now','Top pain points and signals',
-    'Similarity to current clients','What we don’t know','Competitive intel — AI coding tools','Account information and market position',
+    'Similarity to current clients','What we don’t know','Account information and market position',
     'Key contacts · Who to reach first','Missing roles',
     'Prior touches','Reason for interest','Notepad']) assert.ok(html.includes(title), title);
+  assert.ok(!html.includes('Competitive intel — AI coding tools'), 'empty competitive intel stays hidden');
   assert.match(html, /<section class="key-insight"[\s\S]*Key insight/);
   assert.doesNotMatch(html, /Suggested play for Cognition/);
   assert.match(html, /No won-account records available/);
@@ -252,7 +253,7 @@ test('Research follows the key-insight, stat-card, rail and report hierarchy', (
   assert.doesNotMatch(keyInsight, /<bounded>|report-section|data-action="copy-report-section"/);
   const summary = html.slice(summaryIndex,html.indexOf('id="report-detail"'));
   const headings = ['Brief description','Why now','Top pain points and signals',
-    'Similarity to current clients','What we don’t know','Competitive intel — AI coding tools'];
+    'Similarity to current clients','What we don’t know'];
   for (let i=1;i<headings.length;i++) assert.ok(summary.indexOf(headings[i-1]) < summary.indexOf(headings[i]),headings[i]);
   assert.doesNotMatch(summary, /Suggested play for Cognition|Propose a &lt;bounded&gt; pilot\./);
   assert.match(summary, /See Key insight ↗/);
@@ -495,7 +496,8 @@ test('Summary uses slim sizing cards and Detailed report keeps sizing inputs and
   assert.doesNotMatch(metrics, /<a\s|href=|Engineers|Series|Large deal band|8 points|inputs known/i);
   const detail = run('renderDetailedReport()');
   for (const text of ['Account information and market position','Series &lt;C&gt;','Annual revenue: US$500 million (USD) for FY2026.',
-    'Deal band inputs','Large deal band.','8 points · 2 inputs known','Employees','12,000','Engineers','3,000','Estimated']) assert.ok(detail.includes(text), text);
+    'Deal band inputs','Employees','12,000','Engineers','3,000','Estimated']) assert.ok(detail.includes(text), text);
+  assert.doesNotMatch(detail, /deal band\.|inputs known|placeholder model/i);
   assert.match(detail, /href="https:\/\/example.test\/employees"/);
   assert.match(detail, /href="https:\/\/example.test\/stage"/);
   assert.match(detail, /href="https:\/\/example.test\/revenue"/);
@@ -657,7 +659,7 @@ test('CRM relationships stay private, contact matches are exact and positioning 
   assert.doesNotMatch(html+matched+competitive, /<owner>|<test>|<Tran>/);
 });
 
-test('lookalikes use six sourced columns and compact fixture labels without prose explainers', () => {
+test('lookalikes use six sourced columns without per-row fixture tags', () => {
   const run = browser();
   run(`state.view={trace:{},evidence:{lookalike_rows:[{name:'Example <bank>',url:'https://example.test/customer',
     why:'Shared industry; not evidence of a relationship.',mock_why:'Similar <size>.',
@@ -668,9 +670,11 @@ test('lookalikes use six sourced columns and compact fixture labels without pros
   assert.equal((html.match(/<th scope="col">/g)||[]).length, 6);
   for (const title of ['Client name','Why lookalike','What we did + when','Client impact','Deal size','Status',
     'Example &lt;bank&gt;','Similar &lt;size&gt;.','Scoped a &lt;pilot&gt;.','Faster &lt;reviews&gt;.',
-    'US$10k–25k','Paused','example — verify before use','not evidence of a relationship']) assert.ok(html.includes(title), title);
+    'US$10k–25k','Paused','not evidence of a relationship']) assert.ok(html.includes(title), title);
   assert.match(html, /<span class="tag amber">Similarity heuristic<\/span>/);
-  assert.match(html, /<span class="tag amber">Mock fixture<\/span>/);
+  assert.doesNotMatch(html, /Mock fixture|example — verify before use/);
+  assert.match(run('renderSimilarAccounts()'), /Includes demo fixture data — verify before use\./);
+  assert.doesNotMatch(run('renderSimilarAccounts()'), /<span class="tag amber">Mock fixture<\/span>/);
   assert.doesNotMatch(html, /fictional and are not supported by the public customer source|Similarity heuristic only|Public customer source\./);
   assert.match(html, /href="https:\/\/example.test\/customer" target="_blank" rel="noopener noreferrer"/);
   assert.match(html, /<time datetime="2026-05-12">/);
@@ -683,7 +687,7 @@ test('lookalikes use six sourced columns and compact fixture labels without pros
   assert.match(run('renderLookalikeTable()'), /No similar customer supplied/);
 });
 
-test('research report removes sentence-length explainers but keeps compact Mock fixture labels', () => {
+test('research report removes sentence-length explainers and per-row fixture tags', () => {
   const run = browser();
   run(`state.view={trace:{contacts:[]},company:{sections:{},crm:{relationships:[],prior_touches:[
     {date:'2026-08-12',type:'Event',owner:'Owner',what:'Discussed a pilot.',outcome:'Follow-up sent.',label:'Mock fixture'}]}},
@@ -701,7 +705,9 @@ test('research report removes sentence-length explainers but keeps compact Mock 
     'Internal — proprietary CRM context, not public research.',
     'Public mentions do not confirm current usage. Lifecycle references describe published support dates, not the account’s support agreement.'
   ]) assert.ok(!html.includes(text),`removed explainer must not render: ${text}`);
-  assert.match(html, /<span class="tag amber">Mock fixture<\/span>/);
+  assert.doesNotMatch(html, /<span class="tag amber">Mock fixture<\/span>/);
+  assert.doesNotMatch(html, /example — verify before use<\/span>/);
+  assert.match(html, /Includes demo fixture data — verify before use\./);
   assert.match(html, /<span class="tag amber">Similarity heuristic<\/span>/);
 });
 
@@ -730,11 +736,12 @@ test('rich CRM renders prior touches as internal data and never the per-contact 
     outcome:'Reply pending.',contact:null,label:'Local CRM'}]}}};`);
   const html = run('renderInternalInfo()');
   for (const text of ['2026-08-12','Event','Discussed &lt;tests&gt;.',
-    'Follow-up sent.','Contact: Linh','Mock fixture','2026-08-01','Local CRM','Reply pending.']) assert.ok(html.includes(text), text);
+    'Follow-up sent.','Contact: Linh','2026-08-01','Reply pending.']) assert.ok(html.includes(text), text);
   for (const removed of ['Owner and flags','Event attendance','Trials or product usage','Notes other reps have entered',
     'Sponsor &lt;candidate&gt;','Engineering roundtable','Sandbox walkthrough','No production usage.','Ask about &lt;scope&gt;.'])
     assert.ok(!html.includes(removed), `removed section must not render: ${removed}`);
-  assert.match(html, /<span class="tag amber">Mock fixture<\/span>/);
+  assert.doesNotMatch(html, /<span class="tag amber">Mock fixture<\/span>|<span class="tag amber">Local CRM<\/span>/);
+  assert.match(html, /Includes demo fixture data — verify before use\./);
   assert.doesNotMatch(html, /Internal — from CRM|Local context only|Not included in outreach or exports/);
   assert.doesNotMatch(html, /<one>|<candidate>|<scope>|<tests>/);
   assert.doesNotMatch(run('renderOutreach()'), /Reply pending\./);
@@ -952,7 +959,8 @@ test('research shows private CRM context separately from drafts and public facts
   assert.match(html, /Private &lt;note&gt; &amp; context/);
   assert.doesNotMatch(html, /Not included in outreach or exports|Internal — from CRM/);
   assert.match(html, /<p class="crm-notes">/);
-  assert.match(html, /<span class="tag amber">Mock fixture<\/span>/);
+  assert.doesNotMatch(html, /<span class="tag amber">Mock fixture<\/span>/);
+  assert.match(html, /Includes demo fixture data — verify before use\./);
   assert.doesNotMatch(html, /<note>/);
   assert.doesNotMatch(run('renderOutreach()'), /Private &lt;note&gt;/);
   for (const strength of ['strong','mid','weak']) {
@@ -1683,11 +1691,33 @@ test('Competitive intel omits contradictory Approach line when devin_position is
   const run = browser();
   run(`state.view = {
     trace: {input: {name: 'Meridian Bank'}, sources: []},
-    evidence: {ai_footprint: {angle: 'complement', devin_position: 'unknown', devin_position_basis: 'Sources mention AI coding tools without clear current assistant use.', tools: [], sources: []}},
+    evidence: {ai_footprint: {angle: 'complement', devin_position: 'unknown', devin_position_basis: 'Sources mention AI coding tools without clear current assistant use.',
+      tools: ['GitHub Copilot'], sources: [{claim: 'Engineers use GitHub Copilot.', url: 'https://example.test/copilot', event_date: '2026-05-01'}]}},
   }`);
   const competitive = run('renderCompetitiveIntel()');
   assert.match(competitive, /Devin position: Unknown\./);
   assert.doesNotMatch(competitive, /Approach: Complement/);
+});
+
+test('Research gaps are numbered in order', () => {
+  const run = browser();
+  run(`state.view={trace:{},company:{what_we_dont_know:['No dated source found for: what they build.','Which engineering team owns the backlog?','What capacity is available?']}};`);
+  const html = run('renderResearchGaps()');
+  assert.match(html, /<span class="gap-index"[^>]*>1<\/span>No dated source found for: what they build\./);
+  assert.match(html, /<span class="gap-index"[^>]*>2<\/span>Which engineering team owns the backlog\?/);
+  assert.match(html, /<span class="gap-index"[^>]*>3<\/span>What capacity is available\?/);
+  assert.match(html, /plain-list numbered/);
+});
+
+test('Competitive intel stays hidden when no tools or sources exist', () => {
+  const run = browser();
+  run(`state.view = {
+    trace: {input: {name: 'UOB'}, sources: []},
+    evidence: {ai_footprint: {angle: 'complement', devin_position: 'unknown', devin_position_basis: 'No AI coding tools detected.', tools: [], sources: []}},
+  }`);
+  assert.equal(run('renderCompetitiveIntel()'), '');
+  run(`state.view.evidence.ai_footprint.tools=['Cursor'];`);
+  assert.match(run('renderCompetitiveIntel()'), /Competitive intel — AI coding tools/);
 });
 
 function withFit(run, rows) {

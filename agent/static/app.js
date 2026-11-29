@@ -835,11 +835,12 @@ function renderResearchMetrics() {
 
 function renderResearchGaps() {
   const gaps = state.view?.company?.what_we_dont_know || [];
-  return `<div class="report-subsection"><h3>What we don’t know</h3><ul class="plain-list">${gaps.map(gap => `<li data-commentable data-section="unknowns">${escape(gap)}</li>`).join('') || '<li>No specific research gaps were supplied.</li>'}</ul></div>`;
+  return `<div class="report-subsection"><h3>What we don’t know</h3><ul class="plain-list numbered">${gaps.map((gap, index) => `<li data-commentable data-section="unknowns"><span class="gap-index" aria-hidden="true">${index + 1}</span>${escape(gap)}</li>`).join('') || '<li>No specific research gaps were supplied.</li>'}</ul></div>`;
 }
 
 function renderCompetitiveIntel() {
   const footprint = state.view?.evidence?.ai_footprint || {};
+  if (!footprint.tools?.length && !footprint.sources?.length) return '';
   const positionBlock = footprint.devin_position
     ? `<p data-commentable data-section="ai-footprint">Devin position: ${escape(label(footprint.devin_position))}.</p>${footprint.devin_position_basis ? `<p>${researchText(footprint.devin_position_basis,'competitive-intel')}</p>` : ''}`
     : `<p data-commentable data-section="ai-footprint">Approach: ${escape(label(footprint.angle || 'Not enough to say'))}.</p>`;
@@ -948,15 +949,17 @@ function lookalikeRows() {
   return state.view?.evidence?.lookalike_rows ?? (state.view?.evidence?.lookalike ? [state.view.evidence.lookalike] : []);
 }
 
-function exampleLabels(row) {
-  return `<div class="tags">${row.mock_label ? tag(row.mock_label,'amber') : ''}${row.label ? tag(row.label) : ''}</div>`;
+function fixtureNote(rows) {
+  return (rows || []).some(row => row.mock_label) ?
+    '<p class="small muted">Includes demo fixture data — verify before use.</p>' : '';
 }
 
 function renderSimilarAccounts() {
   const rows = lookalikeRows();
   const play = evidence().find(card => card.suggested_pilot)?.suggested_pilot;
   return `<div class="tags">${tag('Similarity heuristic','amber')}</div><div class="table-wrap report-table-wrap" role="region" aria-label="Similar won accounts" tabindex="0"><table class="report-table"><thead><tr><th scope="col">Similar won account (sample)</th><th scope="col">Play that worked</th></tr></thead><tbody>
-    ${rows.map(row => `<tr><td>${link(row.url,row.name)}${exampleLabels(row)}</td><td>${researchText(row.work_summary,'similar-accounts') || 'No completed play supplied.'}${row.work_date && datedDay(row.work_date) ? `<p class="small">${escape(row.work_date)}</p>` : ''}</td></tr>`).join('') || '<tr><td colspan="2">No won-account records available for this research.</td></tr>'}</tbody></table></div>
+    ${rows.map(row => `<tr><td>${link(row.url,row.name)}</td><td>${researchText(row.work_summary,'similar-accounts') || 'No completed play supplied.'}${row.work_date && datedDay(row.work_date) ? `<p class="small">${escape(row.work_date)}</p>` : ''}</td></tr>`).join('') || '<tr><td colspan="2">No won-account records available for this research.</td></tr>'}</tbody></table></div>
+    ${fixtureNote(rows)}
     <p class="small"><strong>Recommended approach.</strong> ${researchText(play,'similar-accounts') || 'No account-specific approach supplied.'}</p>`;
 }
 
@@ -964,8 +967,8 @@ function renderLookalikeTable() {
   const rows = lookalikeRows();
   return `<h3>Similar customer examples</h3><div class="tags">${tag('Similarity heuristic','amber')}</div>
     <div class="table-wrap report-table-wrap" role="region" aria-label="Similar customer examples" tabindex="0"><table class="report-table lookalike-table"><thead><tr>${['Client name','Why lookalike','What we did + when','Client impact','Deal size','Status'].map(text => `<th scope="col">${text}</th>`).join('')}</tr></thead><tbody>
-    ${rows.map(row => `<tr><td>${link(row.url,row.name)}${exampleLabels(row)}</td>
-      <td><p>${researchText(row.why,'internal') || 'No comparison explanation supplied.'}</p>${row.strength ? `<p class="small muted">${escape(label(row.strength))} similarity</p>` : ''}${row.mock_why ? `<p>Mock fixture: ${researchText(row.mock_why,'internal')}</p>` : ''}</td>
+    ${rows.map(row => `<tr><td>${link(row.url,row.name)}</td>
+      <td><p>${researchText(row.why,'internal') || 'No comparison explanation supplied.'}</p>${row.strength ? `<p class="small muted">${escape(label(row.strength))} similarity</p>` : ''}${row.mock_why ? `<p>${researchText(row.mock_why,'internal')}</p>` : ''}</td>
       <td>${researchText(row.work_summary,'internal') || 'Not supplied.'}${datedDay(row.work_date) ? `<p><time datetime="${escape(row.work_date)}">${escape(row.work_date)}</time></p>` : '<p class="small muted">Date not supplied.</p>'}</td>
       <td>${escape(row.impact || 'Not supplied.')}</td><td>${escape(row.deal_size || 'Not supplied.')}</td><td>${escape(row.status ? label(row.status) : 'Not supplied.')}</td></tr>`).join('') || '<tr><td colspan="6">No similar customer supplied by research.</td></tr>'}</tbody></table></div>`;
 }
@@ -974,13 +977,21 @@ function crmItems(items, empty) {
   return items?.length ? `<ul class="plain-list">${items.map(item => `<li>${escape(item)}</li>`).join('')}</ul>` : `<p class="muted">${empty}</p>`;
 }
 
+function crmFixtureNote() {
+  const crm = state.view?.company?.crm || {};
+  const mock = crm.notes_label === 'Mock fixture'
+    || (crm.relationships || []).some(row => row.label === 'Mock fixture')
+    || (crm.prior_touches || []).some(row => row.label === 'Mock fixture')
+    || lookalikeRows().some(row => row.mock_label);
+  return mock ? '<p class="small muted">Includes demo fixture data — verify before use.</p>' : '';
+}
+
 function renderInternalInfo() {
   const notes = state.view?.company?.proprietary_info;
-  const notesLabel = state.view?.company?.crm?.notes_label;
   const touches = state.view?.company?.crm?.prior_touches || [];
-  return `${notes ? `<h4>Private CRM notes</h4>${notesLabel ? `<div class="tags">${tag(notesLabel,'amber')}</div>` : ''}<p class="crm-notes">${escape(notes)}</p>` : ''}
+  return `${crmFixtureNote()}${notes ? `<h4>Private CRM notes</h4><p class="crm-notes">${escape(notes)}</p>` : ''}
     <div class="report-subsection"><h3>Prior touches</h3><div class="table-wrap report-table-wrap" role="region" aria-label="Prior touches" tabindex="0"><table class="report-table"><thead><tr>${['Date','Type','Owner','What','Outcome'].map(text => `<th scope="col">${text}</th>`).join('')}</tr></thead><tbody>
-      ${touches.map(row => `<tr><td>${escape(row.date)}</td><td>${escape(row.type)}</td><td>${escape(row.owner)}</td><td>${escape(row.what)}${row.contact ? `<p class="small">Contact: ${escape(row.contact)}</p>` : ''}${row.label ? tag(row.label,'amber') : ''}</td><td>${escape(row.outcome)}</td></tr>`).join('') || '<tr><td colspan="5">No prior-touch records supplied by the CRM.</td></tr>'}
+      ${touches.map(row => `<tr><td>${escape(row.date)}</td><td>${escape(row.type)}</td><td>${escape(row.owner)}</td><td>${escape(row.what)}${row.contact ? `<p class="small">Contact: ${escape(row.contact)}</p>` : ''}</td><td>${escape(row.outcome)}</td></tr>`).join('') || '<tr><td colspan="5">No prior-touch records supplied by the CRM.</td></tr>'}
       </tbody></table></div></div>
     <div class="report-subsection"><h3>Existing CRM relationships</h3>${renderCRMRelationships()}</div>
     <div class="report-subsection">${renderLookalikeTable()}</div>`;
@@ -994,7 +1005,7 @@ function crmRelationships(contact) {
 function renderCRMRelationships() {
   const rows = crmRelationships();
   return `<div class="table-wrap report-table-wrap" role="region" aria-label="CRM relationships" tabindex="0"><table class="report-table"><thead><tr>${['Name','Role','Status','Owner'].map(text => `<th scope="col">${text}</th>`).join('')}</tr></thead><tbody>
-    ${rows.map(row => `<tr><td>${escape(row.name)}${row.label ? `<div class="tags">${tag(row.label,'amber')}</div>` : ''}</td><td>${escape(row.role)}</td><td>${escape(label(row.status))}</td><td>${escape(row.owner)}</td></tr>`).join('') || '<tr><td colspan="4">No CRM relationships supplied for this research.</td></tr>'}</tbody></table></div>`;
+    ${rows.map(row => `<tr><td>${escape(row.name)}</td><td>${escape(row.role)}</td><td>${escape(label(row.status))}</td><td>${escape(row.owner)}</td></tr>`).join('') || '<tr><td colspan="4">No CRM relationships supplied for this research.</td></tr>'}</tbody></table></div>`;
 }
 
 function renderResearch() {
@@ -1046,7 +1057,6 @@ function renderDealSizeDetails() {
     return url ? source(url, datedDay(row.event_date) ? row.event_date : null) : '<span class="small">No public source link supplied.</span>';
   };
   return `<div class="report-subsection"><h3>Deal band inputs</h3>
-    <p><strong>${escape(label(band.band || 'Unknown'))} deal band.</strong> ${escape(band.total ?? 0)} points · ${escape(band.known_inputs ?? 0)} inputs known · placeholder model.</p>
     <div class="table-wrap report-table-wrap" role="region" aria-label="Deal band inputs" tabindex="0"><table class="report-table"><thead><tr>${['Input','Value','Confidence','Points','Source'].map(text => `<th scope="col">${text}</th>`).join('')}</tr></thead><tbody>
     ${inputs.map(row => `<tr><td>${escape(label(row.name))}</td><td>${escape(value(row))}</td><td>${row.label ? tag(label(row.label), row.label === 'predicted' ? 'amber' : '') : 'Not supplied'}</td><td>${escape(row.pts ?? 'Not supplied')}</td><td>${inputSource(row)}</td></tr>`).join('') || '<tr><td colspan="5">No sizing inputs supplied.</td></tr>'}
     </tbody></table></div></div>`;

@@ -484,6 +484,22 @@ def test_result_title_accepts_explicit_abbreviation_matching_alias(title):
 
 
 @pytest.mark.parametrize("title", [
+    "Careers at DBS Bank Ltd (DBS)",
+    "Careers at Development Bank of Singapore Ltd (DBS)",
+])
+def test_title_requires_name_anchor_even_with_explicit_abbreviation(title):
+    assert company.sourced_legal_name(title, ("DBS", "dbs"), "https://dbs.com/", title=True) == {}
+
+
+@pytest.mark.parametrize("query", ["HSBC", "Hongkong and Shanghai Banking Corporation"])
+def test_result_title_preserves_leading_article_in_legal_name(query):
+    legal = "The Hongkong and Shanghai Banking Corporation Limited"
+    fields = company.sourced_legal_name(f"{legal} (HSBC)", (query, "hsbc"), "https://hsbc.com/", title=True)
+    assert fields["legal_name"] == legal
+    assert fields["display_name"] == f"{legal} (HSBC)"
+
+
+@pytest.mark.parametrize("title", [
     "UOB Asset Management Ltd",
     "UOB ASSET MANAGEMENT LTD",
     "uob asset management ltd",

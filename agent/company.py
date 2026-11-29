@@ -150,33 +150,35 @@ def brand_word_pattern(word):
     return re.escape(word[0]) + (rf"(?:{re.escape(word[1:])})?" if len(word) > 1 else "")
 
 
-def title_has_leading_words(legal_name, aliases):
-    keys = {compact_name(alias) for alias in aliases}
-    forms = [brand_word_pattern(word) for word in name_key(brand_form(legal_name)).split()]
-    for start in range(len(forms)):
-        prefix = ""
-        for form in forms[start:]:
-            prefix += form
-            if any(re.fullmatch(prefix, key) for key in keys):
-                return start > 0
-    return False
+def title_matches_brand(words, initials, short, aliases):
+    first_words = words[1:] if words[:1] == ["the"] else words
+    alias_stems = {name_key(alias).removeprefix("the ").partition(" ")[0] for alias in aliases}
+    if first_words and first_words[0] in alias_stems:
+        return True
+    query = next(iter(aliases), "")
+    return bool(initials and initials in {compact_name(short or ""), compact_name(query)})
 
 
-def legal_name_fields(legal_name, short, aliases, url):
+def legal_name_fields(legal_name, short, aliases, url, *, title=False):
     brand = brand_form(legal_name)
-    words = [word for word in name_key(brand).split() if word not in {"and", "of", "the"}]
-    initials = "".join(word[0] for word in words)
-    brand_initials = "".join(map(brand_word_pattern, words))
+    words = name_key(brand).split()
+    initial_words = [word for word in words if word not in {"and", "of", "the"}]
+    initials = "".join(word[0] for word in initial_words)
     keys = {compact_name(alias) for alias in aliases}
-    matches = {compact_name(brand), compact_name(legal_name)}
-    if short:
-        matches.add(compact_name(short))
-    if DOMAIN.fullmatch(brand):
-        matches.add(brand.split(".")[0].casefold())
-    if not keys.intersection(matches - {""}) and not (
-        brand_initials and any(re.fullmatch(brand_initials, key) for key in keys)
-    ):
-        return {}
+    if title:
+        if not title_matches_brand(words, initials, short, aliases):
+            return {}
+    else:
+        brand_initials = "".join(map(brand_word_pattern, initial_words))
+        matches = {compact_name(brand), compact_name(legal_name)}
+        if short:
+            matches.add(compact_name(short))
+        if DOMAIN.fullmatch(brand):
+            matches.add(brand.split(".")[0].casefold())
+        if not keys.intersection(matches - {""}) and not (
+            brand_initials and any(re.fullmatch(brand_initials, key) for key in keys)
+        ):
+            return {}
     if not short and len(initials) >= 2 and initials in keys:
         short = initials.upper()
     return {
@@ -196,9 +198,7 @@ def sourced_legal_name(text, aliases, url, *, title=False):
     for match in matches:
         groups = match.groupdict()
         legal = groups["legal"] or groups.get("expanded")
-        if title and title_has_leading_words(legal, aliases):
-            continue
-        fields = legal_name_fields(legal, groups["short"] or groups.get("before"), aliases, url)
+        fields = legal_name_fields(legal, groups["short"] or groups.get("before"), aliases, url, title=title)
         if fields.get("abbreviation"):
             return fields
         best = best or fields

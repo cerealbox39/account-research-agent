@@ -19,6 +19,8 @@ The sequence itself should act on CRM warmth, not just display the label. When t
 
 Includes (same user request): outreach emails should carry a customer social-proof line in the Devin context, similar in spirit to "Google and Verizon are customers — any interest in joining them?". Must follow the plain-language copy standard.
 
+**Social-proof line status:** implemented on branch `feature/social-proof-line` (not merged). The line replaces the generic CTA in first emails and names the two most relevant verified customers. Blocker: 11 offline-replay tests fail because any copy change alters edit diffs, which changes feedback-model input hashes — the recorded model snapshots no longer match and re-recording requires the user's live OpenAI/Gemini key. Also needs: semantic updates to the banned-phrase and small-account copy-assertion tests once snapshots are re-recorded.
+
 ### 3. QA leftovers from the earlier audit — verify, then fix what still reproduces
 
 - Free-text feedback offline crashes the loop at the final step

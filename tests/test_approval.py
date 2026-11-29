@@ -911,25 +911,68 @@ def test_gmail_compose_url_encodes_compose_fields():
                    "&su=UOB%20%26%20%231&body=Hi%20Mei%2C%0A%0ACaf%C3%A9%20%2B%20tea%3F")
 
 
-@pytest.mark.parametrize("gate", ["approval", "recipient", "warning", "failed_check", "empty"])
+@pytest.mark.parametrize("gate", ["approval", "recipient", "invalid_recipient", "empty", "sequence"])
 def test_gmail_compose_respects_send_gates(compose_run, without_gmail_api, gate):
-    recipient = "mei@uob.example" if gate != "failed_check" else "mei@example.test"
     kwargs = {"contact_ids": [] if gate == "empty" else ["c_mei", "c_wei"], "touch": 1,
-              "recipient_emails": {"c_mei": recipient, **({} if gate == "recipient" else {"c_wei": "wei@uob.example"})}}
+              "recipient_emails": {"c_mei": "@" if gate == "invalid_recipient" else "mei@uob.example",
+                                   **({} if gate == "recipient" else {"c_wei": "wei@uob.example"})}}
+    if gate == "sequence":
+        core.record_outcome(compose_run, contact_id="c_mei", touch=1, status="sent")
     checks = core.run_checks(compose_run, **kwargs)
-    send = dict(kwargs, send_mode="gmail_compose", approved=gate != "approval",
-                acknowledged_warnings=[] if gate == "warning" else warnings(checks))
-    if gate in {"approval", "recipient"}:
+    send = dict(kwargs, send_mode="gmail_compose", approved=gate != "approval")
+    if gate in {"approval", "recipient", "invalid_recipient"}:
         message = "requires explicit approval" if gate == "approval" else "needs a recipient email"
         with pytest.raises(ValueError, match=message):
             core.send(compose_run, **send)
     else:
-        assert any(row["result"] == ("warn" if gate == "warning" else "fail") for row in checks)
+        assert any(row["id"] == "sequence" and row["result"] == "fail" for row in checks)
         result = core.send(compose_run, **send)
         assert not result.get("compose")
         assert not result["outcomes"] and not result["exports"]
     assert not core.load_trace(compose_run)["approvals"]
+    if gate != "sequence":
+        assert not run.trace_path(compose_run).with_name("sent-log.yml").exists()
+
+
+@pytest.mark.parametrize("domain", ["uob..com", ".uob.com", "uob.com."])
+def test_gmail_compose_rejects_empty_recipient_domain_labels(compose_run, without_gmail_api, domain):
+    with pytest.raises(ValueError, match="needs a recipient email"):
+        core.send(compose_run, contact_ids=["c_mei"], touch=1, approved=True,
+                  send_mode="gmail_compose", recipient_emails={"c_mei": f"mei@{domain}"})
+    assert not core.load_trace(compose_run)["outcomes"]
     assert not run.trace_path(compose_run).with_name("sent-log.yml").exists()
+
+
+@pytest.mark.parametrize("mode", ["gmail_compose", "dry_run", "gmail_draft", "gmail_send"])
+def test_compose_only_treats_failed_domain_and_predicted_roles_as_advisory(compose_run, without_gmail_api, mode):
+    result = core.send(compose_run, contact_ids=["c_mei", "c_wei"], touch=1, approved=True,
+                       send_mode=mode, recipient_emails={"c_mei": "mei@elsewhere.example", "c_wei": "wei@uob.example"})
+    checks = {row["id"]: row["result"] for row in result["checks"]}
+    assert checks["domain_match"] == "fail"
+    assert checks["role_status"] == "warn"
+    assert checks["sequence"] == "pass"
+    if mode == "gmail_compose":
+        assert len(result["compose"]) == 2
+    else:
+        assert not result["outcomes"] and not result["exports"]
+
+
+def test_bulk_gmail_compose_blocks_whatsapp_without_a_warm_path(compose_run, without_gmail_api):
+    trace = core.load_trace(compose_run)
+    whatsapp = next(row for row in trace["drafts"] if row["contact"] == "c_jon")
+    whatsapp.update(channel="whatsapp", kind="intro_note")
+    core.save_trace(trace)
+    path = run.trace_path(compose_run)
+    drafts.write_sequence(path.with_name("sequence.yml"), trace, "dry_run")
+
+    result = core.send(compose_run, contact_ids=["c_mei", "c_jon"], approved=True,
+                       send_mode="gmail_compose", recipient_emails={"c_mei": "mei@uob.example"})
+    checks = {row["id"]: row["result"] for row in result["checks"]}
+    assert checks["whatsapp_warm"] == "fail"
+    assert checks["sequence"] == "pass"
+    assert not result.get("compose") and not result["outcomes"] and not result["exports"]
+    assert not core.load_trace(compose_run)["outcomes"]
+    assert not path.with_name("sent-log.yml").exists()
 
 
 def test_gmail_compose_returns_email_links_and_records_sequence_and_log(compose_run, without_gmail_api):
@@ -992,9 +1035,8 @@ def test_gmail_compose_intros_never_fall_back_to_buyer_email(compose_run, withou
     send = dict(scope, send_mode="gmail_compose", approved=True, acknowledged_warnings=warnings(checks))
     if scenario == "settings_wrong_domain":
         assert next(row["result"] for row in checks if row["id"] == "domain_match") == "fail"
-        assert not core.send(compose_run, **send).get("compose")
-        return
-    assert all(row["result"] != "fail" for row in checks), checks
+    else:
+        assert all(row["result"] != "fail" for row in checks), checks
     if scenario != "settings_missing":
         compose, = core.send(compose_run, **send)["compose"]
         assert compose["to"] == emails[connector_id]

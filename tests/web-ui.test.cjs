@@ -1384,20 +1384,36 @@ test('explicit approval does not depend on inclusion in the global plan', () => 
   assert.equal(run('canSend()'), false);
 });
 
-test('approval defaults to dry run and offers only Open in Gmail as the other mode', () => {
+test('approval shows only Open in Gmail for email and removes manual review actions', () => {
   const run = browser();
-  const modes = html => Array.from(html.matchAll(/data-action="send-mode" data-mode="([^"]+)"/g), match => match[1]);
-  const dryRun = run('renderApprove()');
-  assert.deepEqual(modes(dryRun), ['dry_run', 'gmail_compose']);
-  assert.match(dryRun, /data-mode="dry_run" class="active" aria-pressed="true">Dry run/);
-  assert.match(dryRun, /data-action="send" disabled>Send \(dry run\)/);
-  assert.doesNotMatch(dryRun, /Gmail draft|Send live/);
-
-  run("state.sendMode = 'gmail_compose'");
   const compose = run('renderApprove()');
+  assert.doesNotMatch(compose, /send-mode|Dry run|Gmail draft|Send live|Recheck|Export Markdown|>CSV<|>Copy<|acknowledge-warning/);
   assert.match(compose, /data-action="send" disabled>Open in Gmail/);
   assert.match(compose, /Click Send in Gmail.*can't confirm delivery/);
   assert.doesNotMatch(compose, /Open in Gmail ↗/);
+});
+
+test('WhatsApp-only approval still prepares copy without Gmail or a recipient address', async () => {
+  const handlers = {};
+  const calls = [];
+  const run = browser({document:{addEventListener:(type,handler)=>{handlers[type]=handler;}},calls});
+  const start = source.indexOf("document.addEventListener('click'");
+  run(source.slice(start, source.indexOf("\ndocument.addEventListener(", start + 1)));
+  run(`render=()=>{};notice=()=>{};updateSendGate=()=>{};
+    state.view={trace:{contacts:[{id:'mei',name:'Mei Tan'}],
+      drafts:[{id:'intro',contact:'mei',touch:1,channel:'whatsapp',kind:'intro_note',text:'WhatsApp copy'}]}};
+    state.approval={contact_ids:['mei'],touch:1};state.approved=true;
+    state.checks=[{id:'role_status',result:'warn'}];
+    action=async (name,data)=>{calls.push({name,data});return {
+      exports:{md:'outbox.md'},outcomes:[{contact:'mei',touch:1,channel:'whatsapp'}]};};
+    copyText=async text=>calls.push(text);`);
+  const html = run('renderApprove()');
+  assert.match(html, /data-action="send">Prepare WhatsApp copy/);
+  assert.doesNotMatch(html, /Open in Gmail|data-recipient/);
+  await handlers.click({target:{closest:s=>s === '[data-action]' ? {dataset:{action:'send'}} : null}});
+  assert.equal(calls[0].data.send_mode, 'dry_run');
+  assert.equal(calls[0].data.recipient_emails, undefined);
+  assert.equal(calls[1], 'WhatsApp copy');
 });
 
 test('a Gmail compose approval lets the rep enter the actual warm intro recipient', () => {
@@ -1405,9 +1421,9 @@ test('a Gmail compose approval lets the rep enter the actual warm intro recipien
   run(`state.view={trace:{contacts:[{id:'mei',name:'Mei Tan'},{id:'wei',name:'Wei Lim',centre:'connector'}],
     drafts:[{id:'intro',contact:'mei',touch:1,day:0,channel:'email',kind:'intro_note',recipient:'Wei Lim'}]}};
     state.approval={contact_ids:['mei'],touch:1};`);
-  assert.doesNotMatch(run('renderApprove()'), /data-recipient="wei"/);
-  run("state.sendMode='gmail_compose'");
-  assert.match(run('renderApprove()'), /Wei Lim · recipient email .*data-recipient="wei"/);
+  const html = run('renderApprove()');
+  assert.match(html.split('<details>')[0], /Wei Lim · recipient email<input.*data-recipient="wei"/);
+  assert.doesNotMatch(html, /data-recipient="mei"/);
 });
 
 test('Gmail compose offers a recipient field for a warm connector saved only in Settings', () => {
@@ -1416,23 +1432,23 @@ test('Gmail compose offers a recipient field for a warm connector saved only in 
     paths:{connectors:[{id:'connector_kai',name:'Kai Goh',target_id:'mei',intro_gate:true},
       {id:'connector_other',name:'Kai Goh',target_id:'other',intro_gate:true}]},
     drafts:[{id:'intro',contact:'mei',touch:1,day:0,channel:'email',kind:'intro_note',route:'warm_intro',recipient:'Kai Goh'}]}};
-    state.approval={contact_ids:['mei'],touch:1};state.sendMode='gmail_compose';`);
+    state.approval={contact_ids:['mei'],touch:1};`);
   const html = run('renderApprove()');
-  assert.match(html, /Kai Goh · recipient email .*data-recipient="connector_kai"/);
+  assert.match(html, /Kai Goh · recipient email<input.*data-recipient="connector_kai"/);
   assert.doesNotMatch(html, /data-recipient="connector_other"/);
 });
 
-test('recheck omits a Settings connector recipient once its intro field disappears', async () => {
+test('automatic checks omit a Settings connector recipient once its intro field disappears', async () => {
   const calls = [];
   const run = browser({calls});
-  run(`render=()=>{};action=async (name,data)=>{calls.push(data);return [];};
+  run(`updateApprovalChecks=()=>{};action=async (name,data)=>{calls.push(data);return [];};
     const intro={id:'intro',contact:'mei',touch:1,day:0,channel:'email',kind:'intro_note',route:'warm_intro',recipient:'Kai Goh'};
     const followUp={id:'follow',contact:'mei',touch:2,day:3,channel:'email',kind:'follow_up',route:'direct',recipient:'Mei Tan'};
     state.view={next_steps:{mei:'intro'},sequence:[intro,followUp],trace:{
       contacts:[{id:'mei',name:'Mei Tan'}],drafts:[intro,followUp],
       paths:{connectors:[{id:'connector_kai',name:'Kai Goh',target_id:'mei',intro_gate:true}]}
     }};
-    state.approval={contact_ids:['mei']};state.sendMode='gmail_compose';
+    state.approval={contact_ids:['mei']};
     state.recipients={mei:'mei@example.test',connector_kai:'kai@example.test'};`);
   await run('runChecks()');
   assert.equal(calls[0].recipient_emails.connector_kai, 'kai@example.test');
@@ -1446,41 +1462,79 @@ test('recheck omits a Settings connector recipient once its intro field disappea
   assert.equal(calls[2].recipient_emails, undefined);
 });
 
-test('switching send mode rechecks when the offered recipient fields change', async () => {
+test('bulk Gmail approval requires only the open primary recipients, not same-day backups', () => {
+  const run = browser();
+  run(`const intro={id:'intro',contact:'mei',touch:1,day:0,channel:'email',kind:'intro_note',route:'warm_intro',recipient:'Kai Goh'};
+    const backup={id:'backup',contact:'mei',touch:2,day:0,channel:'email',kind:'first_email',collapsed:true};
+    state.view={next_steps:{mei:'intro'},sequence:[intro,backup],trace:{
+      contacts:[{id:'mei',name:'Mei Tan'}],drafts:[intro,backup],
+      paths:{connectors:[{id:'connector_kai',name:'Kai Goh',target_id:'mei',intro_gate:true}]}
+    }};
+    state.approval={contact_ids:['mei']};
+    state.approved=true;
+    state.recipients={connector_kai:'kai@example.test'};`);
+  assert.match(run('renderApprove()'), /data-recipient="connector_kai"/);
+  assert.doesNotMatch(run('renderApprove()'), /data-recipient="mei"/);
+  assert.equal(run('canSend()'), true);
+  run("state.view.next_steps.mei='backup'");
+  assert.match(run('renderApprove()'), /data-recipient="mei"/);
+  assert.doesNotMatch(run('renderApprove()'), /data-recipient="connector_kai"/);
+  assert.equal(run('canSend()'), false);
+  run('state.approval.touch=2');
+  assert.match(run('renderApprove()'), /data-recipient="mei"/);
+});
+
+test('recipient input rechecks automatically after a debounce and preserves approval', async () => {
   const handlers = {};
   const calls = [];
-  const run = browser({document:{addEventListener:(type,handler)=>{handlers[type]=handler;}},calls});
-  const start = source.indexOf("document.addEventListener('click'");
-  run(source.slice(start, source.indexOf("\ndocument.addEventListener(", start + 1)));
-  run(`render=()=>{};updateSendGate=()=>{};
+  const timers = new Set();
+  const run = browser({document:{addEventListener:(type,handler)=>{handlers[type]=handler;}},calls,
+    setTimeout:fn=>{timers.add(fn);return fn;},clearTimeout:fn=>timers.delete(fn)});
+  const start = source.indexOf("document.addEventListener('input'");
+  run(source.slice(start, source.indexOf('// Keep the chosen excerpt', start)));
+  run(`updateApprovalChecks=()=>{};updateSendGate=()=>{};
     state.view={trace:{contacts:[{id:'mei',name:'Mei Tan'}],
-      paths:{connectors:[{id:'connector_kai',name:'Kai Goh',target_id:'mei',intro_gate:true}]},
-      drafts:[{id:'intro',contact:'mei',touch:1,channel:'email',kind:'intro_note',route:'warm_intro',recipient:'Kai Goh'}]}};
-    state.approval={contact_ids:['mei'],touch:1};state.sendMode='gmail_compose';
-    state.recipients={connector_kai:'kai@wrong.example'};
-    const checksFor = bad => [...Array.from({length:5},(_,id)=>({id,result:'pass'})),
-      {id:'domain_match',result:bad ? 'fail' : 'pass'}];
-    state.checks=checksFor(true);
-    action=async (name,data)=>{
-      calls.push({name,data,checksCleared:state.checks===null});
-      return checksFor(Boolean(data.recipient_emails?.connector_kai));
-    };`);
-  const select = mode => handlers.click({target:{closest:s=>s === '[data-action]' ? {dataset:{action:'send-mode',mode}} : null}});
-  await select('dry_run');
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].name, 'checks');
-  assert.equal(calls[0].checksCleared, true);
-  assert.equal(calls[0].data.recipient_emails, undefined);
-  run('state.approved=true');
-  assert.equal(run('canSend()'), true);
-  await select('gmail_compose');
-  assert.equal(calls.length, 2);
-  assert.equal(calls[1].data.recipient_emails.connector_kai, 'kai@wrong.example');
-  assert.equal(run('state.approved'), false);
-  run('state.approved=true');
+      drafts:[{id:'email',contact:'mei',touch:1,channel:'email',kind:'first_email'}]}};
+    state.approval={contact_ids:['mei'],touch:1};
+    state.approved=true;
+    action=async (name,data)=>{calls.push({name,data});return [{id:'domain_match',result:'fail'}];};`);
+  const type = value => handlers.input({target:{matches:()=>false,dataset:{recipient:'mei'},value}});
+  type('m');
+  type('mei@uob..com');
   assert.equal(run('canSend()'), false);
-  await select('gmail_compose');
-  assert.equal(calls.length, 2);
+  type('mei@elsewhere.example');
+  assert.equal(calls.length, 0);
+  assert.equal(timers.size, 1);
+  assert.equal(run('canSend()'), true);
+  await [...timers][0]();
+  assert.equal(calls[0].name, 'checks');
+  assert.equal(calls[0].data.recipient_emails.mei, 'mei@elsewhere.example');
+  assert.equal(run('state.approved'), true);
+  assert.equal(run('state.checks[0].result'), 'fail');
+  assert.equal(run('canSend()'), true);
+  run('action=async()=>{throw new Error("Unavailable");};updateApprovalChecks=failed=>calls.push(failed);');
+  await run('runChecks()');
+  assert.equal(calls[1], true);
+  assert.equal(run('canSend()'), true);
+});
+
+test('approval groups eleven checks into five categories by worst result', () => {
+  const run = browser();
+  run(`const results={sourced_claims:'warn',verified_numbers:'fail',role_status:'warn',sequence:'fail'};
+    const checks=approvalCheckCategories.flatMap(([,ids])=>ids.map(id=>({id,result:results[id] || 'pass',detail:id})));
+    state.checks=checks;`);
+  assert.equal(run('checks.length'), 11);
+  assert.equal(run('groupApprovalChecks([]).length'), 0);
+  const groups = JSON.parse(run('JSON.stringify(groupApprovalChecks(checks))'));
+  assert.deepEqual(groups.map(({name,result})=>[name,result]), [
+    ['Claims & facts sourced','fail'], ['Right person & company','warn'],
+    ['Rules & length','pass'], ['Warm path','pass'], ['Sequence step open','fail'],
+  ]);
+  assert.deepEqual(groups[0].details.map(check=>check.id), ['sourced_claims','verified_numbers']);
+  const html = run('renderApprove()');
+  assert.match(html, /2 passed · 2 to look over · 1 blocked/);
+  assert.equal((html.match(/>Look over</g) || []).length, 2);
+  assert.equal((html.match(/>Blocked</g) || []).length, 1);
 });
 
 test('Open in Gmail uses the approval gates and renders one native link per approved email', async () => {
@@ -1491,9 +1545,10 @@ test('Open in Gmail uses the approval gates and renders one native link per appr
   const start = source.indexOf("document.addEventListener('click'");
   run(source.slice(start, source.indexOf("\ndocument.addEventListener(", start + 1)));
   run(`render=()=>{}; notice=(...args)=>notices.push(args); updateSendGate=()=>{};
-    state.view={trace:{contacts:[{id:'mei',name:'Mei Tan'},{id:'wei',name:'Wei Lim'}]}};
-    state.approval={contact_ids:['mei','wei'],touch:1}; state.sendMode='gmail_compose';
-    state.recipients={mei:'mei+uob@example.test',wei:'wei@example.test',connector_kai:'kai@example.test'};
+    state.view={trace:{contacts:[{id:'mei',name:'Mei Tan'},{id:'wei',name:'Wei Lim'}],
+      drafts:['mei','wei'].map(contact=>({contact,touch:1,channel:'email',kind:'first_email'}))}};
+    state.approval={contact_ids:['mei','wei'],touch:1};
+    state.recipients={mei:'mei+uob@example.test',connector_kai:'kai@example.test'};
     state.checks=Array.from({length:6},(_,id)=>({id,result:'pass'}));
     state.checks[0]={id:'role_status',result:'warn'};
     action=async (name,data)=>{calls.push({name,data});const compose=[
@@ -1507,14 +1562,18 @@ test('Open in Gmail uses the approval gates and renders one native link per appr
   run('state.approved=true');
   await send();
   assert.equal(calls.length, 0);
-  run("state.warnings.add('role_status');state.checks[1].result='fail'");
+  run("state.recipients.wei='wei@example.test';state.checks[1]={id:'sequence',result:'fail'}");
   await send();
   assert.equal(calls.length, 0);
-  run("state.checks[1].result='pass'");
+  run("state.checks[1]={id:'whatsapp_warm',result:'fail'}");
+  await send();
+  assert.equal(calls.length, 0);
+  run("state.checks[1]={id:'domain_match',result:'fail'}");
   await send();
   assert.equal(calls.length, 1);
   assert.equal(calls[0].name, 'send');
   assert.equal(calls[0].data.send_mode, 'gmail_compose');
+  assert.equal(calls[0].data.acknowledged_warnings, undefined);
   assert.equal(calls[0].data.recipient_emails.mei, 'mei+uob@example.test');
   assert.equal(calls[0].data.recipient_emails.connector_kai, undefined);
   const html = run('renderApprove()');
@@ -1527,15 +1586,14 @@ test('Open in Gmail uses the approval gates and renders one native link per appr
   assert.match(notices[0][0], /2 emails ready to open in Gmail/);
   assert.equal(run('state.approved'), false);
   run(`action=async ()=>({send_mode:'gmail_compose',checks:state.checks,compose:[],exports:{md:'outbox.md'},
-    outcomes:[{channel:'linkedin',status:'copy_ready'}]});state.approved=true;state.warnings.add('role_status');`);
+    outcomes:[{channel:'linkedin',status:'copy_ready'}]});state.approved=true;`);
   await send();
   assert.match(notices[1][0], /No emails to open in Gmail/);
   assert.equal((run('renderApprove()').match(/Open in Gmail ↗/g) || []).length, 2);
   run(`action=async ()=>{resetRunState();state.view={trace:{run_id:'other'}};return {compose:[
     {id:'d_mei',contact:'mei',touch:1,to:'mei@example.test',url:'https://mail.google.com/mail/?view=cm&fs=1'}
-  ]};};state.approved=true;state.warnings.add('role_status');`);
+  ]};};state.approved=true;`);
   await send();
-  run("state.sendMode='gmail_compose'");
   assert.doesNotMatch(run('renderApprove()'), /Open in Gmail ↗/);
   assert.equal(notices.length, 2);
 });
@@ -1552,8 +1610,8 @@ test('after-send log restores saved Gmail compose links when a run is reopened',
     }})}),
   });
   await run("loadRun('uob')");
-  assert.equal(run('state.sendMode'), 'dry_run');
   const html = run('renderApprove()');
+  assert.match(html, /data-action="send" disabled>Open in Gmail/);
   assert.match(html, /<h2>After-send log<\/h2>.*mei\+uob@example\.test/);
   assert.match(html, /href="https:\/\/mail\.google\.com\/mail\/\?view=cm&amp;fs=1&amp;to=mei%2Buob%40example\.test" target="_blank"/);
   assert.equal((html.match(/Open in Gmail ↗/g) || []).length, 1);
@@ -1600,6 +1658,24 @@ test('evidence headlines and related signals use the same plain sentences', () =
     assert.ok(evidence.includes(`<h3>${headline}</h3>`), headline);
     assert.ok(contacts.includes(`<p>${headline}</p>`), headline);
   }
+});
+
+test('key instructions toggle reveals three steps each with links', () => {
+  const run = browser();
+  run(`state.settings = {connectors:{connectors:[{}]},key_status:{}};`);
+  const closed = run('renderSettings()');
+  assert.match(closed, /How to get your keys/);
+  assert.doesNotMatch(closed, /aistudio\.google\.com/);
+  run(`state.keyInstructionsOpen = true;`);
+  const open = run('renderSettings()');
+  for (const snippet of [
+    'href="https://aistudio.google.com/apikey"',
+    'href="https://dashboard.exa.ai/api-keys"',
+    'Gemini API key',
+    'Exa API key',
+  ]) assert.ok(open.includes(snippet), snippet);
+  const steps = open.match(/<li>/g) || [];
+  assert.equal(steps.length, 6, 'three steps for each of the two keys');
 });
 
 test('current colleague option uses the shared routing contract key', () => {

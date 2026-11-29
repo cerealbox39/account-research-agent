@@ -20,7 +20,7 @@ REPLY_TAGS = {"interested": "Interested", "not now": "Not now", "wrong person": 
               "unsubscribe": "Unsubscribe"}
 DATE_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T\d\d:\d\d)?\s*[—–:-]\s*")
 SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
-EMAIL = re.compile(r"[^\s@]+@([a-z0-9.-]+\.[a-z]{2,})", re.I)
+EMAIL = re.compile(r"[^\s@]+@((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,})", re.I)
 EXCERPT = re.compile(r"“(.+?)…”")
 
 

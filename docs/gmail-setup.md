@@ -1,9 +1,9 @@
 # Open in Gmail
 
-**Open in Gmail** in **Review & approve** needs no Google Cloud project, OAuth credentials, or app setup. Sign in to Gmail in your browser. **Dry run** remains the default and delivers nothing.
+**Open in Gmail** in **Review & approve** needs no Google Cloud project, OAuth credentials, or app setup. Sign in to Gmail in your browser. **Dry run** remains the CLI default and delivers nothing.
 
-1. Choose **Open in Gmail**, enter a recipient email for each email draft, and recheck.
-2. Resolve failed checks, acknowledge any warnings, and tick **I reviewed the selected drafts**.
+1. Enter a recipient email for each email draft and tick **I reviewed the selected drafts**.
+2. Pre-send checks refresh automatically and are grouped into five categories. They're advisory except that the sequence step must be open and any selected WhatsApp draft must have a confirmed warm path.
 3. Click **Open in Gmail** to prepare one link per approved email. At this point the app records the approval as `gmail_compose` in the sent log and advances the sequence. Click each link individually in the **After-send log** to open its prefilled Gmail compose tab without triggering a burst of pop-ups. The links stay in the log when you return to the run.
 4. Review the recipient, subject, and message in Gmail, then click **Send** there. The app can't confirm delivery. LinkedIn remains **Copy** and **Open profile**.
 

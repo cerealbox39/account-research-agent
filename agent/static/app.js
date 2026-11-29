@@ -50,9 +50,7 @@ const state = {
   channel: null,
   checks: null,
   approval: {},
-  warnings: new Set(),
   approved: false,
-  sendMode: 'dry_run',
   recipients: {},
   selection: null,
   notesDraft: null,
@@ -83,6 +81,9 @@ const state = {
 let noticeTimer;
 let searchTimer;
 let headerSearchTimer;
+let checksTimer;
+let checksVersion = 0;
+let checksRequest;
 let lastHash = '';
 let selectionAnchor = null;
 
@@ -226,7 +227,6 @@ function resetRunState() {
   state.approval = {};
   state.checks = null;
   state.approved = false;
-  state.warnings.clear();
   state.recipients = {};
   state.commentsOpen = false;
   state.contact = null;
@@ -237,7 +237,6 @@ function resetRunState() {
   state.report = 'summary';
   state.notesDraft = null;
   state.interestDraft = null;
-  state.sendMode = 'dry_run';
   resetHeaderSearch();
 }
 async function loadRun(id = runID()) {
@@ -1328,7 +1327,7 @@ function renderSequence() {
     contactId(item) === outcomeContactId && (contact.centre !== 'connector' || !draft || Number(item.touch) === Number(draft.touch))
   );
   const reply = [...outcomes].reverse().find(item => item.reply_tag || item.status === 'replied');
-  return `<div class="heading"><div><button data-action="navigate" data-screen="outreach">‹ Outreach plan</button><h1 style="margin-top:17px">${escape(contact.name)}</h1><p class="subtitle">${escape(contact.title)}</p><div class="tags">${tag(label(draft?.route || trace().route?.name || 'Not routed'))}${tag(label(contact.role_status))}${paused ? tag('Auto-paused','amber') : ''}</div></div><div class="spacer"></div><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div><section class="sequence-layout"><div class="sequence-main">${channelRowHTML(draft)}${renderTimeline(steps.filter(item => !item.collapsed), draft)}${steps.some(item => item.collapsed) ? `<details class="cold-backup"><summary>Cold backup · fallback only</summary>${renderTimeline(steps.filter(item => item.collapsed), draft)}</details>` : ''}<article class="panel"><div class="panel-head"><h2>${draft ? `Step ${escape(draft.touch)} · ${escape(channelName(draft.channel))}` : 'Next-step draft'}</h2>${draft ? `<button class="icon" data-action="edit-draft" aria-label="Edit draft" ${['sent','opened','replied','bounced'].includes(step?.status) ? 'disabled title="Delivered drafts are read-only"' : ''}>✎</button>` : ''}</div>${draft ? `<div class="tags">${signalStrengthTag(draft)}</div>${draft.subject ? `<div class="subject">Subject: ${escape(draft.subject)}</div>` : ''}<div class="draft">${escape(draft.text || draft.body || '')}</div>` : `<p class="empty">${unavailable('load_sequence') ? 'Drafting and sequences are awaiting the shared core.' : 'No draft for this contact yet.'}</p>`}<div class="actions"><button class="primary" data-action="approve-contact" ${!draft || paused || ['sent','opened','copy_ready'].includes(step?.status) ? 'disabled' : ''}>${draft?.channel === 'whatsapp' ? 'Review WhatsApp draft' : `Send step ${escape(draft?.touch || 1)} (dry run)`}</button><button data-action="regenerate-contact">Regenerate</button>${canCopyDraft(draft) ? '<button data-action="copy-draft">Copy</button>' : ''}${draft?.channel === 'linkedin' ? (recipientProfile ? link(recipientProfile,'Open profile ↗','secondary-link') : '<span class="small muted">Recipient profile not supplied.</span>') : ''}</div>${paused ? '<p class="note-hint">Later steps stay paused after a reply. Nothing will be sent.</p>' : ''}<details><summary>Focus signal · My notes · Proof · Rules · Sequence details</summary><form id="regenerate-form" class="detail-body"><label class="field">Focus signal<select name="focus_signal"><option value="">Use current focus</option>${evidence().map(card=>`<option value="${escape(card.id)}">${escape(label(card.signal))}</option>`).join('')}</select></label><label class="check-label" style="margin-top:15px"><input type="checkbox" name="use_notes">Use My notes when regenerating</label><div class="form-actions"><button type="submit">Regenerate with choices</button></div></form><div class="detail-body"><p>Rules version ${escape(state.view.rules?.version || trace().versions?.rules || 'Unknown')}</p><pre>${escape(JSON.stringify(draft?.facts_used || [],null,2))}</pre></div></details></article><article class="panel reply"><div class="panel-head"><h2>Latest reply</h2>${reply ? tag(label(reply.reply_tag || reply.status),'amber') : ''}</div>${reply ? `<p>${escape(reply.text || reply.reply || label(reply.reply_tag))}</p><p class="small muted" style="margin-top:13px">${escape(reply.next_action || 'Remaining steps are paused after a reply.')}</p>${reply.suggested_referral ? `<button style="margin-top:14px" data-action="open-contact" data-id="${escape(reply.suggested_referral)}">View ${escape(person(reply.suggested_referral)?.name || 'suggested referral')} ↗</button>` : ''}` : '<p class="empty">No reply recorded.</p>'}<details><summary>Record an outcome · Simulate a reply</summary><form id="outcome-form" class="detail-body"><div class="form-row"><label class="field">Outcome<select name="status"><option value="replied">Replied</option><option value="sent">Sent</option><option value="bounced">Bounced</option></select></label><label class="field">Reply tag<select name="reply_tag"><option value="Interested">Interested</option><option value="Not now">Not now</option><option value="Wrong person">Wrong person</option><option value="Unsubscribe">Unsubscribe</option></select></label></div><p class="note-hint">Manual entry for the demo. No inbox is connected.</p><div class="form-actions"><button type="submit" ${!draft ? 'disabled' : ''}>Save outcome</button></div></form></details></article></div>${renderDraftWhyNow()}</section>`;
+  return `<div class="heading"><div><button data-action="navigate" data-screen="outreach">‹ Outreach plan</button><h1 style="margin-top:17px">${escape(contact.name)}</h1><p class="subtitle">${escape(contact.title)}</p><div class="tags">${tag(label(draft?.route || trace().route?.name || 'Not routed'))}${tag(label(contact.role_status))}${paused ? tag('Auto-paused','amber') : ''}</div></div><div class="spacer"></div><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div><section class="sequence-layout"><div class="sequence-main">${channelRowHTML(draft)}${renderTimeline(steps.filter(item => !item.collapsed), draft)}${steps.some(item => item.collapsed) ? `<details class="cold-backup"><summary>Cold backup · fallback only</summary>${renderTimeline(steps.filter(item => item.collapsed), draft)}</details>` : ''}<article class="panel"><div class="panel-head"><h2>${draft ? `Step ${escape(draft.touch)} · ${escape(channelName(draft.channel))}` : 'Next-step draft'}</h2>${draft ? `<button class="icon" data-action="edit-draft" aria-label="Edit draft" ${['sent','opened','replied','bounced'].includes(step?.status) ? 'disabled title="Delivered drafts are read-only"' : ''}>✎</button>` : ''}</div>${draft ? `<div class="tags">${signalStrengthTag(draft)}</div>${draft.subject ? `<div class="subject">Subject: ${escape(draft.subject)}</div>` : ''}<div class="draft">${escape(draft.text || draft.body || '')}</div>` : `<p class="empty">${unavailable('load_sequence') ? 'Drafting and sequences are awaiting the shared core.' : 'No draft for this contact yet.'}</p>`}<div class="actions"><button class="primary" data-action="approve-contact" ${!draft || paused || ['sent','opened','copy_ready'].includes(step?.status) ? 'disabled' : ''}>${draft?.channel === 'whatsapp' ? 'Review WhatsApp draft' : `Review step ${escape(draft?.touch || 1)}`}</button><button data-action="regenerate-contact">Regenerate</button>${canCopyDraft(draft) ? '<button data-action="copy-draft">Copy</button>' : ''}${draft?.channel === 'linkedin' ? (recipientProfile ? link(recipientProfile,'Open profile ↗','secondary-link') : '<span class="small muted">Recipient profile not supplied.</span>') : ''}</div>${paused ? '<p class="note-hint">Later steps stay paused after a reply. Nothing will be sent.</p>' : ''}<details><summary>Focus signal · My notes · Proof · Rules · Sequence details</summary><form id="regenerate-form" class="detail-body"><label class="field">Focus signal<select name="focus_signal"><option value="">Use current focus</option>${evidence().map(card=>`<option value="${escape(card.id)}">${escape(label(card.signal))}</option>`).join('')}</select></label><label class="check-label" style="margin-top:15px"><input type="checkbox" name="use_notes">Use My notes when regenerating</label><div class="form-actions"><button type="submit">Regenerate with choices</button></div></form><div class="detail-body"><p>Rules version ${escape(state.view.rules?.version || trace().versions?.rules || 'Unknown')}</p><pre>${escape(JSON.stringify(draft?.facts_used || [],null,2))}</pre></div></details></article><article class="panel reply"><div class="panel-head"><h2>Latest reply</h2>${reply ? tag(label(reply.reply_tag || reply.status),'amber') : ''}</div>${reply ? `<p>${escape(reply.text || reply.reply || label(reply.reply_tag))}</p><p class="small muted" style="margin-top:13px">${escape(reply.next_action || 'Remaining steps are paused after a reply.')}</p>${reply.suggested_referral ? `<button style="margin-top:14px" data-action="open-contact" data-id="${escape(reply.suggested_referral)}">View ${escape(person(reply.suggested_referral)?.name || 'suggested referral')} ↗</button>` : ''}` : '<p class="empty">No reply recorded.</p>'}<details><summary>Record an outcome · Simulate a reply</summary><form id="outcome-form" class="detail-body"><div class="form-row"><label class="field">Outcome<select name="status"><option value="replied">Replied</option><option value="sent">Sent</option><option value="bounced">Bounced</option></select></label><label class="field">Reply tag<select name="reply_tag"><option value="Interested">Interested</option><option value="Not now">Not now</option><option value="Wrong person">Wrong person</option><option value="Unsubscribe">Unsubscribe</option></select></label></div><p class="note-hint">Manual entry for the demo. No inbox is connected.</p><div class="form-actions"><button type="submit" ${!draft ? 'disabled' : ''}>Save outcome</button></div></form></details></article></div>${renderDraftWhyNow()}</section>`;
 }
 
 const checkNames = {
@@ -1352,53 +1351,87 @@ function checkDetail(check) {
   return check.id === 'sourced_claims' && check.result === 'fail'
     ? 'Substantive claims need a source; safe boilerplate is exempt. ' + detail : detail;
 }
-function blockingChecksHTML() {
-  const failed = (state.checks || []).filter(check => check.result === 'fail');
-  return failed.length ? `<ul class="blocking-checks" aria-label="Sending blocked">${failed.map(check =>
-    `<li><strong>${escape(checkName(check))}.</strong> ${escape(checkDetail(check))}</li>`).join('')}</ul>` : '';
+const approvalCheckCategories = [
+  ['Claims & facts sourced', ['sourced_claims', 'verified_numbers', 'swap_the_name']],
+  ['Right person & company', ['domain_match', 'role_status']],
+  ['Rules & length', ['hard_rules', 'length']],
+  ['Warm path', ['whatsapp_warm', 'warm_path_checked', 'route_current']],
+  ['Sequence step open', ['sequence']],
+];
+
+function groupApprovalChecks(checks) {
+  return approvalCheckCategories.flatMap(([name, ids]) => {
+    const rows = checks.filter(check => ids.includes(check.id));
+    if (!rows.length) return [];
+    const details = rows.filter(check => check.result !== 'pass');
+    const result = details.some(check => check.result === 'fail') ? 'fail' : details.length ? 'warn' : 'pass';
+    return [{name, result, details}];
+  });
 }
 
-function checkSummary() {
-  if (!state.checks) return 'Run pre-send checks before sending.';
-  const counts = {
-    pass: 0,
-    warn: 0,
-    fail: 0
-  };
-  state.checks.forEach(check => {
-    if (check.result in counts) counts[check.result]++;
-  });
-  return `${counts.pass} passed · ${counts.warn} warnings · ${counts.fail} failed`;
+function checkBlocksSend(check, whatsappOnly) {
+  return check.result === 'fail' && (['sequence', 'whatsapp_warm'].includes(check.id) || whatsappOnly);
+}
+
+function approvalCheckSummary(groups, whatsappOnly, unavailable = false) {
+  if (!groups.length) return unavailable ? 'Pre-send checks unavailable' : 'Checking selected drafts…';
+  const passed = groups.filter(group => group.result === 'pass').length;
+  const blocked = groups.filter(group => group.details.some(check => checkBlocksSend(check, whatsappOnly))).length;
+  const review = groups.length - passed - blocked;
+  return `${passed} passed · ${review} to look over${blocked ? ` · ${blocked} blocked` : ''}`;
+}
+
+function approvalChecksHTML(groups, whatsappOnly) {
+  return groups.map(group => {
+    const blocks = group.details.some(check => checkBlocksSend(check, whatsappOnly));
+    return `<div class="row"><div class="row-body"><h3>${escape(group.name)}</h3>${group.details.map(check =>
+      `<p>${escape(checkName(check))}: ${escape(check.id === 'role_status' && check.result === 'warn' ? 'Some contact roles are predicted.' : checkDetail(check))}</p>`).join('')}</div>${blocks ? tag('Blocked','red') : group.result === 'pass' ? tag('Passed','green') : tag('Look over','amber')}</div>`;
+  }).join('');
 }
 
 function canSend(ignorePending = false) {
-  const ids = state.approval.contact_ids || approvalContactIDs();
-  return ['dry_run', 'gmail_compose'].includes(state.sendMode) && ids.length > 0 && state.checks?.length >= 6 &&
-    state.checks.every(check => check.result === 'pass' || check.result === 'warn' && state.warnings.has(check.id)) &&
-    state.approved && (ignorePending || !state.busy.has('send'));
+  const scope = approvalScope();
+  const whatsappOnly = isWhatsAppApproval(scope);
+  return scope.length > 0 && state.approved && (ignorePending || !state.busy.has('send')) &&
+    (!whatsappOnly || Boolean(state.checks)) &&
+    !state.checks?.some(check => checkBlocksSend(check, whatsappOnly)) &&
+    approvalRecipientFields(scope).every(({id}) => /^[^\s@]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i.test(state.recipients[id] || ''));
 }
 
 function updateSendGate() {
   const button = $('#send-button');
   if (button) button.disabled = !canSend();
-  const summary = $('#check-summary');
-  if (summary) {
-    summary.textContent = checkSummary();
-    summary.className =
-      `check-summary ${state.checks?.some(check => check.result === 'fail') ? 'red' : state.checks ? 'green' : 'muted'}`;
-  }
 }
-async function runChecks() {
-  state.checks = null;
-  state.approved = false;
-  state.warnings.clear();
-  render();
-  const result = await action('checks', {
-    ...state.approval,
-    ...approvalRecipientPayload()
-  });
-  state.checks = Array.isArray(result) ? result : result.checks;
-  render();
+
+function updateApprovalChecks(unavailable = false) {
+  const panel = $('#approval-checks');
+  if (panel) {
+    const groups = groupApprovalChecks(state.checks || []);
+    const whatsappOnly = isWhatsAppApproval(approvalScope());
+    panel.innerHTML = approvalChecksHTML(groups, whatsappOnly);
+    $('#approval-check-summary').textContent = approvalCheckSummary(groups, whatsappOnly, unavailable);
+  }
+  updateSendGate();
+}
+
+async function runChecks(version = ++checksVersion) {
+  const approval = state.approval;
+  const id = runID();
+  const current = () => checksVersion === version && state.approval === approval && runID() === id;
+  if (checksRequest) await checksRequest.catch(() => {});
+  if (!current() || state.busy.has('send')) return;
+  const request = action('checks', {...approval, ...approvalRecipientPayload()}, false);
+  checksRequest = request;
+  try {
+    const result = await request;
+    if (!current()) return;
+    state.checks = Array.isArray(result) ? result : result.checks;
+    updateApprovalChecks();
+  } catch {
+    if (current()) updateApprovalChecks(true);
+  } finally {
+    if (checksRequest === request) checksRequest = null;
+  }
 }
 async function enterApproval(contactOnly = false) {
   state.approval = contactOnly ? {
@@ -1409,8 +1442,6 @@ async function enterApproval(contactOnly = false) {
   };
   state.checks = null;
   state.approved = false;
-  state.warnings.clear();
-  state.sendMode = 'dry_run';
   state.recipients = {};
   navigate('approve');
   await runChecks();
@@ -1427,8 +1458,7 @@ function isWhatsAppApproval(scope) {
 }
 
 function approvalRecipientFields(scope, whatsappOnly = isWhatsAppApproval(scope)) {
-  if (whatsappOnly) return [];
-  return state.sendMode === 'gmail_compose' ? composeRecipientFields(scope) : scope;
+  return whatsappOnly ? [] : composeRecipientFields(scope);
 }
 
 function approvalRecipientPayload() {
@@ -1440,30 +1470,54 @@ function approvalRecipientPayload() {
 
 function renderApprove() {
   const scope = approvalScope();
-  const warnings = state.checks?.filter(check => check.result === 'warn') || [];
-  const composeMode = state.sendMode === 'gmail_compose';
   const whatsappOnly = isWhatsAppApproval(scope);
   const recipients = approvalRecipientFields(scope, whatsappOnly);
-  return `${accountHeading()}<section class="narrow"><div class="heading"><div><h1>Review & approve</h1><p class="subtitle">${state.approval.touch ? `Step ${escape(state.approval.touch)}` : 'Selected outreach'} · ${scope.length} contacts</p></div></div><article class="panel">${scope.map(contact=>`<div class="row"><div class="row-body"><h3>${escape(contact.name)}</h3><p>${escape(contact.title)}</p></div>${tag(label(contact.role_status), contact.role_status === 'predicted' ? 'amber' : '')}</div>`).join('') || '<p class="empty">No contacts selected.</p>'}<p id="check-summary" class="check-summary">${escape(checkSummary())}</p>${blockingChecksHTML()}<div class="approval-options">${warnings.map(check=>`<label class="check-label warning-row"><input type="checkbox" data-action="acknowledge-warning" data-id="${escape(check.id)}" ${state.warnings.has(check.id) ? 'checked' : ''}><span>${escape(checkDetail(check))}</span></label>`).join('')}<label class="check-label"><input id="human-approval" type="checkbox" data-action="human-approval" ${state.approved ? 'checked' : ''}>I reviewed the selected drafts.</label></div><details><summary>Pre-send checks · Recipient details</summary><div class="detail-body">${state.checks?.map(check=>`<div class="row"><div class="row-body"><h3>${escape(checkName(check))}</h3><p>${escape(checkDetail(check))}</p></div>${tag(check.result, check.result === 'pass' ? 'green' : check.result === 'fail' ? 'red' : 'amber')}</div>`).join('') || '<p>Checks have not completed.</p>'}${recipients.map(contact=>`<label class="field" style="margin-top:15px">${escape(contact.name)} · recipient email (${composeMode ? 'supplied by you' : 'optional, supplied by you'})<input type="email" data-recipient="${escape(contact.id)}" value="${escape(state.recipients[contact.id] || '')}" autocomplete="off" placeholder="No email lookup"></label>`).join('')}<p class="note-hint">Changing a recipient clears the checks. Recheck before sending.</p></div></details><div class="sendbar"><div class="segmented" aria-label="Send mode"><button data-action="send-mode" data-mode="dry_run" class="${state.sendMode === 'dry_run' ? 'active' : ''}" aria-pressed="${state.sendMode === 'dry_run'}">Dry run</button><button data-action="send-mode" data-mode="gmail_compose" class="${composeMode ? 'active' : ''}" aria-pressed="${composeMode}">Open in Gmail</button></div><button id="send-button" class="primary" data-action="send" disabled>${whatsappOnly ? 'Prepare WhatsApp copy' : composeMode ? 'Open in Gmail' : 'Send (dry run)'}</button></div><p class="note-hint">${whatsappOnly ? 'Copy the approved draft and send it yourself in WhatsApp. Nothing is delivered.' : composeMode ? "Enter a recipient email for each email draft, then open each approved email in its own Gmail tab. Click Send in Gmail; the app can't confirm delivery." : 'Writes Markdown, CSV and a log. Nothing is delivered.'}</p><div class="actions" style="margin-top:18px"><button data-action="recheck">Recheck</button><button data-action="download-export" data-format="md">Export Markdown</button><button data-action="download-export" data-format="csv">CSV</button><button data-action="copy-export">Copy</button></div></article>${renderSendLog()}<div class="actions"><button data-action="navigate" data-screen="outreach">Back to plan</button><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div></section>`;
+  const groups = groupApprovalChecks(state.checks || []);
+  const people = scope.map(contact => `<div class="row"><div class="row-body"><h3>${escape(contact.name)}</h3><p>${escape(contact.title)}</p></div>${tag(label(contact.role_status), contact.role_status === 'predicted' ? 'amber' : '')}</div>`).join('');
+  const fields = recipients.map(contact => `<label class="field" style="margin-top:15px">${escape(contact.name)} · recipient email<input type="email" data-recipient="${escape(contact.id)}" value="${escape(state.recipients[contact.id] || '')}" autocomplete="off" placeholder="Enter email address" required></label>`).join('');
+  const hint = whatsappOnly ? 'Copy the approved draft and send it yourself in WhatsApp. Nothing is delivered.' :
+    "Open each approved email in its own Gmail tab. Click Send in Gmail; the app can't confirm delivery.";
+  return `${accountHeading()}<section class="narrow">
+    <div class="heading"><div><h1>Review & approve</h1><p class="subtitle">${state.approval.touch ? `Step ${escape(state.approval.touch)}` : 'Selected outreach'} · ${scope.length} contacts</p></div></div>
+    <article class="panel">
+      ${people || '<p class="empty">No contacts selected.</p>'}
+      <div class="approval-options"><label class="check-label"><input id="human-approval" type="checkbox" data-action="human-approval" ${state.approved ? 'checked' : ''}>I reviewed the selected drafts.</label></div>
+      ${fields}
+      <details><summary>Pre-send checks · <span id="approval-check-summary" aria-live="polite">${escape(approvalCheckSummary(groups, whatsappOnly))}</span></summary><div id="approval-checks" class="detail-body">${approvalChecksHTML(groups, whatsappOnly)}</div></details>
+      <div class="sendbar"><button id="send-button" class="primary" data-action="send"${canSend() ? '' : ' disabled'}>${whatsappOnly ? 'Prepare WhatsApp copy' : 'Open in Gmail'}</button></div>
+      <p class="note-hint">${hint}</p>
+    </article>
+    ${renderSendLog()}<div class="actions"><button data-action="navigate" data-screen="outreach">Back to plan</button><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div></section>`;
 }
 
 function composeRecipientFields(scope) {
-  const recipients = new Map(scope.map(contact => [contact.id, contact]));
+  const recipients = new Map();
   const touch = state.approval.touch;
   const paths = trace().paths?.connectors || [];
   const people = contacts();
+  const steps = new Map((state.view?.sequence || []).map(step => [step.id, step]));
+  const nameKey = name => (name?.toLowerCase().match(/[\p{L}\p{N}_]+/gu) || []).join(' ');
   for (const contact of scope) {
-    if (contact.centre === 'connector') continue;
     const next = touch == null ? nextStep(contact.id) : null;
     for (const draft of draftsFor(contact.id)) {
-      if (draft.channel !== 'email' || draft.kind !== 'intro_note' ||
-          !(touch == null ? next && Number(draft.day) === Number(next.day) : Number(draft.touch) === Number(touch))) continue;
+      const step = steps.get(draft.id);
+      if (draft.channel !== 'email' || draft.kind === 'forwardable' ||
+          (step?.status && !['draft', 'scheduled'].includes(step.status)) ||
+          !(touch == null ? next && Boolean(draft.collapsed) === Boolean(next.collapsed) &&
+            Number(draft.day) === Number(next.day) : Number(draft.touch) === Number(touch))) continue;
+      if (draft.kind !== 'intro_note') {
+        recipients.set(contact.id, contact);
+        continue;
+      }
+      const target = contactId(draft);
       const matched = new Map(draft.route === 'warm_intro' ? paths
-        .filter(row => row.id && row.id !== contact.id && row.intro_gate &&
-          row.target_id === contact.id && row.name === draft.recipient)
+        .filter(row => row.id && row.id !== target && row.intro_gate &&
+          row.target_id === target && row.name === draft.recipient)
         .map(row => [row.id,row]) : []);
+      const recipientName = nameKey(draft.recipient);
+      const named = recipientName ? people.filter(row => nameKey(row.name) === recipientName) : [];
       const connector = matched.size === 1 ? matched.values().next().value :
-        people.find(row => row.id !== contact.id && row.name === draft.recipient);
+        named.length === 1 && named[0].id !== target ? named[0] : null;
       if (connector) recipients.set(connector.id, connector);
     }
   }
@@ -1557,7 +1611,16 @@ function renderProviderSettings() {
       'To use the offline demo, restart with agent serve --offline.';
     return `<article class="panel provider-setup"><h2>Research tools</h2><p class="note-hint" role="alert">${escape(state.settings.provider_error)} Check config/local-keys.yml, then reload. ${offlineHint}</p></article>`;
   }
-  return `<article class="panel provider-setup"><div class="panel-head"><h2>Research tools</h2></div>
+  return `<article class="panel provider-setup"><div class="panel-head"><h2>Research tools</h2><button type="button" class="key-instructions-toggle" data-action="toggle-key-instructions" aria-expanded="${state.keyInstructionsOpen ? 'true' : 'false'}">How to get your keys</button></div>
+    ${state.keyInstructionsOpen ? `<div class="key-instructions"><h3>Gemini API key</h3><ol>
+      <li>Go to ${link('https://aistudio.google.com/apikey', 'Google AI Studio', 'source')} and sign in with your Google account.</li>
+      <li>Click “Create API key”.</li>
+      <li>Copy the key and paste it into the Gemini field below.</li>
+    </ol><h3>Exa API key</h3><ol>
+      <li>Go to ${link('https://dashboard.exa.ai/api-keys', 'the Exa dashboard', 'source')} and sign up or sign in.</li>
+      <li>Click “Create API key”.</li>
+      <li>Copy the key and paste it into the Exa field below.</li>
+    </ol></div>` : ''}
     <p class="small muted">Add your keys for live account research. They’re saved on this computer.</p>
     ${state.settings.offline ? '<p class="note-hint">This session uses the offline demo. Saved keys are used when you start a live session.</p>' : ''}
     <form id="provider-keys-form" class="detail-body">
@@ -1924,22 +1987,6 @@ async function copyText(text) {
     $('#copy-fallback').select();
   }
 }
-async function downloadExport(format) {
-  const content = await api(`/api/runs/${encodeURIComponent(runID())}/export?format=${encodeURIComponent(format)}`, {
-    asText: true
-  });
-  const url = URL.createObjectURL(new Blob([content], {
-    type: format === 'csv' ? 'text/csv;charset=utf-8' : 'text/markdown;charset=utf-8'
-  }));
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = `${runID()}.${format}`;
-  document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 function showPanelOrder() {
   state.panelOrder = [...(state.view?.panel_order || state.settings.rep_prefs?.panel_order || ['section_nav',
     'my_notes', 'source_health'
@@ -2006,6 +2053,10 @@ document.addEventListener('click', async event => {
         break;
       case 'header-start-run':
         await startCandidateRun(state.headerCandidates[Number(control.dataset.index)]);
+        break;
+      case 'toggle-key-instructions':
+        state.keyInstructionsOpen = !state.keyInstructionsOpen;
+        render();
         break;
       case 'toggle-header-search':
         state.headerSearchOpen = !state.headerSearchOpen;
@@ -2182,43 +2233,28 @@ document.addEventListener('click', async event => {
       case 'approve-contact':
         await enterApproval(true);
         break;
-      case 'recheck':
-        await runChecks();
-        break;
-      case 'acknowledge-warning':
-        control.checked ? state.warnings.add(control.dataset.id) : state.warnings.delete(control.dataset
-        .id);
-        updateSendGate();
-        break;
       case 'human-approval':
         state.approved = control.checked;
         updateSendGate();
         break;
-      case 'send-mode': {
-        const scope = approvalScope();
-        const previousRecipients = new Set(approvalRecipientFields(scope).map(({id}) => id));
-        state.sendMode = control.dataset.mode;
-        state.approved = false;
-        const recipients = approvalRecipientFields(scope);
-        if (recipients.length !== previousRecipients.size || recipients.some(({id}) => !previousRecipients.has(id))) {
-          await runChecks();
-        } else render();
-        break;
-      }
       case 'send': {
         if (!canSend(true)) return;
         const approval = state.approval;
-        const result = await action('send', {
+        const whatsappOnly = isWhatsAppApproval(approvalScope());
+        const data = {
           ...approval,
-          send_mode: state.sendMode,
+          send_mode: whatsappOnly ? 'dry_run' : 'gmail_compose',
           approved: state.approved,
-          acknowledged_warnings: [...state.warnings],
+          ...(whatsappOnly ? {acknowledged_warnings: state.checks.filter(check => check.result === 'warn').map(check => check.id)} : {}),
           ...approvalRecipientPayload()
-        });
+        };
+        ++checksVersion;
+        if (checksRequest) await checksRequest.catch(() => {});
+        if (state.approval !== approval) return;
+        const result = await action('send', data);
         if (state.approval !== approval) return;
         state.approved = false;
         state.checks = result.checks || null;
-        state.warnings.clear();
         render();
         const ready = result.compose?.length || 0;
         if (ready) {
@@ -2231,20 +2267,12 @@ document.addEventListener('click', async event => {
             notice('WhatsApp draft ready. Nothing was delivered.');
           } else if (result.send_mode === 'gmail_compose') {
             notice('No emails to open in Gmail. Non-email drafts are ready to copy.');
-          } else notice('Dry run saved. Nothing was delivered.');
+          }
         } else {
-          notice('Send blocked. Review the failed checks and warnings.', 'error', true);
+          notice('Preparation blocked. See Pre-send checks for details.', 'error', true);
         }
         break;
       }
-      case 'download-export':
-        await downloadExport(control.dataset.format);
-        break;
-      case 'copy-export':
-        await copyText(await api(`/api/runs/${encodeURIComponent(runID())}/export?format=md`, {
-          asText: true
-        }));
-        break;
       case 'approve-rule':
         await action('approve-rule', {
           candidate_id: control.dataset.id
@@ -2500,12 +2528,12 @@ document.addEventListener('input', event => {
   if (event.target.dataset.recipient) {
     const id = event.target.dataset.recipient;
     const value = event.target.value.trim();
+    if ((state.recipients[id] || '') === value) return;
     if (value) state.recipients[id] = value;
     else delete state.recipients[id];
-    state.checks = null;
-    state.approved = false;
-    state.warnings.clear();
-    if ($('#human-approval')) $('#human-approval').checked = false;
+    const version = ++checksVersion;
+    clearTimeout(checksTimer);
+    checksTimer = setTimeout(() => runChecks(version), 350);
     updateSendGate();
   }
 });
@@ -2592,6 +2620,7 @@ async function readRoute() {
   if (!state.view && !['start', 'settings', 'history'].includes(state.screen)) state.screen = 'start';
   render();
   if (state.screen === 'history') await loadRunHistory();
+  if (state.screen === 'approve') await runChecks();
   if (state.screen === 'research' && params.has('fact')) focusResearchFact(params.get('fact'));
 }
 window.addEventListener('popstate', () => work('navigation', readRoute));

@@ -323,7 +323,7 @@ def test_saved_uob_history_and_private_context_through_http(workspace, monkeypat
         assert name in row["claim"]
         assert row["url"].endswith("JR100732")
         assert row["event_date"] == "2026-11-16"
-    assert reopened['evidence']['ai_footprint']['devin_position'] == 'replaces'
+    assert reopened['evidence']['ai_footprint']['devin_position'] == 'unknown'
     assert 'not proof of absence' in reopened['evidence']['ai_footprint']['devin_position_basis']
     assert 'not evidence of a relationship' in reopened['evidence']['lookalike']['why']
     assert all(draft['signal_strength_label'] in {'Strong signal', 'Light-touch opener'}

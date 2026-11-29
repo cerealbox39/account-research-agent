@@ -1,0 +1,28 @@
+{
+  "cost_usd": 0.00080075,
+  "data": {
+    "drafts": {
+      "d_c_a425382a0a57_01": {
+        "subject": "UOB Group Wholesale Banking momentum",
+        "text": "I noticed the positive business momentum reported by Group Wholesale Banking in the recent financial results. {{fact}} {{offer}}"
+      },
+      "d_c_a425382a0a57_02": {
+        "subject": "",
+        "text": "I saw your involvement in the recent MoU signing with FPT Corporation. {{fact}} {{offer}}"
+      },
+      "d_c_a425382a0a57_03": {
+        "subject": "Regional connectivity and wholesale banking",
+        "text": "I am following up on your recent results regarding regional connectivity. {{fact}} {{offer}}"
+      },
+      "d_c_a425382a0a57_04": {
+        "subject": "Managing balance sheet priorities",
+        "text": "I am reaching out to understand how your team is managing current margin pressures. {{fact}} {{offer}}"
+      }
+    }
+  },
+  "fetched_at": "2026-11-29T09:26:14+00:00",
+  "reason": "Structured model response",
+  "status": "ok",
+  "tokens_in": 1565,
+  "tokens_out": 273
+}

@@ -142,6 +142,67 @@ PILOT_TASKS = {
 }
 PILOT_TEMPLATES = {"T01_email1_offer_signal", "T04_email1_poke_the_bear", "T05_email1_offer_test",
                    "T07_email1_pvp", "T10_warm_intro_ask"}
+DATE_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T\d\d:\d\d)?\s*[—–:-]\s*")
+JOB_HEADING_DUTY = re.compile(
+    r"^[A-Z][A-Za-z0-9 &/\-]{2,60}:\s+(?:Own|Drive|Lead|Manage|Build|Design|Develop|Support|Maintain|Architect|Deliver|Establish|Oversee)\b",
+)
+OPENER_LEGACY_SYSTEMS = (
+    ("JBoss", re.compile(r"\bjboss(?:\s+eap)?\b", re.I)),
+    ("WebSphere", re.compile(r"\bwebsphere\b", re.I)),
+    ("WebLogic", re.compile(r"\bweblogic\b", re.I)),
+    ("COBOL", re.compile(r"\bcobol\b", re.I)),
+    ("mainframe", re.compile(r"\bmainframe\b", re.I)),
+    ("Java 8", re.compile(r"\bjava\s*8\b", re.I)),
+    ("Oracle Forms", re.compile(r"\boracle\s+forms\b", re.I)),
+)
+MODERN_TARGETS = (
+    ("OpenShift", re.compile(r"\bopenshift\b", re.I)),
+    ("Kubernetes", re.compile(r"\bkubernetes\b", re.I)),
+)
+
+
+def plain_fact_opener(fact, company_name=""):
+    raw = DATE_PREFIX.sub("", (fact or {}).get("claim", "")).strip()
+    claim = re.sub(r"^[-•*]\s*", "", raw).replace("**", "").strip()
+    if not claim:
+        return ""
+    if JOB_HEADING_DUTY.match(claim) and company_name:
+        systems = [label for label, pat in OPENER_LEGACY_SYSTEMS if pat.search(claim)]
+        if systems:
+            systems_label = (
+                systems[0] if len(systems) == 1
+                else f"{systems[0]} and {systems[1]}" if len(systems) == 2
+                else f"{', '.join(systems[:-1])} and {systems[-1]}"
+            )
+            url_and_claim = f"{(fact or {}).get('url', '')} {claim}"
+            role_noun = "a lead" if re.search(r"\b(?:lead|head|vp|director|architect|manager)\b", url_and_claim, re.I) else "engineers"
+            day = iso_day((fact or {}).get("event_date"))
+            suffix = f" (job post, {day.day} {day.strftime('%b %Y')})" if day else " (job post)"
+            return f"{company_name} is hiring {role_noun} to modernise its {systems_label} application platforms{suffix}."
+    if claim[-1] not in ".!?":
+        sentence_end = max(claim.rfind("."), claim.rfind("?"), claim.rfind("!"))
+        if sentence_end >= 25:
+            return claim[:sentence_end + 1].strip()
+        return claim.rstrip(",;: ") + "."
+    return claim
+
+
+def _concrete_migration_pilot(trace, cited_ids):
+    facts = {row["id"]: row for row in trace.get("facts", ())}
+    cited_text = " ".join(facts[key].get("claim", "") for key in cited_ids if key in facts)
+    legacy = [label for label, pat in OPENER_LEGACY_SYSTEMS if pat.search(cited_text)]
+    if not legacy:
+        return None, None
+    stack_text = " ".join(
+        f"{row.get('name', '')} {row.get('claim', '')}"
+        for row in (trace.get("tech_stack") or ())
+        if isinstance(row, dict)
+    )
+    target = next((label for label, pat in MODERN_TARGETS if pat.search(stack_text)), None)
+    if not target:
+        return None, None
+    legacy_short = "/".join(legacy[:2])
+    return f"moving one {legacy_short} app to {target}", f"{legacy_short} to {target} pilot"
 
 
 def pick_template(slot, *, stage, icp, matched_proof=False, pvp=False, champion=False, referral=False, smaller_deal=False):
@@ -218,11 +279,19 @@ def outreach_lines(trace, draft, *, language="en"):
             templates.update(LIGHT_TOUCH_FOLLOW_UP_LINES.get(template_id, {}))
     if language == "en" and angle == "pilot" and template_id in PILOT_TEMPLATES:
         cited = set(draft.get("facts_used", ()))
-        task = next((PILOT_TASKS[card["signal"]] for card in trace.get("evidence", ())
-                     if card["id"] == draft.get("focus_signal") and card["signal"] in PILOT_TASKS
-                     and cited.intersection(card["facts"])), None)
-        if task:
-            templates["offer"] = f"Could we scope a pilot for {task}?"
+        focus_card = next((card for card in trace.get("evidence", ())
+                           if card["id"] == draft.get("focus_signal") and card["signal"] in PILOT_TASKS
+                           and cited.intersection(card["facts"])), None)
+        if focus_card:
+            concrete_task, concrete_subject = (
+                _concrete_migration_pilot(trace, cited)
+                if focus_card["signal"] == "named_migration" else (None, None)
+            )
+            if concrete_task:
+                templates["offer"] = f"Could we scope a pilot on {concrete_task}?"
+                templates["subject"] = concrete_subject
+            else:
+                templates["offer"] = f"Could we scope a pilot for {PILOT_TASKS[focus_card['signal']]}?"
     contacts = {row["id"]: row for row in trace["contacts"]}
     target = contacts.get(draft["contact"], {})
     recipient = draft["recipient"]
@@ -250,6 +319,8 @@ def outreach_lines(trace, draft, *, language="en"):
         recipient_sourced = any(row["name"] == recipient and row["status"] == "confirmed" and dated_path(row)
                                 for row in trace["paths"]["partners"])
     lines = {key: templates[key] for key in ("signoff", "offer", "cta", "short_cta")}
+    if "subject" in templates:
+        lines["subject"] = templates["subject"]
     if "congrats" in templates and draft.get("facts_used"):
         cited = set(draft["facts_used"])
         if angle == "funding" and cited & _signal_fact_ids(trace, "funding"):

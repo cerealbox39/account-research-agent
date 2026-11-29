@@ -1,0 +1,17 @@
+{
+  "cost_usd": 7.55e-05,
+  "data": {
+    "candidates": [
+      {
+        "kind": "soft",
+        "origin": "tag",
+        "text": "Avoid starting emails with security-related topics or warnings."
+      }
+    ]
+  },
+  "fetched_at": "2026-11-29T09:23:06+00:00",
+  "reason": "Structured model response",
+  "status": "ok",
+  "tokens_in": 146,
+  "tokens_out": 26
+}

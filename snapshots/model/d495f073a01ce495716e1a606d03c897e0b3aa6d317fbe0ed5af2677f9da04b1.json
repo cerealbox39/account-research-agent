@@ -1,0 +1,17 @@
+{
+  "cost_usd": 7.225e-05,
+  "data": {
+    "candidates": [
+      {
+        "kind": "soft",
+        "origin": "tag",
+        "text": "Avoid leading emails with security-related topics."
+      }
+    ]
+  },
+  "fetched_at": "2026-11-29T09:22:26+00:00",
+  "reason": "Structured model response",
+  "status": "ok",
+  "tokens_in": 145,
+  "tokens_out": 24
+}

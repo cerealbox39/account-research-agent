@@ -1,0 +1,17 @@
+{
+  "cost_usd": 8.05e-05,
+  "data": {
+    "candidates": [
+      {
+        "kind": "soft",
+        "origin": "tag",
+        "text": "Focus on the prospect's specific business challenges rather than general product features."
+      }
+    ]
+  },
+  "fetched_at": "2026-11-29T09:22:59+00:00",
+  "reason": "Structured model response",
+  "status": "ok",
+  "tokens_in": 142,
+  "tokens_out": 30
+}

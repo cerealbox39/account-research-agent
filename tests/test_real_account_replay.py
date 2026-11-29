@@ -209,14 +209,15 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
     assert {row["name"] for row in bare["contacts"] if row["include_in_plan"]} == {
         "Federico Burgoni", "Lawrence Goh",
     }
-    assert bare["route"]["name"] == "brief_only"
+    assert bare["route"]["name"] == "direct"
     assert bare["drafts"]
+    bare_evidence = core.evidence_summary(bare)
+    assert bare_evidence["drafts_enabled_by_default"] is True
+    assert any(card["signal"] == "named_migration" for card in bare_evidence["cards"])
     for draft in bare["drafts"]:
-        assert draft["signal_strength"] == "weak"
-        assert draft["signal_strength_label"] == "Light-touch opener"
-        assert draft["outreach_angle"] == "company_news"
-        assert draft["focus_signal"] is None
-        assert draft["icp_branch"] == "light_touch_opener"
+        assert draft["signal_strength"] == "strong"
+        assert draft["signal_strength_label"] == "Strong signal"
+        assert draft["focus_signal"] == "e_named_migration"
         assert draft["text"] == sources.redact(draft["text"])
         assert draft["subject"] == sources.redact(draft["subject"])
 
@@ -227,14 +228,12 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
     assert first["mode"] == "offline"
     assert first["facts"]
     assert first["contacts"]
-    assert first["route"]["name"] == "brief_only"
+    assert first["route"]["name"] == "direct"
     assert first["drafts"]
     for draft in first["drafts"]:
-        assert draft["signal_strength"] == "weak"
-        assert draft["signal_strength_label"] == "Light-touch opener"
-        assert draft["outreach_angle"] == "company_news"
-        assert draft["focus_signal"] is None
-        assert draft["icp_branch"] == "light_touch_opener"
+        assert draft["signal_strength"] == "strong"
+        assert draft["signal_strength_label"] == "Strong signal"
+        assert draft["focus_signal"] == "e_named_migration"
         assert draft["text"] == sources.redact(draft["text"])
         assert draft["subject"] == sources.redact(draft["subject"])
     checks = {row["id"]: row["result"] for row in core.run_checks(first_id)}

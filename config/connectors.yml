@@ -25,3 +25,23 @@ connectors:
     strength_level: Likely
     last_ask: null
     notes: Intro path to Linh Tran. Not a buyer. Rep-confirmed.
+  - name: Devon Lim
+    title: Staff Engineer, Platform (Mock fixture)
+    account_domain: uob.com.sg
+    profile_url: null
+    path_type: former_teammate
+    relationship: "Former teammate, 2021–2024 (Mock fixture)"
+    strength_score: 68
+    strength_level: Likely
+    last_ask: null
+    notes: Mock fixture intro path to Federico Burgoni. Not a buyer. Rep-confirmed.
+  - name: Devon Lim
+    title: Staff Engineer, Platform (Mock fixture)
+    account_domain: uobgroup.com
+    profile_url: null
+    path_type: former_teammate
+    relationship: "Former teammate, 2021–2024 (Mock fixture)"
+    strength_score: 68
+    strength_level: Likely
+    last_ask: null
+    notes: Mock fixture intro path to Federico Burgoni. Not a buyer. Rep-confirmed.

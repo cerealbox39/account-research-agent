@@ -718,9 +718,11 @@ function renderResearchGaps() {
 
 function renderCompetitiveIntel() {
   const footprint = state.view?.evidence?.ai_footprint || {};
-  return `<div class="report-subsection"><h3>Competitive intel — AI coding tools</h3><p data-commentable data-section="ai-footprint">Approach: ${escape(label(footprint.angle || 'Not enough to say'))}.</p>
+  const positionBlock = footprint.devin_position
+    ? `<p data-commentable data-section="ai-footprint">Devin position: ${escape(label(footprint.devin_position))}.</p><p class="small muted">${escape(footprint.devin_position_basis || 'No positioning explanation supplied.')}</p>`
+    : `<p data-commentable data-section="ai-footprint">Approach: ${escape(label(footprint.angle || 'Not enough to say'))}.</p>`;
+  return `<div class="report-subsection"><h3>Competitive intel — AI coding tools</h3>${positionBlock}
     <p>Tools mentioned: ${footprint.tools?.length ? footprint.tools.map(escape).join(', ') : 'None supplied. This is not proof that no tools are in use.'}</p>
-    ${footprint.devin_position ? `<p>Devin position: ${escape(label(footprint.devin_position))}.</p><p class="small muted">${escape(footprint.devin_position_basis || 'No positioning explanation supplied.')}</p>` : ''}
     ${(footprint.sources || []).map(row => summaryClaimHTML(row, 'competitive-intel')).join('') || '<p class="muted">No dated, sourced AI coding-tool evidence supplied. This does not establish that no tools are in use.</p>'}</div>`;
 }
 
@@ -810,12 +812,21 @@ function renderCRMRelationships() {
     ${rows.map(row => `<tr><td>${escape(row.name)}</td><td>${escape(row.role)}</td><td>${escape(label(row.status))}</td><td>${escape(row.owner)}</td></tr>`).join('') || '<tr><td colspan="4">No CRM relationships supplied for this research.</td></tr>'}</tbody></table></div>`;
 }
 
+function renderAccountPartners() {
+  const rows = state.view?.company?.partners || [];
+  return `<div class="report-subsection"><h4>Existing partners</h4>${rows.length
+    ? `<div class="table-wrap report-table-wrap" role="region" aria-label="Existing partners" tabindex="0"><table class="report-table"><thead><tr>${['Partner','Role','Devin partner list','Source'].map(text => `<th scope="col">${text}</th>`).join('')}</tr></thead><tbody>
+      ${rows.map(row => `<tr data-commentable data-section="partners"><td><strong>${escape(row.name)}</strong></td><td>${escape(row.role || 'Partner')}</td><td>${row.on_devin_partner_list ? tag('On Devin partner list','green') : tag('Not on Devin partner list','amber')}</td><td>${escape(row.claim || '')} ${safeURL(row.url) ? link(row.url, row.event_date || 'View source', 'source') : ''}</td></tr>`).join('')}
+      </tbody></table></div>`
+    : '<p class="muted">No named external partners found in the run sources.</p>'}</div>`;
+}
+
 function renderResearch() {
   const sections = state.view?.company?.sections || {};
   return `${accountHeading('','',true)}<div class="layout">${railHTML()}<section id="research-content">
     ${renderResearchMetrics()}
     ${renderSummarySection()}
-    ${reportPanel('detail','2. Detailed report', `<h3>Account information and market position</h3>${accountDetailsHTML()}${Object.entries(sections).map(([name,rows]) => `<div class="report-subsection"><h4>${escape(name === 'Non-obvious hook' ? 'A less obvious angle' : name)}</h4>${name === 'Non-obvious hook' ? '<p class="small muted">A sourced detail to help start the conversation.</p>' : ''}${rows.map(row => summaryClaimHTML(row, 'detail')).join('') || '<p class="muted">No dated source found.</p>'}</div>`).join('')}${renderReportingLines()}`)}
+    ${reportPanel('detail','2. Detailed report', `<h3>Account information and market position</h3>${accountDetailsHTML()}${Object.entries(sections).map(([name,rows]) => `<div class="report-subsection"><h4>${escape(name === 'Non-obvious hook' ? 'A less obvious angle' : name)}</h4>${name === 'Non-obvious hook' ? '<p class="small muted">A sourced detail to help start the conversation.</p>' : ''}${rows.map(row => summaryClaimHTML(row, 'detail')).join('') || '<p class="muted">No dated source found.</p>'}</div>`).join('')}${renderAccountPartners()}${renderReportingLines()}`)}
     ${reportPanel('news','3. Recent news and activity',renderNews())}
     ${reportPanel('tech','4. Tech stack',renderTechStack())}
     ${reportPanel('internal','5. Internal proprietary info',renderInternalInfo())}

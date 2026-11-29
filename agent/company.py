@@ -7,7 +7,8 @@ from .crm import proprietary_context
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .model import configured_model, model_json, model_snapshot_identity
 from .report_facts import (
-    annual_revenue, extract_annual_revenue, extract_why_now, recent_news, tech_stack, why_now,
+    account_partners, annual_revenue, extract_account_partners, extract_annual_revenue, extract_why_now,
+    recent_news, tech_stack, why_now,
 )
 from .run import normalize_company
 from .sources import (
@@ -463,6 +464,10 @@ def research_company(trace, config, max_spend=None, *, root=None):
             pages, trace["sources"], publication_dates=publication_dates, reference=reference,
             company_name=company_name, domain=domain,
         )
+        trace["account_partners"] = extract_account_partners(
+            pages, trace["sources"], publication_dates=publication_dates, reference=reference,
+            company_name=company_name, domain=domain,
+        )
     finally:
         trace["totals"] = {
             "tokens_in": spend.tokens_in, "tokens_out": spend.tokens_out, "cost_usd": round(spend.cost, 8),
@@ -507,6 +512,6 @@ def company_summary(trace):
         "account_details": details, "annual_revenue": annual_revenue(trace), "why_now": why_now(trace),
         "deal_band": trace["deal_size"]["band"], "sections": sections,
         "what_we_dont_know": gaps, "source_health": trace["sources"],
-        "tech_stack": stack, "recent_news": news,
+        "tech_stack": stack, "recent_news": news, "partners": account_partners(trace),
         "proprietary_info": notes, "crm": crm,
     }

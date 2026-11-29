@@ -58,7 +58,7 @@ tech_stack:
     event_date: 2026-09-03
 ai_footprint:
   angle: complement
-  note: A job post lists “familiarity with an AI coding assistant” as a nice-to-have. No named tool in press or the engineering blog. Never invent a tool name.
+  note: A job post lists “familiarity with an AI coding assistant” as a nice-to-have. No named tool in press or the engineering blog.
   source: meridianbank.example/careers/staff-platform
   event_date: 2026-10-21
 lookalike:

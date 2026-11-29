@@ -17,12 +17,18 @@ from .evidence_sources import (
 )
 from .model import model_json
 from .report_facts import (
-    _select_why_now_rows, extract_annual_revenue, extract_why_now, tech_stack as detected_tech_stack,
+    _select_why_now_rows, extract_account_partners, extract_annual_revenue, extract_why_now,
+    tech_stack as detected_tech_stack,
 )
 from .run import normalize_company
 from .sources import CompanySite, Exa, MissingSnapshot, ResearchError, Snapshots, Spend, host, public_url, redact, scope, stable_key
 
 LEGACY = re.compile(r"\b(?:cobol|mainframe|as/400|java\s*8|\.net framework|angularjs|oracle forms)\b", re.I)
+LEGACY_SYSTEM = re.compile(
+    r"\b(?:cobol|mainframe|as/400|java\s*8|\.net framework|angularjs|oracle forms"
+    r"|jboss(?:\s+eap)?|websphere|weblogic|ibm\s+mq|db2|sybase|struts|ejb|coldfusion|powerbuilder|vb6)\b",
+    re.I,
+)
 MIGRATION = re.compile(r"\b(?:migrat\w*|moderni[sz]\w*|replatform\w*|rewrit\w*|upgrade\w*|chuyển đổi)\b", re.I)
 NAMED_WORK = re.compile(r"\b(?:core[- ](?:systems|ledger|banking)|batch|monolith|data warehouse|(?:payment|settlement|database|ledger|billing) (?:service|system|platform|pipeline))\b", re.I)
 HIRING = re.compile(r"\b(?:hir(?:e|ing)|jobs?|roles?|vacanc\w*|open|apply)\b", re.I)
@@ -70,7 +76,21 @@ class JobText(HTMLParser):
 
 
 def register_fact(trace, source, day, text, category="evidence", *, anchor=None):
-    normalized = " ".join(text.split())
+    cleaned = INSTRUCTION_TEXT.sub(" ", text.replace("**", ""))
+    normalized = " ".join(cleaned.split())
+    if len(normalized) > 300 and anchor is not None:
+        from .report_facts import _clean_plain_sentence
+        parts = [
+            _clean_plain_sentence(part)
+            for part in re.split(r"(?<=[.!?])\s+|\s+-\s+|\n+", cleaned)
+            if part.strip()
+        ]
+        candidates = [c for c in parts if c and anchor.search(c) and len(c) <= 320]
+        preferred = [c for c in candidates if LEGACY_SYSTEM.search(c) or NAMED_WORK.search(c)]
+        if preferred:
+            normalized = preferred[0]
+        elif candidates:
+            normalized = candidates[0]
     match = anchor.search(normalized) if anchor else None
     start = max(0, match.end() - 560) if match and match.end() > 700 else 0
     text = redact(normalized[start:start + 700]).strip()
@@ -267,7 +287,7 @@ def classify(trace, docs, reference):
         job = kind == "jobs"
         if job and LEGACY.search(text) and (source["type"] == "ats_job" or HIRING.search(text)):
             groups["legacy_stack_hiring"].append(row)
-        if MIGRATION.search(text) and NAMED_WORK.search(text):
+        if MIGRATION.search(text) and (NAMED_WORK.search(text) or LEGACY_SYSTEM.search(text)):
             modern.append(row)
         if job and re.search(r"\b(?:platform engineer|developer experience|developer productivity)\b", text, re.I) and HIRING.search(text):
             if any(re.search(r"developer productivity|developer experience|enablement", role, re.I) for role in missing):
@@ -410,9 +430,14 @@ MARKDOWN_HEADING = re.compile(r"(?:^|\s)#{1,6}\s+")
 MARKDOWN_LINK = re.compile(r"\[([^\]]+)\]\(https?://[^)]+\)")
 
 
+INSTRUCTION_TEXT = re.compile(r"(?:^|\s)Never invent [^.!?\n]+[.!?]?", re.I)
+
+
 def clean_evidence_snippet(text):
     cleaned = MARKDOWN_LINK.sub(r"\1", text)
     cleaned = MARKDOWN_HEADING.sub(" ", cleaned)
+    cleaned = cleaned.replace("**", "")
+    cleaned = INSTRUCTION_TEXT.sub(" ", cleaned)
     cleaned = SCRAPED_BOILERPLATE.sub(" ", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned
@@ -477,6 +502,16 @@ def research_evidence(trace, config, max_spend=None, *, root=None):
         if extra_why_now:
             existing_why_now = trace.get("why_now") if isinstance(trace.get("why_now"), list) else []
             trace["why_now"] = _select_why_now_rows([*existing_why_now, *extra_why_now], reference)
+        extra_partners = extract_account_partners(
+            all_pages, trace["sources"], reference=reference, company_name=company_name, domain=domain,
+        )
+        if extra_partners:
+            merged = {row["name"].casefold(): row for row in (trace.get("account_partners") or []) if isinstance(row, dict) and row.get("name")}
+            for row in extra_partners:
+                key = row["name"].casefold()
+                if key not in merged or (row.get("event_date") or "") > (merged[key].get("event_date") or ""):
+                    merged[key] = row
+            trace["account_partners"] = [merged[k] for k in sorted(merged)]
     finally:
         trace["totals"] = {"tokens_in": spend.tokens_in, "tokens_out": spend.tokens_out, "cost_usd": round(spend.cost, 8)}
 
@@ -524,7 +559,15 @@ def devin_position(tools, inactive):
     return named_tools, "unknown", "Sources mention AI coding tools without clear current assistant use."
 
 
-def evidence_summary(trace):
+def _preserve_batch_job(text, sources):
+    if not isinstance(text, str) or not text:
+        return text
+    if any(re.search(r"\bbatch\s+jobs?\b", row.get("claim", ""), re.I) for row in sources):
+        return re.sub(r"\b(the|a|this|that)\s+job\b(?!\s+(?:post|posting|listing|opening|ad|board|title|role|description))", r"\1 batch job", text, flags=re.I)
+    return text
+
+
+def evidence_summary(trace, *, preserve_batch_job=True):
     facts = evidence_facts(trace)
     reference = recorded_research_date(trace)
     statuses = {key: signal_recency(iso_day(row["event_date"]), reference) for key, row in facts.items()}
@@ -539,7 +582,18 @@ def evidence_summary(trace):
                              **facts[key], "recency": statuses[key]}
                             for key in sourced)
             continue
-        cards.append({**card, "sources": [facts[key] for key in sourced]})
+        card_sources = [facts[key] for key in sourced]
+        why = card.get("why_it_matters", "")
+        pilot = card.get("suggested_pilot", "")
+        if preserve_batch_job:
+            why = _preserve_batch_job(why, card_sources)
+            pilot = _preserve_batch_job(pilot, card_sources)
+        cards.append({
+            **card,
+            "why_it_matters": why,
+            "suggested_pilot": pilot,
+            "sources": card_sources,
+        })
     tech_stack, regulation, tools = (
         [{**row, "recency": statuses[key]} for key, row in facts.items() if key.startswith(prefix)]
         for prefix in ("f_lifecycle_", "f_regulation_", "f_aitool_")

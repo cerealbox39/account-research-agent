@@ -8,7 +8,7 @@ python -m pip install -e '.[serve]'
 agent serve --offline
 ```
 
-Open **http://127.0.0.1:8000** and search for **Meridian Bank**, the fictional offline demo. The same light-only, responsive interface works on desktop and phone widths. No login, database, cloud service, frontend build or API keys are needed for offline replay. The server binds only to `127.0.0.1` or `localhost`. Use `--port 8173` to choose another local port.
+Open **http://127.0.0.1:8000** and search for **UOB** (the cached real Singapore bank offline demo, `uob.com.sg`). The same light-only, responsive interface works on desktop and phone widths. No login, database, cloud service, frontend build or API keys are needed for offline replay. The server binds only to `127.0.0.1` or `localhost`. Use `--port 8173` to choose another local port.
 
 For live research, open **Settings → Research tools** and add your **Gemini API key** and **Exa API key**. API keys are never prefilled or returned by the UI. Blank fields keep their saved settings. **Optional provider settings** contains the endpoint, model and SEC contact identification. An offline server stays offline after saving keys; start `agent serve` without `--offline` to use live research.
 
@@ -37,11 +37,12 @@ Run `agent doctor` to check Python, local replay fixtures, optional web dependen
 
 ```sh
 python -m pip install -e .
-agent loop "Meridian Bank" --offline
+agent run "UOB" --offline
+agent loop "UOB" --offline
 agent show <run_id> --step company
 ```
 
-Meridian Bank is fictional. `agent loop "Meridian Bank" --offline` replays recorded source and model responses without network access or API keys. In a terminal it continues from research and drafts to human approval, dry-run send, outcome logging, and feedback. With non-terminal input it stops after saving drafts, as `agent run` does. The company brief links each extracted fact to its source and event date and reports unavailable sources separately.
+`agent run "UOB" --offline` and `agent loop "UOB" --offline` replay recorded Singapore UOB public sources and model responses without network access or API keys (PII stripped, with a clearly labelled Mock fixture connector in `data/connections/Connections.csv`, `config/connectors.yml`, and `data/crm.yml` for the warm-path demo). In a terminal, `agent loop "UOB" --offline` continues from research and drafts to pre-send checks, human approval, dry-run send, outcome logging, and feedback. With non-terminal input it stops after saving drafts, as `agent run` does. Pass `--domain uobgroup.com` to replay the separate group-domain recording. The company brief links each extracted fact to its source and event date and reports unavailable sources separately. Meridian Bank remains checked in as the fictional deterministic test fixture required by `AGENTS.md`.
 
 Live and offline research save [partner evidence under the contacts API](docs/core-api.md#accounts-runs-and-contacts). A configured partner is confirmed only when a dated public source shows that it worked with this account. Account-specific leads remain possible and unconfirmed; generic alliances and unnamed clients do not count.
 
@@ -84,9 +85,10 @@ The agent sends `temperature: 0` and uses `response_format: {"type": "json_schem
 
 Use only non-sensitive, non-confidential, non-personal data with the free tier; see [Google's data terms](https://ai.google.dev/gemini-api/terms). The agent estimates model spend using the published paid text rates even when inference is free.
 
-### Real-account offline snapshot
+### Offline demo accounts
 
-Run `agent run "UOB" --offline` (or search for **UOB** in the offline web UI) to replay the cached Singapore run (`uob.com.sg`) without API keys or network access. The recording uses public sources with PII stripped. Pass `--domain uobgroup.com` to replay the separate group-domain recording.
+- **Primary offline demo — UOB (`uob.com.sg`)**: run `agent run "UOB" --offline`, `agent loop "UOB" --offline`, or `agent serve --offline` and search for **UOB** to replay the cached Singapore run without API keys or network access. Pass `--domain uobgroup.com` for the separate group-domain recording.
+- **Test fixture — Meridian Bank (`meridianbank.example`)**: retained as the fictional deterministic test fixture required by `AGENTS.md` (`agent run "Meridian Bank" --offline`).
 
 ### GitHub Models (retired)
 

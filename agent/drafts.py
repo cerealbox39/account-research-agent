@@ -545,7 +545,7 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
     rules, settings = active_rules(rules_text), settings_for()
     _, banned = hard_limits(rules)
     trace["versions"].update(positioning=document_version(positioning), rules=document_version(rules_text))
-    evidence = evidence_summary(trace)
+    evidence = evidence_summary(trace, preserve_batch_job=False)
     cards = evidence["cards"]
     if focus_signal is not None and (not contact_id or not any(row["id"] == focus_signal for row in cards)):
         raise ValueError("Select one ranked evidence ID for one contact")

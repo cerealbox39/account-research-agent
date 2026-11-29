@@ -28,7 +28,16 @@ accounts:
       - {date: '2026-08-20', contact: Maya Chen, type: Workshop, owner: Demo solutions engineer, what: Walked through a test-generation sandbox., outcome: Sandbox enabled.}
       - {date: '2026-09-01', contact: Priya Natarajan, type: Email, owner: Demo account lead, what: Shared a short pilot brief., outcome: Replied asking for scope.}
   uobgroup.com: &uob
+    proprietary_info: "Demo note (Mock fixture): ask which platform team owns the JBoss/WebSphere modernisation pilot."
     relationships:
+      - name: Devon Lim
+        role: Staff Engineer, Platform (Mock fixture)
+        status: current_user
+        owner: Demo solutions engineer
+        flags: [Mock fixture, Ask before making an introduction]
+        trials: [Completed a sandbox walkthrough]
+        product_usage: Uses the demo sandbox for test generation (Mock fixture).
+        rep_notes: [Mock fixture connector for warm-intro demo to Federico Burgoni.]
       - name: Fictional UOB contact
         role: Demo engineering lead
         status: replied
@@ -41,6 +50,7 @@ accounts:
     prior_touches:
       - {date: '2026-08-06', contact: Fictional UOB contact, type: Event, owner: Demo account lead, what: Met at the demo roundtable., outcome: Accepted a sandbox walkthrough.}
       - {date: '2026-08-18', contact: Fictional UOB contact, type: Workshop, owner: Demo solutions rep, what: Demonstrated test scaffolding in a sandbox., outcome: No follow-up scheduled.}
+      - {date: '2026-09-10', contact: Devon Lim, type: Workshop, owner: Demo solutions engineer, what: Walked through a test-generation sandbox (Mock fixture)., outcome: Sandbox enabled.}
     profile:
       industry: finance
       region: singapore

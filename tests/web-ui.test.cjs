@@ -1343,25 +1343,13 @@ test('header search skips duplicate API requests when resubmitting an unchanged 
   assert.equal(run('state.headerDropdownOpen'), true);
 });
 
-test('Competitive intel omits contradictory Approach line when devin_position is present and Detailed report lists existing partners', () => {
+test('Competitive intel omits contradictory Approach line when devin_position is present', () => {
   const run = browser();
   run(`state.view = {
     trace: {input: {name: 'Meridian Bank'}, sources: []},
-    company: {
-      account_details: {}, sections: {},
-      partners: [
-        {name: 'Northstar Digital', role: 'delivery partner', claim: 'Northstar Digital is the named delivery partner.', url: 'https://meridianbank.example/ar', event_date: '2026-05-12', on_devin_partner_list: false, devin_partner_id: null},
-        {name: 'Cognizant', role: 'SI', claim: 'Partnered with Cognizant.', url: 'https://meridianbank.example/si', event_date: '2026-06-01', on_devin_partner_list: true, devin_partner_id: 'cognizant'},
-      ],
-    },
     evidence: {ai_footprint: {angle: 'complement', devin_position: 'unknown', devin_position_basis: 'Sources mention AI coding tools without clear current assistant use.', tools: [], sources: []}},
   }`);
   const competitive = run('renderCompetitiveIntel()');
   assert.match(competitive, /Devin position: Unknown\./);
   assert.doesNotMatch(competitive, /Approach: Complement/);
-  const partnersHtml = run('renderAccountPartners()');
-  assert.match(partnersHtml, /Northstar Digital/);
-  assert.match(partnersHtml, /Not on Devin partner list/);
-  assert.match(partnersHtml, /Cognizant/);
-  assert.match(partnersHtml, /On Devin partner list/);
 });

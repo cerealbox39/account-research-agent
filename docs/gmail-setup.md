@@ -1,8 +1,17 @@
-# Gmail delivery — one-time Google Cloud setup
+# Open in Gmail
 
-This is the only part of Gmail delivery that requires you to click through Google yourself. It takes about ten minutes. Everything else is code.
+**Open in Gmail** in **Review & approve** needs no Google Cloud project, OAuth credentials, or app setup. Sign in to Gmail in your browser. **Dry run** remains the default and delivers nothing.
 
-## Steps
+1. Choose **Open in Gmail**, enter a recipient email for each email draft, and recheck.
+2. Resolve failed checks, acknowledge any warnings, and tick **I reviewed the selected drafts**.
+3. Click **Open in Gmail** to prepare one link per approved email. At this point the app records the approval as `gmail_compose` in the sent log and advances the sequence. Click each link individually to open its prefilled Gmail compose tab without triggering a burst of pop-ups.
+4. Review the recipient, subject, and message in Gmail, then click **Send** there. The app can't confirm delivery. LinkedIn remains **Copy** and **Open profile**.
+
+## Advanced: Gmail API setup for the CLI
+
+These steps are only for `agent approve --send-mode gmail_draft` (create a Gmail draft) or `agent approve --send-mode gmail_send` (send immediately). Neither API mode is offered in the web UI. Install the optional Gmail dependencies with `pip install -e '.[gmail]'`.
+
+### Steps
 
 1. Go to [console.cloud.google.com](https://console.cloud.google.com) and sign in with the Google account you want to send from.
 2. Create a project: open the project picker in the top bar, click **New project**, name it anything (for example `account-research-agent`), and create it. No organization needed.
@@ -15,13 +24,15 @@ This is the only part of Gmail delivery that requires you to click through Googl
 5. Create the OAuth client: go to **APIs and services → Credentials → Create credentials → OAuth client ID**.
    - Application type: **Desktop app**. Name: anything.
    - Download the JSON file when offered.
-6. Save the downloaded file as `credentials.json` in a folder outside this repo — we recommend `~/.config/account-research-agent/credentials.json`. The app also looks for `GOOGLE_APPLICATION_CREDENTIALS` or a `credentials.json` path in Settings; never put it inside the repo.
+6. Save the downloaded file as `credentials.json` outside this repo — we recommend `~/.config/account-research-agent/credentials.json`. Alternatively, point `GOOGLE_APPLICATION_CREDENTIALS` to the file.
 
-## What happens after
+### What happens after
 
-Run `agent gmail-auth` once. A browser window opens, Google shows a warning that the app is unverified — that is expected for a personal testing app. Click **Advanced → continue** and approve. The token is stored in your macOS Keychain, not on disk in plaintext, and refreshes itself afterwards.
+Run `agent gmail-auth` once. A browser window opens, Google shows a warning that the app is unverified — that is expected for a personal testing app. Click **Advanced → continue** and approve. The token is stored in the system keyring when available; otherwise it is stored in `~/.config/account-research-agent/gmail-token.json` with user-only permissions. The app refreshes it when possible.
 
-## Notes
+Use `agent approve <run_id> --send --send-mode gmail_draft --contact <contact_id> --touch <touch> --approved --recipient <contact_id>=<email>`, repeating `--ack <check_id>` for each warning you accept. Use `gmail_send` instead of `gmail_draft` only when you want to send immediately.
+
+### Notes
 
 - Personal-use apps are exempt from Google verification review; the unverified-app warning is the only friction, and you click through it once.
 - If the token ever expires (testing-mode tokens can expire after 7 days of disuse), run `agent gmail-auth` again.

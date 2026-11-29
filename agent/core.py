@@ -261,11 +261,14 @@ def send(
     send_mode: str = "dry_run", acknowledged_warnings: Iterable[str] = (), approved: bool = False,
     recipient_emails: dict[str, str] | None = None, gmail_service=None,
 ) -> Record:
-    if send_mode not in {"dry_run", "gmail_draft", "gmail_send"}:
-        raise ValueError("Choose dry_run, gmail_draft or gmail_send")
-    live = send_mode in {"gmail_draft", "gmail_send"}
+    gmail_api = send_mode in {"gmail_draft", "gmail_send"}
+    gmail_compose = send_mode == "gmail_compose"
+    live = gmail_api or gmail_compose
+    if send_mode != "dry_run" and not live:
+        raise ValueError("Choose dry_run, gmail_draft or gmail_send (CLI), or gmail_compose (web)")
+    gmail_action = "Open in Gmail" if gmail_compose else "Live Gmail delivery"
     if live and not approved:
-        raise ValueError("Live Gmail delivery requires explicit approval; review the checks and approve first")
+        raise ValueError(f"{gmail_action} requires explicit approval; review the checks and approve first")
     trace = load_trace(run_id)
     path = trace_path(run_id)
     steps = load_sequence(run_id)
@@ -292,13 +295,20 @@ def send(
                 missing.append(draft["id"])
         if missing:
             save_trace(trace)
-            raise ValueError("Live Gmail delivery needs a recipient email for every email draft; missing: "
+            raise ValueError(f"{gmail_action} needs a recipient email for every email draft; missing: "
                              + ", ".join(sorted(missing)))
     event = f"send-{len(trace['approvals']) + 1:03}"
     result["exports"] = write_dry_run(path.parents[2] / "outbox" / run_id / event, drafts, contacts)
     copies = {row["id"] for row in drafts if row["channel"] != "email"}
     delivery = {"delivered": [], "failed": []}
-    if live:
+    if gmail_compose:
+        from .gmail import compose_url
+        result["compose"] = [
+            {"id": draft["id"], "contact": draft["contact"], "touch": draft["touch"], "to": recipients[draft["id"]],
+             "url": compose_url(recipients[draft["id"]], draft["subject"], draft["text"])}
+            for draft in drafts if draft["channel"] == "email"
+        ]
+    elif gmail_api:
         if gmail_service is None:
             from .gmail import build_service
             gmail_service = build_service()
@@ -326,7 +336,7 @@ def send(
             if record["id"] in prior_outcome_ids:
                 record = outcome_entry(step, "copy_ready", send_mode, approval_event=event)
             copied.append(record)
-    sent_ids = {row["id"] for row in delivery["delivered"]} if live else {row["id"] for row in drafts if row["channel"] == "email"}
+    sent_ids = {row["id"] for row in delivery["delivered"]} if gmail_api else {row["id"] for row in drafts if row["channel"] == "email"}
     for draft in drafts:
         if draft["channel"] == "email" and draft["id"] in sent_ids and send_mode != "gmail_draft":
             result["outcomes"].append(outcome(trace, steps, draft["contact"], draft["touch"], "sent", None, send_mode))
@@ -335,7 +345,7 @@ def send(
     trace["exports"].append({"id": event, "send_mode": send_mode, "formats": result["exports"]})
     approval = {"id": event, "drafts": [row["id"] for row in drafts], "send_mode": send_mode,
                 "acknowledged_warnings": sorted(acknowledged & {row["id"] for row in checks if row["result"] == "warn"})}
-    if live:
+    if gmail_api:
         approval["delivery"] = delivery
     trace["approvals"].append(approval)
     if not delivery["failed"]:

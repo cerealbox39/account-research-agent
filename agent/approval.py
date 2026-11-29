@@ -321,6 +321,9 @@ def outcome(trace, steps, contact, touch, status, reply_tag, send_mode):
         raise ValueError("Send the warm intro before later steps")
     step["status"] = status
     record = outcome_entry(step, status, send_mode)
+    if status == "sent" and send_mode == "gmail_compose":
+        step["send_mode"] = send_mode
+        record["detail"] = "Gmail compose prepared. You send it in Gmail; the app can't confirm delivery."
     if tag:
         step["reply_tag"] = record["reply_tag"] = tag
         for other in steps:

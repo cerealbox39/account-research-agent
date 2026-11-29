@@ -23,7 +23,6 @@ test('the landing screen offers UOB replay and saved history without a run', () 
 
 test('account outreach history groups recipients and distinguishes prepared and sent copy', () => {
   const run = browser();
-  assert.match(run('outreachHistoryButton()'), /data-screen="outreach-history"/);
   assert.match(run('renderOutreachHistory()'), /Nothing to review yet/);
   run(`state.view={trace:{input:{name:'UOB'}}};
     state.outreachHistory.entries=[
@@ -47,6 +46,14 @@ test('account outreach history groups recipients and distinguishes prepared and 
   const filtered = run('renderOutreachHistory()');
   assert.match(filtered, /<h2>Ben<\/h2>/);
   assert.doesNotMatch(filtered, /<h2>Alice/);
+});
+
+test('the Outreach heading places the history button after the primary review action', () => {
+  const run = browser();
+  run(`state.view={trace:{input:{name:'UOB'},contacts:[]}};`);
+  const html = run('renderOutreach()');
+  assert.match(html, /class="heading">[\s\S]*class="actions account-heading-actions"><button [^>]*data-action="approve-all">[^<]*<\/button><button [^>]*data-screen="outreach-history"/);
+  assert.equal((html.match(/data-screen="outreach-history"/g) || []).length, 1);
 });
 
 test('filtering by recipient name includes addressless history without assuming its mailbox', () => {

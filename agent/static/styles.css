@@ -410,6 +410,10 @@ main {
   margin-bottom: 28px
 }
 
+.account-heading-actions {
+  justify-content: flex-end;
+}
+
 .subtitle {
   margin-top: 6px;
   font-size: 12px;

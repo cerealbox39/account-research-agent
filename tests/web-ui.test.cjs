@@ -2345,6 +2345,11 @@ test('the draft page and editor show the top three Why now signals beside the dr
   run(`state.draftEdit={subject:'Unsaved subject',text:'Unsaved <body>'}`);
   const rerendered = run('renderSequence()');
   assert.match(rerendered, /value="Unsaved subject"[\s\S]*>Unsaved &lt;body&gt;<\/textarea>/);
+  run(`stopEditingDraftFor('another-contact')`);
+  assert.match(run('renderSequence()'), /Unsaved &lt;body&gt;/);
+  run(`stopEditingDraftFor(contactId(activeDraft()) || state.contact)`);
+  assert.doesNotMatch(run('renderSequence()'), /edit-draft-form|Unsaved/);
+  run(`state.editingDraft=draftKey(activeDraft()); state.draftEdit={text:'Unsaved'}`);
   run(`activeDraft().text='Regenerated copy'`);
   assert.doesNotMatch(run('renderSequence()'), /edit-draft-form|Unsaved/);
   run('state.editingDraft=null; state.draftEdit={}');

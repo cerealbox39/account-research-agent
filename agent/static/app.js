@@ -1383,6 +1383,11 @@ function stopEditingDraft() {
   state.draftEdit = {};
 }
 
+function stopEditingDraftFor(contact) {
+  const [, editing] = state.editingDraft ? JSON.parse(state.editingDraft) : [];
+  if (state.editingDraft && (!editing || editing === contact)) stopEditingDraft();
+}
+
 const draftKey = draft => JSON.stringify([trace().run_id, contactId(draft), draft.channel, draft.touch, draft.subject, draft.text || draft.body]);
 
 function activeDraft() {
@@ -2371,7 +2376,7 @@ document.addEventListener('click', async event => {
         await action('regenerate', {
           contact_id: state.contact
         });
-        stopEditingDraft();
+        stopEditingDraftFor(state.contact);
         render();
         notice('Draft regenerated.');
         break;
@@ -2595,16 +2600,18 @@ document.addEventListener('submit', async event => {
         notice('Draft and edit diff saved.');
         break;
       }
-      case 'regenerate-form':
+      case 'regenerate-form': {
+        const contact = contactId(activeDraft()) || person(state.contact)?.linked_intro?.target_contact_id || state.contact;
         await action('regenerate', {
-          contact_id: contactId(activeDraft()) || person(state.contact)?.linked_intro?.target_contact_id || state.contact,
+          contact_id: contact,
           focus_signal: data.get('focus_signal') || null,
           use_notes: data.has('use_notes')
         });
-        stopEditingDraft();
+        stopEditingDraftFor(contact);
         render();
         notice('Draft regenerated.');
         break;
+      }
       case 'outcome-form':
         await action('outcome', {
           contact_id: contactId(activeDraft()) || state.contact,

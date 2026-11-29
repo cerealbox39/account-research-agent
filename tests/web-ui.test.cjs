@@ -26,7 +26,7 @@ test('Detailed report shows named buying-centre contacts and predicted reports w
   const run = browser();
   run(`state.report='detail'; state.view={company:{sections:{}}, trace:{contacts:[
     {id:'lead',name:'Priya Example',title:'Chief Technology Officer'},
-    {id:'report',name:'Linh Example',title:'Head of Modernisation',reports_to:'lead',rank:1,include_in_plan:true}
+    {id:'report',name:'Linh Example',title:'Head of Modernisation',reports_to:'lead',rank:1,include_in_plan:true,role_status:'confirmed'}
   ]},contacts:{buying_centres:{'Executive sponsor':[{id:'lead',name:'Priya Example',title:'Chief Technology Officer'}],
     'Modernisation programme':[{id:'report',name:'Linh Example',title:'Head of Modernisation',reports_to:'lead',role_status:'confirmed'}]},
     direct_reports:{lead:['report'],report:[]}}};`);
@@ -35,18 +35,19 @@ test('Detailed report shows named buying-centre contacts and predicted reports w
   assert.match(html, /Executive sponsor/);
   assert.match(html, /Priya Example — Chief Technology Officer/);
   assert.match(html, /Direct reports \(predicted from title hierarchy\):/);
-  assert.match(html, /<li>Linh Example — Head of Modernisation<\/li>/);
+  assert.match(html, /<ul class="report-children"><li><article[\s\S]*Linh Example — Head of Modernisation/);
   assert.match(html, /Reports to: Priya Example — Chief Technology Officer \(predicted from title hierarchy\)/);
   assert.match(html, /No named direct reports in this research/);
   assert.match(html, /Reach out first/);
-  assert.match(html, /Confirmed role/);
+  assert.match(html, /<span class="tag ">Confirmed<\/span>/);
   run("state.report='summary'");
-  assert.doesNotMatch(run('renderResearch()'), /Buying-centre leads and reporting lines/);
+  assert.match(run('renderResearch()'), /Buying-centre leads and reporting lines/);
 });
 
-test('reporting lines escape names and roles, omit connector groups and never invent missing reports', () => {
+test('reporting lines escape names and roles and never invent missing reports', () => {
   const run = browser();
-  run(`state.view={trace:{contacts:[{id:'child',name:'Child <script>',title:'Head of "platform"'}]},contacts:{
+  run(`state.view={trace:{contacts:[{id:'child',name:'Child <script>',title:'Head of "platform"',reports_to:'lead'},
+    {id:'lead',name:'Lead <img>',title:'CTO & director'}]},contacts:{
     buying_centres:{'<Executive>':[{id:'lead',name:'Lead <img>',title:'CTO & director'}],
       Connectors:[{id:'connector',name:'External Connector',centre:'connector'}]},
     direct_reports:{lead:['child','missing']}}};`);
@@ -61,6 +62,172 @@ test('reporting lines escape names and roles, omit connector groups and never in
   assert.match(run('renderReportingLines()'), /Direct-report names are not available/);
   run('state.view={}');
   assert.match(run('renderReportingLines()'), /No named buying-centre contacts/);
+});
+
+test('Research keeps five complete numbered sections and independent source health visible', () => {
+  const run = browser();
+  run('state.view={trace:{},company:{},contacts:{}}');
+  const html = run('renderResearch()');
+  const titles = ['1. Summary','2. Detailed report','3. Recent news and activity','4. Tech stack','5. Internal proprietary info'];
+  for (const title of titles) assert.ok(html.includes(title), title);
+  assert.equal((html.match(/class="panel report-section"/g) || []).length, 5);
+  assert.match(html, /id="report-sources"[\s\S]*Source health/);
+  for (const id of ['summary','detail','contacts','news','tech','internal','sources']) {
+    assert.ok(html.includes(`data-section="${id}"`), id);
+    assert.ok(html.includes(`id="report-${id}"`), id);
+  }
+  for (const title of ['Brief description','Why now','Top pain points and signals','Suggested play for Cognition',
+    'Similar won accounts','What we don’t know','Competitive intel — AI coding tools','Account information and market position',
+    'Key contacts · Who to reach first','Missing roles','Owner and flags','Event attendance','Trials or product usage',
+    'Notes other reps have entered','Prior touches','Reason for interest','Notepad']) assert.ok(html.includes(title), title);
+  assert.match(html, /No won-account records available/);
+  assert.match(html, /No prior-touch records supplied/);
+  assert.match(html, /Technology<\/th>[\s\S]*Status<\/th>[\s\S]*How we know/);
+  assert.match(html, /Date<\/th>[\s\S]*Type<\/th>[\s\S]*Owner<\/th>[\s\S]*What<\/th>[\s\S]*Outcome/);
+});
+
+test('Summary uses saved sizing, ranked signals, sourced claims and research gaps', () => {
+  const run = browser();
+  run(`state.view={trace:{deal_size:{band:'large',total:8,known_inputs:2,inputs:[
+      {name:'employees',value:12000},{name:'engineers',value:3000,label:'estimated'}]},
+    facts:[{id:'f1',claim:'They build <payments>.',source:'s1',event_date:'2026-05-29'}],
+    sources:[{id:'s1',url:'https://example.test/news'}]},
+    company:{what_we_dont_know:['Who owns <pilot>?'],sections:{'What they build':[
+      {claim:'They build <payments>.',url:'https://example.test/news',event_date:'2026-05-29'}]}},
+    evidence:{icp_strength:'strong',lookalike:{why:'Comparable <bank>.'},cards:[
+      {id:'one',signal:'eng_hiring',tier:'top',facts:['f1'],why_it_matters:'A named <capacity> gap.',suggested_pilot:'Try a <pilot>.'},
+      {id:'two',signal:'funding',tier:'mid',facts:[]}]}};`);
+  const html = run('renderSummarySection()');
+  for (const text of ['Employees: 12,000','Engineers: 3,000 (Estimated)','8 points · 2 inputs known',
+    '1 top · 1 mid','Comparable &lt;bank&gt;.','They build &lt;payments&gt;.',
+    'A named &lt;capacity&gt; gap.','Try a &lt;pilot&gt;.','Who owns &lt;pilot&gt;?']) assert.ok(html.includes(text), text);
+  assert.match(html, /href="https:\/\/example.test\/news"[^>]*[\s\S]*2026-05-29/);
+  assert.match(html, /data-fact-id="f1"/);
+  assert.doesNotMatch(html, /<payments>|<pilot>|<capacity>|<bank>/);
+});
+
+test('Recent news validates dates and safe sources, deduplicates and sorts newest first', () => {
+  const run = browser();
+  run(`state.view={trace:{sources:[
+      {id:'official',url:'https://example.test/news',type:'newsroom'},
+      {id:'other',url:'https://independent.test/story',type:'exa_contents'}],facts:[
+      {id:'old',claim:'An older update.',source:'official',event_date:'2026-01-01'},
+      {id:'third',claim:'Third-party update.',source:'other',event_date:'2026-05-29'},
+      {id:'new',claim:'Newest <update>.',source:'official',event_date:'2026-05-29'},
+      {id:'duplicate',claim:'Newest <update>.',source:'official',event_date:'2026-05-29'},
+      {id:'direct',claim:'Direct URL update.',url:'https://example.test/press',event_date:'2026-04-30'},
+      {id:'undated',claim:'No date.',source:'official'},
+      {id:'invalid',claim:'Not a real day.',source:'official',event_date:'2026-02-30'},
+      {id:'bad-url',claim:'Unsafe.',url:'javascript:alert(1)',event_date:'2026-06-01'},
+      {id:'credentials',claim:'Private URL.',url:'https://user:password@example.test',event_date:'2026-06-01'}]}};`);
+  assert.equal(run('recentNews().map(row=>row.id).join(",")'), 'new,third,direct,old');
+  const html = run('renderNews()');
+  assert.equal((html.match(/Newest &lt;update&gt;/g) || []).length, 1);
+  assert.ok(html.indexOf('2026-05-29') < html.indexOf('2026-04-30'));
+  assert.match(html, /datetime="2026-05-29"/);
+  assert.match(html, /target="_blank" rel="noopener noreferrer"/);
+  assert.doesNotMatch(html, /<update>|No date\.|Not a real day|Unsafe\.|Private URL|password|javascript:/);
+});
+
+test('news categories are explicit and every missing category has a truthful empty row', () => {
+  const run = browser();
+  run(`state.view={trace:{facts:[
+    {id:'f_funding_1',claim:'Raised funding.',url:'https://example.test/press',event_date:'2026-04-01'},
+    {id:'f_aitool_1',claim:'Uses an assistant.',url:'https://example.test/press',event_date:'2026-04-02'},
+    {id:'partner',claim:'Announced a partnership.',url:'https://example.test/press',event_date:'2026-04-03'},
+    {id:'article',claim:'Published a build note.',url:'https://example.test/blog/post',event_date:'2026-04-04'},
+    {id:'leader',claim:'Appointed a CTO.',url:'https://example.test/leadership/update',event_date:'2026-04-05'},
+    {id:'hiring',claim:'Open positions.',url:'https://example.test/careers/open',event_date:'2026-04-06'},
+    {id:'programme',claim:'A modernisation programme.',url:'https://example.test/press',event_date:'2026-04-07'}]}};`);
+  for (const category of ['Fundraising','Competitive landscape','Partnership','Article / engineering blog','Leadership','Hiring','Programme']) {
+    assert.ok(run('renderNews()').includes(category), category);
+  }
+  assert.doesNotMatch(run('renderNews()'), /No public items found/);
+  run('state.view.trace.facts=[]');
+  assert.equal((run('renderNews()').match(/No public items found/g) || []).length, 7);
+});
+
+test('report hierarchy survives malformed cycles and labels connectors without inventing relationships', () => {
+  const run = browser();
+  run(`state.view={trace:{contacts:[
+    {id:'a',name:'Leader',title:'CTO',reports_to:'b'},
+    {id:'b',name:'Report',title:'Head of platform',reports_to:'a'},
+    {id:'c',name:'Connector <rep>',title:'VP',centre:'connector',reason:'Rep connection.'}]},
+    contacts:{direct_reports:{a:['b'],b:['a'],c:[]},missing_roles:['Security & risk']}};`);
+  const html = run('renderReportingLines()');
+  assert.equal((html.match(/<h4>Leader — CTO<\/h4>/g) || []).length, 1);
+  assert.equal((html.match(/<h4>Report — Head of platform<\/h4>/g) || []).length, 1);
+  assert.match(html, /Connector &lt;rep&gt;/);
+  assert.match(html, /Existing connection/);
+  assert.match(html, /Security &amp; risk — no named lead identified/);
+  assert.doesNotMatch(html, /Economic buyer|Champion|<rep>/);
+});
+
+test('Contacts includes centre counts, safe sourced cards, full detail panel and selection footer', () => {
+  const run = browser();
+  run(`const lead={id:'a',name:'Lead <script>',title:'CTO',rank:1,role_status:'confirmed',include_in_plan:true,
+    profile_url:'https://example.test/lead',reason:'Owns the <team>.'};
+    const child={id:'b',name:'Child',title:'Head of platform',rank:2,role_status:'predicted',reports_to:'a'};
+    state.contact='a'; state.view={trace:{contacts:[lead,child]},contacts:{buying_centres:{
+      'Executive sponsor':[lead],'Engineering / platform':[child],'Modernisation programme':[],
+      'Security / risk (supporting)':[]},direct_reports:{a:['b'],b:[]},missing_roles:['Security lead']}};`);
+  const html = run('renderContacts()');
+  for (const title of ['All contacts <span>2','Executive sponsor <span>1','Security / risk (supporting) <span>None',
+    'Why this person','What they likely care about','Suggested opener','Connector path','Include in outreach plan',
+    'Child — Head of platform','Reach-out rank: 1','Relationship: Not supplied','Channel: Not supplied',
+    'Last touch: Not supplied by CRM','Email: not enriched','1 selected','Lead &lt;script&gt;','Build outreach plan']) {
+    assert.ok(html.includes(title), title);
+  }
+  assert.match(html, /href="https:\/\/example.test\/lead"/);
+  assert.match(html, /Reach out first/);
+  assert.match(html, /Predicted/);
+  assert.doesNotMatch(html, /<script>|<team>|Economic buyer|Champion|Never contacted/);
+  assert.match(run('renderSelectedContact(null)'), /Select a contact/);
+});
+
+test('reason for interest and notepad persist separately without crossing account boundaries', async () => {
+  const sent = [];
+  const run = browser({sent});
+  run(`state.view={trace:{input:{name:'Account'}},notes:[]};
+    action=async (name,payload)=>{sent.push({name,...payload});state.view.notes.push(payload)};
+    state.notesDraft='Unsaved <note>';state.interestDraft='Inbound interest';`);
+  assert.match(run('notepadHTML()'), /value="Inbound interest" selected/);
+  assert.match(run('notepadHTML(true)'), /Unsaved &lt;note&gt;/);
+  await run('saveAccountNotes(state.notesDraft,state.interestDraft)');
+  assert.deepEqual(sent.map(row=>({section:row.section,text:row.text})), [
+    {section:'interest',text:'Inbound interest'},{section:'account',text:'Unsaved <note>'}]);
+  assert.equal(run('state.interestDraft'), null);
+  assert.equal(run('state.notesDraft'), null);
+  assert.match(run('notepadHTML()'), /Unsaved &lt;note&gt;/);
+  await run('saveAccountNotes("Unsaved <note>","Inbound interest")');
+  assert.equal(sent.length, 2);
+  run('state.interestDraft="Other"; resetRunState(); state.view={trace:{},notes:[]}');
+  assert.equal(run('state.interestDraft'), null);
+  assert.doesNotMatch(run('notepadHTML()'), /value="Other" selected|Unsaved &lt;note&gt;/);
+});
+
+test('report navigation scrolls and focuses the selected heading instead of hiding sections', () => {
+  const calls = [];
+  const heading = {focus:options=>calls.push(['focus',options]),tabIndex:null};
+  const target = {scrollIntoView:options=>calls.push(['scroll',options]),querySelector:()=>heading};
+  const run = browser({CSS:{escape:value=>value},document:{querySelector:selector=>{
+    assert.equal(selector, '#report-news'); return target;
+  }}});
+  run('render=()=>{}; showReportSection("news")');
+  assert.equal(run('state.report'), 'news');
+  assert.equal(heading.tabIndex, -1);
+  assert.equal(calls[0][0], 'scroll');
+  assert.equal(calls[1][0], 'focus');
+});
+
+test('public source links inside contact cards are not swallowed by card selection', async () => {
+  let click;
+  const context = vm.createContext({URL,document:{addEventListener:(_name,handler)=>{click=handler;}}});
+  const clickCode = source.slice(source.indexOf("document.addEventListener('click'"), source.indexOf("document.addEventListener('submit'"));
+  vm.runInContext(clickCode, context);
+  const lookedUp = [];
+  await click({target:{closest:selector=>{lookedUp.push(selector);return {href:'https://example.test'};}}});
+  assert.deepEqual(lookedUp, ['a[href]']);
 });
 
 test('history loads through GET, keeps Core ordering and escapes saved metadata', async () => {
@@ -310,7 +477,7 @@ test('Contacts shows a compact empty state rather than inventing partner relatio
   assert.match(html, /Partner evidence/);
   assert.match(html, /No public sources in this research confirm a partner working with Meridian Bank\./);
   assert.doesNotMatch(html, /Example Consulting|Confirmed with source|View source/);
-  assert.ok(html.indexOf('Partner evidence') > html.indexOf('No email or phone enrichment.'));
+  assert.ok(html.indexOf('Partner evidence') > html.indexOf('id="all-contacts"'));
 });
 
 test('legacy or incomplete research does not pretend that partner research found nothing', () => {

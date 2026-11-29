@@ -41,6 +41,7 @@ const state = {
   recipients: {},
   selection: null,
   notesDraft: null,
+  interestDraft: null,
   candidates: [],
   runs: [],
   historyLoading: false,
@@ -199,6 +200,7 @@ function resetRunState() {
   state.selection = null;
   state.report = 'summary';
   state.notesDraft = null;
+  state.interestDraft = null;
   state.sendMode = 'dry_run';
   resetHeaderSearch();
 }
@@ -485,9 +487,13 @@ async function searchCompanies() {
   }
 }
 
-function sourceForFact(fact, recency = fact.recency) {
+function factURL(fact) {
   const record = (trace().sources || []).find(item => item.id === fact.source);
-  return source(record?.url, fact.event_date, recency);
+  return safeURL(fact.url) || safeURL(record?.url) || safeURL(fact.source);
+}
+
+function sourceForFact(fact, recency = fact.recency) {
+  return source(factURL(fact), fact.event_date, recency);
 }
 
 function claimHTML(fact, section, className = '', recency) {
@@ -498,7 +504,11 @@ function railHTML() {
   const notes = state.view.notes || [];
   const sources = trace().sources || [];
   const panels = {
-    section_nav: `<section class="rail-section"><div class="rail-head"><span class="eyebrow">In this report</span><button class="icon" data-action="panel-order" aria-label="Reorder panels">≡</button></div><nav class="rail-nav" aria-label="Research sections">${[['summary','Summary'],['detail','Detailed report'],['evidence','Evidence'],['sources','Source health']].map(([id,text])=>`<button data-action="report-section" data-section="${id}" class="${state.report === id ? 'selected' : ''}">${text}</button>`).join('')}</nav></section>`,
+    section_nav: `<section class="rail-section"><div class="rail-head"><span class="eyebrow">In this report</span><button class="icon" data-action="panel-order" aria-label="Reorder panels">≡</button></div><nav class="rail-nav" aria-label="Research sections">${[
+      ['summary','Summary',''], ['detail','Detailed report',''], ['contacts','Key contacts',contacts().length],
+      ['news','News & activity',recentNews().length], ['tech','Tech stack',(state.view.evidence?.tech_stack || []).length],
+      ['internal','Internal info','CRM'], ['sources','Source health',sources.length]
+    ].map(([id,text,count])=>`<button data-action="report-section" data-section="${id}" class="${state.report === id ? 'selected' : ''}"><span>${text}</span>${count !== '' ? `<span>${escape(count)}</span>` : ''}</button>`).join('')}</nav></section>`,
     my_notes: `<section class="rail-section my-notes-panel"><div class="rail-head"><h3>My notes</h3><button class="icon" data-action="focus-notes" aria-label="Edit my notes">✎</button></div>${notepadHTML()}<button class="wide" data-action="view-comments">View comments${notes.length ? ` · ${notes.length}` : ''}</button>${unavailable('list_research_notes') ? '<p class="note-hint">Notes are awaiting the shared core.</p>' : ''}</section>`,
     source_health: `<section class="rail-section"><div class="eyebrow">Source health</div><div class="source-status"><span>Public sources</span><span class="green">${sources.filter(item => item.status === 'ok').length} available</span></div><div class="source-status"><span>Blocked / skipped</span><span>${sources.filter(item => item.status !== 'ok').length}</span></div><button class="wide" data-action="navigate" data-screen="sources">View sources</button></section>`,
   };
@@ -547,46 +557,153 @@ function renderAccountContext() {
 }
 
 function renderReportingLines() {
+  const rows = orderedContacts();
   const summary = state.view?.contacts || {};
-  const firstTarget = orderedContacts().find(row => row.include_in_plan && row.centre !== 'connector');
-  const groups = Object.entries(summary.buying_centres || {}).map(([name, rows]) =>
-    [name, rows.filter(row => row.centre !== 'connector')]).filter(([, rows]) => rows.length);
-  const contactName = row => `${escape(row.name)} — ${escape(row.title || 'Role not supplied')}`;
-  return `<section class="panel report-section"><div class="panel-head"><h2>Buying-centre leads and reporting lines</h2></div>
-    <p class="small muted">Reporting lines are predicted from title hierarchy, not confirmed.</p>
-    ${groups.length ? groups.map(([name, rows]) => `<div class="reporting-group"><h3>${escape(name)}</h3>${rows.map(row => {
-      const manager = person(row.reports_to);
-      const ids = summary.direct_reports?.[row.id];
-      const reports = (ids || []).map(person).filter(Boolean);
-      return `<article class="report-contact"><h4>${contactName(row)}</h4>
-        ${firstTarget?.id === row.id ? tag('Reach out first', 'green') : ''}
-        ${row.role_status ? `<p class="small muted">${escape(label(row.role_status))} role</p>` : ''}
-        ${manager ? `<p>Reports to: ${contactName(manager)} (predicted from title hierarchy).</p>` : ''}
-        ${reports.length ? `<p>Direct reports (predicted from title hierarchy):</p><ul class="plain-list">${reports.map(report => `<li>${contactName(report)}</li>`).join('')}</ul>` :
-          `<p class="small muted">${ids?.length === 0 ? 'No named direct reports in this research.' : 'Direct-report names are not available in this research.'}</p>`}
-      </article>`;
-    }).join('')}</div>`).join('') : '<p class="empty">No named buying-centre contacts in this research.</p>'}
-  </section>`;
+  const firstTarget = rows.find(row => row.centre !== 'connector');
+  const visited = new Set();
+  const named = row => `${escape(row.name)} — ${escape(row.title || 'Role not supplied')}`;
+  const centreName = row => Object.entries(summary.buying_centres || {}).find(([,items]) => items.some(item => item.id === row.id))?.[0];
+  function branch(row, ancestors = new Set()) {
+    if (ancestors.has(row.id) || visited.has(row.id)) return '';
+    visited.add(row.id);
+    const next = new Set([...ancestors, row.id]);
+    const ids = summary.direct_reports?.[row.id];
+    const children = (ids || []).map(person).filter(child => child && !next.has(child.id));
+    return `<li><article class="hierarchy-person ${firstTarget?.id === row.id ? 'first-target' : ''}">
+      ${centreName(row) ? `<div class="eyebrow">${escape(centreName(row))}</div>` : ''}<h4>${named(row)}</h4><div class="tags">${tag(label(row.role_status || 'Role status not supplied'))}
+      ${row.centre === 'connector' ? tag('Existing connection') : ''}
+      ${firstTarget?.id === row.id ? tag('Reach out first','green') : ''}</div>
+      <p>${escape(row.reason || 'No selection reason supplied.')}</p>${source(row.profile_url)}
+      ${row.reports_to && person(row.reports_to) ? `<p class="small muted">Reports to: ${named(person(row.reports_to))} (predicted from title hierarchy).</p>` : ''}
+      ${children.length ? '<p class="small muted">Direct reports (predicted from title hierarchy):</p>' :
+        `<p class="small muted">${ids?.length === 0 ? 'No named direct reports in this research.' : 'Direct-report names are not available in this research.'}</p>`}
+      </article>${children.length ? `<ul class="report-children">${children.map(child => branch(child,next)).join('')}</ul>` : ''}</li>`;
+  }
+  const roots = rows.filter(row => !person(row.reports_to));
+  const tree = roots.map(row => branch(row)).join('') + rows.filter(row => !visited.has(row.id)).map(row => branch(row)).join('');
+  return `<div class="report-subsection" id="report-contacts"><h3>Key contacts · Who to reach first</h3>
+    <p class="small muted">Buying-centre leads and reporting lines. Reporting lines are predicted from title hierarchy, not confirmed.</p>
+    ${tree ? `<ul class="report-hierarchy">${tree}</ul>` : '<p class="empty">No named buying-centre contacts in this research.</p>'}
+    ${renderMissingRoles()}</div>`;
+}
+
+function renderMissingRoles() {
+  const missing = state.view?.contacts?.missing_roles;
+  return `<div class="missing-roles" id="missing-roles"><h3>Missing roles</h3><ul class="plain-list">${missing?.map(role => `<li>${escape(role)} — no named lead identified.</li>`).join('') || `<li>${missing ? 'No unfilled roles identified.' : 'Missing-role research is not available for this saved run.'}</li>`}</ul></div>`;
+}
+
+function reportPanel(id, title, content) {
+  return `<section class="panel report-section" id="report-${id}" aria-labelledby="heading-${id}"><div class="panel-head"><h2 id="heading-${id}" tabindex="-1">${title}</h2></div>${content}</section>`;
+}
+
+function datedDay(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const day = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(day.valueOf()) && day.toISOString().slice(0, 10) === value;
+}
+
+const newsCategories = ['Hiring', 'Competitive landscape', 'Article / engineering blog', 'Programme', 'Leadership', 'Partnership', 'Fundraising'];
+function newsCategory(fact, record, url) {
+  const path = new URL(url).pathname;
+  if (fact.id?.startsWith('f_aitool_')) return 'Competitive landscape';
+  if (fact.id?.startsWith('f_funding_')) return 'Fundraising';
+  if (/partner|partnership/i.test(fact.claim)) return 'Partnership';
+  if (/engineering|blog/i.test(record?.type || '') || /\/(engineering|blog)\//i.test(path)) return 'Article / engineering blog';
+  if (/leadership/i.test(record?.type || '') || /\/(leadership|executives?)(\/|$)/i.test(path)) return 'Leadership';
+  if (/careers|job/i.test(record?.type || '') || /\/(careers|jobs?)(\/|$)/i.test(path)) return 'Hiring';
+  if (/annual.report/i.test(record?.type || '') || /migration|modernisation|modernization|programme/i.test(fact.claim)) return 'Programme';
+  return 'Company update';
+}
+
+function recentNews() {
+  const seen = new Set();
+  return (trace().facts || []).flatMap(fact => {
+    const url = factURL(fact);
+    if (!fact.claim || !datedDay(fact.event_date) || !url) return [];
+    const key = JSON.stringify([fact.claim, fact.event_date, url]);
+    if (seen.has(key)) return [];
+    seen.add(key);
+    const record = (trace().sources || []).find(item => item.id === fact.source);
+    return [{...fact, url, category:newsCategory(fact, record, url),
+      firstParty:['newsroom','ir','company_site'].includes(record?.type)}];
+  }).sort((a,b) => b.event_date.localeCompare(a.event_date) || Number(b.firstParty) - Number(a.firstParty));
+}
+
+function renderNews() {
+  const rows = recentNews();
+  return `<div class="table-wrap report-table-wrap" role="region" aria-label="Recent news and activity" tabindex="0"><table class="report-table"><thead><tr><th scope="col">Date</th><th scope="col">Activity</th><th scope="col">Source</th></tr></thead><tbody>
+    ${rows.map(row => `<tr><td><time datetime="${escape(row.event_date)}">${escape(row.event_date)}</time></td><td data-commentable data-section="recent-news" data-fact-id="${escape(row.id)}"><strong>${escape(row.category)}</strong><p>${escape(row.claim)}</p></td><td>${source(row.url, row.event_date, row.recency)}</td></tr>`).join('')}
+    ${newsCategories.filter(category => !rows.some(row => row.category === category)).map(category => `<tr><td>—</td><td><strong>${escape(category)}</strong><p>No public items found in the dated, sourced facts for this run.</p></td><td>—</td></tr>`).join('')}
+    </tbody></table></div>`;
+}
+
+function renderResearchMetrics() {
+  const summary = state.view?.evidence || {};
+  const band = trace().deal_size || {};
+  const inputs = band.inputs || [];
+  const headcount = name => {
+    const row = inputs.find(item => item.name === name);
+    const value = name === 'employees' ? state.view?.company?.account_details?.employee_count?.value ?? row?.value : row?.value;
+    return value == null ? 'Unknown' : `${escape(typeof value === 'number' ? value.toLocaleString('en-US') : value)}${row?.label ? ` (${escape(label(row.label))})` : ''}`;
+  };
+  return `<div class="metrics report-metrics">
+    <div class="metric"><div class="eyebrow">Company size · Deal band</div><strong>${escape(label(band.band || 'Unknown'))}</strong><p>Employees: ${headcount('employees')}<br>Engineers: ${headcount('engineers')}</p><div class="small">${escape(band.total ?? 'Unknown')} points · ${escape(band.known_inputs ?? 0)} inputs known · placeholder model</div></div>
+    <div class="metric"><div class="eyebrow">Buying signals</div><strong>${evidence().filter(card => card.tier === 'top').length} top · ${evidence().filter(card => card.tier === 'mid').length} mid</strong><p>${evidence().map(card => escape(label(card.signal))).join(' · ') || 'No ranked signals.'}</p></div>
+    <div class="metric"><div class="eyebrow">ICP match</div><strong>${escape(label(summary.icp_strength || 'Unknown'))}</strong><p>${escape(summary.lookalike?.why || 'No sourced match explanation supplied.')}</p></div>
+  </div>`;
+}
+
+function renderResearchGaps() {
+  const gaps = state.view?.company?.what_we_dont_know || [];
+  return `<div class="report-subsection"><h3>What we don’t know</h3><ul class="plain-list">${gaps.map(gap => `<li data-commentable data-section="unknowns">${escape(gap)}</li>`).join('') || '<li>No specific research gaps were supplied.</li>'}</ul></div>`;
+}
+
+function renderCompetitiveIntel() {
+  const footprint = state.view?.evidence?.ai_footprint || {};
+  return `<div class="report-subsection"><h3>Competitive intel — AI coding tools</h3><p data-commentable data-section="ai-footprint">Approach: ${escape(label(footprint.angle || 'Not enough to say'))}.</p>
+    ${(footprint.sources || []).map(row => summaryClaimHTML(row, 'competitive-intel')).join('') || '<p class="muted">No dated, sourced AI coding-tool evidence supplied. This does not establish that no tools are in use.</p>'}</div>`;
+}
+
+function renderSummarySection() {
+  const sections = state.view?.company?.sections || {};
+  const claims = (name, section) => (sections[name] || []).map(row => summaryClaimHTML(row, section)).join('') || '<p class="muted">No dated source found.</p>';
+  const first = evidence()[0];
+  return reportPanel('summary', '1. Summary', `${renderResearchMetrics()}
+    <div class="report-subsection"><h3>Brief description</h3>${claims('What they build','brief-description')}</div>
+    <div class="report-subsection"><h3>Why now</h3>${claims('Current pressure','why-now')}${claims('Non-obvious hook','summary')}</div>
+    <div class="report-subsection"><h3>Top pain points and signals</h3><ul class="plain-list">${evidence().map(card => `<li><p data-commentable data-section="evidence:${escape(card.id)}">${escape(card.why_it_matters || evidenceHeadline(card.signal))}</p>${(card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean).map(fact => sourceForFact(fact)).join('')}</li>`).join('') || '<li>No ranked, sourced pain points found.</li>'}</ul></div>
+    <div class="report-subsection"><h3>Suggested play for Cognition</h3><p data-commentable data-section="suggested-play">${escape(first?.suggested_pilot || 'No suggested play supplied. Review the research before planning outreach.')}</p><p class="small muted">${escape(trace().route?.reason || '')}</p></div>
+    <div class="report-subsection"><h3>Similar won accounts</h3><p class="small muted">Internal — CRM. Won-account records have not been supplied.</p><div class="table-wrap report-table-wrap" role="region" aria-label="Similar won accounts" tabindex="0"><table class="report-table"><thead><tr><th scope="col">Account</th><th scope="col">Play that worked</th><th scope="col">Recommended approach</th></tr></thead><tbody><tr><td colspan="3">No won-account records available for this research.</td></tr></tbody></table></div></div>
+    ${renderResearchGaps()}${renderCompetitiveIntel()}`);
+}
+
+function renderTechStack() {
+  const rows = state.view?.evidence?.tech_stack || [];
+  return `<div class="table-wrap report-table-wrap" role="region" aria-label="Tech stack" tabindex="0"><table class="report-table"><thead><tr><th scope="col">Technology</th><th scope="col">Status</th><th scope="col">How we know</th></tr></thead><tbody><tr><td colspan="3">Structured technology records have not been supplied for this saved research.</td></tr></tbody></table></div>
+    ${rows.length ? `<h3>Published lifecycle context</h3>${rows.map(row => summaryClaimHTML(row, 'tech-stack')).join('')}` : '<p class="muted">No confirmed lifecycle data.</p>'}`;
+}
+
+function renderInternalInfo() {
+  const notes = state.view?.company?.proprietary_info;
+  return `<p class="small muted">Internal — from CRM. Local context only. Not included in outreach or exports.</p>
+    <div class="report-subsection"><h3>Owner and flags</h3><p>Not supplied by the CRM.</p></div>
+    <div class="report-subsection"><h3>Event attendance</h3><p>Not supplied by the CRM.</p></div>
+    <div class="report-subsection"><h3>Trials or product usage</h3><p>Not supplied by the CRM.</p></div>
+    <div class="report-subsection"><h3>Notes other reps have entered</h3>${notes ? `<h4>Private CRM notes</h4><p class="crm-notes">${escape(notes)}</p>` : '<p>Not supplied by the CRM.</p>'}</div>
+    <div class="report-subsection"><h3>Prior touches</h3><div class="table-wrap report-table-wrap" role="region" aria-label="Prior touches" tabindex="0"><table class="report-table"><thead><tr>${['Date','Type','Owner','What','Outcome'].map(text => `<th scope="col">${text}</th>`).join('')}</tr></thead><tbody><tr><td colspan="5">No prior-touch records supplied by the CRM.</td></tr></tbody></table></div></div>
+    ${renderLookalike()}`;
 }
 
 function renderResearch() {
-  const company = state.view.company;
-  const summary = state.view.evidence || {};
-  const sections = company.sections || {};
-  const hookSection = Object.entries(sections).find(([name]) => /hook/i.test(name));
-  const hook = hookSection?.[1]?.[0];
-  const hookFact = hook && findSummaryFact(hook);
-  const firstCard = evidence()[0];
-  const band = trace().deal_size || {};
-  const strong = evidence().filter(card => card.tier === 'top').length;
-  let content;
-  if (state.report === 'detail') {
-    content = Object.entries(sections).map(([name, rows]) => `<section class="panel report-section"><div class="panel-head"><h2>${escape(name)}</h2></div>${rows.length ? rows.map(row => summaryClaimHTML(row, 'detail')).join('') : '<p class="empty">No dated source found.</p>'}</section>`).join('') + renderReportingLines();
-  } else if (state.report === 'evidence') content = renderEvidence();
-  else if (state.report === 'sources') content = sourcesTable();
-  else content =
-    `<div class="metrics"><div class="metric"><div class="eyebrow">Deal band</div><strong>${escape(band.band || 'Unknown')}</strong><div class="small">${escape(band.known_inputs ?? 0)} inputs known · placeholder model</div></div><div class="metric"><div class="eyebrow">Buying signals</div><strong>${strong ? 'Strong' : evidence().length ? 'Some' : 'Unknown'}</strong><div class="small">${strong} top signals · ${evidence().length - strong} supporting</div></div><div class="metric"><div class="eyebrow">Research</div><strong>${(trace().facts || []).length}</strong><div class="small">Sourced facts · no enrichment</div></div></div><article class="panel"><div class="panel-head"><span class="eyebrow">The way in</span>${tag(label(trace().route?.name || 'Not routed'), trace().route?.name === 'unrouted' ? '' : 'green')}</div><div class="hook" data-commentable data-section="summary" ${hookFact ? `data-fact-id="${escape(hookFact.id)}"` : ''}>${escape(hook?.claim || summary.verdict || 'Review the evidence before choosing a route.')}</div>${hook ? source(hook.url,hook.event_date) : ''}<p class="summary-verdict" data-commentable data-section="verdict" style="margin-top:13px">${escape(summary.verdict || '')}</p>${firstCard ? `<div class="separate"><div class="eyebrow">Suggested play</div><p class="claim" data-commentable data-section="suggested-play" style="margin-top:10px">${escape(firstCard.suggested_pilot)}</p></div>` : ''}</article>${renderEvidence()}${renderAccountContext()}<section class="panel"><h2>What we don’t know</h2><ul class="plain-list" style="margin-top:12px">${(company.what_we_dont_know || []).map(gap => `<li data-commentable data-section="unknowns">${escape(gap)}</li>`).join('')}</ul><details><summary>Company overview · Tech stack · ICP context</summary><div class="detail-body">${Object.entries(sections).map(([name,rows]) => `<h3>${escape(name)}</h3>${rows.map(row=>summaryClaimHTML(row, 'overview')).join('') || '<p>No dated source found.</p>'}`).join('')}<h3>Tech lifecycle</h3>${(summary.tech_stack || []).map(row=>summaryClaimHTML(row, 'tech-stack')).join('') || '<p>No confirmed lifecycle data.</p>'}<h3>AI footprint</h3><p data-commentable data-section="ai-footprint">${escape(summary.ai_footprint?.angle || 'Not enough to say')}</p></div></details></section>`;
-  return `${accountHeading('View contacts','view-contacts')}${accountDetailsHTML()}<div class="layout">${railHTML()}<section id="research-content">${content}<p class="report-help">Highlight information to add a note or send feedback.</p></section></div>`;
+  const sections = state.view?.company?.sections || {};
+  return `${accountHeading('View contacts','view-contacts')}${accountDetailsHTML()}<div class="layout">${railHTML()}<section id="research-content">
+    ${renderSummarySection()}
+    ${reportPanel('detail','2. Detailed report', `<h3>Account information and market position</h3>${Object.entries(sections).map(([name,rows]) => `<div class="report-subsection"><h4>${escape(name)}</h4>${rows.map(row => summaryClaimHTML(row, 'detail')).join('') || '<p class="muted">No dated source found.</p>'}</div>`).join('')}${renderReportingLines()}`)}
+    ${reportPanel('news','3. Recent news and activity',renderNews())}
+    ${reportPanel('tech','4. Tech stack',renderTechStack())}
+    ${reportPanel('internal','5. Internal proprietary info',renderInternalInfo())}
+    <div id="report-sources">${sourcesTable()}</div>${renderEvidence()}
+    <p class="report-help">Highlight information to add a note or send feedback.</p></section></div>`;
 }
 
 function renderPartnerEvidence() {
@@ -615,10 +732,66 @@ function renderPartnerEvidence() {
   </article>`;
 }
 
+function contactBadges(contact) {
+  const first = orderedContacts().find(row => row.centre !== 'connector');
+  return `${tag(label(contact.role_status || 'Role status not supplied'),contact.role_status === 'predicted' ? 'amber' : '')}
+    ${contact.centre === 'connector' ? tag('Connector') + tag('Existing connection') : ''}
+    ${first?.id === contact.id ? tag('Reach out first','green') : ''}`;
+}
+
+function contactReports(contact) {
+  const ids = state.view?.contacts?.direct_reports?.[contact.id];
+  if (!ids) return 'Not supplied.';
+  const rows = ids.map(person).filter(Boolean);
+  return rows.length ? rows.map(row => `${escape(row.name)} — ${escape(row.title)}`).join('; ') :
+    ids.length ? 'Names not supplied.' : 'No named direct reports.';
+}
+
+function renderContactCard(contact) {
+  return `<article class="row contact-row ${contact.id === state.contact ? 'selected' : ''}" data-action="select-person" data-id="${escape(contact.id)}" tabindex="0" aria-label="View ${escape(contact.name)}">
+    <input type="checkbox" data-action="include-contact" data-id="${escape(contact.id)}" ${contact.include_in_plan ? 'checked' : ''} aria-label="Include ${escape(contact.name)} in outreach">
+    <div class="row-body"><h3>${escape(contact.name)}</h3><p>${escape(contact.title)}</p><div class="tags">${contactBadges(contact)}</div>
+    <p class="small muted">${source(contact.profile_url) || 'Public source not supplied.'}</p>
+    <p class="small">Predicted direct reports: ${contactReports(contact)}</p>
+    <p class="small">Reach-out rank: ${escape(contact.rank ?? 'Not supplied')}</p>
+    <p class="small muted">Relationship: ${contact.centre === 'connector' ? 'Existing connection' : 'Not supplied'} · Channel: Not supplied · Last touch: Not supplied by CRM · Email: not enriched</p>
+    </div></article>`;
+}
+
+function renderSelectedContact(current) {
+  if (!current) return '<p class="empty">Select a contact.</p>';
+  const related = evidence().filter(card => card.contacts?.includes(current.id));
+  const draft = draftsFor(current.id).find(row => row.text && !row.collapsed);
+  return `<div class="eyebrow">Selected contact</div><h2>${escape(current.name)}</h2><p>${escape(current.title)}</p>
+    <div class="tags">${contactBadges(current)}</div>
+    <h3>Why this person</h3><ul class="plain-list"><li>${escape(current.reason || 'No reason supplied.')}</li>
+    ${related.filter(card => card.why_it_matters).map(card => `<li>${escape(card.why_it_matters)}</li>`).join('')}</ul>${source(current.profile_url)}
+    <h3>Related signals</h3>${related.map(card => `<p>${escape(evidenceHeadline(card.signal))}</p>`).join('') || '<p>No related signals supplied.</p>'}
+    <h3>What they likely care about</h3><p>No person-specific priorities supplied.</p>
+    <h3>Suggested opener</h3>${draft ? `<p class="draft-preview">${escape(draft.text)}</p><p class="small muted">From the current saved draft.</p>` : '<p>No saved opener supplied.</p>'}
+    <h3>Connector path</h3><p>No person-specific connector path supplied.</p>
+    <h3>Reporting line</h3><p>${person(current.reports_to) ? `Reports to ${escape(person(current.reports_to).name)} (predicted from title hierarchy).` : 'No named manager supplied.'}</p>
+    <h3>Predicted direct reports</h3><p>${contactReports(current)}</p>
+    <p class="small muted">Email: not enriched · Phone: not enriched</p>
+    <label class="check-label"><input type="checkbox" data-action="include-contact" data-id="${escape(current.id)}" ${current.include_in_plan ? 'checked' : ''}>Include in outreach plan</label>
+    <div class="actions">${current.role_status === 'predicted' ? `<button data-action="verify-person" data-id="${escape(current.id)}">I verified this role</button>` : ''}<button data-action="open-contact" data-id="${escape(current.id)}">Open sequence</button></div>`;
+}
+
 function renderContacts() {
-  const current = person(state.contact);
-  const groups = state.view.contacts?.buying_centres || {};
-  return `${accountHeading('Build outreach plan','build-plan')}<div class="contacts-layout"><aside class="rail"><div class="eyebrow">Buying centres</div><nav class="rail-nav" style="margin-top:15px">${Object.entries(groups).map(([name, rows], index) => `<button data-action="scroll-group" data-group="group-${index}" ${rows.length ? '' : 'disabled'}>${escape(name)} <span>${rows.length || 'No contacts'}</span></button>`).join('')}</nav><div class="rail-section"><h3>Missing roles</h3>${(state.view.contacts.missing_roles || []).map(role => `<p class="missing">${escape(role)}</p>`).join('') || '<p class="missing">No unfilled roles identified.</p>'}<button data-action="add-contact">Add contact</button></div></aside><section>${Object.entries(groups).map(([name, rows], index) => rows.length ? `<section class="contact-group" id="group-${index}"><div class="eyebrow">${escape(name)}</div><div class="panel">${rows.map(contact => `<article class="row contact-row ${contact.id === state.contact ? 'selected' : ''}" data-action="select-person" data-id="${escape(contact.id)}" tabindex="0" aria-label="View ${escape(contact.name)}">${contact.centre === 'connector' ? '<span class="contact-marker" aria-hidden="true"></span>' : `<input type="checkbox" data-action="include-contact" data-id="${escape(contact.id)}" ${contact.include_in_plan ? 'checked' : ''} aria-label="Include ${escape(contact.name)} in outreach">`}<span class="avatar">${escape(contact.name.split(' ').map(part=>part[0]).slice(0,2).join(''))}</span><div class="row-body"><h3>${escape(contact.name)}</h3><p>${escape(contact.title)}</p><div class="tags">${tag(label(contact.role_status), contact.role_status === 'predicted' ? 'amber' : '')}${contact.centre === 'connector' ? tag('Connector','blue') : ''}</div></div><span class="muted" aria-hidden="true">›</span></article>`).join('')}</div></section>` : '').join('')}<p class="small muted">${selected().length} selected · No email or phone enrichment.</p>${renderPartnerEvidence()}</section><aside class="contact-detail">${current ? `<div class="eyebrow">Why this person</div><h2>${escape(current.name)}</h2><p>${escape(current.title)}</p><div class="tags">${tag(label(current.role_status), current.role_status === 'predicted' ? 'amber' : '')}</div><h3>Evidence</h3><p>${escape(current.reason)}</p>${current.profile_url ? link(current.profile_url,'Open public source ↗','source') : ''}<h3>Reporting line</h3><p>${current.reports_to ? `Reports to ${escape(person(current.reports_to)?.name || current.reports_to)} (predicted).` : 'No reporting line confirmed.'}</p><details><summary>Predicted direct reports · Related signals</summary><div class="detail-body">${(state.view.contacts.direct_reports?.[current.id] || []).map(id=>`<p>${escape(person(id)?.name || id)} · Predicted</p>`).join('') || '<p>No named direct reports.</p>'}${evidence().filter(card=>card.contacts?.includes(current.id)).map(card=>`<p>${escape(evidenceHeadline(card.signal))}</p>`).join('')}</div></details><div class="actions">${current.role_status === 'predicted' ? `<button data-action="verify-person" data-id="${escape(current.id)}">I verified this role</button>` : ''}<button data-action="open-contact" data-id="${escape(current.id)}">Open sequence</button></div>` : '<p class="empty">Select a contact.</p>'}</aside></div>`;
+  const groups = state.view?.contacts?.buying_centres || {};
+  const included = orderedContacts().filter(row => row.include_in_plan);
+  const missing = state.view?.contacts?.missing_roles || [];
+  return `${accountHeading('Build outreach plan','build-plan')}<div class="contacts-layout">
+    <aside class="rail"><section class="rail-section"><h3>Buying centres</h3><nav class="rail-nav" aria-label="Buying centres">
+      <button data-action="scroll-group" data-group="all-contacts">All contacts <span>${contacts().length}</span></button>
+      ${Object.entries(groups).map(([name,rows],index) => `<button data-action="scroll-group" data-group="group-${index}">${escape(name)} <span>${rows.length || 'None'}</span></button>`).join('')}
+      <button data-action="scroll-group" data-group="missing-roles">Missing roles <span>${missing.length}</span></button>
+    </nav><button data-action="add-contact">Add contact</button></section>
+    <section class="rail-section my-notes-panel"><h3>My notes</h3>${notepadHTML()}</section></aside>
+    <section id="all-contacts">${renderMissingRoles()}${Object.entries(groups).map(([name,rows],index) => `<section class="contact-group" id="group-${index}"><h3 class="eyebrow">${escape(name)}</h3><div class="panel">${rows.length ? rows.map(renderContactCard).join('') : '<p class="empty">No public contact found. No name has been inferred.</p>'}</div></section>`).join('')}
+    ${renderPartnerEvidence()}</section>
+    <aside class="contact-detail">${renderSelectedContact(person(state.contact))}</aside>
+  </div><div class="build-bar"><p><strong>${included.length} selected</strong>${included.length ? ` — ${included.map(row => escape(row.name)).join(', ')}` : ''} · No email or phone enrichment.</p><button class="primary" data-action="build-plan" ${selected().length ? '' : 'disabled'}>Build outreach plan</button></div>`;
 }
 
 function routeBanner() {
@@ -1012,7 +1185,34 @@ function commentDialog() {
 
 function notepadHTML(mobile = false) {
   const latest = [...(state.view?.notes || [])].reverse().find(note => ['account', 'my_notes'].includes(note.section));
-  return `<form id="${mobile ? 'mobile-notes-form' : 'notes-form'}"><label class="field">Notepad<textarea name="text" aria-label="My notes" maxlength="10000" placeholder="What should we know?">${escape(state.notesDraft ?? latest?.text ?? '')}</textarea></label>${mobile ? '<div class="form-actions"><button class="primary" type="submit">Save note</button></div>' : '<button class="wide" type="submit">Save note</button>'}</form>`;
+  const interest = state.interestDraft ?? [...(state.view?.notes || [])].reverse().find(note => note.section === 'interest')?.text ?? 'Not specified';
+  const options = [...new Set(['Not specified', 'Strategic named account', 'Inbound interest', 'Outbound research', 'Other', interest])];
+  return `<form id="${mobile ? 'mobile-notes-form' : 'notes-form'}"><label class="field">Reason for interest<select name="interest">${options.map(value => `<option value="${escape(value)}" ${value === interest ? 'selected' : ''}>${escape(capitalize(value || 'Not specified'))}</option>`).join('')}</select></label><label class="field">Notepad<textarea name="text" aria-label="My notes" maxlength="10000" placeholder="What should we know?">${escape(state.notesDraft ?? latest?.text ?? '')}</textarea></label>${mobile ? '<div class="form-actions"><button class="primary" type="submit">Save note</button></div>' : '<button class="wide" type="submit">Save note</button>'}</form>`;
+}
+
+async function saveAccountNotes(text, interest) {
+  const latestInterest = [...(state.view?.notes || [])].reverse().find(note => note.section === 'interest')?.text || 'Not specified';
+  if (interest && interest !== latestInterest) await action('comment', {
+    quote: trace().input?.name || trace().input?.domain, section:'interest', author:'Rep', text:interest
+  });
+  const latestNote = [...(state.view?.notes || [])].reverse().find(note => ['account','my_notes'].includes(note.section))?.text || '';
+  if (text.trim() && text !== latestNote) await action('comment', {
+    quote: trace().input?.name || trace().input?.domain, section:'account', author:'Rep', text
+  });
+  state.notesDraft = null;
+  state.interestDraft = null;
+}
+
+function showReportSection(id) {
+  state.report = id;
+  render();
+  const target = $(`#report-${CSS.escape(id)}`);
+  target?.scrollIntoView({block:'start'});
+  const heading = target?.querySelector('h2, h3');
+  if (heading) {
+    heading.tabIndex = -1;
+    heading.focus({preventScroll:true});
+  }
 }
 
 function mobileNotesDialog(comments = false) {
@@ -1225,6 +1425,7 @@ function renderPanelOrder() {
 }
 
 document.addEventListener('click', async event => {
+  if (event.target.closest('a[href]')) return;
   const control = event.target.closest('[data-action]');
   if (!control || control.disabled) return;
   const name = control.dataset.action;
@@ -1273,11 +1474,7 @@ document.addEventListener('click', async event => {
         renderChrome();
         break;
       case 'report-section':
-        state.report = control.dataset.section;
-        render();
-        if (innerWidth <= 760) $('#research-content').scrollIntoView({
-          block: 'start'
-        });
+        showReportSection(control.dataset.section);
         break;
       case 'focus-notes':
         if (innerWidth <= 760) {
@@ -1583,13 +1780,7 @@ document.addEventListener('submit', async event => {
         break;
       case 'notes-form':
       case 'mobile-notes-form':
-        await action('comment', {
-          quote: trace().input?.name || trace().input?.domain,
-          section: 'account',
-          author: 'Rep',
-          text: data.get('text')
-        });
-        state.notesDraft = null;
+        await saveAccountNotes(data.get('text'), data.get('interest'));
         render();
         if (form.id === 'mobile-notes-form') mobileNotesDialog();
         notice('Note saved in this run.');
@@ -1733,6 +1924,7 @@ document.addEventListener('submit', async event => {
 });
 document.addEventListener('input', event => {
   if (event.target.matches('#notes-form textarea, #mobile-notes-form textarea')) state.notesDraft = event.target.value;
+  if (event.target.matches('#notes-form select, #mobile-notes-form select')) state.interestDraft = event.target.value;
   if (event.target.id === 'company-search') {
     state.query = event.target.value;
     clearTimeout(searchTimer);

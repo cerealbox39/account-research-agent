@@ -316,10 +316,13 @@ class Robots(RobotFileParser):
                 if not path:
                     continue
                 if hasattr(rule, "applies_to"):
-                    if length := rule.applies_to(target):
-                        matches.append((length, rule.allowance))
-                    continue
-                pattern = "".join(".*" if ch == "*" else re.escape(ch) for ch in path.removesuffix("%24"))
+                    length = rule.applies_to(target)
+                    if type(length) is not bool:
+                        if length:
+                            matches.append((length, rule.allowance))
+                        continue
+                pattern = "".join(".*" if ch == "*" else re.escape(ch)
+                                  for ch in path.removesuffix("%24").replace("%2A", "*"))
                 if path.endswith("%24"):
                     pattern += "$"
                 if re.match(pattern, target):

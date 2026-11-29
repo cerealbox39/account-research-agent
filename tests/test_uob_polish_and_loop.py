@@ -150,6 +150,30 @@ def test_role_led_email_falls_back_if_the_topic_would_lead_with_regulation(monke
     assert not drafts.SECURITY_LEAD.search(row["subject"])
 
 
+def test_migration_email_can_reuse_a_sourced_version_without_sentence_punctuation(monkeypatch, tmp_path):
+    _isolate(monkeypatch, tmp_path)
+    run_id, trace = core.start_run("UOB", offline=True)
+    first = next(row for row in trace["drafts"] if row["kind"] == "first_email")
+    fact = next(row for row in trace["facts"] if row["id"] == first["facts_used"][0])
+    fact["claim"] = "Application Platform Roadmap: Lead the modernisation of applications running on Java 8."
+    slot = {key: first[key] for key in drafts.SEQUENCE_FIELDS if key in first}
+    slot["fact"] = (fact["id"], fact["claim"])
+    contact = next(row for row in trace["contacts"] if row["id"] == first["contact"])
+    monkeypatch.setattr(drafts, "request_draft_choices", lambda *_: {slot["id"]: ("{{fact}}\n\n{{offer}}", "", "cached")})
+    generated, = drafts.generated_drafts(
+        trace, contact, [slot], None, drafts.evidence_facts(trace), None, "", {"hard": [], "soft": []},
+        drafts.settings_for(), None, None,
+    )
+    assert generated["cold_template"] == ROLE_LED_FIRST_EMAIL
+    assert "Java 8 application modernisation" in generated["text"]
+    assert generated["proof"]["name"] == "Itaú Unibanco"
+    first.update(generated)
+    core.save_trace(trace)
+    results = {row["id"]: row["result"] for row in core.run_checks(run_id, contact_ids=[first["contact"]], touch=first["touch"])}
+    assert results["sourced_claims"] == results["verified_numbers"] == "pass"
+    assert drafts.unverified_numbers("Java 11 and 8%, not 12.5% or 1,000.", "", "Java 8. Metrics: 12.5% and 1,000.") == {"11", "8%"}
+
+
 @pytest.mark.parametrize(("change", "failed_check"), [
     (lambda text: text.replace("15-minute", "20-minute"), "verified_numbers"),
     (lambda text: text.replace("legacy migration work", "15 legacy migrations"), "verified_numbers"),

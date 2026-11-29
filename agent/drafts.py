@@ -36,7 +36,7 @@ ANGLE_OFFER_SUMMARY = {
     "company_news": "Reference recent public company news and open a conversation on current priorities.",
     "generic_opener": "Open a plain conversation and see how we can help with current priorities.",
 }
-NUMBERS = re.compile(r"\d[\d.,%]*")
+NUMBERS = re.compile(r"\d+(?:[.,]\d+)*%?")
 SLOTS = re.compile(r"(?<!\{)\{\{([^{}]*)\}\}(?!\})")
 PILOT_FIRST_RULE = re.compile(
     r"(?:put|place|move|present) (?:the )?(?:pilot (?:ask|question|proposal)|offer) "

@@ -469,6 +469,17 @@ def test_result_title_accepts_explicit_abbreviation_matching_alias(title):
     assert fields["display_name"] == "DBS Bank Ltd (DBS)"
 
 
+@pytest.mark.parametrize("title", [
+    "UOB Asset Management Ltd",
+    "UOB ASSET MANAGEMENT LTD",
+    "uob asset management ltd",
+])
+def test_legal_title_matches_brand_domain_regardless_of_case(title):
+    fields = company.sourced_legal_name(title, ("UOB", "uobam"), "https://uobam.com.sg/", title=True)
+    assert fields["legal_name"] == title
+    assert fields["display_name"] == title
+
+
 def test_live_candidate_search_survives_a_non_ascii_page_url(tmp_path, monkeypatch):
     bad_url = "https://uob.com.sg/关于"
     good_url = "https://uobgroup.com/"

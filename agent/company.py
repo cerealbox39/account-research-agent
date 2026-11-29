@@ -149,16 +149,20 @@ def compact_name(value):
 
 def legal_name_fields(legal_name, short, aliases, url):
     brand = brand_form(legal_name)
-    words = [word for word in re.findall(r"\w+", brand) if word.casefold() not in {"and", "of", "the"}]
-    initials = "".join(word[0] for word in words).casefold()
-    brand_initials = "".join(word if word.isupper() else word[0] for word in words).casefold()
+    words = [word for word in name_key(brand).split() if word not in {"and", "of", "the"}]
+    initials = "".join(word[0] for word in words)
+    brand_initials = "".join(
+        re.escape(word[0]) + (rf"(?:{re.escape(word[1:])})?" if len(word) > 1 else "") for word in words
+    )
     keys = {compact_name(alias) for alias in aliases}
-    matches = {compact_name(brand), compact_name(legal_name), initials, brand_initials}
+    matches = {compact_name(brand), compact_name(legal_name)}
     if short:
         matches.add(compact_name(short))
     if DOMAIN.fullmatch(brand):
         matches.add(brand.split(".")[0].casefold())
-    if not keys.intersection(matches - {""}):
+    if not keys.intersection(matches - {""}) and not (
+        brand_initials and any(re.fullmatch(brand_initials, key) for key in keys)
+    ):
         return {}
     if not short and len(initials) >= 2 and initials in keys:
         short = initials.upper()

@@ -203,6 +203,23 @@ def test_migration_drafts_do_not_invent_examples_when_no_case_is_available(monke
             assert not any(key.startswith("f_proof_") for key in draft["facts_used"])
 
 
+def test_migration_follow_up_uses_delivered_first_email_topic(monkeypatch, tmp_path):
+    _isolate(monkeypatch, tmp_path)
+    run_id, trace = core.start_run("UOB", offline=True)
+    first = next(row for row in trace["drafts"] if row["kind"] == "first_email")
+    core.record_outcome(run_id, first["contact"], first["touch"], status="sent")
+
+    def choices(_snapshots, _spend, _model, _prompt, inputs, *_args):
+        return {slot["id"]: ("{{fact}}\n\n{{offer}}", "", "cached") for slot in inputs["slots"]}
+
+    monkeypatch.setattr(drafts, "request_draft_choices", choices)
+    rows = core.regenerate(run_id, contact_id=first["contact"])
+    follow_up = next(row for row in rows if row["day"] == 7 and row["channel"] == "email")
+    assert follow_up["facts_used"][0] == first["facts_used"][0]
+    assert follow_up["proof"]["name"] == "Nubank"
+    assert "JBoss or WebSphere modernisation" in follow_up["text"]
+
+
 def test_uob_research_evidence_inactive_and_held_warm_path_wording(monkeypatch, tmp_path, capsys):
     _isolate(monkeypatch, tmp_path)
     assert cli.main(["run", "UOB", "--offline"]) == 0

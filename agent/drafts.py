@@ -595,7 +595,7 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
         (row["id"] for row in slots if row["kind"] == "follow_up" and row["channel"] == "email" and row["route"] == "direct"),
         None)
     objective = account_objective(facts, [])
-    first_slot = next((row for row in slots if row["kind"] == "first_email" and row["route"] == "direct"), None)
+    first_slot = next((row for row in slots if row["kind"] == "first_email" and row["route"] == "direct" and row["fact"]), None)
     previous_first = next((row for row in trace.get("drafts", ()) if row["contact"] == subject["id"]
                            and row["kind"] == "first_email" and row["route"] == "direct"
                            and row.get("focus_signal") == metadata["focus_signal"]), {})

@@ -1360,7 +1360,8 @@ function quoteRange(element, quote) {
 
 function anchorFor(note) {
   const targets = $$('[data-commentable]');
-  return targets.find(target => note.fact_id && target.dataset.factId === note.fact_id && quoteRange(target, note
+  return targets.find(target => target.dataset.section === note.section && (!note.fact_id || target.dataset.factId === note.fact_id) && quoteRange(target,note.quote)) ||
+    targets.find(target => note.fact_id && target.dataset.factId === note.fact_id && quoteRange(target, note
       .quote)) ||
     targets.find(target => target.dataset.section === note.section && quoteRange(target, note.quote));
 }

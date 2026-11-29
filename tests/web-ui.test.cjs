@@ -979,6 +979,17 @@ test('notepad renders an unsaved draft across comments without leaking it to ano
   assert.doesNotMatch(run('notepadHTML(true)'), /UNSAVED suffix/);
 });
 
+test('comment anchors prefer their saved section when a fact appears in multiple sections', () => {
+  const summary={dataset:{section:'summary',factId:'f1'}};
+  const detail={dataset:{section:'detail',factId:'f1'}};
+  const run=browser({document:{querySelectorAll:()=>[summary,detail]}});
+  run('quoteRange=()=>({})');
+  assert.equal(run('anchorFor({section:"detail",fact_id:"f1",quote:"Repeated claim"})'),detail);
+  assert.equal(run('anchorFor({section:"summary",fact_id:"f1",quote:"Repeated claim"})'),summary);
+  assert.equal(run('anchorFor({section:"detail",quote:"Legacy section-only note"})'),detail);
+  assert.equal(run('anchorFor({section:"old-location",fact_id:"f1",quote:"Moved claim"})'),summary);
+});
+
 test('source-date selections retain quote offsets across rendered whitespace', () => {
   const makeNode = (textContent, kind='') => ({textContent, length:textContent.length,
     parentElement:{closest: selector => selector.includes(kind) && kind ? {} : null}});

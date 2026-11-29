@@ -5,15 +5,17 @@ from functools import partial
 
 import pytest
 
-from agent import core, drafts, run, sources
+from agent import cli, core, crm, drafts, run, sources
 from agent.config import load_yaml
+from agent.web_core import CoreBackend
 
 
-@pytest.mark.parametrize(("unrelated_date", "split_migration", "paragraph_break"), [
-    (False, False, False), (True, False, False), (True, True, False), (True, True, True),
+@pytest.mark.parametrize(("unrelated_date", "split_migration", "paragraph_break", "spec_content"), [
+    (False, False, False, False), (True, False, False, False), (True, True, False, False),
+    (True, True, True, False), pytest.param(False, False, False, True, id="live-spec-content"),
 ])
 def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
-    tmp_path, monkeypatch, unrelated_date, split_migration, paragraph_break,
+    tmp_path, monkeypatch, capsys, unrelated_date, split_migration, paragraph_break, spec_content,
 ):
     domain = "acme.example"
     base = f"https://{domain}"
@@ -30,6 +32,17 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
         stale: "Acme announced a migration of its ledger platform.",
         leader: f"{recent_day} — Alice Test, Chief Technology Officer.",
     }
+    funding, tool = f"{base}/newsroom/funding", f"{base}/newsroom/developer-tools"
+    relationship = {"name": "Alice Test", "role": "Chief Technology Officer", "status": "replied", "owner": "Demo AE"}
+    if spec_content:
+        documents[leader] = f"{recent_day} — Acme appointed Alice Test as Chief Technology Officer."
+        documents[funding] = f"{recent_day} — Acme raised a Series A funding round."
+        documents[tool] = f"{recent_day} — Acme uses GitHub Copilot."
+        (tmp_path / "data").mkdir()
+        (tmp_path / "data/crm.local.yml").write_text(
+            json.dumps({"accounts": {domain: {"relationships": [relationship]}}}), encoding="utf-8",
+        )
+        monkeypatch.setattr(crm, "ROOT", tmp_path)
     gemini = "gemini-3.1-flash-lite"
     endpoint = "https://generativelanguage.googleapis.com/v1beta/openai"
     monkeypatch.setenv("EXA_API_KEY", "test-only")
@@ -59,7 +72,7 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
                     {"url": release, "publishedDate": recent_day + "T00:00:00.000Z"},
                     {"url": undated},
                     {"url": stale, "publishedDate": stale_day},
-                ]})
+                ] + ([{"url": url} for url in (funding, tool)] if spec_content else [])})
             return reply({"results": []})
         assert url == f"{endpoint}/chat/completions"
         assert payload["model"] == gemini and payload["temperature"] == 0
@@ -75,6 +88,9 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
                  "quote": release_quote if page == release else documents[page]}
                 for page, day in ((release, recent_day), (undated, recent_day), (stale, stale_day))
             ]}
+            if spec_content:
+                result["facts"].append({"section": "funding", "source_url": funding, "event_date": recent_day,
+                                        "quote": documents[funding], "value": "Series A"})
         elif schema == "contacts_response":
             result = {"contacts": [{"source_url": leader, "name": "Alice Test", "title": "Chief Technology Officer"}]}
         elif schema == "evidence_wording":
@@ -93,17 +109,40 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
                       "usage": {"prompt_tokens": 25, "completion_tokens": 10}})
 
     monkeypatch.setattr(sources, "request", request)
-    live_id, live = core.start_run("Acme", domain=domain)
+    if spec_content:
+        assert cli.main(["run", "Acme", "--domain", domain]) == 0
+        output = capsys.readouterr().out
+        for snippet in ("new_tech_eng_leader", "funding —", "Funding round/stage: Series A",
+                        "Alice Test — Chief Technology Officer; replied; owner: Demo AE",
+                        "Devin position: complements", "AI coding tools detected: GitHub Copilot"):
+            assert snippet in output
+        live_id = core.list_runs()[0]["run_id"]
+        view = CoreBackend().get(live_id)
+        live = view["trace"]
+        assert view["company"]["crm"] == {"label": "proprietary", "relationships": [relationship]}
+        assert view["company"]["account_details"]["funding_stage"]["value"] == "Series A"
+        assert {card["signal"] for card in view["evidence"]["cards"]} == {"funding", "new_tech_eng_leader"}
+        footprint = view["evidence"]["ai_footprint"]
+        assert footprint["devin_position"] == "complements"
+        assert footprint["tools"] == ["GitHub Copilot"]
+        assert footprint["sources"] == [{"claim": documents[tool], "url": tool, "event_date": recent_day,
+                                         "recency": "current"}]
+    else:
+        live_id, live = core.start_run("Acme", domain=domain)
     assert live["mode"] == "live"
     assert live["versions"]["model"] == gemini
-    assert {fact["claim"]: fact["event_date"] for fact in live["facts"] if fact["extracted_by"] == "llm"} == {
+    expected_facts = {
         release_quote: recent_day, documents[stale]: stale_day,
     }
-    assert [card["signal"] for card in live["evidence"]] == ["named_migration"]
-    fact_ids = live["evidence"][0]["facts"]
-    assert [(fact["claim"], fact["event_date"]) for fact in live["facts"] if fact["id"] in fact_ids] == [
-        (release_context, recent_day),
-    ]
+    if spec_content:
+        expected_facts[documents[funding]] = recent_day
+    assert {fact["claim"]: fact["event_date"] for fact in live["facts"] if fact["extracted_by"] == "llm"} == expected_facts
+    if not spec_content:
+        assert [card["signal"] for card in live["evidence"]] == ["named_migration"]
+        fact_ids = live["evidence"][0]["facts"]
+        assert [(fact["claim"], fact["event_date"]) for fact in live["facts"] if fact["id"] in fact_ids] == [
+            (release_context, recent_day),
+        ]
     inactive = {(row["url"], row["recency"]) for row in live["inactive_evidence"]}
     assert inactive >= {(undated, "undated"), (stale, "stale")}
     assert not any(row["url"] == release and release_quote in row["claim"] for row in live["inactive_evidence"])
@@ -117,6 +156,9 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
     assert replay["mode"] == "offline"
     for field in ("versions", "facts", "evidence", "drafts", "rules_hash"):
         assert replay[field] == live[field]
+    if spec_content:
+        assert core.company_summary(replay)["crm"] == view["company"]["crm"]
+        assert core.evidence_summary(replay)["ai_footprint"] == footprint
     assert all((tmp_path / "snapshots" / "model" / f"{draft['model_response_key'].removeprefix('sha256:')}.json").is_file()
                for draft in replay["drafts"])
 

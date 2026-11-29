@@ -53,6 +53,10 @@ def start_and_print_run(args, *, send_mode=None):
         else:
             print(f"- {label}: Unknown")
     print(f"Expected deal band: {summary['deal_band']} — {BANNER}")
+    if relationships := summary["crm"]["relationships"]:
+        print("\nCRM relationships (proprietary):")
+        for row in relationships:
+            print(f"- {row['name']} — {row['role']}; {row['status']}; owner: {row['owner']}")
     for title, facts in summary["sections"].items():
         print(f"\n{title}:")
         for fact in facts:
@@ -94,8 +98,12 @@ def start_and_print_run(args, *, send_mode=None):
     for heading, rows in (("Public lifecycle", evidence["tech_stack"]), ("Supporting regulation", evidence["regulatory_context"])):
         for fact in rows:
             print_claim(fact, prefix=f"{heading}: ")
-    print(f"AI-tool footprint: {evidence['ai_footprint']['angle']}")
-    for fact in evidence["ai_footprint"]["sources"]:
+    footprint = evidence["ai_footprint"]
+    print(f"AI-tool footprint: {footprint['angle']}")
+    print(f"Devin position: {footprint['devin_position']} — {footprint['devin_position_basis']}")
+    if footprint["tools"]:
+        print("AI coding tools detected: " + ", ".join(footprint["tools"]))
+    for fact in footprint["sources"]:
         print_claim(fact, prefix="  ")
     if evidence["inactive_evidence"]:
         print("Inactive evidence (context only):")

@@ -27,6 +27,9 @@ APPOINTMENT = re.compile(r"\b(?:appoint\w*|nam(?:es|ed)|joins|joined|promoted)\b
 LEADER = re.compile(r"\b(?:CIO|CTO|CISO|chief (?:technology|information(?: security)?) officer|(?:head|vp|vice president) of (?:software |platform )?engineering)\b", re.I)
 TOOLS = re.compile(r"\b(?:GitHub Copilot|Windsurf|Cursor|Claude Code|Devin|OpenCode|AI coding assistant)\b", re.I)
 ADOPTION = re.compile(r"\b(?:us(?:e|es|ed|ing)|familiarity|experience|adopt\w*|deploy\w*|roll(?:ed|ing)? out|replac\w*|retir\w*|evaluat\w*|standardiz\w*|no pilot)\b", re.I)
+ASSISTANT_TOOLS = ("GitHub Copilot", "Windsurf", "Cursor", "Claude Code")
+TOOL_USE = re.compile(r"\b(?:uses?|using|adopted|deployed|rolled out|standardized on)\b", re.I)
+UNCERTAIN_TOOL_USE = re.compile(r"\b(?:no|not|never|might|may|could|consider\w*|evaluat\w*|familiarity|experience)\b|n['’]t\b", re.I)
 WORDING_PROMPT = """Write concise Devin evidence-card wording from the supplied dated quotations only. Return JSON with cards keyed by signal, each containing why_it_matters and suggested_pilot. Use one or two complete, plain, professional sentences per field, understandable on the first read. No fragments, stacked jargon, or headline shorthand. Explain why migration, upgrade, or recurring maintenance is relevant. Pilot language must be an explicitly proposed action, not a claim. Do not introduce named systems, tools, people, figures, prior outcomes, or promises not in the quotations. Do not write a regulation-led pitch."""
 KINDS = {
     "legacy_stack_hiring": ("legacy_stack_hiring", r"platform|moderni[sz]ation|core"),
@@ -444,6 +447,23 @@ def public_lookalike(cards):
     return None
 
 
+def devin_position(tools, inactive, angle):
+    inactive_tools = [row for row in inactive if row["signal"] == "ai_footprint"]
+    detected = {}
+    for row in [*tools, *inactive_tools]:
+        for match in TOOLS.finditer(row["claim"]):
+            detected.setdefault(match[0].casefold(), match[0])
+    assistants = {tool.casefold(): tool for tool in ASSISTANT_TOOLS}
+    named_tools = [assistants.get(key, detected[key]) for key in sorted(detected) if key != "ai coding assistant"]
+    if not detected:
+        return named_tools, "replaces", "No AI coding tools detected in sources; not proof of absence."
+    if angle == "complement" and any(
+            row["recency"] == "current" and TOOL_USE.search(row["claim"]) and not UNCERTAIN_TOOL_USE.search(row["claim"])
+            and any(match[0].casefold() in assistants for match in TOOLS.finditer(row["claim"])) for row in tools):
+        return named_tools, "complements", "A current source reports use of a named coding assistant."
+    return named_tools, "unknown", "Sources mention AI coding tools without clear current assistant use."
+
+
 def evidence_summary(trace):
     facts = evidence_facts(trace)
     reference = recorded_research_date(trace)
@@ -474,6 +494,7 @@ def evidence_summary(trace):
             angle = "displace"
         else:
             angle = "complement"
+    named_tools, position, basis = devin_position(tools, inactive, angle)
     score = max((card["score"] for card in cards if card["signal"] != "missing_role"), default=0)
     cutoff = load_signals_config()["outreach_cutoff"]
     if not recency_validated and trace["evidence"]:
@@ -489,5 +510,6 @@ def evidence_summary(trace):
         "verdict": verdict,
         "lookalike": lookalike_summary(match), "icp_strength": match["strength"] if match else "weak",
         "tech_stack": tech_stack, "regulatory_context": regulation,
-        "ai_footprint": {"angle": angle, "sources": tools}, "source_health": trace["sources"],
+        "ai_footprint": {"angle": angle, "sources": tools, "tools": named_tools,
+                         "devin_position": position, "devin_position_basis": basis}, "source_health": trace["sources"],
     }

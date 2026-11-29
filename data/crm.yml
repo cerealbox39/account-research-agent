@@ -2,7 +2,13 @@
 accounts:
   meridianbank.example:
     proprietary_info: "Demo note: ask which team would own a small pilot."
+    relationships:
+      - {name: Linh Tran, role: Core Modernisation Lead, status: past_champion, owner: Demo account lead}
+      - {name: Maya Chen, role: Staff Engineer, status: current_user, owner: Demo solutions engineer}
+      - {name: Priya Natarajan, role: Chief Information Officer, status: replied, owner: Demo account lead}
   uobgroup.com: &uob
+    relationships:
+      - {name: Fictional UOB contact, role: Demo engineering lead, status: replied, owner: Demo account lead}
     profile:
       industry: finance
       region: singapore

@@ -3,7 +3,7 @@ import re
 from datetime import date
 from urllib.parse import urlsplit
 
-from .crm import proprietary_info
+from .crm import proprietary_context
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .model import configured_model, model_json, model_snapshot_identity
 from .run import normalize_company
@@ -448,8 +448,9 @@ def company_summary(trace):
     sections["Non-obvious hook"] = sections["Non-obvious hook"][:1]
     gaps = [f"No dated source found for: {title.lower()}." for title, facts in sections.items() if not facts]
     gaps += ["Which engineering team owns the backlog?", "What capacity or budget is available for a pilot?"]
+    notes, crm = proprietary_context(trace)
     return {
         "account_details": details, "deal_band": trace["deal_size"]["band"], "sections": sections,
         "what_we_dont_know": gaps, "source_health": trace["sources"],
-        "proprietary_info": proprietary_info(trace),
+        "proprietary_info": notes, "crm": crm,
     }

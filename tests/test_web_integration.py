@@ -29,7 +29,7 @@ def post(client, view, action, **data):
 
 
 @pytest.mark.parametrize(("company", "display"), [
-    ("Meridian Bank", "S$1.84 billion"), ("UOB", "S$14.3 billion"),
+    ("Meridian Bank", "S$1.84 billion"), ("UOB", "S$13,808 million"),
 ])
 def test_offline_report_payload_runs_through_actual_ui(workspace, company, display):
     node = shutil.which("node")
@@ -188,16 +188,19 @@ def test_saved_uob_history_and_private_context_through_http(workspace, monkeypat
     assert row['draft_count'] == len(reopened['trace']['drafts']) > 0
     assert reopened['company']['proprietary_info'] == 'Private CRM test note'
     assert reopened['evidence']['icp_strength'] == 'strong'
-    assert reopened['evidence']['lookalike']['name'] == 'OCBC'
+    assert reopened['evidence']['lookalike']['name'] == 'Nubank'
     case, = reopened['evidence']['lookalike_rows']
-    assert (case["status"], case["mock_label"]) == ("paused", "Mock fixture")
-    relationship, = reopened["company"]["crm"]["relationships"]
+    assert (case["status"], case["mock_label"]) == ("ongoing", "Mock fixture")
+    relationships = {row["name"]: row for row in reopened["company"]["crm"]["relationships"]}
+    assert "Devon Lim" in relationships and "Fictional UOB contact" in relationships
+    relationship = relationships["Fictional UOB contact"]
     assert relationship["event_attendance"] and relationship["trials"] and relationship["rep_notes"]
     assert relationship["product_usage"] and relationship["flags"] and relationship["label"] == "Mock fixture"
     touches = reopened["company"]["crm"]["prior_touches"]
-    assert [row["date"] for row in touches] == ["2026-08-18", "2026-08-06"]
+    assert [row["date"] for row in touches] == ["2026-09-10", "2026-08-18", "2026-08-06"]
     assert all(row["type"] and row["owner"] and row["what"] and row["outcome"] for row in touches)
     assert reopened["company"]["recent_news"]
+    assert any(p["name"] == "FPT" and p["on_devin_partner_list"] is False for p in reopened["company"]["partners"])
     stack = {row["name"]: row for row in reopened["company"]["tech_stack"]}
     for name in ("IBM WebSphere", "Ansible Automation Platform"):
         row = stack[name]

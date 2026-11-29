@@ -21,7 +21,7 @@ roles:
     priority: 35
     reports_to: [technology_executive]
   - id: technology_executive
-    pattern: '\b(cio|cto|chief (information|technology|digital) officer)\b'
+    pattern: '\b(cio|cto|chief (information|technology|digital) officer)\b|\b(head|svp|vp|vice president)( of)?( group)? technology\b'
     centre: executive_sponsor
     priority: 40
     reports_to: []

@@ -255,18 +255,35 @@ def test_offline_fixtures_expose_annual_revenue_and_why_now_via_api_and_exports(
     assert "## Annual revenue" in md and "S$1.84 billion" in md
     assert "## Why now" in md
 
-    for domain in ("uob.com.sg", "uobgroup.com"):
+    expected_uob = {
+        "uob.com.sg": (
+            13_808_000_000,
+            "FY2025",
+            None,
+            "https://www.uobgroup.com/investor-relations/assets/pdfs/investor/financial/2026/corp-factsheet-3q-2026.pdf",
+            {"ai_investment", "legacy_migration_hiring"},
+        ),
+        "uobgroup.com": (
+            14_300_000_000,
+            "FY25",
+            "2026-02-24",
+            "https://www.uobgroup.com/uobgroup/newsroom/news-releases/2026/uobgroup-fy25-financial-results.page",
+            {"ai_investment"},
+        ),
+    }
+    for domain, (expected_val, expected_period, expected_date, expected_url, expected_triggers) in expected_uob.items():
         uob = client.post("/api/runs", json={"company": "UOB", "domain": domain}).json()
         u_view = client.get(f"/api/runs/{uob['trace']['run_id']}").json()
         u_rev = u_view["company"]["annual_revenue"]
         assert u_rev is not None
-        assert u_rev["value"] == 14_300_000_000
+        assert u_rev["value"] == expected_val
         assert u_rev["currency"] == "SGD"
-        assert u_rev["period"] == "FY25"
-        assert u_rev["event_date"] == "2026-02-24"
+        assert u_rev["period"] == expected_period
+        assert u_rev["event_date"] == expected_date
         assert u_rev["estimated"] is False
-        assert u_rev["url"] == "https://www.uobgroup.com/uobgroup/newsroom/news-releases/2026/uobgroup-fy25-financial-results.page"
-        assert any(row["trigger"] == "ai_investment" and row["event_date"] for row in u_view["company"]["why_now"])
+        assert u_rev["url"] == expected_url
+        triggers = {row["trigger"] for row in u_view["company"]["why_now"] if row["event_date"]}
+        assert expected_triggers <= triggers
 
 
 def test_live_company_research_extracts_annual_revenue_and_why_now_with_mocked_providers(tmp_path, monkeypatch):

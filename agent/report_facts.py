@@ -3,6 +3,7 @@ from datetime import date
 import re
 from urllib.parse import urlparse
 
+from .config import load_yaml
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .sources import public_url, redact, scope
 
@@ -15,7 +16,14 @@ TECHNOLOGIES = {
     "AngularJS": r"\bangularjs\b",
     "Oracle Forms": r"\boracle forms\b",
     "IBM WebSphere": r"\bibm websphere\b",
+    "Red Hat JBoss EAP": r"\b(?:red hat )?jboss eap\b",
+    "Apache HTTP Server": r"\bapache http server\b",
     "Ansible Automation Platform": r"\bansible automation platform\b",
+    "OpenShift": r"\bopenshift\b",
+    "Kubernetes": r"\bkubernetes\b",
+    "PostgreSQL": r"\bpostgresql\b",
+    "Hadoop": r"\bhadoop\b",
+    "Python": r"\bpython\b",
     "Core ledger migration": r"\bcore[- ]ledger migration\b",
 }
 TECH_PATTERNS = {name: re.compile(pattern, re.I) for name, pattern in TECHNOLOGIES.items()}
@@ -131,6 +139,16 @@ def _belongs_to_company(sentence, *, company_name, domain, url, first_party):
         entity = match.group("entity").strip()
         if not SELF_REFERENTIAL.match(entity) and not IMPERSONAL_FIRST_PARTY_SUBJECT.match(entity):
             return False
+    if match := re.match(
+        r"^As\s+(?:a|an|the)\s+[^,]{3,120},\s+(?P<entity>[A-Z][A-Za-z0-9&.'-]*(?:\s+[A-Z][A-Za-z0-9&.'-]*){0,3})\s+"
+        r"(?:is|are|was|were|has|have|had|brings|provides|offers|delivers|operates|serves|announced|launched|partnered)\b",
+        cleaned,
+    ):
+        entity = match.group("entity").strip()
+        if not SELF_REFERENTIAL.match(entity) and not IMPERSONAL_FIRST_PARTY_SUBJECT.match(entity):
+            return False
+    if re.match(r"^(?:Mr|Ms|Mrs|Dr)\.?\s+[A-Z][^:]{0,120}\bsaid\s*:", cleaned):
+        return False
     return True
 
 CURRENCY_MAP = {
@@ -266,6 +284,32 @@ def fact_sources(trace):
             yield (parts[1] if len(parts) == 3 and parts[0] == "f" else None), fact, url
 
 
+def _tech_snippet(text, pattern):
+    for sentence in _split_sentences(text):
+        if pattern.search(sentence):
+            cleaned = _clean_plain_sentence(sentence)
+            if cleaned and len(cleaned) <= 280:
+                return redact(cleaned)
+    plain = " ".join(re.sub(r"\*\*|^\s*(?:[-*•]|#{1,6})\s+", "", text, flags=re.M).split())
+    match = pattern.search(plain)
+    if not match:
+        return ""
+    start = max(0, match.start() - 120)
+    end = min(len(plain), match.end() + 140)
+    if start > 0:
+        space = plain.find(" ", start, match.start())
+        start = space + 1 if space != -1 else start
+    if end < len(plain):
+        space = plain.rfind(" ", match.end(), end)
+        end = space if space != -1 else end
+    snippet = plain[start:end].strip()
+    if start > 0:
+        snippet = "…" + snippet
+    if end < len(plain):
+        snippet = snippet + "…"
+    return redact(snippet)
+
+
 def tech_stack(trace, observations=()):
     reference = recorded_research_date(trace)
     detected, lifecycle = {}, {}
@@ -274,9 +318,10 @@ def tech_stack(trace, observations=()):
         if not public_url(url) or (reference and day and day > reference):
             return
         for name, pattern in TECH_PATTERNS.items():
-            if match := pattern.search(text):
-                start = max(0, match.start() - 150)
-                claim = redact(text[start:match.end() + 150].strip())
+            if pattern.search(text):
+                claim = _tech_snippet(text, pattern)
+                if not claim:
+                    continue
                 date = day.isoformat() if day else None
                 key = (date or "", url, claim)
                 if name not in detected or key > detected[name][0]:
@@ -349,14 +394,20 @@ def _page_default_day(text, url, publication_dates):
 
 
 def _split_sentences(text):
-    cleaned = " ".join(text.split())
-    if not cleaned:
-        return []
-    return [part.strip() for part in SENTENCE_SPLIT.split(cleaned) if part.strip()]
+    blocks = re.split(r"\n+(?=\s*(?:[-*•]\s+|\d+[.)]\s+|#{1,6}\s+))|\n{2,}", text)
+    parts = []
+    for block in blocks:
+        cleaned = " ".join(block.split())
+        if not cleaned:
+            continue
+        parts.extend(part.strip() for part in SENTENCE_SPLIT.split(cleaned) if part.strip())
+    return parts
 
 
 def _clean_plain_sentence(sentence):
     text = " ".join(sentence.split()).strip()
+    text = re.sub(r"^(?:[-*•]\s+|#{1,6}\s+)", "", text).strip()
+    text = text.replace("**", "")
     text = ACTIVITY_DATE_PREFIX.sub("", text).strip()
     text = CITY_DATELINE_PREFIX.sub("", text).strip()
     if not text:
@@ -433,6 +484,84 @@ def _parse_revenue_sentence(sentence):
     }
 
 
+REVENUE_TABLE_ROW = re.compile(
+    rf"^\|\s*(?P<label>[^|]*\btotal\s+(?:annual\s+)?(?:income|revenue)\s*\(\s*(?P<currency>{CURRENCY_TOKEN})\s*"
+    rf"(?P<scale>trillion|billion|million|thousand|tn|bn|mn)\s*\))[^|]*\|(?P<cells>[^\n]+)",
+    re.I | re.M,
+)
+TABLE_PERIOD_TOKEN = re.compile(r"\b(?:20\d{2}|[1-4]Q\d{2}|[12]H\d{2}|9M\d{2}|FY\d{2,4})\b", re.I)
+
+
+def _table_header_periods(before):
+    lines = [line.strip() for line in before.splitlines() if line.strip()]
+    for line in reversed(lines[-10:]):
+        if re.fullmatch(r"[\s|:-]+", line):
+            continue
+        if "|" in line:
+            cols = [col.strip() for col in line.strip("|").split("|")]
+            periods = []
+            for col in cols:
+                hits = TABLE_PERIOD_TOKEN.findall(col)
+                periods.extend(hits)
+            if any(re.fullmatch(r"(?:FY)?20\d{2}", p, re.I) for p in periods):
+                return periods
+        tokens = TABLE_PERIOD_TOKEN.findall(line)
+        if any(re.fullmatch(r"(?:FY)?20\d{2}", t, re.I) for t in tokens):
+            return tokens
+    return []
+
+
+def _parse_revenue_tables(text):
+    results = []
+    for match in REVENUE_TABLE_ROW.finditer(text):
+        cells = [cell.strip() for cell in match.group("cells").split("|") if cell.strip()]
+        numbers = [cell for cell in cells if re.fullmatch(r"\d{1,3}(?:,\d{3})*(?:\.\d+)?", cell)]
+        if not numbers:
+            continue
+        before = text[max(0, match.start() - 700):match.start()]
+        periods = _table_header_periods(before)
+        if not periods:
+            continue
+        # Align the trailing period headers from the right against the trailing numeric columns.
+        period_cols = [p for p in periods if p]
+        if not period_cols:
+            continue
+        aligned = list(zip(reversed(period_cols), reversed(numbers)))
+        annual_pair = None
+        for period_tok, num_tok in aligned:
+            if m_year := re.fullmatch(r"(?:FY)?(20\d{2})", period_tok, re.I):
+                annual_pair = (m_year.group(1), num_tok)
+                break
+        if not annual_pair:
+            continue
+        year, raw_num = annual_pair
+        currency_raw = match.group("currency").strip()
+        currency = CURRENCY_MAP.get(currency_raw.casefold())
+        scale_raw = match.group("scale").strip()
+        multiplier = SCALE_MAP.get(scale_raw.casefold(), 1)
+        if not currency:
+            continue
+        try:
+            value = float(raw_num.replace(",", "")) * multiplier
+        except ValueError:
+            continue
+        if value <= 0:
+            continue
+        numeric = int(round(value)) if abs(value - round(value)) < 1e-6 else round(value, 2)
+        period = f"FY{year}"
+        label = " ".join(match.group("label").split())
+        display = f"{currency_raw}{raw_num} {scale_raw}" if currency_raw.endswith("$") or currency_raw in {"€", "£", "¥", "₹"} else f"{currency_raw} {raw_num} {scale_raw}"
+        results.append({
+            "value": numeric,
+            "display": display,
+            "currency": currency,
+            "period": period,
+            "estimated": False,
+            "claim": f"{label}: {raw_num} ({period}).",
+        })
+    return results
+
+
 def extract_annual_revenue(pages, sources, *, publication_dates=None, reference=None, company_name=None, domain=None):
     source_types = {row["id"]: row.get("type", "") for row in sources}
     candidates = []
@@ -441,6 +570,32 @@ def extract_annual_revenue(pages, sources, *, publication_dates=None, reference=
             continue
         default_day = _page_default_day(text, url, publication_dates)
         first_party = source_types.get(source_id, "") in FIRST_PARTY_TYPES
+        aliases = _company_aliases(company_name, domain)
+        own_table_source = (
+            (not company_name and not domain)
+            or first_party
+            or _is_company_host(url, domain, aliases)
+        )
+        for parsed in (_parse_revenue_tables(text) if own_table_source else ()):
+            if reference and default_day and default_day > reference:
+                continue
+            event_date = default_day.isoformat() if default_day else None
+            claim = parsed["claim"]
+            if claim != redact(claim):
+                continue
+            row = {
+                "value": parsed["value"],
+                "display": parsed["display"],
+                "currency": parsed["currency"],
+                "period": parsed["period"],
+                "claim": claim,
+                "url": url,
+                "event_date": event_date,
+                "recency": signal_recency(default_day, reference),
+                "estimated": False,
+            }
+            rank = (0, 0 if event_date else 1, -(default_day.toordinal()) if default_day else 0, 0 if first_party else 1, url, claim)
+            candidates.append((rank, row))
         for raw_sentence in _split_sentences(text):
             if len(raw_sentence) > 500 or raw_sentence != redact(raw_sentence):
                 continue
@@ -620,13 +775,17 @@ def extract_why_now(pages, sources, *, publication_dates=None, reference=None, c
             continue
         default_day = _page_default_day(text, url, publication_dates)
         first_party = source_types.get(source_id, "") in FIRST_PARTY_TYPES
+        is_job_page = (
+            source_types.get(source_id, "") in {"careers_site", "ats_job"}
+            or bool(re.search(r"career|vacanc|/job(?:s|/)", urlparse(url).path, re.I))
+        )
         for raw_sentence in _split_sentences(text):
             if len(raw_sentence) > 360 or raw_sentence != redact(raw_sentence):
                 continue
             if not _belongs_to_company(raw_sentence, company_name=company_name, domain=domain, url=url, first_party=first_party):
                 continue
             trigger = _classify_why_now_trigger(raw_sentence)
-            if not trigger:
+            if not trigger or (is_job_page and trigger != "legacy_migration_hiring"):
                 continue
             sentence_days = _extract_days(raw_sentence)
             day = sentence_days[0] if len(sentence_days) == 1 else default_day
@@ -666,3 +825,240 @@ def why_now(trace):
             "event_date": day.isoformat(),
         })
     return _select_why_now_rows(candidates, reference)
+
+
+PARTNER_STOPWORDS = {
+    "the", "this", "that", "these", "those", "our", "we", "they", "it", "a", "an",
+    "its", "their", "key", "new", "global", "local", "regional", "strategic", "leading",
+    "bank", "group", "company", "enterprise", "singapore", "asia", "vietnam",
+}
+PARTNER_ENTITY = r"[A-Z][A-Za-z0-9&+.'-]*(?:\s+(?:[A-Z][A-Za-z0-9&+.'-]*|of|and|&)){0,3}"
+PARTNER_ROLE_PATTERNS = (
+    (
+        re.compile(
+            rf"(?P<name>{PARTNER_ENTITY})\s+(?:is|serves as|acts as|was named|appointed as)\s+"
+            rf"(?:the\s+|a\s+|an\s+)?(?:named\s+|primary\s+|lead\s+)?(?P<role>delivery partner|implementation partner|systems? integrator|SI|cloud partner|technology partner|strategic partner)\b",
+        ),
+        None,
+    ),
+    (
+        re.compile(
+            rf"\b(?:named\s+|primary\s+|lead\s+)?(?P<role>delivery partner|implementation partner|systems? integrator|cloud partner|technology partner|strategic partner)\s+"
+            rf"(?P<name>{PARTNER_ENTITY})\b",
+        ),
+        None,
+    ),
+    (
+        re.compile(
+            rf"\b(?:partnered|partnering|partnership|collaborat(?:ed|ing|ion)|signed\s+(?:an?\s+)?(?:MoU|memorandum of understanding|agreement)|teamed up)\s+with\s+"
+            rf"(?P<name>{PARTNER_ENTITY})\b",
+        ),
+        "strategic partner",
+    ),
+    (
+        re.compile(
+            rf"\b(?:MoU|memorandum of understanding|partnership|collaboration)\s+between\s+[^,.]{{2,40}}?\s+and\s+(?P<name>{PARTNER_ENTITY})\b",
+        ),
+        "strategic partner",
+    ),
+    (
+        re.compile(
+            rf"\b(?:CEO|Head|President|Director|MD)\s+of\s+(?P<name>{PARTNER_ENTITY})(?:,\s*[A-Z][A-Za-z0-9&+.'\s-]{{1,30}})?\s*(?:\([^)]*\))?\s+signed\s+(?:an?\s+)?(?:MoU|memorandum of understanding|partnership)\b",
+        ),
+        "strategic partner",
+    ),
+)
+PARTNER_ROLE_CANONICAL = {
+    "delivery partner": "delivery partner",
+    "implementation partner": "delivery partner",
+    "system integrator": "SI",
+    "systems integrator": "SI",
+    "si": "SI",
+    "cloud partner": "cloud",
+    "technology partner": "technology partner",
+    "strategic partner": "strategic partner",
+}
+PARTNER_SUFFIX_STRIP = re.compile(
+    r"\s+(?:Asia\s+Pacific|Corporation|Corp\.?|Inc\.?|Ltd\.?|Limited|Pte\.?\s*Ltd\.?|LLC|Group|Holdings)$",
+    re.I,
+)
+
+
+def _devin_partner_lookup():
+    lookup = {}
+    for row in load_yaml("config/partners.yml").get("partners", []):
+        pid = row.get("id")
+        if not pid:
+            continue
+        for alias in (row.get("name"), *(row.get("aliases") or ())):
+            if isinstance(alias, str) and alias.strip():
+                lookup[alias.strip().casefold()] = pid
+    return lookup
+
+
+def _infer_partner_role(sentence, default_role):
+    low = sentence.casefold()
+    if default_role and default_role.casefold() in PARTNER_ROLE_CANONICAL:
+        base = PARTNER_ROLE_CANONICAL[default_role.casefold()]
+        if base != "strategic partner":
+            return base
+    if re.search(r"\b(?:cloud|aws|azure|gcp|google cloud)\b", low):
+        return "cloud"
+    if re.search(r"\b(?:delivery|implementation)\b", low):
+        return "delivery partner"
+    if re.search(r"\b(?:systems?\s+integrat|\bsi\b)\b", low):
+        return "SI"
+    if re.search(r"\b(?:ai|technology|digital|modernis|moderniz|automation|software)\b", low):
+        return "technology partner"
+    return "strategic partner"
+
+
+PARTNER_NEGATION = re.compile(
+    r"\b(?:no|not|never|without|denied|denies|deny|ended|ends|terminated|terminates|declined|rumoured|rumored|considering|no\s+longer)\b"
+    r"(?:\s+\w+){0,4}\s+\b(?:partner\w*|collaborat\w*|mou|memorandum|alliance|agreement|deliver\w*)\b"
+    r"|\b(?:partner\w*|collaborat\w*|alliance|agreement)\b(?:\s+\w+){0,3}\s+\b(?:ended|terminated|cancelled|canceled|denied|rejected|expired)\b",
+    re.I,
+)
+PARTNER_FIRST_PARTY_SUBJECTS = {"we", "our", "the bank", "the group", "the company", "bank", "group", "company"}
+PARTNER_SUBJECT_VERB = re.compile(
+    r"\b(?P<subject>(?:The\s+)?[A-Z][A-Za-z0-9&.'-]*(?:\s+[A-Z][A-Za-z0-9&.'-]*){0,3})\s+"
+    r"(?:has\s+|have\s+)?(?:partnered|teamed\s+up|collaborated|signed\s+(?:a|an)\s+(?:MOU|memorandum\s+of\s+understanding|partnership|strategic\s+agreement)|entered\s+into\s+(?:a|an)\s+(?:partnership|strategic\s+partnership|alliance|MOU))\b"
+)
+
+
+def _clause_belongs_to_account(clause, company_aliases, *, first_party):
+    company_cf = {a.casefold() for a in company_aliases if a}
+    subject_match = PARTNER_SUBJECT_VERB.search(clause)
+    if subject_match:
+        subject = subject_match.group("subject").strip().casefold()
+        if subject in PARTNER_FIRST_PARTY_SUBJECTS:
+            return first_party or any(alias in clause.casefold() for alias in company_cf if len(alias) >= 3)
+        return any(subject == alias or alias in subject.split() for alias in company_cf if len(alias) >= 2)
+    if first_party:
+        return True
+    low = clause.casefold()
+    return any(re.search(rf"\b{re.escape(alias)}\b", low) for alias in company_cf if len(alias) >= 2)
+
+
+def _extract_partner_mentions(sentence, company_aliases, *, first_party=False):
+    cleaned = _clean_plain_sentence(sentence)
+    if not cleaned:
+        return []
+    company_cf = {a.casefold() for a in company_aliases if a}
+    found = []
+    for clause in re.split(r";|\s+while\s+|\s+whereas\s+", cleaned, flags=re.I):
+        clause = clause.strip()
+        if not clause or PARTNER_NEGATION.search(clause):
+            continue
+        if not _clause_belongs_to_account(clause, company_aliases, first_party=first_party):
+            continue
+        for pattern, fallback_role in PARTNER_ROLE_PATTERNS:
+            for match in pattern.finditer(clause):
+                raw_name = match.group("name").strip(" .,;:\"'()[]")
+                name = PARTNER_SUFFIX_STRIP.sub("", raw_name).strip()
+                if not name or len(name) < 2 or len(name) > 48:
+                    continue
+                words = name.split()
+                if words[0].casefold() in PARTNER_STOPWORDS or name.casefold() in company_cf:
+                    continue
+                if any(alias and (name.casefold() == alias or alias in name.casefold().split()) for alias in company_cf if len(alias) >= 3):
+                    continue
+                raw_role = match.groupdict().get("role") or fallback_role
+                role = _infer_partner_role(clause, raw_role)
+                found.append((name, role, cleaned))
+    return found
+
+
+def extract_account_partners(pages, sources, *, publication_dates=None, reference=None, company_name=None, domain=None):
+    source_types = {row["id"]: row.get("type", "") for row in sources}
+    aliases = _company_aliases(company_name, domain)
+    lookup = _devin_partner_lookup()
+    rows = {}
+    for url, (source_id, text) in sorted(pages.items()):
+        if not public_url(url) or not isinstance(text, str) or not text.strip():
+            continue
+        default_day = _page_default_day(text, url, publication_dates)
+        first_party = source_types.get(source_id, "") in FIRST_PARTY_TYPES
+        own_site = first_party or _is_company_host(url, domain, aliases)
+        for raw_sentence in _split_sentences(text):
+            if len(raw_sentence) > 360 or raw_sentence != redact(raw_sentence):
+                continue
+            if not _belongs_to_company(raw_sentence, company_name=company_name, domain=domain, url=url, first_party=first_party):
+                continue
+            sentence_days = _extract_days(raw_sentence)
+            day = sentence_days[0] if len(sentence_days) == 1 else default_day
+            if reference and day and day > reference:
+                continue
+            event_date = day.isoformat() if day else None
+            for name, role, claim in _extract_partner_mentions(raw_sentence, aliases, first_party=own_site):
+                key = name.casefold()
+                devin_id = lookup.get(key)
+                entry = {
+                    "name": name,
+                    "role": role,
+                    "claim": claim,
+                    "url": url,
+                    "event_date": event_date,
+                    "on_devin_partner_list": devin_id is not None,
+                    "devin_partner_id": devin_id,
+                }
+                existing = rows.get(key)
+                if existing is None or ((event_date or "") > (existing["event_date"] or "")):
+                    rows[key] = entry
+    return [rows[k] for k in sorted(rows)]
+
+
+def account_partners(trace):
+    reference = recorded_research_date(trace)
+    company_name = trace.get("input", {}).get("name")
+    domain = trace.get("input", {}).get("domain")
+    aliases = _company_aliases(company_name, domain)
+    lookup = _devin_partner_lookup()
+    rows = {}
+    for item in (trace.get("account_partners") or ()):
+        if not isinstance(item, dict):
+            continue
+        name = item.get("name")
+        url = public_url(item.get("url"))
+        claim = item.get("claim")
+        if not (isinstance(name, str) and name.strip() and url and isinstance(claim, str) and claim.strip()):
+            continue
+        day = iso_day(item.get("event_date"))
+        if reference and day and day > reference:
+            continue
+        devin_id = lookup.get(name.strip().casefold())
+        rows[name.strip().casefold()] = {
+            "name": name.strip(),
+            "role": item.get("role") or "strategic partner",
+            "claim": redact(claim.strip()),
+            "url": url,
+            "event_date": day.isoformat() if day else None,
+            "on_devin_partner_list": devin_id is not None,
+            "devin_partner_id": devin_id,
+        }
+    for category, fact, url in fact_sources(trace):
+        if category in {"lifecycle", "regulation", "proof", "aitool"}:
+            continue
+        claim_text = fact.get("claim", "")
+        if not isinstance(claim_text, str) or claim_text != redact(claim_text):
+            continue
+        day = iso_day(fact.get("event_date"))
+        if reference and day and day > reference:
+            continue
+        event_date = day.isoformat() if day else None
+        for name, role, claim in _extract_partner_mentions(claim_text, aliases):
+            key = name.casefold()
+            devin_id = lookup.get(key)
+            entry = {
+                "name": name,
+                "role": role,
+                "claim": claim,
+                "url": url,
+                "event_date": event_date,
+                "on_devin_partner_list": devin_id is not None,
+                "devin_partner_id": devin_id,
+            }
+            existing = rows.get(key)
+            if existing is None or ((event_date or "") > (existing["event_date"] or "")):
+                rows[key] = entry
+    return [rows[k] for k in sorted(rows)]

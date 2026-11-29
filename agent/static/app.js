@@ -718,9 +718,11 @@ function renderResearchGaps() {
 
 function renderCompetitiveIntel() {
   const footprint = state.view?.evidence?.ai_footprint || {};
-  return `<div class="report-subsection"><h3>Competitive intel — AI coding tools</h3><p data-commentable data-section="ai-footprint">Approach: ${escape(label(footprint.angle || 'Not enough to say'))}.</p>
+  const positionBlock = footprint.devin_position
+    ? `<p data-commentable data-section="ai-footprint">Devin position: ${escape(label(footprint.devin_position))}.</p><p class="small muted">${escape(footprint.devin_position_basis || 'No positioning explanation supplied.')}</p>`
+    : `<p data-commentable data-section="ai-footprint">Approach: ${escape(label(footprint.angle || 'Not enough to say'))}.</p>`;
+  return `<div class="report-subsection"><h3>Competitive intel — AI coding tools</h3>${positionBlock}
     <p>Tools mentioned: ${footprint.tools?.length ? footprint.tools.map(escape).join(', ') : 'None supplied. This is not proof that no tools are in use.'}</p>
-    ${footprint.devin_position ? `<p>Devin position: ${escape(label(footprint.devin_position))}.</p><p class="small muted">${escape(footprint.devin_position_basis || 'No positioning explanation supplied.')}</p>` : ''}
     ${(footprint.sources || []).map(row => summaryClaimHTML(row, 'competitive-intel')).join('') || '<p class="muted">No dated, sourced AI coding-tool evidence supplied. This does not establish that no tools are in use.</p>'}</div>`;
 }
 

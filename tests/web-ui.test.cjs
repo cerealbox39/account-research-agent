@@ -1342,3 +1342,14 @@ test('header search skips duplicate API requests when resubmitting an unchanged 
   assert.equal(calls, 1);
   assert.equal(run('state.headerDropdownOpen'), true);
 });
+
+test('Competitive intel omits contradictory Approach line when devin_position is present', () => {
+  const run = browser();
+  run(`state.view = {
+    trace: {input: {name: 'Meridian Bank'}, sources: []},
+    evidence: {ai_footprint: {angle: 'complement', devin_position: 'unknown', devin_position_basis: 'Sources mention AI coding tools without clear current assistant use.', tools: [], sources: []}},
+  }`);
+  const competitive = run('renderCompetitiveIntel()');
+  assert.match(competitive, /Devin position: Unknown\./);
+  assert.doesNotMatch(competitive, /Approach: Complement/);
+});

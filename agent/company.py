@@ -7,7 +7,8 @@ from .crm import proprietary_context
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .model import configured_model, model_json, model_snapshot_identity
 from .report_facts import (
-    annual_revenue, extract_annual_revenue, extract_why_now, recent_news, tech_stack, why_now,
+    account_partners, annual_revenue, extract_account_partners, extract_annual_revenue, extract_why_now,
+    recent_news, tech_stack, why_now,
 )
 from .run import normalize_company
 from .sources import (
@@ -404,6 +405,37 @@ def extract_company_facts(domain, pages, snapshots, spend, model, *, account_nam
         if section in ACCOUNT_DETAILS:
             fact["value"] = value
         facts[fact_id] = fact
+    if snapshots is not None:
+        have = {fid.split("_", 2)[1] for fid in facts}
+        for url, (source, text) in sorted(pages.items()):
+            if not public_url(url) or ("industry" in have and "hq" in have):
+                continue
+            for sentence in (s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()):
+                if len(sentence) > 300 or sentence != redact(sentence):
+                    continue
+                if ("industry" not in have
+                        and re.search(r"\bis an? (?:[\w-]+ )*bank\b", sentence, re.I)
+                        and account_detail_value("industry", "banking", sentence, account_name=account_name)):
+                    fid = "f_industry_" + stable_key(sentence, url, None)[:12]
+                    facts[fid] = {
+                        "id": fid, "claim": sentence, "source": source, "event_date": None,
+                        "extracted_by": "rules", "quote": sentence, "value": "banking",
+                    }
+                    have.add("industry")
+                if "hq" not in have:
+                    hq_match = re.search(
+                        r"(?:operating through our head office in|headquartered in|(?:global\s+)?headquarters?\s+(?:is|are)\s+(?:located\s+)?(?:in|at))\s+([A-Z][A-Za-z .'-]{1,40}?)(?=\s+(?:and|with|where)\b|[.,;]|$)",
+                        sentence, re.I,
+                    )
+                    if hq_match:
+                        loc = hq_match.group(1).strip()
+                        if account_detail_value("hq", loc, sentence, account_name=account_name):
+                            fid = "f_hq_" + stable_key(sentence, url, None)[:12]
+                            facts[fid] = {
+                                "id": fid, "claim": sentence, "source": source, "event_date": None,
+                                "extracted_by": "rules", "quote": sentence, "value": loc,
+                            }
+                            have.add("hq")
     return [facts[key] for key in sorted(facts)]
 
 
@@ -429,6 +461,10 @@ def research_company(trace, config, max_spend=None, *, root=None):
             company_name=company_name, domain=domain,
         )
         trace["why_now"] = extract_why_now(
+            pages, trace["sources"], publication_dates=publication_dates, reference=reference,
+            company_name=company_name, domain=domain,
+        )
+        trace["account_partners"] = extract_account_partners(
             pages, trace["sources"], publication_dates=publication_dates, reference=reference,
             company_name=company_name, domain=domain,
         )
@@ -476,6 +512,6 @@ def company_summary(trace):
         "account_details": details, "annual_revenue": annual_revenue(trace), "why_now": why_now(trace),
         "deal_band": trace["deal_size"]["band"], "sections": sections,
         "what_we_dont_know": gaps, "source_health": trace["sources"],
-        "tech_stack": stack, "recent_news": news,
+        "tech_stack": stack, "recent_news": news, "partners": account_partners(trace),
         "proprietary_info": notes, "crm": crm,
     }

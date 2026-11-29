@@ -11,19 +11,20 @@ def test_private_notes_and_uob_lookalike(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     run_id, trace = core.start_run("UOB", offline=True)
     summary = core.evidence_summary(trace)
-    assert summary["lookalike"]["name"] == "OCBC"
-    assert summary["lookalike"]["url"] == "https://cognition.com/blog/singapore"
+    assert summary["lookalike"]["name"] == "Nubank"
+    assert summary["lookalike"]["url"] == "https://devin.ai/customers/nubank"
     assert summary["lookalike"]["strength"] == summary["icp_strength"] == "strong"
     assert "not evidence of a relationship" in summary["lookalike"]["why"]
     assert all(row["proof"] is None for row in trace["drafts"])
-    assert core.company_summary(trace)["proprietary_info"] is None
+    assert "Mock fixture" in (core.company_summary(trace)["proprietary_info"] or "")
     crm_view = core.company_summary(trace)["crm"]
-    assert {"label": crm_view["label"], "relationships": [
-        {key: row[key] for key in ("name", "role", "status", "owner")} for row in crm_view["relationships"]
-    ]} == {
-        "label": "proprietary",
-        "relationships": [{"name": "Fictional UOB contact", "role": "Demo engineering lead",
-                           "status": "replied", "owner": "Demo account lead"}],
+    assert crm_view["label"] == "proprietary"
+    rel_names = [row["name"] for row in crm_view["relationships"]]
+    assert "Devon Lim" in rel_names and "Fictional UOB contact" in rel_names
+    fictional = next(row for row in crm_view["relationships"] if row["name"] == "Fictional UOB contact")
+    assert {key: fictional[key] for key in ("name", "role", "status", "owner")} == {
+        "name": "Fictional UOB contact", "role": "Demo engineering lead",
+        "status": "replied", "owner": "Demo account lead",
     }
     assert crm_view["relationships"][0]["label"] == "Mock fixture"
     assert crm_view["prior_touches"][0]["type"] == "Workshop"

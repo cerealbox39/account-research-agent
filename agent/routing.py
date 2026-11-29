@@ -155,11 +155,15 @@ def partner_paths(trace, claims, config):
 
 
 def connector_paths(trace, rep, partners, reference, root, target, worthy, sourced, route_config):
+    offline = trace.get("mode") == "offline"
     rows, checked = connection_rows(reference, root)
+    if not offline:
+        rows = [row for row in rows if "mock fixture" not in f"{row.get('title', '')} {row.get('company', '')}".casefold()]
     company, domain = trace["input"]["name"], trace["input"]["domain"]
     candidates = {name_key(row["name"]): row for row in trace["contacts"]}
     declared = {name_key(row["name"]): row for row in rep.get("connectors", [])
-                if row.get("account_domain") == domain and row.get("name")}
+                if row.get("account_domain") == domain and row.get("name")
+                and (offline or not row.get("fixture_only"))}
     candidates.update({key: {**candidates.get(key, {}), **row} for key, row in declared.items()})
     weights = rep["weights"]
     results = []

@@ -209,8 +209,9 @@ def preferred_company_identity(current, alternate):
 
 def candidate_page_name(row, query, site):
     url, domain = row["url"], row["domain"]
+    operation = "company-http" if site.snapshots.offline else "company-search-http"
     try:
-        page = site.fetch(url, domain)
+        page = site.fetch(url, domain, operation=operation)
     except MissingSnapshot:
         return {}
     if page["status"] != "ok":

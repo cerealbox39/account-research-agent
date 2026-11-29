@@ -385,6 +385,27 @@ def test_financial_statement_business_extracts_services_and_legal_name():
     }
 
 
+def test_live_candidate_page_does_not_overwrite_research_snapshot(tmp_path, monkeypatch):
+    domain = "uob.com.sg"
+    url = f"https://{domain}/"
+    row = {"name": "UOB", "domain": domain, "url": url}
+    snapshots = sources.Snapshots(False, tmp_path)
+    recorded = snapshots.call("company-http", (url, domain), lambda: {
+        "status": "ok", "text": "Recorded UOB research page.", "url": url,
+    })
+    path = tmp_path / recorded["snapshot"]
+    original = path.read_bytes()
+    monkeypatch.setattr(sources.CompanySite, "_fetch", lambda *_: {
+        "status": "ok", "text": "Copyright © United Overseas Bank Limited (UOB).", "url": url,
+    })
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Unexpected network request"))
+
+    assert company.candidate_page_name(row, "UOB", sources.CompanySite(snapshots))["display_name"] == (
+        "United Overseas Bank Limited (UOB)"
+    )
+    assert path.read_bytes() == original
+
+
 def test_live_company_candidates_use_sourced_names_or_keep_the_original(monkeypatch):
     from agent import core
 
@@ -401,7 +422,8 @@ def test_live_company_candidates_use_sourced_names_or_keep_the_original(monkeypa
         assert kwargs == {"category": "company", "count": 5}
         return {"status": "ok", "results": hits}
 
-    def fetch(site, url, domain):
+    def fetch(site, url, domain, *, operation):
+        assert operation == "company-search-http"
         calls.append(domain)
         if domain == "uob.com.sg":
             return {"status": "ok", "text": "Copyright © 2026 United Overseas Bank Limited (UOB). All rights reserved."}

@@ -5,7 +5,7 @@ from typing import Any, Iterable, Literal, TypedDict
 from ._keys import _NAMES, _read_local_keys, _resolve_keys, _write_local_keys
 from .approval import (
     OPEN, append_outcomes, canonical_domain, check_plan, current_route, outcome, outcome_entry,
-    save_sequence, select_steps, warm_connectors, write_dry_run,
+    save_sequence, select_steps, warm_connectors, warm_intro_recipient_id, write_dry_run,
 )
 from .company import company_summary, normalize_domain, research_company, search_company_candidates
 from .config import ROOT, load_run_config, load_yaml, positioning_version, rules_version
@@ -239,10 +239,14 @@ def account_aliases(trace):
             if canonical_domain(account) == domain for alias in aliases]
 
 
-def recipient_for(draft, contacts, recipient_emails, *, require_connector=False):
+def recipient_for(draft, contacts, recipient_emails, *, require_connector=False, connector_id=None):
     """Resolve the recipient email for one draft. Intro notes go to the connector, not the target."""
+    supplied = {key.strip(): value.strip() for key, value in (recipient_emails or {}).items()
+                if isinstance(value, str) and value.strip()}
     target_id = draft["contact"]
     if draft.get("kind") == "intro_note":
+        if require_connector and connector_id:
+            return supplied.get(connector_id)
         recipient_name = name_key(draft.get("recipient") or "")
         connectors = [cid for cid, row in contacts.items()
                       if recipient_name and name_key(row["name"]) == recipient_name]
@@ -251,8 +255,6 @@ def recipient_for(draft, contacts, recipient_emails, *, require_connector=False)
         if connectors:
             target_id = connectors[0]
     contact = contacts.get(target_id, {})
-    supplied = {key.strip(): value.strip() for key, value in (recipient_emails or {}).items()
-                if isinstance(value, str) and value.strip()}
     for key in (target_id, contact.get("name") or "", name_key(contact.get("name") or "")):
         if key and key in supplied:
             return supplied[key]
@@ -291,7 +293,9 @@ def send(
         for draft in drafts:
             if draft["channel"] != "email":
                 continue
-            email = recipient_for(draft, contacts, recipient_emails or {}, require_connector=gmail_compose)
+            connector_id = warm_intro_recipient_id(trace, draft) if gmail_compose else None
+            email = recipient_for(draft, contacts, recipient_emails, require_connector=gmail_compose,
+                                  connector_id=connector_id)
             if email and "@" in email:
                 recipients[draft["id"]] = email
             else:

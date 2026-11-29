@@ -1312,6 +1312,18 @@ test('a Gmail compose approval lets the rep enter the actual warm intro recipien
   assert.match(run('renderApprove()'), /Wei Lim · recipient email .*data-recipient="wei"/);
 });
 
+test('Gmail compose offers a recipient field for a warm connector saved only in Settings', () => {
+  const run = browser();
+  run(`state.view={trace:{contacts:[{id:'mei',name:'Mei Tan'}],
+    paths:{connectors:[{id:'connector_kai',name:'Kai Goh',target_id:'mei',intro_gate:true},
+      {id:'connector_other',name:'Kai Goh',target_id:'other',intro_gate:true}]},
+    drafts:[{id:'intro',contact:'mei',touch:1,day:0,channel:'email',kind:'intro_note',route:'warm_intro',recipient:'Kai Goh'}]}};
+    state.approval={contact_ids:['mei'],touch:1};state.sendMode='gmail_compose';`);
+  const html = run('renderApprove()');
+  assert.match(html, /Kai Goh · recipient email .*data-recipient="connector_kai"/);
+  assert.doesNotMatch(html, /data-recipient="connector_other"/);
+});
+
 test('Open in Gmail uses the approval gates and renders one native link per approved email', async () => {
   const handlers = {};
   const calls = [];

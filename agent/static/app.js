@@ -1405,13 +1405,20 @@ function renderApprove() {
 function composeRecipientFields(scope) {
   const recipients = new Map(scope.map(contact => [contact.id, contact]));
   const touch = state.approval.touch;
+  const paths = trace().paths?.connectors || [];
+  const people = contacts();
   for (const contact of scope) {
     if (contact.centre === 'connector') continue;
     const next = touch == null ? nextStep(contact.id) : null;
     for (const draft of draftsFor(contact.id)) {
       if (draft.channel !== 'email' || draft.kind !== 'intro_note' ||
           !(touch == null ? next && Number(draft.day) === Number(next.day) : Number(draft.touch) === Number(touch))) continue;
-      const connector = contacts().find(row => row.name === draft.recipient);
+      const matched = new Map(draft.route === 'warm_intro' ? paths
+        .filter(row => row.id && row.id !== contact.id && row.intro_gate &&
+          row.target_id === contact.id && row.name === draft.recipient)
+        .map(row => [row.id,row]) : []);
+      const connector = matched.size === 1 ? matched.values().next().value :
+        people.find(row => row.id !== contact.id && row.name === draft.recipient);
       if (connector) recipients.set(connector.id, connector);
     }
   }

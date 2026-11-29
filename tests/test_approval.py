@@ -961,11 +961,13 @@ def test_gmail_compose_returns_email_links_and_records_sequence_and_log(compose_
     assert all(row["send_mode"] == "gmail_compose" for row in sequence["steps"] if row["channel"] == "email")
 
 
-@pytest.mark.parametrize("connector_in_contacts", [False, True])
-def test_gmail_compose_intros_never_fall_back_to_buyer_email(compose_run, without_gmail_api, connector_in_contacts):
+@pytest.mark.parametrize("scenario", ["settings_missing", "settings_typed", "settings_wrong_domain", "contact_typed"])
+def test_gmail_compose_intros_never_fall_back_to_buyer_email(compose_run, without_gmail_api, scenario):
     trace = core.load_trace(compose_run)
+    connector_in_contacts = scenario == "contact_typed"
     connector = "Wei Lim" if connector_in_contacts else "Kai Goh"
-    trace["paths"]["connectors"] = [{"name": connector, "intro_gate": True, "target_id": "c_mei",
+    connector_id = "c_wei" if connector_in_contacts else "connector_kai"
+    trace["paths"]["connectors"] = [{"id": connector_id, "name": connector, "intro_gate": True, "target_id": "c_mei",
                                      "source": "https://uob.example/news", "event_date": "2026-05-29"}]
     trace["route"]["name"] = "partner_or_warm_intro"
     intro = next(row for row in trace["drafts"] if row["contact"] == "c_mei")
@@ -977,14 +979,20 @@ def test_gmail_compose_intros_never_fall_back_to_buyer_email(compose_run, withou
     path = run.trace_path(compose_run)
     drafts.write_sequence(path.with_name("sequence.yml"), trace, "dry_run")
     emails = {"c_mei": "buyer@uob.example"}
-    if connector_in_contacts:
-        emails["c_wei"] = "connector@uob.example"
+    if scenario != "settings_missing":
+        emails[connector_id] = "connector@elsewhere.example" if scenario == "settings_wrong_domain" else "connector+intro@uob.example"
     scope = {"contact_ids": ["c_mei"], "touch": 1, "recipient_emails": emails}
     checks = core.run_checks(compose_run, **scope)
-    assert all(row["result"] != "fail" for row in checks), checks
     send = dict(scope, send_mode="gmail_compose", approved=True, acknowledged_warnings=warnings(checks))
-    if connector_in_contacts:
-        assert core.send(compose_run, **send)["compose"][0]["to"] == emails["c_wei"]
+    if scenario == "settings_wrong_domain":
+        assert next(row["result"] for row in checks if row["id"] == "domain_match") == "fail"
+        assert not core.send(compose_run, **send).get("compose")
+        return
+    assert all(row["result"] != "fail" for row in checks), checks
+    if scenario != "settings_missing":
+        compose, = core.send(compose_run, **send)["compose"]
+        assert compose["to"] == emails[connector_id]
+        assert parse_qs(urlsplit(compose["url"]).query)["to"] == [emails[connector_id]]
     else:
         with pytest.raises(ValueError, match="needs a recipient email"):
             core.send(compose_run, **send)

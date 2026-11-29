@@ -127,6 +127,7 @@ def test_tool_inventory_outside_dated_passages_is_reported_without_adoption(monk
     ("Acme plans to use GitHub Copilot.", ["GitHub Copilot"], "unknown"),
     ("Acme will pilot GitHub Copilot next year.", ["GitHub Copilot"], "unknown"),
     ("Acme uses GitHub Copilot.", ["GitHub Copilot"], "complements"),
+    ("Acme uses GİTHUB COPİLOT.", ["GitHub Copilot"], "complements"),
     ("GitHub Copilot is used by Acme.", ["GitHub Copilot"], "complements"),
     ("Acme uses GitHub Actions alongside GitHub Copilot in the inventory.", ["GitHub Copilot"], "unknown"),
     ("Acme uses OpenCode. Tool inventory also lists GitHub Copilot.", ["GitHub Copilot", "OpenCode"], "unknown"),

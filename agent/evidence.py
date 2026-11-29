@@ -26,9 +26,10 @@ FUNDING = re.compile(r"\b(?:raised|secured|closed|announced)\b.{0,100}\b(?:fundi
 APPOINTMENT = re.compile(r"\b(?:appoint\w*|nam(?:es|ed)|joins|joined|promoted)\b", re.I)
 LEADER = re.compile(r"\b(?:CIO|CTO|CISO|chief (?:technology|information(?: security)?) officer|(?:head|vp|vice president) of (?:software |platform )?engineering)\b", re.I)
 ASSISTANT_TOOLS = ("GitHub Copilot", "Windsurf", "Cursor", "Claude Code")
-TOOL_NAMES = {name.casefold(): name for name in (*ASSISTANT_TOOLS, "Devin", "OpenCode", "AI coding assistant")}
-TOOL_NAME_PATTERN = rf"\b(?:{'|'.join(TOOL_NAMES)})\b"
-TOOLS = re.compile(TOOL_NAME_PATTERN, re.I)
+TOOL_NAMES = (*ASSISTANT_TOOLS, "Devin", "OpenCode", "AI coding assistant")
+TOOL_ALTERNATIVES = tuple(re.escape(name) for name in TOOL_NAMES)
+TOOL_NAME_PATTERN = rf"\b(?:{'|'.join(TOOL_ALTERNATIVES)})\b"
+TOOLS = re.compile(r"\b(?:" + "|".join(f"({pattern})" for pattern in TOOL_ALTERNATIVES) + r")\b", re.I)
 ADOPTION = re.compile(r"\b(?:us(?:e|es|ed|ing)|familiarity|experience|adopt\w*|deploy\w*|roll(?:s|ed|ing)? out|replac\w*|retir\w*|evaluat\w*|standardiz\w*|no pilot)\b", re.I)
 TOOL_LIST = rf"{TOOL_NAME_PATTERN}(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+){TOOL_NAME_PATTERN})*"
 TOOL_USE = re.compile(
@@ -82,7 +83,7 @@ def local_name(value):
 
 
 def mentioned_tools(text):
-    return {TOOL_NAMES[match[0].casefold()] for match in TOOLS.finditer(text)}
+    return {TOOL_NAMES[match.lastindex - 1] for match in TOOLS.finditer(text)}
 
 
 def document_kind(url, source):

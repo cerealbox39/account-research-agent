@@ -25,6 +25,20 @@ const icon =
   '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 3.5h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-6l-4.5 3v-3H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1Z"/></svg>';
 const searchIcon =
   '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13.2 13.2 3.3 3.3"/></svg>';
+const collapsedSectionsKey = 'account-cracker.collapsed-report-sections';
+function readCollapsedSections() {
+  try {
+    const rows = JSON.parse(globalThis.localStorage?.getItem(collapsedSectionsKey) || '[]');
+    return Array.isArray(rows) ? rows.filter(row => typeof row === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+function saveCollapsedSections() {
+  try {
+    globalThis.localStorage?.setItem(collapsedSectionsKey, JSON.stringify([...state.collapsedReportSections]));
+  } catch {}
+}
 const state = {
   view: null,
   settings: {},
@@ -63,6 +77,7 @@ const state = {
   panelOrder: [],
   feedbackTags: new Set(),
   commentsOpen: false,
+  collapsedReportSections: new Set(readCollapsedSections()),
 };
 let noticeTimer;
 let searchTimer;
@@ -550,9 +565,17 @@ function researchText(text, section) {
   }).join(' ');
 }
 
+function expandCollapsedReportSection(element) {
+  const section = element.closest?.('.report-section');
+  if (typeof section?.id === 'string' && section.id.startsWith('report-')) {
+    setReportSectionCollapsed(section.id.replace(/^report-/, ''), false);
+  }
+}
+
 function focusResearchFact(id) {
   const target = document.getElementById(id);
   if (!target) return;
+  expandCollapsedReportSection(target);
   for (let parent = target.parentElement; parent; parent = parent.parentElement) {
     if (parent.tagName === 'DETAILS') parent.open = true;
   }
@@ -662,8 +685,33 @@ function renderMissingRoles() {
   return `<div class="missing-roles" id="missing-roles"><h3>Missing roles</h3><ul class="plain-list">${missing?.map(role => `<li>${escape(role)} — no named lead identified.</li>`).join('') || `<li>${missing ? 'No unfilled roles identified.' : 'Missing-role research is not available for this saved run.'}</li>`}</ul></div>`;
 }
 
-function reportPanel(id, title, content) {
-  return `<section class="panel report-section" id="report-${id}" aria-labelledby="heading-${id}"><div class="panel-head"><h2 id="heading-${id}" tabindex="-1">${title}</h2><button data-action="copy-report-section" data-section="${id}">Copy</button></div>${content}</section>`;
+function reportPanel(id, title, content, {copy = true, meta = ''} = {}) {
+  const collapsed = state.collapsedReportSections.has(id);
+  const action = collapsed ? 'Expand' : 'Collapse';
+  return `<section class="panel report-section" id="report-${id}" aria-labelledby="heading-${id}" data-collapsed="${collapsed}"><div class="panel-head"><h2 id="heading-${id}" tabindex="-1">${title}</h2><div class="panel-actions">${meta}${copy ? `<button data-action="copy-report-section" data-section="${id}">Copy</button>` : ''}<button class="icon collapse-toggle" data-action="toggle-report-section" data-section="${id}" aria-expanded="${!collapsed}" aria-controls="report-${id}-body" aria-label="${action} ${escape(title)}">›</button></div></div><div class="report-section-body" id="report-${id}-body"${collapsed ? ' hidden' : ''}>${content}</div></section>`;
+}
+
+function updateReportSectionCollapse(section, id, collapsed) {
+  if (!section) return;
+  if (section.dataset) section.dataset.collapsed = String(collapsed);
+  const body = $(`#report-${CSS.escape(id)}-body`, section);
+  if (body) body.hidden = collapsed;
+  const button = $('.collapse-toggle', section);
+  if (button?.setAttribute) {
+    const title = $('h2', section)?.textContent || id;
+    button.setAttribute('aria-expanded', String(!collapsed));
+    button.setAttribute('aria-label', `${collapsed ? 'Expand' : 'Collapse'} ${title}`);
+  }
+}
+
+function setReportSectionCollapsed(id, collapsed) {
+  collapsed ? state.collapsedReportSections.add(id) : state.collapsedReportSections.delete(id);
+  saveCollapsedSections();
+  if (typeof document !== 'undefined') updateReportSectionCollapse($(`#report-${CSS.escape(id)}`), id, collapsed);
+}
+
+function toggleReportSection(id) {
+  setReportSectionCollapsed(id, !state.collapsedReportSections.has(id));
 }
 
 async function copyReportSection(id) {
@@ -1344,19 +1392,20 @@ function renderFeedback() {
 }
 
 function sourcesTable(inReport = false) {
-  return `<section class="panel${inReport ? ' report-section' : ''}"${inReport ? ' id="report-sources" aria-labelledby="heading-sources"' : ''}><div class="panel-head"><h2${inReport ? ' id="heading-sources" tabindex="-1"' : ''}>Source health</h2>${tag(`${(trace().sources || []).length} sources`)}</div>
-    <div class="table-wrap" role="region" aria-label="Source health">
-      <table class="source-table" role="table">
-        <thead><tr role="row"><th scope="col">Source</th><th scope="col">Status</th><th scope="col">Notes</th><th scope="col">Fetched</th></tr></thead>
-        <tbody>${(trace().sources || []).map(item=>`<tr role="row">
-          <td role="cell"><strong>${escape(label(item.type))}</strong><br>${source(item.url)}</td>
-          <td role="cell">${tag(label(item.status), item.status === 'ok' ? 'green' : item.status === 'blocked' ? 'amber' : '')}</td>
-          <td role="cell">${escape(item.reason)}</td>
-          <td role="cell"><span class="mobile-label" aria-hidden="true">Fetched </span>${escape(timestamp(item.fetched_at))}</td>
-        </tr>`).join('')}</tbody>
-      </table>
-    </div>
-  </section>`;
+  const table = `<div class="table-wrap" role="region" aria-label="Source health">
+    <table class="source-table" role="table">
+      <thead><tr role="row"><th scope="col">Source</th><th scope="col">Status</th><th scope="col">Notes</th><th scope="col">Fetched</th></tr></thead>
+      <tbody>${(trace().sources || []).map(item=>`<tr role="row">
+        <td role="cell"><strong>${escape(label(item.type))}</strong><br>${source(item.url)}</td>
+        <td role="cell">${tag(label(item.status), item.status === 'ok' ? 'green' : item.status === 'blocked' ? 'amber' : '')}</td>
+        <td role="cell">${escape(item.reason)}</td>
+        <td role="cell"><span class="mobile-label" aria-hidden="true">Fetched </span>${escape(timestamp(item.fetched_at))}</td>
+      </tr>`).join('')}</tbody>
+    </table>
+  </div>`;
+  const meta = tag(`${(trace().sources || []).length} sources`);
+  if (inReport) return reportPanel('sources', 'Source health', table, {copy:false, meta});
+  return `<section class="panel"><div class="panel-head"><h2>Source health</h2>${meta}</div>${table}</section>`;
 }
 
 function renderSources() {
@@ -1554,6 +1603,7 @@ async function saveAccountNotes(text, interest) {
 
 function showReportSection(id) {
   state.report = id;
+  setReportSectionCollapsed(id === 'contacts' ? 'detail' : id, false);
   render();
   const target = $(`#report-${CSS.escape(id)}`);
   target?.scrollIntoView({block:'start'});
@@ -1734,6 +1784,7 @@ function jumpToComment(id) {
     renderComments();
     return;
   }
+  expandCollapsedReportSection(pin);
   for (let parent = pin.parentElement; parent; parent = parent.parentElement)
     if (parent.tagName === 'DETAILS') parent.open = true;
   pin.scrollIntoView({
@@ -1853,6 +1904,9 @@ document.addEventListener('click', async event => {
         break;
       case 'report-section':
         showReportSection(control.dataset.section);
+        break;
+      case 'toggle-report-section':
+        toggleReportSection(control.dataset.section);
         break;
       case 'copy-report-section': {
         await copyReportSection(control.dataset.section);

@@ -201,7 +201,7 @@ test('report sections have distinct semantic boundaries and the opening angle us
   run(`state.view={company:{sections:{'Non-obvious hook':[
     {claim:'A batch job runs at <night>.',url:'https://example.test/engineering',event_date:'2026-05-01'}]}},trace:{}};`);
   const html = run('renderResearch()');
-  const boundaries = [...html.matchAll(/<section class="panel report-section" id="report-([^"]+)" aria-labelledby="heading-\1">/g)].map(match => match[1]);
+  const boundaries = [...html.matchAll(/<section class="panel report-section" id="report-([^"]+)" aria-labelledby="heading-\1" data-collapsed="(?:true|false)">/g)].map(match => match[1]);
   assert.deepEqual(boundaries,['summary','detail','news','tech','internal','sources']);
   assert.match(html, /id="heading-sources" tabindex="-1">Source health/);
   assert.equal((html.match(/<h3>A less obvious angle<\/h3>/g) || []).length,1);
@@ -209,6 +209,32 @@ test('report sections have distinct semantic boundaries and the opening angle us
   assert.match(html, /A batch job runs at &lt;night&gt;/);
   assert.match(html, /href="https:\/\/example.test\/engineering"/);
   assert.doesNotMatch(html, /Non-obvious hook|<night>/);
+});
+
+test('report sections collapse accessibly and remember the preference', () => {
+  const storage = new Map();
+  const localStorage = {
+    getItem:key=>storage.get(key) ?? null,
+    setItem:(key,value)=>storage.set(key,String(value)),
+  };
+  const run = browser({localStorage});
+  run('state.view={trace:{},company:{},contacts:{},evidence:{cards:[]}}');
+  let html = run('renderResearch()');
+  assert.equal((html.match(/data-action="toggle-report-section"/g) || []).length,6);
+  assert.equal((html.match(/data-action="copy-report-section"/g) || []).length,5);
+  assert.match(html,/id="report-detail"[\s\S]*aria-expanded="true" aria-controls="report-detail-body"/);
+  assert.doesNotMatch(html,/id="report-detail-body" hidden/);
+  run(`toggleReportSection('detail')`);
+  assert.equal(run(`state.collapsedReportSections.has('detail')`),true);
+  assert.equal(storage.get('account-cracker.collapsed-report-sections'),'["detail"]');
+  html = run('renderResearch()');
+  const detail = html.slice(html.indexOf('id="report-detail"'),html.indexOf('id="report-news"'));
+  assert.match(detail,/data-collapsed="true"/);
+  assert.match(detail,/aria-expanded="false" aria-controls="report-detail-body" aria-label="Expand 2\. Detailed report"/);
+  assert.match(detail,/id="report-detail-body" hidden/);
+  run(`setReportSectionCollapsed('detail',false)`);
+  assert.equal(storage.get('account-cracker.collapsed-report-sections'),'[]');
+  assert.doesNotMatch(run('renderResearch()'),/id="report-detail-body" hidden/);
 });
 
 test('Research follows the key-insight, stat-card, rail and report hierarchy', () => {

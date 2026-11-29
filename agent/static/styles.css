@@ -496,6 +496,23 @@ main {
   margin-bottom: 17px
 }
 
+.panel-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-shrink: 0
+}
+
+.collapse-toggle {
+  font-size: 16px;
+  transform: rotate(90deg)
+}
+
+.report-section[data-collapsed="true"] .collapse-toggle {
+  transform: none
+}
+
 .panel p+p {
   margin-top: 12px
 }
@@ -949,6 +966,12 @@ details[open]>summary::before {
 .report-section>.panel-head {
   padding-bottom: 14px;
   border-bottom: 1px solid var(--line)
+}
+
+.report-section[data-collapsed="true"]>.panel-head {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0
 }
 
 .report-subsection {

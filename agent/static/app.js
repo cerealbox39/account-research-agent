@@ -1281,7 +1281,7 @@ function renderOutreachHistoryEntry(entry) {
   const statuses = {
     sent: ['Sent', 'green'], compose_prepared: ['Gmail compose prepared', 'amber'],
     dry_run: ['Dry run · not sent', ''], bounced: ['Bounce recorded', 'amber'],
-    unverified: ['Delivery unverified', 'amber'],
+    unverified: ['Delivery unverified', 'amber'], manual_sent: ['Manually marked sent', 'green'],
   };
   const actionData = `data-history-run="${escape(entry.run_id)}" data-history-id="${escape(entry.id)}"`;
   const confirmation = entry.confirmed_at ? ` · Confirmed <time datetime="${escape(entry.confirmed_at)}">${escape(timestamp(entry.confirmed_at))}</time>` : '';

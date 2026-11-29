@@ -73,9 +73,13 @@ def _entries(trace, notes):
             copy = _compose_copy(outcome)
             subject, body = copy.get("su"), copy.get("body")
         else:
-            status = "sent" if mode == "gmail_send" else "dry_run" if mode == "dry_run" else "unverified"
+            if mode == "dry_run":
+                # Bulk dry runs only create copy_ready events for non-email channels.
+                status = "dry_run" if key[2] == "email" else "manual_sent"
+            else:
+                status = "sent" if mode == "gmail_send" else "unverified"
             subject, body = draft.get("subject"), draft.get("text")
-        if key in bounced and status in {"sent", "compose_prepared"}:
+        if key in bounced and status in {"sent", "compose_prepared", "manual_sent"}:
             status = "bounced"
         yield {
             "run_id": run_id, "id": outcome["id"],
@@ -86,7 +90,7 @@ def _entries(trace, notes):
             "replies": [{field: reply.get(field) for field in ("tag", "text", "recorded_at")}
                         for reply in saved_replies],
             "can_confirm": mode == "gmail_compose" and not sent_at and key not in bounced,
-            "can_reply": status == "sent",
+            "can_reply": status in {"sent", "manual_sent"},
         }
 
 

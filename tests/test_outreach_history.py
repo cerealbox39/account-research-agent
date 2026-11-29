@@ -6,11 +6,11 @@ from agent.gmail import compose_url
 from agent.web import create_app
 
 
-def save_outreach(run_id, domain, name, *, mode="gmail_compose", bounced=False):
+def save_outreach(run_id, domain, name, *, mode="gmail_compose", channel="email", bounced=False):
     contact = {"id": "buyer", "name": name, "centre": "engineering_platform"}
-    step = {"id": "draft-1", "contact": "buyer", "touch": 1, "channel": "email",
+    step = {"id": "draft-1", "contact": "buyer", "touch": 1, "channel": channel,
             "focus_signal": None, "kind": "first_email", "status": "bounced" if bounced else "sent"}
-    outcome = {"id": "outbound-1", "contact": "buyer", "touch": 1, "channel": "email",
+    outcome = {"id": "outbound-1", "contact": "buyer", "touch": 1, "channel": channel,
                "status": "sent", "send_mode": mode}
     if mode == "gmail_compose":
         outcome.update(to="contact@example.test",
@@ -78,3 +78,16 @@ def test_outreach_history_empty_unresolved_and_bounced(tmp_path, monkeypatch):
     row, = client.get(path).json()["entries"]
     assert row["status"] == "bounced" and not row["can_reply"] and not row["can_confirm"]
     assert client.post(f"{path}/unknown", json={"operation": "confirm"}).status_code == 404
+
+
+def test_manually_sent_whatsapp_can_receive_a_reply(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    save_outreach("whatsapp", "uob.com.sg", "Contact A", mode="dry_run", channel="whatsapp")
+    client = TestClient(create_app(offline=True), base_url="http://localhost")
+    path = "/api/runs/whatsapp/outreach-history"
+    row, = client.get(path).json()["entries"]
+    assert row["status"] == "manual_sent" and row["can_reply"]
+    result = client.post(f"{path}/{row['id']}", json={
+        "operation": "reply", "reply_tag": "Not now", "text": "Can you check back later?",
+    })
+    assert result.status_code == 200

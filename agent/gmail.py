@@ -7,6 +7,7 @@ import json
 import os
 from email.mime.text import MIMEText
 from pathlib import Path
+from urllib.parse import quote, urlencode
 
 SCOPES = ["https://www.googleapis.com/auth/gmail.compose"]
 KEYRING_SERVICE = "account-research-agent"
@@ -17,6 +18,11 @@ TOKEN_FALLBACK = CONFIG_DIR / "gmail-token.json"
 
 class GmailSetupError(ValueError):
     pass
+
+
+def compose_url(to, subject, body):
+    query = urlencode({"view": "cm", "fs": "1", "to": to, "su": subject, "body": body}, quote_via=quote)
+    return f"https://mail.google.com/mail/?{query}"
 
 
 def credentials_path():

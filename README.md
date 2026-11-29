@@ -16,7 +16,7 @@ The UI and CLI call `agent.core` and share the saved trace. The research header 
 
 Use **View history** on the landing page (or **History** after opening an account) to reopen saved research, newest first, without starting another run. The research summary shows private CRM notes when supplied and customer-profile similarity from Core. Similar Devin customers are labelled as a **similarity heuristic**, not evidence of an account relationship; private CRM notes are display-only and stay out of outreach and exports.
 
-Outreach includes per-contact sequences, editable drafts, deterministic checks, human approval, Markdown/CSV downloads, manual outcomes and versioned rule approval. Drafts show Core's **Strong signal** or **Light-touch opener** label; a low signal score does not hide an available draft. **Dry run** writes local files and a log; nothing is delivered. Live delivery is unavailable. Offline regeneration and rule proposals require an exact recorded snapshot; unavailable inputs produce an error rather than invented results.
+Outreach includes per-contact sequences, editable drafts, deterministic checks, human approval, Markdown/CSV downloads, manual outcomes and versioned rule approval. Drafts show Core's **Strong signal** or **Light-touch opener** label; a low signal score does not hide an available draft. **Dry run** is the default and writes local files and a log without delivering anything. In **Review & approve**, choose **Open in Gmail** to open each approved email in its own Gmail compose tab. You click **Send** in Gmail; the app logs the compose step but can't confirm delivery. LinkedIn remains **Copy** and **Open profile**. Offline regeneration and rule proposals require an exact recorded snapshot; unavailable inputs produce an error rather than invented results.
 
 Use a disposable clone (including `.git`) for exploratory rule/settings tests: approving a rule makes a local Git commit, and settings update tracked files. If reusing an editable install, confirm `python -c 'import agent.core; print(agent.core.__file__)'` points to that clone before changing anything.
 
@@ -121,6 +121,8 @@ save_trace(trace)
 ```
 
 ## Approval and feedback
+
+**Open in Gmail** needs no API setup. In **Review & approve**, enter the recipient email for each email draft, recheck, acknowledge any warnings, and tick **I reviewed the selected drafts**. Choose **Open in Gmail** to prepare the links, then use one link per email and send from Gmail. See [Gmail setup](docs/gmail-setup.md) for this workflow and the advanced CLI-only Gmail API modes.
 
 In the interactive loop, choose a contact ID and touch number to review the draft and pre-send checks. Failed checks block send. Acknowledge each warning and answer yes to approve the dry run; blank input or EOF never approves. The loop writes local artifacts only. After a simulated send, you can log a reply or bounce and submit optional feedback. For the offline Meridian demo, choose `c_james`, touch `1`, then optionally log an `Interested` reply and submit the `too long` tag with no feedback text. Other offline feedback needs a matching snapshot; a missing snapshot is reported without making a live request. Proposed rules remain pending for separate approval.
 

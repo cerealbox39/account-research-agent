@@ -1,12 +1,15 @@
 import csv
+import json
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import yaml
 
-from agent import approval, cli, core, drafts, routing, run, sources
+from agent import approval, cli, core, drafts, gmail, routing, run, sources
 from agent.evidence import evidence_facts
-from agent.outreach_copy import BLURB_END, BLURB_START, BOILERPLATE, LOCALIZED_LINES, split_intro
+from agent.outreach_copy import BLURB_END, BLURB_START, BOILERPLATE, LOCALIZED_LINES, outreach_lines, split_intro
+from agent.web_core import CoreBackend
 
 
 @pytest.fixture
@@ -862,6 +865,166 @@ def test_gmail_send_delivers_and_marks_sent(meridian):
                        acknowledged_warnings=warnings(checks), gmail_service=service)
     assert service.sent and not service.created
     assert any(row["status"] == "sent" and row["channel"] == "email" for row in result["outcomes"])
+
+
+@pytest.fixture
+def without_gmail_api(monkeypatch):
+    def unexpected(*args, **kwargs):
+        pytest.fail("Open in Gmail called the Gmail API")
+
+    for name in ("build_service", "create_draft", "send_message"):
+        monkeypatch.setattr(gmail, name, unexpected)
+
+
+@pytest.fixture
+def compose_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    run_id, trace = run.start_trace("UOB", domain="uob.example", offline=True)
+    claim = "UOB operates regional banking platforms."
+    trace["pipeline_status"] = {}
+    trace["sources"] = [{"id": "s_uob", "url": "https://uob.example/news"}]
+    trace["facts"] = [{"id": "f_uob", "source": "s_uob", "claim": claim, "event_date": "2026-05-29"}]
+    for cid, name, channel in (("c_mei", "Mei Tan", "email"), ("c_wei", "Wei Lim", "email"),
+                               ("c_jon", "Jon Lau", "linkedin")):
+        trace["contacts"].append({"id": cid, "name": name, "centre": "economic",
+                                  "profile_url": f"https://www.linkedin.com/in/{cid}",
+                                  "role_status": "predicted"})
+        trace["drafts"].append({"id": f"d_{cid}", "contact": cid, "recipient": name, "channel": channel,
+                                "touch": 1, "day": 0, "kind": "first_email" if channel == "email" else "linkedin",
+                                "route": "direct", "collapsed": False, "focus_signal": "uob", "label": "Outreach",
+                                "icp_badge": "", "icp_branch": "", "facts_used": ["f_uob"],
+                                "subject": claim if channel == "email" else "", "text": claim})
+    core.save_trace(trace)
+    drafts.write_sequence(run.trace_path(run_id).with_name("sequence.yml"), trace, "dry_run")
+    return run_id
+
+
+def test_gmail_compose_url_encodes_compose_fields():
+    url = gmail.compose_url("rep+uob@example.test", "UOB & #1", "Hi Mei,\n\nCafé + tea?")
+    assert url == ("https://mail.google.com/mail/?view=cm&fs=1&to=rep%2Buob%40example.test"
+                   "&su=UOB%20%26%20%231&body=Hi%20Mei%2C%0A%0ACaf%C3%A9%20%2B%20tea%3F")
+
+
+@pytest.mark.parametrize("gate", ["approval", "recipient", "warning", "failed_check", "empty"])
+def test_gmail_compose_respects_send_gates(compose_run, without_gmail_api, gate):
+    recipient = "mei@uob.example" if gate != "failed_check" else "mei@example.test"
+    kwargs = {"contact_ids": [] if gate == "empty" else ["c_mei", "c_wei"], "touch": 1,
+              "recipient_emails": {"c_mei": recipient, **({} if gate == "recipient" else {"c_wei": "wei@uob.example"})}}
+    checks = core.run_checks(compose_run, **kwargs)
+    send = dict(kwargs, send_mode="gmail_compose", approved=gate != "approval",
+                acknowledged_warnings=[] if gate == "warning" else warnings(checks))
+    if gate in {"approval", "recipient"}:
+        message = "requires explicit approval" if gate == "approval" else "needs a recipient email"
+        with pytest.raises(ValueError, match=message):
+            core.send(compose_run, **send)
+    else:
+        assert any(row["result"] == ("warn" if gate == "warning" else "fail") for row in checks)
+        result = core.send(compose_run, **send)
+        assert not result.get("compose")
+        assert not result["outcomes"] and not result["exports"]
+    assert not core.load_trace(compose_run)["approvals"]
+    assert not run.trace_path(compose_run).with_name("sent-log.yml").exists()
+
+
+def test_gmail_compose_returns_email_links_and_records_sequence_and_log(compose_run, without_gmail_api):
+    recipients = {"c_mei": "mei+outreach@uob.example", "c_wei": "wei@uob.example"}
+    scope = {"contact_ids": [*recipients, "c_jon"], "touch": 1, "recipient_emails": recipients}
+    checks = core.run_checks(compose_run, **scope)
+    result = CoreBackend(offline=True).action(compose_run, "send", dict(
+        scope, send_mode="gmail_compose", approved=True, acknowledged_warnings=warnings(checks),
+    ))
+
+    trace = core.load_trace(compose_run)
+    assert [row["contact"] for row in result["compose"]] == list(recipients)
+    for compose in result["compose"]:
+        draft = next(row for row in trace["drafts"] if row["id"] == compose["id"])
+        recipient = recipients[draft["contact"]]
+        assert (compose["contact"], compose["touch"], compose["to"]) == (draft["contact"], 1, recipient)
+        assert parse_qs(urlsplit(compose["url"]).query) == {
+            "view": ["cm"], "fs": ["1"], "to": [recipient], "su": [draft["subject"]], "body": [draft["text"]],
+        }
+        saved = next(row for row in trace["outcomes"] if row["contact"] == draft["contact"])
+        assert (saved["to"], saved["compose_url"]) == (recipient, compose["url"])
+    assert "delivery" not in result
+    assert [(row["channel"], row["status"], row["send_mode"]) for row in result["outcomes"]] == [
+        ("email", "sent", "gmail_compose"), ("email", "sent", "gmail_compose"), ("linkedin", "copy_ready", "gmail_compose"),
+    ]
+    assert all("can't confirm delivery" in row["detail"] for row in result["outcomes"] if row["channel"] == "email")
+    path = run.trace_path(compose_run)
+    assert trace["outcomes"] == sorted(result["outcomes"], key=lambda row: row["id"])
+    assert yaml.safe_load(path.with_name("sent-log.yml").read_text()) == result["outcomes"]
+    sequence = yaml.safe_load(path.with_name("sequence.yml").read_text())
+    assert sequence["send_mode"] == "gmail_compose"
+    assert {row["id"]: row["status"] for row in sequence["steps"]} == {
+        "d_c_mei": "sent", "d_c_wei": "sent", "d_c_jon": "copy_ready",
+    }
+    assert all(row["send_mode"] == "gmail_compose" for row in sequence["steps"] if row["channel"] == "email")
+
+
+@pytest.mark.parametrize("scenario", ["settings_missing", "settings_typed", "settings_wrong_domain", "contact_typed"])
+def test_gmail_compose_intros_never_fall_back_to_buyer_email(compose_run, without_gmail_api, scenario):
+    trace = core.load_trace(compose_run)
+    connector_in_contacts = scenario == "contact_typed"
+    connector = "Wei Lim" if connector_in_contacts else "Kai Goh"
+    connector_id = "c_wei" if connector_in_contacts else "connector_kai"
+    trace["paths"]["connectors"] = [{"id": connector_id, "name": connector, "intro_gate": True, "target_id": "c_mei",
+                                     "source": "https://uob.example/news", "event_date": "2026-05-29"}]
+    trace["route"]["name"] = "partner_or_warm_intro"
+    intro = next(row for row in trace["drafts"] if row["contact"] == "c_mei")
+    intro.update(kind="intro_note", route="warm_intro", recipient=connector)
+    lines = outreach_lines(trace, intro)
+    intro["text"] = "\n\n".join([lines["greeting"], lines["intro_ask"], lines["signoff"],
+                                 BLURB_START, trace["facts"][0]["claim"], BLURB_END])
+    core.save_trace(trace)
+    path = run.trace_path(compose_run)
+    drafts.write_sequence(path.with_name("sequence.yml"), trace, "dry_run")
+    emails = {"c_mei": "buyer@uob.example"}
+    if scenario != "settings_missing":
+        emails[connector_id] = "connector@elsewhere.example" if scenario == "settings_wrong_domain" else "connector+intro@uob.example"
+    scope = {"contact_ids": ["c_mei"], "touch": 1, "recipient_emails": emails}
+    checks = core.run_checks(compose_run, **scope)
+    send = dict(scope, send_mode="gmail_compose", approved=True, acknowledged_warnings=warnings(checks))
+    if scenario == "settings_wrong_domain":
+        assert next(row["result"] for row in checks if row["id"] == "domain_match") == "fail"
+        assert not core.send(compose_run, **send).get("compose")
+        return
+    assert all(row["result"] != "fail" for row in checks), checks
+    if scenario != "settings_missing":
+        compose, = core.send(compose_run, **send)["compose"]
+        assert compose["to"] == emails[connector_id]
+        assert parse_qs(urlsplit(compose["url"]).query)["to"] == [emails[connector_id]]
+    else:
+        with pytest.raises(ValueError, match="needs a recipient email"):
+            core.send(compose_run, **send)
+        assert not core.load_trace(compose_run)["outcomes"]
+        assert not path.with_name("sent-log.yml").exists()
+
+
+def test_gmail_compose_keeps_linkedin_copy_only(compose_run, without_gmail_api):
+    scope = {"contact_ids": ["c_jon"], "touch": 1}
+    checks = core.run_checks(compose_run, **scope)
+    result = core.send(compose_run, **scope, send_mode="gmail_compose", approved=True,
+                       acknowledged_warnings=warnings(checks))
+    assert result["compose"] == []
+    assert [(row["channel"], row["status"]) for row in result["outcomes"]] == [("linkedin", "copy_ready")]
+    assert "compose_url" not in result["outcomes"][0]
+
+
+@pytest.mark.parametrize("mode", ["gmail_draft", "gmail_send"])
+def test_cli_gmail_api_modes_still_work_with_approval(compose_run, monkeypatch, capsys, mode):
+    service = FakeGmail()
+    monkeypatch.setattr(gmail, "build_service", lambda: service)
+    recipients = {"c_mei": "mei@uob.example"}
+    checks = core.run_checks(compose_run, contact_ids=["c_mei"], touch=1, recipient_emails=recipients)
+    args = ["approve", compose_run, "--send", "--send-mode", mode, "--approved", "--contact", "c_mei",
+            "--touch", "1", "--recipient", "c_mei=mei@uob.example"]
+    for warning in warnings(checks):
+        args.extend(("--ack", warning))
+    assert cli.main(args) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["send_mode"] == mode
+    assert result["delivery"] == {"delivered": [{"id": "d_c_mei", "gmail_id": "gmail_1"}], "failed": []}
+    assert (len(service.created), len(service.sent)) == ((1, 0) if mode == "gmail_draft" else (0, 1))
 
 
 def test_gmail_partial_failure_is_recorded_and_step_stays_open(meridian, monkeypatch):

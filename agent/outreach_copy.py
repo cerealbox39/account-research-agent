@@ -161,12 +161,18 @@ MODERN_TARGETS = (
 )
 
 
+JOB_MODERNISATION_CUE = re.compile(
+    r"\b(?:moderni[sz](?:e|ation|ing)|migrat(?:e|ion|ing)|roadmap|upgrad(?:e|ing)|replac(?:e|ing)|transform(?:ation|ing)|re-?platform(?:ing)?)\b",
+    re.I,
+)
+
+
 def plain_fact_opener(fact, company_name=""):
     raw = DATE_PREFIX.sub("", (fact or {}).get("claim", "")).strip()
     claim = re.sub(r"^[-•*]\s*", "", raw).replace("**", "").strip()
     if not claim:
         return ""
-    if JOB_HEADING_DUTY.match(claim) and company_name:
+    if JOB_HEADING_DUTY.match(claim) and JOB_MODERNISATION_CUE.search(claim) and company_name:
         systems = [label for label, pat in OPENER_LEGACY_SYSTEMS if pat.search(claim)]
         if systems:
             systems_label = (

@@ -35,19 +35,19 @@ PRODUCT = re.compile(
     r"app|platform|cards?|accounts?|wallets?|products?|services?|solutions?|corridors?)\b",
     re.I,
 )
-YEAR = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
+PAST_YEAR = re.compile(r"\b(?:in|since|from|during|back\s+in)\s+((?:19|20)\d{2})\b", re.I)
+# (topic, required patterns, the pattern naming what the account did)
 TOPICS = (
-    ("quarterly_results", (PERIOD, RESULT)),
-    ("ai_rollout", (AI_ROLLOUT_TERM, ROLLOUT)),
-    ("product_launch", (LAUNCH, PRODUCT)),
+    ("quarterly_results", (PERIOD, RESULT), RESULT),
+    ("ai_rollout", (AI_ROLLOUT_TERM, ROLLOUT), ROLLOUT),
+    ("product_launch", (LAUNCH, PRODUCT), LAUNCH),
 )
 
 
 def _topic_match(sentence):
-    for topic, patterns in TOPICS:
-        matches = [pattern.search(sentence) for pattern in patterns]
-        if all(matches):
-            return topic, min(match.start() for match in matches)
+    for topic, patterns, action in TOPICS:
+        if all(pattern.search(sentence) for pattern in patterns):
+            return topic, action.search(sentence).start()
     return None, None
 
 
@@ -90,7 +90,7 @@ def _article_facts(hit, *, url, source_id, reference, company_name, domain):
         topic, topic_start = _topic_match(raw)
         if not topic or not _account_leads(raw, aliases, topic_start):
             continue
-        if any(int(year) < oldest_year for year in YEAR.findall(raw)):
+        if any(int(year) < oldest_year for year in PAST_YEAR.findall(raw)):
             continue
         days = _extract_days(raw)
         if len(days) > 1:

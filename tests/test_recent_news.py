@@ -194,3 +194,16 @@ def test_news_article_text_stays_readable_by_later_stages():
     exa.snapshots.read_source = lambda relative: exa.snapshots.reply
     pages = digest_pages(sources, exa.snapshots)
     assert "https://www.businesstimes.com.sg/companies-markets/uob-q3-2026-results" in pages
+
+
+def test_news_keeps_period_first_results_and_large_figures():
+    hits = [
+        {"url": "https://example.com/uob-q3", "title": "UOB results",
+         "publishedDate": "2026-11-04T00:00:00.000Z",
+         "text": "For the third quarter, UOB reported net profit of S$1.25 billion on record fee income."},
+        {"url": "https://example.com/uob-ai", "title": "UOB AI",
+         "publishedDate": "2026-11-18T00:00:00.000Z",
+         "text": "UOB will deploy generative AI tools to 2000 relationship managers across ASEAN."},
+    ]
+    facts = collect_recent_news(trace(), "uob.com.sg", news_exa(hits))[1]
+    assert {fact["topic"] for fact in facts} == {"quarterly_results", "ai_rollout"}

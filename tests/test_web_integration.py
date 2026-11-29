@@ -199,7 +199,8 @@ def test_uob_draft_page_and_editor_show_core_why_now_signals(workspace):
         run(source.slice(0, source.indexOf("document.addEventListener('click'")));
         run('state.view=payload; state.contact=contactId(trace().drafts[0])');
         process.stdout.write(JSON.stringify({
-            page: run('renderSequence()'), editor: run('renderEditDraft(activeDraft())'),
+            page: run('renderSequence()'),
+            editor: run('state.editingDraft=draftKey(activeDraft()); renderSequence()'),
             expected: run('whyNowRows().slice(0,3).map(row => escape(row.text))'),
         }));
     """, str(Path(__file__).resolve().parents[1] / "agent/static/app.js")],
@@ -210,13 +211,14 @@ def test_uob_draft_page_and_editor_show_core_why_now_signals(workspace):
     assert any("JBoss and WebSphere" in text for text in texts)
     assert result["expected"]
     for html, opener in ((result["page"], '<aside class="panel draft-why-now"'),
-                         (result["editor"], '<aside class="draft-why-now"')):
+                         (result["editor"], '<aside class="panel draft-why-now"')):
         markup = html.split(opener)[1].split("</aside>")[0]
         card = re.sub(r"<[^>]+>", "", markup)
         assert re.findall(r'aria-hidden="true">(\d)</span>', markup) == [str(n) for n in range(1, len(result["expected"]) + 1)]
         positions = [card.index(text) for text in result["expected"]]
         assert positions == sorted(positions)
         assert markup.count("<li>") == len(result["expected"])
+    assert '<form id="edit-draft-form">' in result["editor"].split('<aside')[0]
 
 
 def test_saved_report_exposes_names_roles_and_reporting_lines(workspace):

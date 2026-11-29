@@ -2337,10 +2337,12 @@ test('the draft page and editor show the top three Why now signals beside the dr
   assert.match(items[2], /aria-hidden="true">3<\/span>[\s\S]*<span class="eyebrow">Funding round<\/span><p class="points"><span class="point">UOB raised new capital\./);
   assert.doesNotMatch(aside, /future item|undated item|fourth signal/);
 
-  const editor = run('renderEditDraft(activeDraft())');
-  assert.match(editor, /<form id="edit-draft-form">[\s\S]*<\/form><aside class="draft-why-now"/);
-  assert.equal([...editor.matchAll(/<li>/g)].length, 3);
-  assert.match(editor, /value="Platforms"/);
+  run('state.editingDraft=draftKey(activeDraft())');
+  const [editMain, editAside] = run('renderSequence()').split('<aside class="panel draft-why-now"');
+  assert.match(editMain, /class="sequence-main"[\s\S]*<form id="edit-draft-form">[\s\S]*value="Platforms"[\s\S]*data-action="cancel-edit-draft"[\s\S]*<\/form>/);
+  assert.doesNotMatch(editMain, /data-action="edit-draft"|data-action="approve-contact"/);
+  assert.equal([...editAside.matchAll(/<li>/g)].length, 3);
+  run('state.editingDraft=null');
 
   run(`state.view.company={sections:{'Current pressure':[{claim:'Net interest income eased 2%.',url:'https://uob.example/results',event_date:'2026-08-07'}]}}`);
   assert.match(run('renderDraftWhyNow()'), /<div class="why-now-body"><p class="points"><span class="point">Net interest income eased 2%\.<\/span><\/p><a href="https:\/\/uob\.example\/results"/);

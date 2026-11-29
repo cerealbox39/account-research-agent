@@ -89,6 +89,27 @@ def supported_text(draft, facts, company_name=""):
     return sorted({quote for quote in quotes if quote}, key=lambda quote: (-len(quote), quote))
 
 
+def generic_sentences(draft, contact, quotes, fixed):
+    boilerplate = {fixed.get(key) for key in ("greeting", "signoff", "cold_signature")}
+    specific_lines = {fixed.get("cold_opener"), fixed.get("cold_account_opener")}
+    if draft.get("cold_template") == ROLE_LED_FIRST_EMAIL:
+        specific_lines.add(fixed.get("cold_cta"))
+    title = (name_key(contact.get("title") or "")
+             if draft["route"] == "direct" and draft["recipient"] == contact["name"] else "")
+    normalized_quotes = {name_key(quote) for quote in quotes} - {""}
+    generic = []
+    for sentence in SENTENCE.split(draft["text"]):
+        sentence = sentence.strip()
+        if not sentence or sentence in boilerplate or sentence in specific_lines:
+            continue
+        normalized = f" {name_key(sentence)} "
+        if (title and f" {title} " in normalized
+                or any(f" {quote} " in normalized for quote in normalized_quotes)):
+            continue
+        generic.append(sentence)
+    return generic
+
+
 def mapped_line(line, quotes):
     matched = False
     rest = line.strip()
@@ -235,9 +256,8 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
             claim_errors.append(row["id"])
         if unverified_numbers(text, subject, "\n".join(quotes), meeting_ask=fixed.get("cold_cta") if role_led else None):
             number_errors.append(row["id"])
-        if any(not any(value in sentence for value in quotes)
-               for sentence in SENTENCE.split(text) if sentence.strip()):
-            generic.append(row["id"])
+        if sentences := generic_sentences(row, contacts[row["contact"]], quotes, fixed):
+            generic.append(f'{row["id"]}: ' + " / ".join(redact(sentence) for sentence in sentences))
         first_email_words = len(text.split()) if row["kind"] == "first_email" else 0
         template_limit = email_word_limit(row)
         if (limit is not None and first_email_words > limit
@@ -277,7 +297,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
                "WhatsApp requires a confirmed warm path"),
         result("warm_path_checked", "pass" if trace["paths"]["warm_path_checked"] in {"found", "none_found", "public_only"} else "fail",
                "Warm-path research must be recorded"),
-        result("swap_the_name", "warn" if generic else "pass", "Sentences without an account-specific fact: " + ", ".join(generic)
+        result("swap_the_name", "warn" if generic else "pass", "Generic sentences to review: " + "; ".join(generic)
                if generic else "No generic sentences flagged"),
         result("length", "fail" if long_blurbs else "warn" if long else "pass",
                "Forwardable blurb must be under 100 words: " + ", ".join(long_blurbs) if long_blurbs

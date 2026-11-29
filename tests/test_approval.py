@@ -905,6 +905,35 @@ def compose_run(tmp_path, monkeypatch):
     return run_id
 
 
+def test_swap_the_name_recognizes_grounded_openers_and_still_flags_generic_copy(compose_run):
+    trace = core.load_trace(compose_run)
+    trace["facts"][0]["claim"] = "UOB announced a payments platform migration."
+    mei = next(row for row in trace["contacts"] if row["id"] == "c_mei")
+    mei.update(title="Head, Strategy and Transformation", role_status="confirmed")
+    email = next(row for row in trace["drafts"] if row["contact"] == "c_mei")
+    email["cold_template"] = approval.ROLE_LED_FIRST_EMAIL
+    fixed = outreach_lines(trace, email)
+    assert "leading Strategy and Transformation" in fixed["cold_opener"]
+    assert "payments platform migration" in fixed["cold_account_opener"]
+    email["subject"] = fixed["cold_subject"]
+    scope = {"contact_ids": ["c_mei"], "touch": 1}
+    for specific in (fixed["cold_opener"], fixed["cold_account_opener"],
+                     "I saw that you are Head, Strategy and Transformation.", trace["facts"][0]["claim"]):
+        lines = [fixed["greeting"], specific, fixed["cold_cta"], fixed["signoff"], fixed["cold_signature"]]
+        email["text"] = "\n".join(lines)
+        core.save_trace(trace)
+        checks = {row["id"]: row for row in core.run_checks(compose_run, **scope)}
+        assert checks["swap_the_name"]["result"] == "pass", checks["swap_the_name"]
+
+    generic = "We help teams move faster."
+    email["text"] = "\n".join([fixed["greeting"], fixed["cold_opener"], generic, fixed["signoff"], fixed["cold_signature"]])
+    core.save_trace(trace)
+    checks = {row["id"]: row for row in core.run_checks(compose_run, **scope)}
+    assert checks["swap_the_name"]["result"] == "warn"
+    assert generic in checks["swap_the_name"]["detail"]
+    assert fixed["cold_opener"] not in checks["swap_the_name"]["detail"]
+
+
 def test_gmail_compose_url_encodes_compose_fields():
     url = gmail.compose_url("rep+uob@example.test", "UOB & #1", "Hi Mei,\n\nCafé + tea?")
     assert url == ("https://mail.google.com/mail/?view=cm&fs=1&to=rep%2Buob%40example.test"

@@ -480,6 +480,24 @@ test('contact annotations are consumed from the API view without mutating the sa
   assert.doesNotMatch(run('renderOutreach()'), /Private touch detail\./);
 });
 
+test('LinkedIn follow-ups open the actual recipient’s profile, never the underlying buyer’s', () => {
+  const run = browser();
+  run(`state.contact='linh';state.touch=2;state.channel='linkedin';state.view={trace:{contacts:[
+    {id:'linh',name:'Linh',profile_url:'https://www.linkedin.com/in/linh'},
+    {id:'maya',name:'Maya',centre:'connector',profile_url:'https://www.linkedin.com/in/maya'}],
+    drafts:[{id:'followup',contact:'linh',touch:2,channel:'linkedin',recipient:'Maya',text:'A connector follow-up.'}]},
+    sequence:[{id:'followup',contact:'linh',touch:2,channel:'linkedin',status:'scheduled',day:3}],rules:{}};`);
+  assert.ok(run('renderSequence()').includes('href="https://www.linkedin.com/in/maya"'));
+  assert.ok(!run('renderSequence()').includes('href="https://www.linkedin.com/in/linh"'));
+  run('state.view.trace.contacts[1].profile_url="javascript:alert(1)"');
+  assert.ok(run('renderSequence()').includes('Recipient profile not supplied.'));
+  assert.ok(!run('renderSequence()').includes('Open profile'));
+  run('state.view.trace.drafts[0].recipient="Unknown person"');
+  assert.ok(!run('renderSequence()').includes('Open profile'));
+  run('delete state.view.trace.drafts[0].recipient');
+  assert.ok(run('renderSequence()').includes('href="https://www.linkedin.com/in/linh"'));
+});
+
 test('warm connector follow-ups cannot be mistaken for an opener to the target', () => {
   const run=browser();
   run(`state.view={trace:{contacts:[{id:'target',name:'Target',title:'CTO'},{id:'via',name:'Connector',title:'Advisor',centre:'connector',linked_intro:{draft_id:'intro',target_contact_id:'target'}}],drafts:[

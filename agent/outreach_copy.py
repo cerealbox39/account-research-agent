@@ -207,6 +207,11 @@ MIGRATION_NOUN = re.compile(
     r"\b(?:names?|announced?|approved?|started?|launched?|began|underway(?:\s+with)?|committed to)\s+(?:a\s+|an\s+|its\s+|the\s+)?(?:multi-year\s+)?([\w][\w-]*(?:\s+[\w][\w-]*){0,3}?)\s+migration\b",
     re.I,
 )
+MIGRATION_FROM_TO = re.compile(
+    r"\b(?:announced?|approved?|started?|launched?|began|committed to)\s+(?:a |an |the |its )?"
+    r"migration from ([^.!?;,:]+?) to ([^.!?;,:]+)",
+    re.I,
+)
 
 
 def objective_phrase(fact):
@@ -264,23 +269,32 @@ def _modernisation_email_lines(trace, draft, target):
                 continue
             systems = systems[:2]
             work = " and ".join("Websphere" if name == "WebSphere" else name for name in systems)
-            project = f"{work} application modernisation"
+            plans = f"{work} application modernisation plans"
             roadmap = f"{' or '.join(systems)} modernisation"
             topic = "Legacy application modernisation"
             break
-        if match := MIGRATION_NOUN.search(claim):
-            project = roadmap = topic = f"{match[1]} migration"
+        if transition := MIGRATION_FROM_TO.search(claim):
+            origin = next((label for label, pattern in OPENER_LEGACY_SYSTEMS if pattern.search(transition[1])), None)
+            destination = next((label for label, pattern in MODERN_TARGETS if pattern.search(transition[2])), None)
+            if origin and destination:
+                topic = f"Migration from {origin} to {destination}"
+                roadmap = f"the migration from {origin} to {destination}"
+                plans = f"plans to migrate from {origin} to {destination}"
+                break
+        if (match := MIGRATION_NOUN.search(claim)) and match[1].casefold() not in {"a", "an", "the", "its"}:
+            roadmap = topic = f"{match[1]} migration"
+            plans = f"{topic} plans"
             break
     else:
         return {}
 
-    account_opener = f"I thought Devin might be relevant to {company}’s {project} plans."
+    account_opener = f"I thought Devin might be relevant to {company}’s {plans}."
     opener = account_opener
     title = " ".join((target.get("title") or "").split())
     if title and target.get("role_status") in {"confirmed", "rep-confirmed"}:
         head = re.fullmatch(r"Head(?:,\s*| of )(.+)", title)
         role = f"leading {head[1]}" if head else f"as {title}"
-        opener = f"Given your role {role} at {company}, I thought Devin might be relevant to your {project} plans."
+        opener = f"Given your role {role} at {company}, I thought Devin might be relevant to your {plans}."
     return {
         "cold_opener": opener,
         "cold_account_opener": account_opener,

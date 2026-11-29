@@ -16,7 +16,7 @@ class Backend:
 
     def search(self, query):
         self.calls.append(("search", query))
-        return [{"name": "Meridian Bank", "domain": "meridianbank.example"}]
+        return [{"name": "UOB", "domain": "uob.com.sg"}]
 
     def get(self, run_id):
         if run_id == "missing":
@@ -36,7 +36,7 @@ class Backend:
         return self.get(run_id)
 
     def export(self, run_id, format):
-        return "contact,channel\nLinh Tran,email\n" if format == "csv" else "# Meridian Bank\n"
+        return "contact,channel\nLinh Tran,email\n" if format == "csv" else "# UOB\n"
 
     def settings(self):
         return {"send_mode": "dry_run"}
@@ -70,18 +70,18 @@ def test_blank_input_does_not_start_a_run(client):
 
 
 def test_search_does_not_start_research(client):
-    response = client.post("/api/companies", json={"q": "Meridian"})
+    response = client.post("/api/companies", json={"q": "UOB"})
     assert response.status_code == 200
-    assert client.app.state.backend.calls == [("search", "Meridian")]
+    assert client.app.state.backend.calls == [("search", "UOB")]
 
 
 def test_cross_site_navigation_cannot_spend_search_quota(client):
-    assert client.get("/api/companies?q=Meridian").status_code == 405
+    assert client.get("/api/companies?q=UOB").status_code == 405
     assert not client.app.state.backend.calls
 
 
 def test_cross_origin_search_cannot_spend_search_quota(client):
-    response = client.post("/api/companies", json={"q": "Meridian"},
+    response = client.post("/api/companies", json={"q": "UOB"},
                            headers={"origin": "https://another-site.example"})
     assert response.status_code == 403
     assert not client.app.state.backend.calls
@@ -89,11 +89,11 @@ def test_cross_origin_search_cannot_spend_search_quota(client):
 
 def test_picking_candidate_preserves_domain_and_view(client):
     response = client.post("/api/runs", json={
-        "company": " Meridian Bank ", "domain": "meridianbank.example", "view": "sdr",
+        "company": " UOB ", "domain": "uob.com.sg", "view": "sdr",
     })
     assert response.json()["run_id"] == "r_demo"
     assert client.app.state.backend.calls == [
-        ("start", "Meridian Bank", {"domain": "meridianbank.example", "view": "sdr"}),
+        ("start", "UOB", {"domain": "uob.com.sg", "view": "sdr"}),
     ]
 
 
@@ -112,19 +112,19 @@ def test_unlisted_operations_are_not_dispatched(client):
 
 
 def test_cross_origin_write_does_not_reach_core(client):
-    response = client.post("/api/runs", json={"company": "Meridian Bank"},
+    response = client.post("/api/runs", json={"company": "UOB"},
                            headers={"origin": "https://another-site.example"})
     assert response.status_code == 403
     assert not client.app.state.backend.calls
 
 
 def test_same_origin_write_is_accepted(client):
-    assert client.post("/api/runs", json={"company": "Meridian Bank"},
+    assert client.post("/api/runs", json={"company": "UOB"},
                        headers={"origin": "http://localhost"}).status_code == 200
 
 
 def test_foreign_hostname_cannot_rebind_to_local_agent(client):
-    response = client.post("/api/runs", json={"company": "Meridian Bank"},
+    response = client.post("/api/runs", json={"company": "UOB"},
                            headers={"host": "another-site.example", "origin": "http://another-site.example"})
     assert response.status_code == 400
     assert not client.app.state.backend.calls
@@ -276,9 +276,9 @@ def test_corrupt_local_key_file_keeps_offline_bootstrap_and_search_usable(tmp_pa
     assert response.json()["provider_error"] == "Saved provider settings could not be read."
     assert "key_status" not in response.json()
     assert "dummy-private-value" not in response.text
-    search = client.post("/api/companies", json={"q": "Meridian Bank"})
+    search = client.post("/api/companies", json={"q": "UOB"})
     assert search.status_code == 200
-    assert search.json()[0]["name"] == "Meridian Bank"
+    assert search.json()[0]["name"] == "UOB"
 
 
 @pytest.mark.parametrize("options,error", [

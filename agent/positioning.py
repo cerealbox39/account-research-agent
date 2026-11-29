@@ -8,12 +8,13 @@ import yaml
 from .company import evidence_date
 from .config import ROOT, VERSION, document_version
 from .contact_research import event_date
-from .sources import CompanySite, Snapshots, public_url, scope, stable_key
+from .sources import CompanySite, MissingSnapshot, Snapshots, public_url, scope, stable_key
 
+RELEASE_NOTES = ("https://docs.devin.ai/release-notes", "docs.devin.ai")
 PUBLIC_PAGES = (
     ("https://cognition.ai/blog", "cognition.ai"),
     ("https://devin.ai/customers", "devin.ai"),
-    ("https://docs.devin.ai/release-notes", "docs.devin.ai"),
+    RELEASE_NOTES,
 )
 
 
@@ -28,7 +29,12 @@ def propose_positioning(offline=False, *, root=ROOT):
     site = CompanySite(Snapshots(offline, root=root))
     entries = []
     for url, domain in PUBLIC_PAGES:
-        source = site.fetch(url, domain)
+        try:
+            source = site.fetch(url, domain)
+        except MissingSnapshot:
+            if offline and (url, domain) == RELEASE_NOTES:
+                continue
+            raise
         path_prefix = urlsplit(url).path.rstrip("/") + "/"
         links = sorted({link for value in source.get("links", []) if (link := public_url(value))
                         and scope(link, domain) and urlsplit(link).path.startswith(path_prefix) and link != url})[:3]

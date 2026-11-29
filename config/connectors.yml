@@ -1,6 +1,5 @@
 # Rep-supplied connectors. Needed even after 20 Dec 2026, when LinkedIn Connections.csv
 # drops Company and Position (see 01-spec/warm-intros.md section G).
-# The Maya row matches the Meridian Bank mock. All names fictional.
 weights:  # Judgement, not fitted.
   customer: 35
   investor: 30
@@ -15,16 +14,6 @@ weights:  # Judgement, not fitted.
   relevance: 10
 open_ask_cap: {default: 2, customer: 1}
 connectors:
-  - name: Maya Chen
-    title: Staff Engineer, Platform
-    account_domain: meridianbank.example
-    profile_url: null
-    path_type: former_teammate
-    relationship: "Former teammate, 2019–2022"
-    strength_score: 72
-    strength_level: Likely
-    last_ask: null
-    notes: Intro path to Linh Tran. Not a buyer. Rep-confirmed.
   - name: Devon Lim
     title: Staff Engineer, Platform (Mock fixture)
     account_domain: uob.com.sg

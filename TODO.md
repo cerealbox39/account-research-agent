@@ -39,7 +39,7 @@ Includes (same user request): outreach emails should carry a customer social-pro
 
 The next session should only re-record and stabilize the model snapshots. Do not redesign the templates or CRM routing. Work in this order:
 
-1. Run the recording pass with `RECORD_MODEL_SNAPSHOTS=1` against `tests/test_feedback.py`, `tests/test_meridian_feedback_replay.py`, `tests/test_meridian_no_path_replay.py`, `tests/test_small_account_replay.py`, and `tests/test_real_account_replay.py`. The harness in `tests/conftest.py` bypasses offline guards only for model endpoints and transcribes fixture model calls to the configured `OPENAI_MODEL`.
+1. Run the recording pass with `RECORD_MODEL_SNAPSHOTS=1` against the UOB replay tests in `tests/test_real_account_replay.py` and `tests/test_uob_polish_and_loop.py`. The harness in `tests/conftest.py` bypasses offline guards only for model endpoints and transcribes fixture model calls to the configured `OPENAI_MODEL`.
 2. Fix the draft-response validation failure in `agent/drafts.py`: Gemini flash-lite does not consistently emit each required `{{fact}}`, `{{offer}}`, and `{{proof}}` placeholder exactly once. Prefer stronger schema enforcement or a bounded retry with corrective feedback. Do not loosen the validation just to make recording pass.
 3. Finish the recording pass, fix any remaining semantic fallout, and verify with `python -m pytest -q` plus `node --test tests/web-ui.test.cjs`.
 4. When the suite is green, open the PR and merge it. Until then this item stays open.
@@ -63,4 +63,4 @@ Compare the current UI against the mockups and reconcile differences.
 
 ### 5. More demo accounts (optional)
 
-Beyond UOB and Meridian.
+Beyond UOB.

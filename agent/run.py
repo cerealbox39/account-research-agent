@@ -7,15 +7,11 @@ correct end to end.
 import re
 import time
 from datetime import date, datetime, timezone
-from pathlib import Path
 
 from .config import ROOT, load_run_config, load_routing_config, rules_version, positioning_version
 from .trace import write_trace, read_trace
 
 OFFLINE_COMPANY_NAMES = {
-    "meridian": "Meridian Bank",
-    "meridian bank": "Meridian Bank",
-    "ternwheel logistics": "Ternwheel Logistics",
     "uob": "UOB",
 }
 

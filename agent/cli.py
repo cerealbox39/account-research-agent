@@ -498,15 +498,13 @@ def cmd_doctor(_args):
           else "Live research: set an OpenAI-compatible provider key and an Exa key.")
 
     snapshots = Snapshots(offline=True, root=ROOT)
-    offline_ready = python_ok
-    for company, domain in (("Meridian Bank", "meridianbank.example"), ("UOB", "uob.com.sg")):
-        try:
-            candidates, _ = search_company_candidates(company, Exa(snapshots, Spend(0)))
-            found = any(row["domain"] == domain for row in candidates)
-        except ResearchError:
-            found = False
-        print(f"Offline fixture for {company}: {'found' if found else 'missing or unreadable'}")
-        offline_ready = offline_ready and found
+    try:
+        candidates, _ = search_company_candidates("UOB", Exa(snapshots, Spend(0)))
+        found = any(row["domain"] == "uob.com.sg" for row in candidates)
+    except ResearchError:
+        found = False
+    print(f"Offline fixture for UOB: {'found' if found else 'missing or unreadable'}")
+    offline_ready = python_ok and found
     model_snapshots = any((ROOT / "snapshots" / "model").glob("*.json"))
     print(f"Offline model snapshots: {'found' if model_snapshots else 'missing'}")
     offline_ready = offline_ready and model_snapshots

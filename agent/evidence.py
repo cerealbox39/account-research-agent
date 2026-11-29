@@ -5,8 +5,6 @@ from datetime import date
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
-import yaml
-
 from .company import evidence_date, source_date_clauses
 from .config import load_signals_config, load_yaml
 from .contact_research import DATES, add_source, digest_pages, event_date
@@ -167,24 +165,22 @@ def publication_contexts(text, published):
 def collect_documents(trace, snapshots, spend):
     domain = trace["input"]["domain"]
     name = trace["input"]["name"]
-    fixture = snapshots.offline and domain == "meridianbank.example"
-    if not fixture:
-        site = CompanySite(snapshots)
-        careers = f"https://{domain}/careers"
-        if not any(row.get("url") == careers for row in trace["sources"]):
-            result = site.fetch(careers, domain)
-            add_source(trace, "careers_site", result.get("url", careers), result)
-        exa = Exa(snapshots, spend)
-        query = f"{trace['input']['name']} {domain} careers engineering jobs legacy stack annual earnings migration engineering conference talk"
-        search = exa.search(query)
-        add_source(trace, "exa_evidence_search", "https://api.exa.ai/search", search)
-        known = {source.get("url") for source in trace["sources"]}
-        for url in sorted({url for hit in search.get("results", []) if (url := public_url(hit.get("url"))) } - known)[:6]:
-            if scope(url, domain):
-                result = site.fetch(url, domain)
-                add_source(trace, "evidence_page", result.get("url", url), result)
-            else:
-                add_source(trace, "exa_contents", url, exa.contents(url))
+    site = CompanySite(snapshots)
+    careers = f"https://{domain}/careers"
+    if not any(row.get("url") == careers for row in trace["sources"]):
+        result = site.fetch(careers, domain)
+        add_source(trace, "careers_site", result.get("url", careers), result)
+    exa = Exa(snapshots, spend)
+    query = f"{trace['input']['name']} {domain} careers engineering jobs legacy stack annual earnings migration engineering conference talk"
+    search = exa.search(query)
+    add_source(trace, "exa_evidence_search", "https://api.exa.ai/search", search)
+    known = {source.get("url") for source in trace["sources"]}
+    for url in sorted({url for hit in search.get("results", []) if (url := public_url(hit.get("url"))) } - known)[:6]:
+        if scope(url, domain):
+            result = site.fetch(url, domain)
+            add_source(trace, "evidence_page", result.get("url", url), result)
+        else:
+            add_source(trace, "exa_contents", url, exa.contents(url))
     pages = digest_pages(trace["sources"], snapshots, include_site_name=True, preserve_paragraphs=True)
     account_names = {local_name(name or domain)}
     _, input_domain = normalize_company(name or domain)
@@ -211,16 +207,6 @@ def collect_documents(trace, snapshots, spend):
             docs.extend((url, kind, iso_day(f["event_date"]), f["quote"], source) for f in dated)
         else:
             docs.append((url, kind, None, text, source))
-    if fixture:
-        relative = "snapshots/meridian-bank-fixture-src/evidence.yml"
-        try:
-            fixture_data = yaml.safe_load((snapshots.root / relative).read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            raise MissingSnapshot(f"Missing offline snapshot for evidence: {relative}") from None
-        footprint = fixture_data["ai_footprint"]
-        url = "https://" + footprint["source"]
-        source = next(row for row in trace["sources"] if row.get("url") == url and row["status"] == "ok")
-        docs.append((url, "jobs", iso_day(footprint["event_date"]), footprint["note"], source))
     links = set(linked_boards_and_repos(trace, snapshots))
     for url, day, title, content in ats_jobs(trace, snapshots, links):
         parser = JobText()
@@ -407,16 +393,13 @@ def evidence_facts(trace):
             for fact in trace["facts"] if sources.get(fact["source"], {}).get("url")}
 
 
-def evidence_reference(trace, rules, offline):
+def evidence_reference(trace, offline):
     reference = recorded_research_date(trace)
     if reference is None:
-        if offline and trace["input"]["domain"] == "meridianbank.example":
-            reference = iso_day(rules["offline_reference_date"])
-        else:
-            days = [day for row in trace["sources"] if (day := iso_day(row.get("fetched_at")))]
-            if offline and not days:
-                raise MissingSnapshot("Offline evidence needs a recorded research date")
-            reference = max(days) if days else date.today()
+        days = [day for row in trace["sources"] if (day := iso_day(row.get("fetched_at")))]
+        if offline and not days:
+            raise MissingSnapshot("Offline evidence needs a recorded research date")
+        reference = max(days) if days else date.today()
     if not any(row["type"] == "evidence_clock" for row in trace["sources"]):
         add_source(trace, "evidence_clock", None, {"status": "ok", "reason": "Evidence scoring reference date",
                                                    "fetched_at": reference.isoformat()})
@@ -496,7 +479,7 @@ def research_evidence(trace, config, max_spend=None, *, root=None):
     spend.add(trace["totals"])
     rules = load_signals_config()
     trace["versions"]["signals_config"] = str(rules["version"])
-    reference = evidence_reference(trace, rules, snapshots.offline)
+    reference = evidence_reference(trace, snapshots.offline)
     trace["research_date"] = reference.isoformat()
     try:
         docs, links = collect_documents(trace, snapshots, spend)

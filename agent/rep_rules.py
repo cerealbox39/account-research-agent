@@ -9,7 +9,7 @@ RULES_PATH = "rules/rep-rules.md"
 METADATA = re.compile(r" \<!-- (r_[a-f0-9]+) (typed|edit|tag|starter) (on|off) -->$")
 EXPLICIT_LIMIT = re.compile(r"\bmaximum first.email word count:\s*(\d+)\b", re.I)
 PLAIN_LIMIT = re.compile(r"\b(?:first|initial)[ -]emails?\b.*?\b(under|fewer than|at most|no more than)\s+(\d+)\s+words?\b", re.I)
-BANNED = re.compile(r"\bbann?ed phrase|\bban(?:ned)? phrases?", re.I)
+BANNED = re.compile(r'\bbann?ed phrase|\bban(?:ned)? phrases?|^do not use the phrase\s+["“][^"”]+["”]\.?$', re.I)
 
 
 def parse_rules(text):

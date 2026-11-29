@@ -259,42 +259,10 @@ def test_multi_company_articles_exclude_other_companies_revenue_and_triggers():
     ) is None
 
 
-def test_offline_fixtures_expose_annual_revenue_and_why_now_via_api_and_exports(tmp_path, monkeypatch):
+def test_uob_exposes_annual_revenue_and_why_now_via_api_and_exports(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline replay accessed the network"))
     client = TestClient(web.create_app(CoreBackend(offline=True)), base_url="http://localhost")
-
-    meridian = client.post("/api/runs", json={"company": "Meridian Bank"}).json()
-    m_view = client.get(f"/api/runs/{meridian['trace']['run_id']}").json()
-    m_rev = m_view["company"]["annual_revenue"]
-    assert m_rev == {
-        "value": 1_840_000_000,
-        "display": "S$1.84 billion",
-        "currency": "SGD",
-        "period": "FY2026",
-        "claim": "The company reported annual revenue of S$1.84 billion for FY2026.",
-        "url": "https://meridianbank.example/about",
-        "event_date": "2026-10-12",
-        "recency": "current",
-        "estimated": False,
-    }
-    m_triggers = {row["trigger"] for row in m_view["company"]["why_now"]}
-    assert {"outage_incident", "legacy_migration_hiring"} <= m_triggers
-    assert all(row["url"].startswith("https://") and row["event_date"] for row in m_view["company"]["why_now"])
-
-    # Unsourced revenue claim in a draft is rejected by the never-invent guard.
-    contact = next(row for row in m_view["trace"]["contacts"] if row["include_in_plan"] and row["centre"] != "connector")
-    draft = next(row for row in m_view["trace"]["drafts"] if row["contact"] == contact["id"] and row["touch"] == 1)
-    with pytest.raises(ValueError, match="number not present in a supplied source"):
-        core.edit_draft(
-            m_view["trace"]["run_id"], contact["id"], draft["channel"], draft["touch"],
-            text=draft["text"] + "\n\nCongrats on reaching $99 billion in annual revenue.",
-        )
-
-    # Exports include both Annual revenue and Why now
-    md = exports.render_export(m_view["trace"], "md")
-    assert "## Annual revenue" in md and "S$1.84 billion" in md
-    assert "## Why now" in md
 
     expected_uob = {
         "uob.com.sg": (
@@ -313,8 +281,10 @@ def test_offline_fixtures_expose_annual_revenue_and_why_now_via_api_and_exports(
         ),
     }
     for domain, (expected_val, expected_period, expected_date, expected_url, expected_triggers) in expected_uob.items():
-        uob = client.post("/api/runs", json={"company": "UOB", "domain": domain}).json()
-        u_view = client.get(f"/api/runs/{uob['trace']['run_id']}").json()
+        response = client.post("/api/runs", json={"company": "UOB", "domain": domain})
+        assert response.status_code == 200, response.text
+        trace = response.json()["trace"]
+        u_view = client.get(f"/api/runs/{trace['run_id']}").json()
         u_rev = u_view["company"]["annual_revenue"]
         assert u_rev is not None
         assert u_rev["value"] == expected_val
@@ -325,6 +295,16 @@ def test_offline_fixtures_expose_annual_revenue_and_why_now_via_api_and_exports(
         assert u_rev["url"] == expected_url
         triggers = {row["trigger"] for row in u_view["company"]["why_now"] if row["event_date"]}
         assert expected_triggers <= triggers
+        md = exports.render_export(trace, "md")
+        assert "## Annual revenue" in md and u_rev["display"] in md
+        assert "## Why now" in md
+        if domain == "uob.com.sg":
+            draft = next(row for row in trace["drafts"] if row["touch"] == 1)
+            with pytest.raises(ValueError, match="number not present in a supplied source"):
+                core.edit_draft(
+                    trace["run_id"], draft["contact"], draft["channel"], draft["touch"],
+                    text=draft["text"] + "\n\nCongrats on reaching $99 billion in annual revenue.",
+                )
 
 
 def test_live_company_research_extracts_annual_revenue_and_why_now_with_mocked_providers(tmp_path, monkeypatch):
@@ -386,11 +366,11 @@ def test_live_company_research_extracts_annual_revenue_and_why_now_with_mocked_p
     assert triggers["leadership_change"]["event_date"] == recent_day
 
 
-def test_connectors_can_be_selected_as_outreach_targets(tmp_path, monkeypatch):
+def test_connectors_can_be_selected_as_outreach_targets(tmp_path, monkeypatch, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline replay accessed the network"))
     client = TestClient(web.create_app(CoreBackend(offline=True)), base_url="http://localhost")
-    created = client.post("/api/runs", json={"company": "Meridian Bank"}).json()
+    created = client.post("/api/runs", json={"company": "Sequence test"}).json()
     run_id = created["trace"]["run_id"]
     connector = next(row for row in created["contacts"]["buying_centres"]["Connectors"] if row["centre"] == "connector")
     assert connector["linked_intro"] is not None

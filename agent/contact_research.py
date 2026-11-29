@@ -3,11 +3,9 @@ import re
 from datetime import date, datetime
 from urllib.parse import urlsplit
 
-import yaml
-
 from .contacts import clean_text, contact_record, hierarchy, rank_contacts, title_role
 from .model import model_json
-from .sources import CompanySite, Exa, MissingSnapshot, ResearchError, Snapshots, Spend, public_url, scope, stable_key
+from .sources import CompanySite, Exa, ResearchError, Snapshots, Spend, public_url, scope, stable_key
 
 PROMPT = (
     "Extract names and verbatim job titles of staff at the supplied account from these pages. "
@@ -204,48 +202,20 @@ def document_contacts(pages, domain, account_keys, snapshots, spend, model, conf
     return rows
 
 
-def meridian_contacts(snapshots, config):
-    relative = "snapshots/meridian-bank-fixture-src/contacts.yml"
-    try:
-        fixture = yaml.safe_load((snapshots.root / relative).read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        raise MissingSnapshot(f"Missing offline snapshot for contacts: {relative}") from None
-    rows = []
-    for item in fixture["contacts"]:
-        connector = item["role_in_deal"] == "connector"
-        url = None if connector else public_url("https://" + item["source"])
-        day = item.get("event_date") or "event date not published"
-        if connector:
-            reason = f"Rep-confirmed connector; fixture strength {item['strength_level']} ({item['strength_score']})."
-        elif item["role_status"] == "predicted":
-            reason = f"{item['reason']} [{url} · {day}]."
-        else:
-            reason = f"Confirmed in fictional source [{url} · {day}]."
-        if row := contact_record(
-            item["name"], item["title"], item["role_status"], reason, url,
-            connector=connector, contact_id=item["id"], config=config,
-        ):
-            rows.append(row)
-    return rows
-
-
 def research_contacts(trace, config, max_spend=None, *, root=None):
     snapshots = Snapshots(trace["mode"] == "offline", **({"root": root} if root is not None else {}))
     rules = hierarchy()
     domain = trace["input"]["domain"]
-    if snapshots.offline and domain == "meridianbank.example":
-        candidates = meridian_contacts(snapshots, rules)
-    else:
-        spend = Spend(config["max_spend"] if max_spend is None else max_spend)
-        spend.add(trace["totals"])
-        account_keys = {employer_key(domain.split(".")[0]), employer_key(trace["input"]["name"])} - {""}
-        try:
-            pages, hits = collect_sources(trace, snapshots, spend)
-            clues = reporting_clues(pages, rules, domain, trace["input"]["name"])
-            candidates = document_contacts(pages, domain, account_keys, snapshots, spend, trace["versions"]["model"], rules)
-            candidates += [row for hit in hits if (row := metadata_contact(hit, account_keys, clues, rules))]
-        finally:
-            trace["totals"] = {
-                "tokens_in": spend.tokens_in, "tokens_out": spend.tokens_out, "cost_usd": round(spend.cost, 8),
-            }
+    spend = Spend(config["max_spend"] if max_spend is None else max_spend)
+    spend.add(trace["totals"])
+    account_keys = {employer_key(domain.split(".")[0]), employer_key(trace["input"]["name"])} - {""}
+    try:
+        pages, hits = collect_sources(trace, snapshots, spend)
+        clues = reporting_clues(pages, rules, domain, trace["input"]["name"])
+        candidates = document_contacts(pages, domain, account_keys, snapshots, spend, trace["versions"]["model"], rules)
+        candidates += [row for hit in hits if (row := metadata_contact(hit, account_keys, clues, rules))]
+    finally:
+        trace["totals"] = {
+            "tokens_in": spend.tokens_in, "tokens_out": spend.tokens_out, "cost_usd": round(spend.cost, 8),
+        }
     trace["contacts"] = rank_contacts(candidates, rules, select_defaults=True)

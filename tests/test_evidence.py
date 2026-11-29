@@ -5,7 +5,6 @@ import pytest
 
 from agent import core, drafts, evidence, evidence_sources, run, sources
 from agent.config import load_signals_config
-from agent.trace import RULES_SECTIONS
 
 
 def test_manifest_snapshot_stores_redacted_text_not_base64(tmp_path, monkeypatch):
@@ -32,13 +31,12 @@ def test_offline_evidence_reference_matches_the_recorded_run():
     trace = {"input": {"domain": "example.test"}, "sources": [
         {"id": "s1", "type": "company_site", "fetched_at": "2026-10-10T09:00:00+00:00"},
     ]}
-    rules = load_signals_config()
-    assert evidence.evidence_reference(trace, rules, False) == date(2026, 10, 10)
+    assert evidence.evidence_reference(trace, False) == date(2026, 10, 10)
     trace["sources"][0]["fetched_at"] = "2026-11-28T09:00:00+00:00"
-    assert evidence.evidence_reference(trace, rules, True) == date(2026, 10, 10)
+    assert evidence.evidence_reference(trace, True) == date(2026, 10, 10)
     assert evidence.evidence_reference({"input": trace["input"], "sources": [
         {"id": "s2", "type": "company_site", "fetched_at": "2026-10-09T09:00:00+00:00"},
-    ]}, rules, True) == date(2026, 10, 9)
+    ]}, True) == date(2026, 10, 9)
 
 
 @pytest.mark.parametrize(("text", "expected"), [
@@ -183,14 +181,20 @@ def test_calendar_cutoff_precedes_evidence_scoring_and_corroboration():
 
 def test_only_inactive_signals_leave_the_run_brief_only(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-    monkeypatch.setattr(evidence, "collect_documents", lambda *a: ([
-        ("https://meridianbank.example/report", "filing", date(2025, 11, 27),
-         "Meridian Bank announced a core ledger migration.", {"id": "stale", "type": "annual_report"}),
-        ("https://meridianbank.example/jobs", "jobs", None,
-         "Meridian Bank is hiring COBOL engineers.", {"id": "undated", "type": "careers_site"}),
-        ("https://meridianbank.example/engineering", "engineering", date(2026, 11, 29),
-         "Meridian Bank announced a billing system migration.", {"id": "future", "type": "evidence_page"}),
-    ], set()))
+
+    def collect(trace, *_):
+        docs = []
+        for slug, kind, source_type, day, text in (
+            ("report", "filing", "annual_report", date(2025, 11, 27), "A core ledger migration was announced."),
+            ("jobs", "jobs", "careers_site", None, "Hiring COBOL engineers."),
+            ("engineering", "engineering", "evidence_page", date(2026, 11, 30), "A billing system migration was announced."),
+        ):
+            url = f"https://uob.com.sg/{slug}"
+            source = evidence.add_source(trace, source_type, url, {"status": "ok", "reason": "Test source"})
+            docs.append((url, kind, day, text, source))
+        return docs, set()
+
+    monkeypatch.setattr(evidence, "collect_documents", collect)
     monkeypatch.setattr(evidence, "model_json", lambda *a, **kw: pytest.fail("Inactive evidence reached the model"))
     monkeypatch.setattr(
         drafts, "model_json",
@@ -201,9 +205,9 @@ def test_only_inactive_signals_leave_the_run_brief_only(tmp_path, monkeypatch):
             },
         },
     )
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    run_id, trace = core.start_run("UOB", offline=True)
     summary = core.evidence_summary(trace)
-    assert trace["research_date"] == "2026-11-28"
+    assert trace["research_date"] == "2026-11-29"
     assert {row["recency"] for row in summary["inactive_evidence"]} == {"stale", "undated", "future"}
     assert not summary["cards"] and summary["signal_score"] == 0 and not summary["drafts_enabled_by_default"]
     assert trace["route"]["name"] == "brief_only"
@@ -243,16 +247,17 @@ def test_stale_saved_card_and_company_hook_cannot_trigger():
     assert sections["Historical context"][0]["recency"] == "stale"
 
 
-def test_legacy_score_using_uncited_stale_profile_input_cannot_regenerate(tmp_path, monkeypatch):
+def test_legacy_score_using_uncited_stale_profile_input_cannot_regenerate(tmp_path, monkeypatch, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-    run_id, trace = core.start_run("Ternwheel Logistics", offline=True)
+    run_id, trace = warm_sequence()
     reference = date.fromisoformat(trace.pop("research_date"))
+    trace["sources"].append({"id": "s_clock", "type": "evidence_clock", "fetched_at": reference.isoformat()})
     trace.pop("inactive_evidence")
-    source = {"id": "s_jobs", "url": "https://ternwheel.example/jobs", "type": "careers_site"}
+    source = {"id": "s_jobs", "url": "https://example.test/jobs", "type": "careers_site"}
     trace["sources"].append(source)
     current = (source["url"], "jobs", date(2026, 11, 15), "Hiring a software engineer.", source)
-    stale = ("https://ternwheel.example/news", "article", date(2025, 9, 15),
-             "Ternwheel raised its Series A funding.", {"id": "s_funding"})
+    stale = ("https://example.test/news", "article", date(2025, 9, 15),
+             "The company raised its Series A funding.", {"id": "s_funding"})
     rules = load_signals_config()
     groups = {"eng_hiring": [current]}
     assert evidence.profile_for([current]) == "bounded"
@@ -268,31 +273,6 @@ def test_legacy_score_using_uncited_stale_profile_input_cannot_regenerate(tmp_pa
     assert not core.regenerate(run_id)
 
 
-def test_meridian_offline_evidence(tmp_path, monkeypatch):
-    monkeypatch.setattr(run, "ROOT", tmp_path)
-    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline used the network"))
-    _, first = core.start_run("Meridian Bank", offline=True)
-    _, second = core.start_run("Meridian Bank", offline=True)
-    summary = core.evidence_summary(first)
-    assert summary == core.evidence_summary(second)
-    assert {key: first[key] for key in RULES_SECTIONS} == {key: second[key] for key in RULES_SECTIONS}
-    assert first["rules_hash"] == second["rules_hash"]
-    assert [(row["signal"], row["tier"], row["independent_sources"]) for row in summary["cards"]] == [
-        ("legacy_stack_hiring", "top", 2), ("named_migration", "top", 2), ("missing_role", "mid", 1),
-    ]
-    assert all(fact["url"].startswith("https://") and date.fromisoformat(fact["event_date"])
-               for card in summary["cards"] for fact in card["sources"])
-    assert summary["ai_footprint"]["angle"] == "complement"
-    assert summary["lookalike"]["name"] == "Nubank"
-    assert summary["tech_stack"][0]["url"] == "https://endoflife.date/oracle-jdk"
-    assert "Premier Support EOL" in summary["tech_stack"][0]["claim"]
-    assert "Extended Support" in summary["tech_stack"][0]["claim"]
-    assert any(row["signal"] == "generic_funding_news" for row in summary["dropped"])
-    assert summary["drafts_enabled_by_default"]
-    assert first["deal_size"]["band"] == "large"
-    assert core.evidence_summary({**first, "evidence": []})["drafts_enabled_by_default"] is False
-
-
 def test_evidence_uses_dated_source_not_fetch_date_and_rejects_mirrors():
     rules = load_signals_config()
     assert evidence.weighted_score("new_tech_eng_leader", "legacy_enterprise", 60, rules) == 30
@@ -304,7 +284,7 @@ def test_evidence_uses_dated_source_not_fetch_date_and_rejects_mirrors():
     day = date(2026, 7, 1)
     text = "2026-07-01 The core systems team is hiring COBOL engineers."
     source = {"id": "s1", "fetched_at": "2026-11-28"}
-    first = ("https://meridianbank.example/careers/cobol?id=1", "jobs", day, text, source)
+    first = ("https://uob.com.sg/careers/cobol?id=1", "jobs", day, text, source)
     mirror = ("https://example.com/news/mirror", "article", day, text, source)
     groups = {"legacy_stack_hiring": [first, mirror]}
     cards = evidence.rank_cards({"facts": [], "contacts": []}, groups, {}, date(2026, 11, 28), "legacy_enterprise", rules)

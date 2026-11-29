@@ -123,9 +123,9 @@ def test_picker_reaches_all_twelve_templates(number, stage, fields, context):
     assert all(not any(char.isdigit() for char in line) for line in TEMPLATE_LINES[template_id].values())
 
 
-def test_template_copy_uses_one_fact_and_preserves_dry_run_checks(tmp_path, monkeypatch):
+def test_template_copy_uses_one_fact_and_preserves_dry_run_checks(tmp_path, monkeypatch, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    run_id, trace = warm_sequence()
     trace["drafts"] = []
     captured = []
 
@@ -166,9 +166,9 @@ def test_rescheduled_email_follow_ups_keep_distinct_sent_touch_ids():
     assert [(row["id"], row["day"]) for row in planned] == [("d_c_target_03", 4), ("d_c_target_04", 9)]
 
 
-def test_template_first_email_can_follow_an_approved_pilot_first_rule(tmp_path, monkeypatch):
+def test_template_first_email_can_follow_an_approved_pilot_first_rule(tmp_path, monkeypatch, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-    _, trace = core.start_run("Meridian Bank", offline=True)
+    _, trace = warm_sequence()
     trace["drafts"] = []
     rule = "Put the pilot question before the supporting detail in direct first emails."
     active = drafts.active_rules

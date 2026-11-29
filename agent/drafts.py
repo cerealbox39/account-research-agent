@@ -13,7 +13,7 @@ from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .model import model_json, model_snapshot_identity
 from .outreach_copy import (
     BLURB_END, BLURB_START, BLURB_WORD_LIMIT, BOILERPLATE, NEW_THREAD_TEMPLATES, email_word_limit,
-    outreach_lines, pick_template, split_intro,
+    outreach_lines, pick_template, plain_fact_opener, split_intro,
 )
 from .positioning import diff
 from .rep_rules import banned_phrases, parse_rules, word_limit
@@ -439,6 +439,8 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
         text = choice.get("text") if isinstance(choice, dict) else None
         subject_text = choice.get("subject", "") if isinstance(choice, dict) else ""
         fact_id, claim = slot["fact"] if slot["fact"] is not None else (None, "")
+        if fact_id and fact_id in facts:
+            claim = plain_fact_opener(facts[fact_id], trace["input"]["name"]) or claim
         if fact_id and isinstance(subject_text, str) and subject_text.strip() == spec["fact"]["claim"]:
             subject_text = claim
         unsourced_subject = subject_text.strip() if isinstance(subject_text, str) and (not claim or subject_text.strip() != claim) else ""
@@ -516,16 +518,18 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
                     if len(text.split()) > line_limit and drop:
                         text = "\n\n".join(line for line in text.split("\n\n") if line != drop)
         if slot["channel"] == "email":
-            subject_keys = ("short_cta", "offer", "cta") if settings["language"] == "vi" else ("offer", "cta")
+            subject_keys = ("short_cta", "subject", "offer", "cta") if settings["language"] == "vi" else ("subject", "offer", "cta")
             subjects = [allowed[key] for key in subject_keys if key in allowed]
             if settings["subject_mode"] == "templated":
                 subject_text = next(iter(subjects), "")
             elif selected_subject in subjects or (claim and selected_subject == claim and claim.endswith((".", "?", "!"))):
                 subject_text = selected_subject
             else:
-                subject_text = offer or allowed.get("cta") or next(iter(subjects), "")
+                subject_text = allowed.get("subject") or offer or allowed.get("cta") or next(iter(subjects), "")
             if row.get("new_thread"):
                 subject_text = offer or cta
+            if subject_text and subject_text == offer and allowed.get("subject"):
+                subject_text = allowed["subject"]
         row.update(text=text, subject=subject_text, facts_used=facts_used,
                    offer=offer_summary, proof=proof if spec["proof"] else None, model_response_key=key,
                    original={"text": text, "subject": subject_text, "facts_used": facts_used}, edit_diff="")
@@ -577,7 +581,15 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
                 wanted = "e_named_migration" if subject["id"] == "c_linh" else "e_legacy_stack_hiring"
             focus = next((row for row in cards if row["id"] == wanted), cards[0]) if cards else None
             all_facts = evidence_facts(trace)
-            ordered = ordered_facts(cards, focus, all_facts) if focus else list(fallback_facts)
+            base_ordered = ordered_facts(cards, focus, all_facts) if focus else list(fallback_facts)
+            ordered = list(base_ordered)
+            if focus and not demo and len(ordered) < len(settings["days"]) + 1:
+                seen = {" ".join(re.findall(r"\w+", claim.casefold())) for _, claim in ordered}
+                for key, claim in company_news_facts(trace):
+                    ident = " ".join(re.findall(r"\w+", claim.casefold()))
+                    if ident not in seen:
+                        seen.add(ident)
+                        ordered.append((key, claim))
             strength, strength_label, angle = draft_signal_metadata(
                 evidence, focus, has_facts=bool(ordered), target_name=subject["name"], facts=all_facts,
             )
@@ -585,12 +597,13 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
             match = match_customer(trace, [focus] if focus else [])
             icp = match["strength"] if match else "weak"
 
-            def generate(*, legacy):
-                plan = list(slot_plan(trace, subject, settings["days"], ordered, allow_generic=allow_generic,
+            def generate(*, legacy, facts_list=None):
+                active_ordered = ordered if facts_list is None else facts_list
+                plan = list(slot_plan(trace, subject, settings["days"], active_ordered, allow_generic=allow_generic,
                                       template_sequence=not legacy))
                 if sent_claims:
                     keep_sequence_identities(plan, [row for row in previous_steps if row["contact"] == subject["id"]])
-                plan = plan_permitted_claims(plan, ordered, banned, sent_claims, allow_generic=allow_generic)
+                plan = plan_permitted_claims(plan, active_ordered, banned, sent_claims, allow_generic=allow_generic)
                 proof = None
                 if focus and angle == "pilot":
                     proof = proof_for(trace, focus, cards, snapshots) if legacy else crm_proof(trace, match, snapshots)
@@ -610,7 +623,12 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
 
             prior = [row for row in (*trace["drafts"], *previous_steps) if row["contact"] == subject["id"]]
             if snapshots.offline and prior and not any(row.get("template_id") for row in prior):
-                new.extend(generate(legacy=True))
+                try:
+                    new.extend(generate(legacy=True))
+                except MissingSnapshot:
+                    if len(ordered) == len(base_ordered):
+                        raise
+                    new.extend(generate(legacy=True, facts_list=base_ordered))
             else:
                 source_count, fact_count = len(trace["sources"]), len(trace["facts"])
                 try:
@@ -620,7 +638,19 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
                         raise
                     del trace["sources"][source_count:]
                     del trace["facts"][fact_count:]
-                    new.extend(generate(legacy=True))
+                    try:
+                        new.extend(generate(legacy=True))
+                    except MissingSnapshot:
+                        if len(ordered) == len(base_ordered):
+                            raise
+                        del trace["sources"][source_count:]
+                        del trace["facts"][fact_count:]
+                        try:
+                            new.extend(generate(legacy=False, facts_list=base_ordered))
+                        except MissingSnapshot:
+                            del trace["sources"][source_count:]
+                            del trace["facts"][fact_count:]
+                            new.extend(generate(legacy=True, facts_list=base_ordered))
         trace["drafts"] = [{**LEGACY_DRAFT_DEFAULTS, **row} for row in trace["drafts"]
                            if contact_id and row["contact"] != contact_id] + new
     finally:

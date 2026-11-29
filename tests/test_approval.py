@@ -223,7 +223,7 @@ def test_email_domains_scope_and_failing_checks_cannot_be_acknowledged(meridian,
         "sourced_claims", "verified_numbers", "warm_path_checked",
     }
     assert key not in run.trace_path(meridian).read_text()
-    with pytest.raises(ValueError, match="no live mailbox"):
+    with pytest.raises(ValueError, match="Choose dry_run, gmail_draft or gmail_send"):
         core.send(meridian, **scope, send_mode="live", approved=True)
 
 
@@ -786,3 +786,102 @@ def test_warm_intro_requires_an_actual_ask_naming_the_sourced_target(meridian, c
     checks = core.run_checks(meridian, **scope)
     assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "fail"
     assert not core.send(meridian, **scope, acknowledged_warnings=warnings(checks))["exports"]
+
+
+class FakeGmail:
+    def __init__(self, fail_ids=()):
+        self.created, self.sent, self.fail_ids = [], [], set(fail_ids)
+
+    def drafts(self):
+        return self
+
+    def messages(self):
+        return self
+
+    def users(self):
+        return self
+
+    def create(self, userId, body):
+        self.created.append(body)
+        return self
+
+    def send(self, userId, body):
+        self.sent.append(body)
+        return self
+
+    def execute(self):
+        return {"id": "gmail_1"}
+
+
+def meridian_emails(run_id):
+    trace = core.load_trace(run_id)
+    contacts = {row["id"]: row for row in trace["contacts"]}
+    drafts = [row for row in trace["drafts"] if row["channel"] == "email"]
+    return trace, contacts, drafts
+
+
+def test_gmail_modes_require_explicit_approval(meridian):
+    scope = {"contact_ids": ["c_james"], "touch": 1}
+    with pytest.raises(ValueError, match="requires explicit approval"):
+        core.send(meridian, **scope, send_mode="gmail_draft", approved=False)
+    with pytest.raises(ValueError, match="requires explicit approval"):
+        core.send(meridian, **scope, send_mode="gmail_send")
+
+
+def test_gmail_modes_require_a_recipient_email_for_every_email_draft(meridian):
+    scope = {"contact_ids": ["c_james"], "touch": 1}
+    checks = core.run_checks(meridian, **scope)
+    with pytest.raises(ValueError, match="needs a recipient email"):
+        core.send(meridian, **scope, send_mode="gmail_draft", approved=True,
+                  recipient_emails={}, acknowledged_warnings=warnings(checks),
+                  gmail_service=FakeGmail())
+
+
+def test_gmail_draft_creates_drafts_and_marks_copy_ready_not_sent(meridian):
+    scope = {"contact_ids": ["c_james"], "touch": 1}
+    service = FakeGmail()
+    checks = core.run_checks(meridian, **scope, recipient_emails={"c_james": "james@meridianbank.example"})
+    result = core.send(meridian, **scope, send_mode="gmail_draft", approved=True,
+                       recipient_emails={"c_james": "james@meridianbank.example"},
+                       acknowledged_warnings=warnings(checks), gmail_service=service)
+    assert service.created and not service.sent
+    assert result["delivery"]["delivered"] and not result["delivery"]["failed"]
+    statuses = {(row["channel"], row["status"]) for row in result["outcomes"]}
+    assert ("email", "copy_ready") in statuses
+    assert not any(row["status"] == "sent" and row["channel"] == "email" for row in result["outcomes"])
+    step = next(row for row in core.load_sequence(meridian, contact_id="c_james") if row["touch"] == 1)
+    assert step["status"] == "copy_ready"
+
+
+def test_gmail_send_delivers_and_marks_sent(meridian):
+    scope = {"contact_ids": ["c_james"], "touch": 1}
+    service = FakeGmail()
+    checks = core.run_checks(meridian, **scope, recipient_emails={"c_james": "james@meridianbank.example"})
+    result = core.send(meridian, **scope, send_mode="gmail_send", approved=True,
+                       recipient_emails={"c_james": "james@meridianbank.example"},
+                       acknowledged_warnings=warnings(checks), gmail_service=service)
+    assert service.sent and not service.created
+    assert any(row["status"] == "sent" and row["channel"] == "email" for row in result["outcomes"])
+
+
+def test_gmail_partial_failure_is_recorded_and_step_stays_open(meridian, monkeypatch):
+    scope = {"contact_ids": ["c_james"], "touch": 1}
+    monkeypatch.setattr("agent.gmail.create_draft", lambda service, to, subject, body: (_ for _ in ()).throw(RuntimeError("boom")))
+    checks = core.run_checks(meridian, **scope, recipient_emails={"c_james": "james@meridianbank.example"})
+    result = core.send(meridian, **scope, send_mode="gmail_draft", approved=True,
+                       recipient_emails={"c_james": "james@meridianbank.example"},
+                       acknowledged_warnings=warnings(checks), gmail_service=FakeGmail())
+    assert result["delivery"]["failed"] and not result["delivery"]["delivered"]
+    step = next(row for row in core.load_sequence(meridian, contact_id="c_james") if row["touch"] == 1)
+    assert step["status"] not in {"sent", "copy_ready"}
+
+
+def test_recipient_resolution_intro_note_goes_to_connector():
+    contacts = {"c_target": {"id": "c_target", "name": "Target Person"},
+                "c_conn": {"id": "c_conn", "name": "Connector One", "centre": "connector"}}
+    intro = {"contact": "c_target", "kind": "intro_note", "recipient": "Connector One", "channel": "email"}
+    plain = {"contact": "c_target", "kind": "first_email", "channel": "email"}
+    emails = {"c_conn": "conn@example.test", "Target Person": "target@example.test"}
+    assert core.recipient_for(intro, contacts, emails) == "conn@example.test"
+    assert core.recipient_for(plain, contacts, emails) == "target@example.test"
+    assert core.recipient_for(plain, contacts, {}) is None

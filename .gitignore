@@ -9,3 +9,7 @@ __pycache__/
 /config/.local-keys.yml.*
 .env
 /data/crm.local.yml
+
+# Gmail OAuth client secrets and tokens must never be committed
+credentials.json
+token.json

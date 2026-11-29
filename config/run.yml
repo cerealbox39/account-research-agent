@@ -1,5 +1,5 @@
 # Two different mode flags — do not confuse them.
 mode: live              # research fetching: live | offline. CLI --offline overrides.
 max_spend: 5.00         # USD cap for a live research run. Placeholder, tune.
-send_mode: dry_run      # email sending: dry_run | live. Default dry_run so reviewers deliver nothing.
+send_mode: dry_run      # email sending: dry_run | gmail_draft | gmail_send. Default dry_run so reviewers deliver nothing.
 model: ""               # set in the app repo; temperature must be 0

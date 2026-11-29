@@ -163,6 +163,7 @@ def test_offline_report_payload_runs_through_actual_ui(workspace):
     view = client.get(f"/api/runs/{view['trace']['run_id']}").json()
     assert view["company"]["annual_revenue"]["display"] == "S$13,808 million"
     assert view["company"]["why_now"]
+    assert not [row for row in view["company"]["why_now"] if "seated" in row["text"]]
     rendered = subprocess.run([node, "-e", r"""
         const assert = require('node:assert/strict');
         const fs = require('node:fs');

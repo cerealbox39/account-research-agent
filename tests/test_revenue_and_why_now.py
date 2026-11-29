@@ -56,6 +56,24 @@ def test_extract_why_now_keeps_named_partner_when_source_repeats_trigger():
     assert [(row["trigger"], row["claim"]) for row in rows] == [("ai_investment", named)]
 
 
+def test_why_now_text_drops_photo_position_notes_but_keeps_the_sourced_claim():
+    url = "https://uob.com.sg/news"
+    raw = ("Ms Gillian Chua, Head of Strategic Alliances, UOB (seated right) and Mr David Nguyen, CEO of FPT Asia Pacific, "
+           "FPT Corporation (seated left) signed an MoU on 29 May 2026 to advance AI, technology transformation and financial innovation.")
+    rows = extract_why_now(
+        {url: ("s_1", raw)},
+        _sources(url, "newsroom"),
+        reference=date(2026, 11, 29),
+        company_name="UOB",
+        domain="uob.com.sg",
+    )
+    assert [(row["text"], row["claim"]) for row in rows] == [(
+        "Ms Gillian Chua, Head of Strategic Alliances, UOB and Mr David Nguyen, CEO of FPT Asia Pacific, "
+        "FPT Corporation signed an MoU on 29 May 2026 to advance AI, technology transformation and financial innovation.",
+        raw,
+    )]
+
+
 def test_extract_annual_revenue_reported_estimated_and_undated():
     ref = date(2026, 11, 28)
     url = "https://acme.example/investor-relations/fy25"

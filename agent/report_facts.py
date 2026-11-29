@@ -5,6 +5,7 @@ from urllib.parse import urlparse
 
 from .config import load_yaml
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
+from .outreach_copy import PHOTO_POSITION_NOTE
 from .sources import public_url, redact, scope
 
 TECHNOLOGIES = {
@@ -406,6 +407,7 @@ def _split_sentences(text):
 
 def _clean_plain_sentence(sentence):
     text = " ".join(sentence.split()).strip()
+    text = PHOTO_POSITION_NOTE.sub("", text)
     text = re.sub(r"^(?:[-*•]\s+|#{1,6}\s+)", "", text).strip()
     text = text.replace("**", "")
     text = ACTIVITY_DATE_PREFIX.sub("", text).strip()

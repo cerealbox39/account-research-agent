@@ -2318,10 +2318,12 @@ document.addEventListener('click', async event => {
         await action('reroute');
         const drafts = trace().drafts || [];
         const intros = drafts.filter(row => row.kind === 'intro_note' && row.route === 'warm_intro');
-        const path = (trace().paths?.connectors || []).find(row => row.intro_gate);
+        const [path] = (trace().paths?.connectors || []).filter(row => row.intro_gate)
+          .sort((a,b) => b.score - a.score || a.id.localeCompare(b.id));
         const retargeted = trace().route?.name === 'partner_or_warm_intro' && path && intros.length &&
           !intros.some(row => contactId(row) === path.target_id);
-        if (!drafts.length || retargeted) await action('regenerate');
+        if (!drafts.length) await action('regenerate');
+        else if (retargeted) await action('regenerate', {contact_id:path.target_id, via:path.id});
         render();
         break;
       }

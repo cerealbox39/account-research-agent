@@ -435,22 +435,28 @@ test('building outreach after reranking regenerates the intro for the new warm t
   run(source.slice(start,source.indexOf("document.addEventListener('submit'",start)));
   run(`work=async (_name,callback)=>callback();navigate=()=>{};render=()=>{};
     const intro={contact:'old',kind:'intro_note',route:'warm_intro',recipient:'Maya'};
-    const paths=['Another cleared connector','Maya'].map(name=>({target_id:'old',intro_gate:true,name}));
-    state.view={trace:{route:{name:'partner_or_warm_intro'},drafts:[intro],paths:{connectors:paths}}};
+    const paths=[{id:'a',score:50,name:'Another cleared connector'},{id:'maya',score:80,name:'Maya'}]
+      .map(path=>({...path,target_id:'old',intro_gate:true}));
+    const saved={contact:'unrelated',kind:'first_email',text:'Saved rep edit'};
+    state.view={trace:{route:{name:'partner_or_warm_intro'},drafts:[intro,saved],paths:{connectors:paths}}};
     let target='old';
-    action=async name=>{
-      calls.push(name);
+    action=async (name,data)=>{
+      calls.push([name,data]);
       if (name==='reroute') paths.forEach(path=>{path.target_id=target;});
-      if (name==='regenerate') trace().drafts=[{...intro,contact:target}];
+      if (name==='regenerate') {
+        const next={...intro,contact:target};
+        trace().drafts=data?.via ? [...trace().drafts,next] : [next];
+      }
     };`);
   const build = () => handlers.click({target:{closest:selector=>selector === '[data-action]' ?
     {dataset:{action:'build-plan'}} : null}});
   await build();
-  assert.deepEqual(calls.splice(0), ['reroute']);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.splice(0))), [['reroute',null]]);
   run("target='new'");
   await build();
-  assert.deepEqual(calls, ['reroute','regenerate']);
-  assert.equal(run('trace().drafts[0].contact'), 'new');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['reroute',null],['regenerate',{contact_id:'new',via:'maya'}]]);
+  assert.equal(run("trace().drafts.find(row=>row.contact==='unrelated')?.text"), 'Saved rep edit');
+  assert.equal(run("trace().drafts.some(row=>row.contact==='new' && row.kind==='intro_note')"), true);
 });
 
 test('Contacts rank button opens a move dialog and submits the chosen position to Core', async () => {

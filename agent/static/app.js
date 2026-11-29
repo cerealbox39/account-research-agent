@@ -670,17 +670,22 @@ function reportPanel(id, title, content) {
 async function copyReportSection(id) {
   const section = $(`#report-${id}`);
   if (!section) return;
-  const copy = section.cloneNode(true);
-  for (const reference of copy.querySelectorAll('a[data-research-fact]')) {
-    const home = document.getElementById(reference.dataset.researchFact);
-    if (home) reference.replaceWith(home.textContent);
-  }
-  const text = [...copy.children].map(node => {
-    const content = node.classList.contains('panel-head') ? $('h2',node) : node;
-    return content.innerText || content.textContent;
-  }).join('\n\n');
+  const text = [...section.children].map(node => reportCopyText(node.classList.contains('panel-head') ? $('h2',node) : node))
+    .join('\n\n').replace(/[ \t]*\n[ \t]*/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
   const sources = [...new Set([...section.querySelectorAll('a[href]')].map(node => safeURL(node.getAttribute('href'))).filter(Boolean))];
   await copyText([text, sources.length ? `Sources:\n${sources.join('\n')}` : ''].filter(Boolean).join('\n\n'));
+}
+
+function reportCopyText(node) {
+  const home = node.dataset?.researchFact && document.getElementById(node.dataset.researchFact);
+  if (home) return reportCopyText(home);
+  if (node.nodeType === 3) return node.textContent;
+  if (node.tagName === 'BR') return '\n';
+  if (['BUTTON','SVG'].includes(node.tagName)) return '';
+  if (!node.childNodes) return node.innerText || node.textContent || '';
+  const text = [...node.childNodes].map(reportCopyText).join('');
+  if (['TD','TH'].includes(node.tagName)) return `${text}\t`;
+  return /^(?:DIV|SECTION|ARTICLE|P|H[1-6]|UL|OL|LI|DL|DT|DD|TR|TABLE|THEAD|TBODY|DETAILS|SUMMARY)$/.test(node.tagName) ? `${text}\n` : text;
 }
 
 function datedDay(value) {

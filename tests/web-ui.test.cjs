@@ -244,7 +244,6 @@ test('report Copy preserves full safe citation URLs without copying its button l
   const urls = ['https://example.test/news?year=2026&view=full','https://example.test/news?year=2026&view=full',
     'https://example.test/results','javascript:alert(1)','https://user:pass@example.test/private'];
   const run = browser({document:{querySelector:selector=>selector === '#report-news' ? {children:[header,body],
-    cloneNode:()=>({children:[header,body],querySelectorAll:()=>[]}),
     querySelectorAll:()=>urls.map(url=>({getAttribute:()=>url}))} : null},
     copyResult:text=>{copied=text}});
   run('copyText=async text=>copyResult(text)');
@@ -257,16 +256,25 @@ test('report Copy preserves full safe citation URLs without copying its button l
 
 test('copying News expands claim references without repeating prose on screen', async () => {
   let copied;
-  const original = {textContent:'See Why now ↗'};
-  const cloneBody = {classList:{contains:()=>false},textContent:original.textContent};
-  const reference = {dataset:{researchFact:'research-claim-1'},replaceWith:text=>{cloneBody.textContent=text;}};
-  const section = {cloneNode:()=>({children:[cloneBody],querySelectorAll:()=>[reference]}),querySelectorAll:()=>[]};
+  const original = {textContent:'See Why now ↗',dataset:{researchFact:'research-claim-1'},classList:{contains:()=>false}};
+  const section = {children:[original],querySelectorAll:()=>[]};
   const run = browser({document:{querySelector:()=>section,getElementById:()=>({textContent:'UOB announced its regional platform programme.'})},
     copyResult:text=>{copied=text;}});
   run('copyText=async text=>copyResult(text)');
   await run('copyReportSection("news")');
   assert.equal(copied,'UOB announced its regional platform programme.');
   assert.equal(original.textContent,'See Why now ↗');
+});
+
+test('report copy keeps table cells, rows, and paragraph boundaries without browser layout', () => {
+  const run=browser();
+  run(`const text=value=>({nodeType:3,textContent:value});
+    const element=(tagName,...childNodes)=>({tagName,childNodes});
+    const table=element('TABLE',element('TR',element('TH',text('Date')),element('TH',text('Activity'))),
+      element('TR',element('TD',text('2026-05-29')),element('TD',element('P',text('UOB announced its programme.')))),
+      element('TR',element('TD',text('2026-04-01')),element('TD',text('Earlier activity.'))));`);
+  assert.equal(run('reportCopyText(table)'),
+    'Date\tActivity\t\n2026-05-29\tUOB announced its programme.\n\t\n2026-04-01\tEarlier activity.\t\n\n');
 });
 
 test('connectors appear under Engineering and count as selected without changing Core grouping', () => {

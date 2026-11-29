@@ -199,7 +199,7 @@ h3 {
   top: 12px
 }
 
-header {
+#header {
   position: sticky;
   top: 0;
   z-index: 15;
@@ -213,7 +213,7 @@ header {
   transition: box-shadow .18s ease
 }
 
-header.scrolled {
+#header.scrolled {
   box-shadow: 0 6px 24px #20252a0c
 }
 
@@ -2059,7 +2059,7 @@ dialog .intro {
 }
 
 @media(max-width:1100px) {
-  header {
+  #header {
     gap: 16px;
     padding: 0 24px
   }
@@ -2126,7 +2126,7 @@ dialog .intro {
     padding-top: var(--header-height, 70px);
   }
 
-  header {
+  #header {
     position: fixed;
     inset: 0 0 auto;
     height: auto;
@@ -2279,7 +2279,7 @@ dialog .intro {
     display: none
   }
 
-  header>.spacer {
+  #header>.spacer {
     display: none
   }
 

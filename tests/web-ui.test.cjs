@@ -684,6 +684,12 @@ test('customer similarity is sourced and never presented as an account relations
   assert.match(run('renderLookalike()'), /No similar customer supplied/);
 });
 
+test('card headers cannot inherit the app navigation’s fixed mobile positioning', () => {
+  const css = readFileSync(join(__dirname,'../agent/static/styles.css'),'utf8');
+  assert.doesNotMatch(css,/^\s*header\b/m);
+  assert.match(css,/#header\s*\{[^}]*position:\s*fixed/s);
+});
+
 test('each buying signal keeps its title, strength, sources and visible details together', () => {
   const run = browser();
   run(`state.view={trace:{contacts:[{id:'person',name:'Priya Example'}],

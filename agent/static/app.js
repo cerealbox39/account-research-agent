@@ -662,7 +662,15 @@ function reportPanel(id, title, content) {
 async function copyReportSection(id) {
   const section = $(`#report-${id}`);
   if (!section) return;
-  const text = [...section.children].map(node => node.classList.contains('panel-head') ? $('h2',node).innerText : node.innerText).join('\n\n');
+  const copy = section.cloneNode(true);
+  for (const reference of copy.querySelectorAll('a[data-research-fact]')) {
+    const home = document.getElementById(reference.dataset.researchFact);
+    if (home) reference.replaceWith(home.textContent);
+  }
+  const text = [...copy.children].map(node => {
+    const content = node.classList.contains('panel-head') ? $('h2',node) : node;
+    return content.innerText || content.textContent;
+  }).join('\n\n');
   const sources = [...new Set([...section.querySelectorAll('a[href]')].map(node => safeURL(node.getAttribute('href'))).filter(Boolean))];
   await copyText([text, sources.length ? `Sources:\n${sources.join('\n')}` : ''].filter(Boolean).join('\n\n'));
 }
@@ -892,7 +900,7 @@ function renderExistingPartners() {
     <div class="table-wrap report-table-wrap" role="region" aria-label="Existing partners" tabindex="0"><table class="report-table"><thead><tr>
     ${['Partner','What they do for the company','Source + date',"On Devin's partner list"].map(text => `<th scope="col">${escape(text)}</th>`).join('')}
     </tr></thead><tbody>${rows.map(row => `<tr><td>${escape(row.name)}</td><td><p>${escape(row.role || 'Role not supplied.')}</p><p>${researchText(row.claim,'partners')}</p></td>
-      <td>${source(row.url,datedDay(row.event_date) ? row.event_date : null)}</td><td>${row.on_devin_partner_list === true ? 'Yes' : row.on_devin_partner_list === false ? 'No' : 'Not supplied'}</td></tr>`).join('') || '<tr><td colspan="4">No sourced existing partners supplied for this research.</td></tr>'}
+      <td>${source(row.url,datedDay(row.event_date) ? row.event_date : null,datedDay(row.event_date) ? undefined : 'undated')}</td><td>${row.on_devin_partner_list === true ? 'Yes' : row.on_devin_partner_list === false ? 'No' : 'Not supplied'}</td></tr>`).join('') || '<tr><td colspan="4">No sourced existing partners supplied for this research.</td></tr>'}
     </tbody></table></div></div>`;
 }
 

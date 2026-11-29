@@ -169,7 +169,7 @@ test('reporting lines escape names and roles and never invent missing reports', 
 
 test('Research keeps five complete numbered sections and independent source health visible', () => {
   const run = browser();
-  run('state.view={trace:{},company:{},contacts:{}}');
+  run('state.view={trace:{},company:{account_details:{funding_stage:{value:"Public"}}},contacts:{}}');
   const html = run('renderResearch()');
   const titles = ['1. Summary','2. Detailed report','3. Recent news and activity','4. Tech stack','5. Internal proprietary info'];
   for (const title of titles) assert.ok(html.includes(title), title);
@@ -197,7 +197,7 @@ test('report sections have distinct semantic boundaries and the opening angle us
   const boundaries = [...html.matchAll(/<section class="panel report-section" id="report-([^"]+)" aria-labelledby="heading-\1">/g)].map(match => match[1]);
   assert.deepEqual(boundaries,['summary','detail','news','tech','internal','sources']);
   assert.match(html, /id="heading-sources" tabindex="-1">Source health/);
-  assert.equal((html.match(/<h4>A less obvious angle<\/h4>/g) || []).length,2);
+  assert.equal((html.match(/<h4>A less obvious angle<\/h4>/g) || []).length,1);
   assert.match(html, /A sourced detail to help start the conversation/);
   assert.match(html, /A batch job runs at &lt;night&gt;/);
   assert.match(html, /href="https:\/\/example.test\/engineering"/);
@@ -241,6 +241,7 @@ test('report Copy preserves full safe citation URLs without copying its button l
   const urls = ['https://example.test/news?year=2026&view=full','https://example.test/news?year=2026&view=full',
     'https://example.test/results','javascript:alert(1)','https://user:pass@example.test/private'];
   const run = browser({document:{querySelector:selector=>selector === '#report-news' ? {children:[header,body],
+    cloneNode:()=>({children:[header,body],querySelectorAll:()=>[]}),
     querySelectorAll:()=>urls.map(url=>({getAttribute:()=>url}))} : null},
     copyResult:text=>{copied=text}});
   run('copyText=async text=>copyResult(text)');
@@ -249,6 +250,20 @@ test('report Copy preserves full safe citation URLs without copying its button l
   copied=null;
   await run('copyReportSection("missing")');
   assert.equal(copied,null);
+});
+
+test('copying News expands claim references without repeating prose on screen', async () => {
+  let copied;
+  const original = {textContent:'See Why now ↗'};
+  const cloneBody = {classList:{contains:()=>false},textContent:original.textContent};
+  const reference = {dataset:{researchFact:'research-claim-1'},replaceWith:text=>{cloneBody.textContent=text;}};
+  const section = {cloneNode:()=>({children:[cloneBody],querySelectorAll:()=>[reference]}),querySelectorAll:()=>[]};
+  const run = browser({document:{querySelector:()=>section,getElementById:()=>({textContent:'UOB announced its regional platform programme.'})},
+    copyResult:text=>{copied=text;}});
+  run('copyText=async text=>copyResult(text)');
+  await run('copyReportSection("news")');
+  assert.equal(copied,'UOB announced its regional platform programme.');
+  assert.equal(original.textContent,'See Why now ↗');
 });
 
 test('connectors appear under Engineering and count as selected without changing Core grouping', () => {
@@ -666,8 +681,8 @@ test('public source links inside contact cards are not swallowed by card selecti
   const clickCode = source.slice(source.indexOf("document.addEventListener('click'"), source.indexOf("document.addEventListener('submit'"));
   vm.runInContext(clickCode, context);
   const lookedUp = [];
-  await click({target:{closest:selector=>{lookedUp.push(selector);return {href:'https://example.test'};}}});
-  assert.deepEqual(lookedUp, ['a[href]']);
+  await click({target:{closest:selector=>{lookedUp.push(selector);return selector === 'a[href]' ? {href:'https://example.test'} : null;}}});
+  assert.deepEqual(lookedUp, ['a[data-research-fact]', 'a[href]']);
 });
 
 test('history loads through GET, keeps Core ordering and escapes saved metadata', async () => {

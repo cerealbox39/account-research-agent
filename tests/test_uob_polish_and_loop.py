@@ -125,3 +125,36 @@ def test_uob_offline_feedback_all_preset_tags_and_full_loop_regenerate(monkeypat
     regenerated = core.regenerate(run_id)
     reg_drafts = regenerated["drafts"] if isinstance(regenerated, dict) else regenerated
     assert len(reg_drafts) >= 6
+
+
+def test_plain_fact_opener_does_not_turn_maintenance_duty_into_modernisation():
+    from agent.outreach_copy import plain_fact_opener
+
+    maintenance = {
+        "claim": "Application Support: Maintain JBoss and WebSphere instances in production.",
+        "event_date": "2026-11-16",
+        "url": "https://example.com/jobs/123",
+    }
+    assert "modernise" not in plain_fact_opener(maintenance, "UOB").casefold()
+
+
+def test_company_fallback_skips_historical_event_years(monkeypatch):
+    from agent import company
+    from agent.sources import Snapshots, Spend
+
+    monkeypatch.setattr(company, "model_json", lambda *a, **kw: {"facts": []})
+    pages = {
+        "https://uob.com.sg/news/2026-update": (
+            "s_1",
+            "Published 7 August 2026. In 2021, UOB faced margin pressures across regional markets. "
+            "In 2026, UOB expanded its digital banking platforms across ASEAN.",
+        )
+    }
+    facts = company.extract_company_facts(
+        "uob.com.sg", pages, Snapshots(True), Spend(1.0), "gpt-4o-mini",
+        account_name="UOB", publication_dates={},
+    )
+    claims = [f["claim"] for f in facts]
+    assert not any("In 2021" in c for c in claims)
+    assert any("In 2026" in c for c in claims)
+

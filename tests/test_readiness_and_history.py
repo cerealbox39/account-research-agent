@@ -64,6 +64,37 @@ def test_doctor_invalid_run_config_fails(tmp_path, monkeypatch, capsys):
     assert "Config files: config/run.yml is invalid" in output
 
 
+def test_doctor_negative_max_spend_fails(tmp_path, monkeypatch, capsys):
+    target = tmp_path / "config"
+    shutil.copytree(ROOT / "config", target)
+    run_yml = (target / "run.yml").read_text(encoding="utf-8")
+    (target / "run.yml").write_text(run_yml.replace("max_spend: 5.00", "max_spend: -1"), encoding="utf-8")
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    monkeypatch.setattr(agent.config, "ROOT", tmp_path)
+    assert cli.main(["doctor"]) == 1
+    output = capsys.readouterr().out
+    assert "Config files: config/run.yml is invalid" in output
+    assert "max_spend" in output
+
+
+def test_load_run_config_spend_cap_validation(monkeypatch):
+    valid = {"mode": "live", "send_mode": "dry_run", "max_spend": 5.0}
+
+    def load_with(cap):
+        monkeypatch.setattr(agent.config, "load_yaml", lambda relpath: dict(valid, max_spend=cap))
+        return agent.config.load_run_config()
+
+    assert load_with(0)["max_spend"] == 0
+    assert load_with(2.5)["max_spend"] == 2.5
+    for bad_cap in (-1, -0.01, float("nan"), float("inf"), "5", True, None):
+        try:
+            load_with(bad_cap)
+        except ValueError as exc:
+            assert "max_spend" in str(exc)
+        else:
+            raise AssertionError(f"{bad_cap!r} should be rejected")
+
+
 def test_run_history_contract_and_limits(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     assert core.list_runs() == []

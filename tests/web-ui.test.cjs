@@ -206,6 +206,117 @@ test('reason for interest and notepad persist separately without crossing accoun
   assert.doesNotMatch(run('notepadHTML()'), /value="Other" selected|Unsaved &lt;note&gt;/);
 });
 
+test('CRM relationships stay private, contact matches are exact and positioning keeps its caveat', () => {
+  const run = browser();
+  run(`state.view={trace:{contacts:[]},company:{crm:{label:'proprietary',relationships:[
+    {name:'Linh <Tran>',role:'Head & Lead',status:'past_champion',owner:'Account <owner>'}]}},
+    evidence:{ai_footprint:{angle:'complement',tools:['Copilot <test>'],devin_position:'replaces',
+      devin_position_basis:'No tools detected; not proof of absence.',sources:[]}}};`);
+  const html = run('renderInternalInfo()');
+  for (const text of ['proprietary CRM context','Linh &lt;Tran&gt;','Head &amp; Lead','Past champion','Account &lt;owner&gt;']) {
+    assert.ok(html.includes(text), text);
+  }
+  const matched = run(`renderContactCard({id:'linh',name:'Linh <Tran>',title:'Lead'})`);
+  assert.match(matched, /Existing connection/);
+  assert.match(matched, /Relationship: Past champion/);
+  assert.doesNotMatch(run(`renderContactCard({id:'other',name:'Linh',title:'Lead'})`), /Existing connection|Past champion/);
+  const competitive = run('renderCompetitiveIntel()');
+  assert.match(competitive, /Copilot &lt;test&gt;/);
+  assert.match(competitive, /Devin position: Replaces/);
+  assert.match(competitive, /not proof of absence/);
+  assert.doesNotMatch(run('renderOutreach()'), /Account &lt;owner&gt;|Head &amp; Lead/);
+  assert.doesNotMatch(html+matched+competitive, /<owner>|<test>|<Tran>/);
+});
+
+test('lookalikes use six sourced columns and label every fictional detail without making a relationship claim', () => {
+  const run = browser();
+  run(`state.view={trace:{},evidence:{lookalike_rows:[{name:'Example <bank>',url:'https://example.test/customer',
+    why:'Shared industry; not evidence of a relationship.',mock_why:'Similar <size>.',
+    work_summary:'Scoped a <pilot>.',work_date:'2026-05-12',impact:'Faster <reviews>.',deal_size:'US$10k–25k',
+    status:'paused',mock_label:'Mock fixture',label:'example — verify before use'}],
+    cards:[{suggested_pilot:'Try a <test>.'}]}};`);
+  const html = run('renderLookalikeTable()');
+  assert.equal((html.match(/<th scope="col">/g)||[]).length, 6);
+  for (const title of ['Client name','Why lookalike','What we did + when','Client impact','Deal size','Status',
+    'Example &lt;bank&gt;','Similar &lt;size&gt;.','Scoped a &lt;pilot&gt;.','Faster &lt;reviews&gt;.',
+    'US$10k–25k','Paused','Mock fixture','example — verify before use','not evidence of a relationship',
+    'fictional and are not supported by the public customer source']) assert.ok(html.includes(title), title);
+  assert.match(html, /href="https:\/\/example.test\/customer" target="_blank" rel="noopener noreferrer"/);
+  assert.match(html, /<time datetime="2026-05-12">/);
+  assert.match(run('renderSimilarAccounts()'), /Try a &lt;test&gt;\./);
+  assert.doesNotMatch(html, /<bank>|<size>|<pilot>|<reviews>/);
+  run(`state.view.evidence.lookalike_rows=[{name:'Unlinked <example>',url:'javascript:alert(1)'}]`);
+  assert.doesNotMatch(run('renderLookalikeTable()'), /javascript:|<example>|<a /);
+  assert.match(run('renderLookalikeTable()'), /Date not supplied/);
+  run('state.view.evidence.lookalike_rows=[]');
+  assert.match(run('renderLookalikeTable()'), /No similar customer supplied/);
+});
+
+test('structured technology and lifecycle sources remain distinct and never imply current use or support terms', () => {
+  const run = browser();
+  run(`state.view={trace:{},company:{tech_stack:[{name:'Java <8>',claim:'A page mentions Java <8>.',
+    url:'https://example.test/engineering',event_date:'2026-05-12',lifecycle:{claim:'Premier support ended.',
+    url:'https://endoflife.date/oracle-jdk',event_date:'2022-03-01'}},{name:'COBOL',claim:'An undated mention.',
+    url:'javascript:alert(1)',event_date:null,lifecycle:null}]}};`);
+  const html = run('renderTechStack()');
+  for (const text of ['Java &lt;8&gt;','A page mentions Java &lt;8&gt;.','Dated public mention','Undated public mention',
+    'Public mentions do not confirm current usage','not the account’s support agreement','Public lifecycle reference',
+    'Premier support ended.','2026-05-12','2022-03-01']) assert.ok(html.includes(text), text);
+  assert.match(html, /href="https:\/\/example.test\/engineering"/);
+  assert.match(html, /href="https:\/\/endoflife.date\/oracle-jdk"/);
+  assert.doesNotMatch(html, /javascript:|<8>/);
+});
+
+test('rich CRM renders flags, events, trials, usage, rep notes and every touch field as internal data', () => {
+  const run = browser();
+  run(`state.view={trace:{},company:{crm:{relationships:[{name:'Linh',role:'Lead',status:'past_champion',
+    owner:'Owner <one>',label:'Mock fixture',flags:['Sponsor <candidate>'],event_attendance:['Engineering roundtable'],
+    trials:['Sandbox walkthrough'],product_usage:'No production usage.',rep_notes:['Ask about <scope>.']}],prior_touches:[
+    {date:'2026-08-12',type:'Event',owner:'Owner <one>',what:'Discussed <tests>.',outcome:'Follow-up sent.',
+    contact:'Linh',label:'Mock fixture'},{date:'2026-08-01',type:'Email',owner:'Owner two',what:'Asked about a pilot.',
+    outcome:'Reply pending.',contact:null,label:'Local CRM'}]}}};`);
+  const html = run('renderInternalInfo()');
+  for (const text of ['Owner &lt;one&gt;','Sponsor &lt;candidate&gt;','Engineering roundtable','Sandbox walkthrough',
+    'No production usage.','Ask about &lt;scope&gt;.','2026-08-12','Event','Discussed &lt;tests&gt;.',
+    'Follow-up sent.','Contact: Linh','Mock fixture','2026-08-01','Local CRM','Reply pending.']) assert.ok(html.includes(text), text);
+  assert.match(html, /Internal — from CRM/);
+  assert.doesNotMatch(html, /<one>|<candidate>|<scope>|<tests>/);
+  assert.doesNotMatch(run('renderOutreach()'), /Engineering roundtable|Sandbox walkthrough|Reply pending\./);
+  assert.equal(run('trace().crm'), undefined);
+});
+
+test('contact annotations are consumed from the API view without mutating the saved trace', () => {
+  const run = browser();
+  run(`const base={id:'a',name:'Linh',title:'Lead',rank:5,centre:'modernisation_programme',role_status:'confirmed',include_in_plan:true};
+    state.contact='a';state.view={trace:{contacts:[base],paths:{connectors:[{id:'c',name:'Connector <one>',target_id:'a',
+      intro_gate:true,evidence:'Known overlap.',level:'Confirmed',source:'https://example.test/connection'}]},drafts:[
+      {contact:'a',kind:'intro_note',recipient:'Connector <one>',text:'Connector-only email.',touch:1},
+      {contact:'a',kind:'linkedin_note',text:'Saved <opener>.',touch:2}]},contacts:{buying_centres:{Programme:[
+      {...base,reach_out_rank:1,buyer_role:'champion',relationship:'past_champion',relationship_label:'Mock fixture',
+       channel:'warm_intro',likely_cares:['Migration <milestones>'],last_touch:{date:'2026-08-12',type:'Event',
+       owner:'Owner',what:'Private touch detail.',outcome:'Follow-up sent.',label:'Mock fixture'}}]},direct_reports:{a:[]}}};`);
+  assert.equal(run('person("a").reach_out_rank'), 1);
+  assert.equal(run('trace().contacts[0].relationship'), undefined);
+  const html = run('renderContacts()');
+  for (const text of ['Champion','Existing connection','Past champion','Mock fixture','Warm intro (recommended)',
+    '2026-08-12','Migration &lt;milestones&gt;','Saved &lt;opener&gt;.','Connector &lt;one&gt; → Linh',
+    'Private touch detail.','Follow-up sent.','planning suggestions']) assert.ok(html.includes(text), text);
+  assert.doesNotMatch(html, /Connector-only email\.|<opener>|<milestones>|<one>/);
+  assert.doesNotMatch(run('renderOutreach()'), /Private touch detail\./);
+});
+
+test('an authoritative empty news list never resurrects unrelated lifecycle or future facts', () => {
+  const run = browser();
+  run(`state.view={trace:{research_date:'2026-05-29',facts:[{id:'old',claim:'Global lifecycle announcement.',
+    url:'https://endoflife.date/java',event_date:'2022-03-01'},{id:'future',claim:'Future event.',
+    url:'https://example.test/news',event_date:'2026-06-01'}]},company:{recent_news:[]}};`);
+  assert.equal(run('recentNews().length'), 0);
+  run(`state.view.company.recent_news=[{fact_id:'new',claim:'A company announcement.',
+    url:'https://example.test/news',event_date:'2026-05-28'}]`);
+  assert.equal(run('recentNews().map(row=>row.id).join(",")'), 'new');
+  assert.doesNotMatch(run('renderNews()'), /Global lifecycle announcement|Future event/);
+});
+
 test('report navigation scrolls and focuses the selected heading instead of hiding sections', () => {
   const calls = [];
   const heading = {focus:options=>calls.push(['focus',options]),tabIndex:null};
@@ -360,19 +471,19 @@ test('research shows private CRM context separately from drafts and public facts
   assert.doesNotMatch(run('renderOutreach()'), /Private &lt;note&gt;/);
   for (const strength of ['strong','mid','weak']) {
     run(`state.view.evidence.icp_strength=${JSON.stringify(strength)}`);
-    assert.match(run('renderAccountContext()'), new RegExp(`ICP match: ${strength[0].toUpperCase()+strength.slice(1)}`));
+    assert.match(run('renderResearchMetrics()'), new RegExp(`<strong>${strength[0].toUpperCase()+strength.slice(1)}</strong>`));
   }
   run('state.view.company.proprietary_info=null');
-  assert.doesNotMatch(run('renderAccountContext()'), /Private CRM notes|Private &lt;note&gt;/);
+  assert.doesNotMatch(run('renderInternalInfo()'), /Private CRM notes|Private &lt;note&gt;/);
   run('state.view={company:{},evidence:{}}');
-  assert.equal(run('renderAccountContext()'), '');
+  assert.doesNotMatch(run('renderInternalInfo()'), /class="crm-notes"/);
 });
 
 test('customer similarity is sourced and never presented as an account relationship', () => {
   const run = browser();
   run(`state.view={evidence:{lookalike:{name:'OCBC <bank>',url:'https://cognition.com/blog/singapore',
     why:'Shared industry & region',label:'Verified Devin customer',strength:'strong'}}};`);
-  for (const html of [run('renderAccountContext()'),run('renderOutreach()')]) {
+  for (const html of [run('renderLookalikeTable()'),run('renderOutreach()')]) {
     assert.match(html, /Similarity heuristic only, not evidence of a relationship with this account/);
     assert.match(html, /href="https:\/\/cognition.com\/blog\/singapore"/);
     assert.match(html, /OCBC &lt;bank&gt;/);

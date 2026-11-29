@@ -907,6 +907,24 @@ details[open]>summary::before {
   overflow-wrap: anywhere
 }
 
+.lookalike-table {
+  min-width: 960px;
+  table-layout: fixed
+}
+
+.crm-record {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line)
+}
+
+.crm-record:last-child {
+  border-bottom: 0
+}
+
+.crm-record h4 {
+  margin: 0 0 8px
+}
+
 .report-metrics {
   align-items: start
 }

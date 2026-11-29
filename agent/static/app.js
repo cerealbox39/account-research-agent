@@ -93,11 +93,14 @@ function source(value, date, recency) {
 }
 const trace = () => state.view?.trace || {};
 const runID = () => trace().run_id;
-const contacts = () => trace().contacts || [];
+const contacts = () => {
+  const annotated = new Map(Object.values(state.view?.contacts?.buying_centres || {}).flat().map(row => [row.id,row]));
+  return (trace().contacts || []).map(row => ({...row,...annotated.get(row.id)}));
+};
 const selected = () => contacts().filter(contact => contact.include_in_plan && contact.centre !== 'connector');
 const person = id => contacts().find(contact => contact.id === id);
 const contactId = row => row.contact ?? row.contact_id;
-const orderedContacts = () => [...contacts()].sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity));
+const orderedContacts = () => contacts().sort((a, b) => (a.reach_out_rank ?? a.rank ?? Infinity) - (b.reach_out_rank ?? b.rank ?? Infinity));
 const evidence = () => state.view?.evidence?.cards || trace().evidence || [];
 const draftsFor = id => (trace().drafts || []).filter(draft => contactId(draft) === id).sort((a, b) => a.touch - b
   .touch);
@@ -506,7 +509,7 @@ function railHTML() {
   const panels = {
     section_nav: `<section class="rail-section"><div class="rail-head"><span class="eyebrow">In this report</span><button class="icon" data-action="panel-order" aria-label="Reorder panels">≡</button></div><nav class="rail-nav" aria-label="Research sections">${[
       ['summary','Summary',''], ['detail','Detailed report',''], ['contacts','Key contacts',contacts().length],
-      ['news','News & activity',recentNews().length], ['tech','Tech stack',(state.view.evidence?.tech_stack || []).length],
+    ['news','News & activity',recentNews().length], ['tech','Tech stack',(state.view.company?.tech_stack || []).length],
       ['internal','Internal info','CRM'], ['sources','Source health',sources.length]
     ].map(([id,text,count])=>`<button data-action="report-section" data-section="${id}" class="${state.report === id ? 'selected' : ''}"><span>${text}</span>${count !== '' ? `<span>${escape(count)}</span>` : ''}</button>`).join('')}</nav></section>`,
     my_notes: `<section class="rail-section my-notes-panel"><div class="rail-head"><h3>My notes</h3><button class="icon" data-action="focus-notes" aria-label="Edit my notes">✎</button></div>${notepadHTML()}<button class="wide" data-action="view-comments">View comments${notes.length ? ` · ${notes.length}` : ''}</button>${unavailable('list_research_notes') ? '<p class="note-hint">Notes are awaiting the shared core.</p>' : ''}</section>`,
@@ -519,17 +522,19 @@ function renderEvidenceContext(rows, title, section) {
   return rows?.length ? `<details><summary>${title} (context only)</summary><div class="detail-body">${rows.map(row => summaryClaimHTML(row, section)).join('')}</div></details>` : '';
 }
 
-function renderEvidence() {
+function renderEvidence(embedded = false) {
+  const element = embedded ? 'div' : 'section';
+  const heading = embedded ? 'h3' : 'h2';
   const summary = state.view.evidence || {};
   const inactive = renderEvidenceContext(summary.inactive_evidence || trace().inactive_evidence, 'Inactive evidence', 'inactive-evidence');
   const regulation = renderEvidenceContext(summary.regulatory_context, 'Regulatory context', 'regulatory-context');
-  return `<section class="panel" id="evidence"><div class="panel-head"><h2>Evidence to act on</h2><span class="small muted">Ranked by the core</span></div>${evidence().length ? evidence().map((card,index) => `<article class="row evidence-row"><span class="num">${String(index+1).padStart(2,'0')}</span><div class="row-body"><h3>${escape(evidenceHeadline(card.signal))}</h3><p data-commentable data-section="evidence:${escape(card.id)}">${escape(card.why_it_matters)}</p>${(card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean).map(fact => sourceForFact(fact)).join('')}<details><summary>Suggested pilot · People · Supporting claims</summary><div class="detail-body"><p data-commentable data-section="evidence:${escape(card.id)}">${escape(card.suggested_pilot)}</p><p>${escape((card.contacts || []).map(id => person(id)?.name || id).join(' · '))}</p>${(card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean).map(fact => claimHTML(fact, `evidence:${card.id}`)).join('')}</div></details></div>${tag(`${label(card.tier)}${card.independent_sources ? ` · ${card.independent_sources} sources` : ''}`,card.tier === 'top' ? 'green' : '')}</article>`).join('') : '<p class="empty">No strong, sourced evidence found.</p>'}${inactive}${regulation}<details><summary>Dropped evidence</summary><ul class="plain-list detail-body">${(state.view.evidence?.dropped || trace().dropped_evidence || []).map(item => `<li><strong>${escape(label(item.signal))}</strong><br>${escape(item.reason)}</li>`).join('') || '<li>Nothing dropped.</li>'}</ul></details></section>`;
+  return `<${element} class="${embedded ? 'report-subsection' : 'panel'}" id="evidence"><div class="panel-head"><${heading}>Evidence to act on</${heading}><span class="small muted">Ranked by the core</span></div>${evidence().length ? evidence().map((card,index) => `<article class="row evidence-row"><span class="num">${String(index+1).padStart(2,'0')}</span><div class="row-body"><h3>${escape(evidenceHeadline(card.signal))}</h3><p data-commentable data-section="evidence:${escape(card.id)}">${escape(card.why_it_matters)}</p>${(card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean).map(fact => sourceForFact(fact)).join('')}<details><summary>Suggested pilot · People · Supporting claims</summary><div class="detail-body"><p data-commentable data-section="evidence:${escape(card.id)}">${escape(card.suggested_pilot)}</p><p>${escape((card.contacts || []).map(id => person(id)?.name || id).join(' · '))}</p>${(card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean).map(fact => claimHTML(fact, `evidence:${card.id}`)).join('')}</div></details></div>${tag(`${label(card.tier)}${card.independent_sources ? ` · ${card.independent_sources} sources` : ''}`,card.tier === 'top' ? 'green' : '')}</article>`).join('') : '<p class="empty">No strong, sourced evidence found.</p>'}${inactive}${regulation}<details><summary>Dropped evidence</summary><ul class="plain-list detail-body">${(state.view.evidence?.dropped || trace().dropped_evidence || []).map(item => `<li><strong>${escape(label(item.signal))}</strong><br>${escape(item.reason)}</li>`).join('') || '<li>Nothing dropped.</li>'}</ul></details></${element}>`;
 }
 
 function findSummaryFact(row) {
-  const sourceIDs = new Set((trace().sources || []).filter(item => item.url === row.url).map(item => item.id));
-  return (trace().facts || []).find(item =>
-    item.claim === row.claim && item.event_date === row.event_date && sourceIDs.has(item.source));
+  const url = safeURL(row.url);
+  return url ? (trace().facts || []).find(item =>
+    item.claim === row.claim && item.event_date === row.event_date && factURL(item) === url) : undefined;
 }
 
 function summaryClaimHTML(row, section) {
@@ -544,16 +549,6 @@ function renderLookalike() {
     <p>${link(match.url, match.name)}${match.strength ? ` · ${escape(label(match.strength))} similarity` : ''}</p>
     <p class="small muted">Similarity heuristic only, not evidence of a relationship with this account.</p>
     ${match.why ? `<p>${escape(match.why)}</p>` : ''}${match.label ? `<p class="small muted">${escape(match.label)}</p>` : ''}</section>`;
-}
-
-function renderAccountContext() {
-  const notes = state.view?.company?.proprietary_info;
-  const summary = state.view?.evidence || {};
-  if (!notes && !summary.icp_strength && !summary.lookalike) return '';
-  return `<article class="panel account-context"><div class="panel-head"><h2>Account context</h2>
-    ${summary.icp_strength ? tag(`ICP match: ${label(summary.icp_strength)}`) : ''}</div>
-    ${notes ? `<h3>Private CRM notes</h3><p class="crm-notes">${escape(notes)}</p><p class="small muted">Local context only. Not included in outreach or exports.</p>` : ''}
-    ${renderLookalike()}</article>`;
 }
 
 function renderReportingLines() {
@@ -571,7 +566,7 @@ function renderReportingLines() {
     const children = (ids || []).map(person).filter(child => child && !next.has(child.id));
     return `<li><article class="hierarchy-person ${firstTarget?.id === row.id ? 'first-target' : ''}">
       ${centreName(row) ? `<div class="eyebrow">${escape(centreName(row))}</div>` : ''}<h4>${named(row)}</h4><div class="tags">${tag(label(row.role_status || 'Role status not supplied'))}
-      ${row.centre === 'connector' ? tag('Existing connection') : ''}
+      ${row.centre === 'connector' || row.relationship ? tag('Existing connection') : ''}${row.relationship_label ? tag(row.relationship_label,'amber') : ''}
       ${firstTarget?.id === row.id ? tag('Reach out first','green') : ''}</div>
       <p>${escape(row.reason || 'No selection reason supplied.')}</p>${source(row.profile_url)}
       ${row.reports_to && person(row.reports_to) ? `<p class="small muted">Reports to: ${named(person(row.reports_to))} (predicted from title hierarchy).</p>` : ''}
@@ -607,7 +602,8 @@ function newsCategory(fact, record, url) {
   const path = new URL(url).pathname;
   if (fact.id?.startsWith('f_aitool_')) return 'Competitive landscape';
   if (fact.id?.startsWith('f_funding_')) return 'Fundraising';
-  if (/partner|partnership/i.test(fact.claim)) return 'Partnership';
+  if (/\b(partner|partners|partnership|memorandum of understanding|MOU)\b/i.test(fact.claim)) return 'Partnership';
+  if (/\b(appointed|appointment|named|joined|joins)\b/i.test(fact.claim) && /\b(CTO|CIO|chief|head of engineering|VP of engineering)\b/i.test(fact.claim)) return 'Leadership';
   if (/engineering|blog/i.test(record?.type || '') || /\/(engineering|blog)\//i.test(path)) return 'Article / engineering blog';
   if (/leadership/i.test(record?.type || '') || /\/(leadership|executives?)(\/|$)/i.test(path)) return 'Leadership';
   if (/careers|job/i.test(record?.type || '') || /\/(careers|jobs?)(\/|$)/i.test(path)) return 'Hiring';
@@ -617,9 +613,13 @@ function newsCategory(fact, record, url) {
 
 function recentNews() {
   const seen = new Set();
-  return (trace().facts || []).flatMap(fact => {
+  const facts = trace().facts || [];
+  const rows = state.view?.company?.recent_news ?? facts;
+  const reference = datedDay(trace().research_date) ? trace().research_date : new Date().toISOString().slice(0,10);
+  return rows.flatMap(row => {
+    const fact = {...facts.find(item => item.id === row.fact_id),...row,id:row.fact_id ?? row.id};
     const url = factURL(fact);
-    if (!fact.claim || !datedDay(fact.event_date) || !url) return [];
+    if (!fact.claim || !datedDay(fact.event_date) || fact.event_date > reference || !url) return [];
     const key = JSON.stringify([fact.claim, fact.event_date, url]);
     if (seen.has(key)) return [];
     seen.add(key);
@@ -661,6 +661,8 @@ function renderResearchGaps() {
 function renderCompetitiveIntel() {
   const footprint = state.view?.evidence?.ai_footprint || {};
   return `<div class="report-subsection"><h3>Competitive intel — AI coding tools</h3><p data-commentable data-section="ai-footprint">Approach: ${escape(label(footprint.angle || 'Not enough to say'))}.</p>
+    <p>Tools mentioned: ${footprint.tools?.length ? footprint.tools.map(escape).join(', ') : 'None supplied. This is not proof that no tools are in use.'}</p>
+    ${footprint.devin_position ? `<p>Devin position: ${escape(label(footprint.devin_position))}.</p><p class="small muted">${escape(footprint.devin_position_basis || 'No positioning explanation supplied.')}</p>` : ''}
     ${(footprint.sources || []).map(row => summaryClaimHTML(row, 'competitive-intel')).join('') || '<p class="muted">No dated, sourced AI coding-tool evidence supplied. This does not establish that no tools are in use.</p>'}</div>`;
 }
 
@@ -673,25 +675,80 @@ function renderSummarySection() {
     <div class="report-subsection"><h3>Why now</h3>${claims('Current pressure','why-now')}${claims('Non-obvious hook','summary')}</div>
     <div class="report-subsection"><h3>Top pain points and signals</h3><ul class="plain-list">${evidence().map(card => `<li><p data-commentable data-section="evidence:${escape(card.id)}">${escape(card.why_it_matters || evidenceHeadline(card.signal))}</p>${(card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean).map(fact => sourceForFact(fact)).join('')}</li>`).join('') || '<li>No ranked, sourced pain points found.</li>'}</ul></div>
     <div class="report-subsection"><h3>Suggested play for Cognition</h3><p data-commentable data-section="suggested-play">${escape(first?.suggested_pilot || 'No suggested play supplied. Review the research before planning outreach.')}</p><p class="small muted">${escape(trace().route?.reason || '')}</p></div>
-    <div class="report-subsection"><h3>Similar won accounts</h3><p class="small muted">Internal — CRM. Won-account records have not been supplied.</p><div class="table-wrap report-table-wrap" role="region" aria-label="Similar won accounts" tabindex="0"><table class="report-table"><thead><tr><th scope="col">Account</th><th scope="col">Play that worked</th><th scope="col">Recommended approach</th></tr></thead><tbody><tr><td colspan="3">No won-account records available for this research.</td></tr></tbody></table></div></div>
-    ${renderResearchGaps()}${renderCompetitiveIntel()}`);
+    <div class="report-subsection"><h3>Similar won accounts</h3>${renderSimilarAccounts()}</div>
+    ${renderResearchGaps()}${renderCompetitiveIntel()}${renderEvidence(true)}`);
 }
 
 function renderTechStack() {
-  const rows = state.view?.evidence?.tech_stack || [];
-  return `<div class="table-wrap report-table-wrap" role="region" aria-label="Tech stack" tabindex="0"><table class="report-table"><thead><tr><th scope="col">Technology</th><th scope="col">Status</th><th scope="col">How we know</th></tr></thead><tbody><tr><td colspan="3">Structured technology records have not been supplied for this saved research.</td></tr></tbody></table></div>
-    ${rows.length ? `<h3>Published lifecycle context</h3>${rows.map(row => summaryClaimHTML(row, 'tech-stack')).join('')}` : '<p class="muted">No confirmed lifecycle data.</p>'}`;
+  const rows = state.view?.company?.tech_stack ?? trace().tech_stack ?? [];
+  const lifecycle = state.view?.evidence?.tech_stack || [];
+  return `<p class="small muted">Public mentions do not confirm current usage. Lifecycle references describe published support dates, not the account’s support agreement.</p>
+    <div class="table-wrap report-table-wrap" role="region" aria-label="Tech stack" tabindex="0"><table class="report-table"><thead><tr><th scope="col">Technology</th><th scope="col">Status</th><th scope="col">How we know</th></tr></thead><tbody>
+    ${rows.map(row => `<tr><td>${escape(row.name)}</td><td>${row.event_date ? 'Dated public mention' : 'Undated public mention'}${row.lifecycle ? ' · Lifecycle reference available' : ''}</td><td>${summaryClaimHTML(row,'tech-stack')}${row.lifecycle ? `<h4>Public lifecycle reference</h4>${summaryClaimHTML(row.lifecycle,'tech-stack-lifecycle')}` : ''}</td></tr>`).join('') || '<tr><td colspan="3">No technology mentions supplied for this research.</td></tr>'}</tbody></table></div>
+    ${!rows.length && lifecycle.length ? `<h3>Published lifecycle context</h3>${lifecycle.map(row => summaryClaimHTML(row,'tech-stack')).join('')}` : ''}`;
+}
+
+function lookalikeRows() {
+  return state.view?.evidence?.lookalike_rows ?? (state.view?.evidence?.lookalike ? [state.view.evidence.lookalike] : []);
+}
+
+function exampleLabels(row) {
+  return `<div class="tags">${row.mock_label ? tag(row.mock_label,'amber') : ''}${row.label ? tag(row.label) : ''}</div>`;
+}
+
+function renderSimilarAccounts() {
+  const rows = lookalikeRows();
+  const play = evidence().find(card => card.suggested_pilot)?.suggested_pilot;
+  return `<p class="small muted">Internal / sample comparison, not verified won-deal records. Mock fixture work is fictional; the public source confirms only the customer reference.</p>
+    <div class="table-wrap report-table-wrap" role="region" aria-label="Similar won accounts" tabindex="0"><table class="report-table"><thead><tr><th scope="col">Account</th><th scope="col">Play that worked</th><th scope="col">Recommended approach</th></tr></thead><tbody>
+    ${rows.map(row => `<tr><td>${link(row.url,row.name)}${exampleLabels(row)}</td><td>${escape(row.work_summary || 'No completed play supplied.')}${row.work_date && datedDay(row.work_date) ? `<p class="small">${escape(row.work_date)}</p>` : ''}</td><td>${escape(play || 'No account-specific approach supplied.')}</td></tr>`).join('') || '<tr><td colspan="3">No won-account records available for this research.</td></tr>'}</tbody></table></div>`;
+}
+
+function renderLookalikeTable() {
+  const rows = lookalikeRows();
+  return `<h3>Verified lookalikes</h3><p class="small muted">Similarity heuristic only, not evidence of a relationship with this account. Mock fixture values are fictional and are not supported by the public customer source.</p>
+    <div class="table-wrap report-table-wrap" role="region" aria-label="Verified lookalikes" tabindex="0"><table class="report-table lookalike-table"><thead><tr>${['Client name','Why lookalike','What we did + when','Client impact','Deal size','Status'].map(text => `<th scope="col">${text}</th>`).join('')}</tr></thead><tbody>
+    ${rows.map(row => `<tr><td>${link(row.url,row.name)}${exampleLabels(row)}<p class="small muted">Public customer source.</p></td>
+      <td><p>${escape(row.why || 'No comparison explanation supplied.')}</p>${row.strength ? `<p class="small muted">${escape(label(row.strength))} similarity</p>` : ''}${row.mock_why ? `<p>Mock fixture: ${escape(row.mock_why)}</p>` : ''}</td>
+      <td>${escape(row.work_summary || 'Not supplied.')}${datedDay(row.work_date) ? `<p><time datetime="${escape(row.work_date)}">${escape(row.work_date)}</time></p>` : '<p class="small muted">Date not supplied.</p>'}</td>
+      <td>${escape(row.impact || 'Not supplied.')}</td><td>${escape(row.deal_size || 'Not supplied.')}</td><td>${escape(row.status ? label(row.status) : 'Not supplied.')}</td></tr>`).join('') || '<tr><td colspan="6">No similar customer supplied by research.</td></tr>'}</tbody></table></div>`;
+}
+
+function crmFieldHTML(heading, content) {
+  const rows = crmRelationships();
+  return `<div class="report-subsection"><h3>${heading}</h3>${rows.map(row => `<div class="crm-record"><h4>${escape(row.name)}</h4>${row.label ? tag(row.label,'amber') : ''}${content(row)}</div>`).join('') || '<p>Not supplied by the CRM.</p>'}</div>`;
+}
+
+function crmItems(items, empty) {
+  return items?.length ? `<ul class="plain-list">${items.map(item => `<li>${escape(item)}</li>`).join('')}</ul>` : `<p class="muted">${empty}</p>`;
 }
 
 function renderInternalInfo() {
   const notes = state.view?.company?.proprietary_info;
+  const touches = state.view?.company?.crm?.prior_touches || [];
   return `<p class="small muted">Internal — from CRM. Local context only. Not included in outreach or exports.</p>
-    <div class="report-subsection"><h3>Owner and flags</h3><p>Not supplied by the CRM.</p></div>
-    <div class="report-subsection"><h3>Event attendance</h3><p>Not supplied by the CRM.</p></div>
-    <div class="report-subsection"><h3>Trials or product usage</h3><p>Not supplied by the CRM.</p></div>
-    <div class="report-subsection"><h3>Notes other reps have entered</h3>${notes ? `<h4>Private CRM notes</h4><p class="crm-notes">${escape(notes)}</p>` : '<p>Not supplied by the CRM.</p>'}</div>
-    <div class="report-subsection"><h3>Prior touches</h3><div class="table-wrap report-table-wrap" role="region" aria-label="Prior touches" tabindex="0"><table class="report-table"><thead><tr>${['Date','Type','Owner','What','Outcome'].map(text => `<th scope="col">${text}</th>`).join('')}</tr></thead><tbody><tr><td colspan="5">No prior-touch records supplied by the CRM.</td></tr></tbody></table></div></div>
-    ${renderLookalike()}`;
+    ${crmFieldHTML('Owner and flags',row => `<p>Relationship owner: ${escape(row.owner)}</p>${crmItems(row.flags,'No flags supplied.')}`)}
+    ${crmFieldHTML('Event attendance',row => crmItems(row.event_attendance,'No event attendance supplied.'))}
+    ${crmFieldHTML('Trials or product usage',row => `<h4>Trials</h4>${crmItems(row.trials,'No trial records supplied.')}<h4>Product usage</h4><p>${escape(row.product_usage || 'No product-usage records supplied.')}</p>`)}
+    ${crmFieldHTML('Notes other reps have entered',row => crmItems(row.rep_notes,'No rep notes supplied.'))}
+    ${notes ? `<h4>Private CRM notes</h4><p class="crm-notes">${escape(notes)}</p>` : ''}
+    <div class="report-subsection"><h3>Existing CRM relationships</h3>${renderCRMRelationships()}</div>
+    <div class="report-subsection"><h3>Prior touches</h3><div class="table-wrap report-table-wrap" role="region" aria-label="Prior touches" tabindex="0"><table class="report-table"><thead><tr>${['Date','Type','Owner','What','Outcome'].map(text => `<th scope="col">${text}</th>`).join('')}</tr></thead><tbody>
+      ${touches.map(row => `<tr><td>${escape(row.date)}</td><td>${escape(row.type)}</td><td>${escape(row.owner)}</td><td>${escape(row.what)}${row.contact ? `<p class="small">Contact: ${escape(row.contact)}</p>` : ''}${row.label ? tag(row.label,'amber') : ''}</td><td>${escape(row.outcome)}</td></tr>`).join('') || '<tr><td colspan="5">No prior-touch records supplied by the CRM.</td></tr>'}
+      </tbody></table></div></div>
+    <div class="report-subsection">${renderLookalikeTable()}</div>`;
+}
+
+function crmRelationships(contact) {
+  const rows = state.view?.company?.crm?.relationships || [];
+  return contact ? rows.filter(row => row.name.trim().toLocaleLowerCase() === contact.name.trim().toLocaleLowerCase()) : rows;
+}
+
+function renderCRMRelationships() {
+  const rows = crmRelationships();
+  return `<p class="small muted">Internal — proprietary CRM context, not public research.</p>
+    <div class="table-wrap report-table-wrap" role="region" aria-label="CRM relationships" tabindex="0"><table class="report-table"><thead><tr>${['Name','Role','Status','Owner'].map(text => `<th scope="col">${text}</th>`).join('')}</tr></thead><tbody>
+    ${rows.map(row => `<tr><td>${escape(row.name)}</td><td>${escape(row.role)}</td><td>${escape(label(row.status))}</td><td>${escape(row.owner)}</td></tr>`).join('') || '<tr><td colspan="4">No CRM relationships supplied for this research.</td></tr>'}</tbody></table></div>`;
 }
 
 function renderResearch() {
@@ -702,7 +759,7 @@ function renderResearch() {
     ${reportPanel('news','3. Recent news and activity',renderNews())}
     ${reportPanel('tech','4. Tech stack',renderTechStack())}
     ${reportPanel('internal','5. Internal proprietary info',renderInternalInfo())}
-    <div id="report-sources">${sourcesTable()}</div>${renderEvidence()}
+    <div id="report-sources">${sourcesTable()}</div>
     <p class="report-help">Highlight information to add a note or send feedback.</p></section></div>`;
 }
 
@@ -734,8 +791,11 @@ function renderPartnerEvidence() {
 
 function contactBadges(contact) {
   const first = orderedContacts().find(row => row.centre !== 'connector');
-  return `${tag(label(contact.role_status || 'Role status not supplied'),contact.role_status === 'predicted' ? 'amber' : '')}
-    ${contact.centre === 'connector' ? tag('Connector') + tag('Existing connection') : ''}
+  const roleNames = new Map([['economic_buyer','Economic buyer'],['champion','Champion'],['connector','Connector']]);
+  const role = roleNames.get(contact.buyer_role) || (contact.centre === 'connector' ? 'Connector' : '');
+  const relationship = contact.relationship !== undefined ? contact.relationship : crmRelationships(contact)[0]?.status;
+  return `${role ? tag(role) : ''}${tag(label(contact.role_status || 'Role status not supplied'),contact.role_status === 'predicted' ? 'amber' : '')}
+    ${contact.centre === 'connector' || relationship ? tag('Existing connection') : ''}
     ${first?.id === contact.id ? tag('Reach out first','green') : ''}`;
 }
 
@@ -748,38 +808,56 @@ function contactReports(contact) {
 }
 
 function renderContactCard(contact) {
+  const relationship = contact.relationship !== undefined ? contact.relationship : crmRelationships(contact)[0]?.status;
+  const relationshipLabel = contact.relationship_label || crmRelationships(contact)[0]?.label;
   return `<article class="row contact-row ${contact.id === state.contact ? 'selected' : ''}" data-action="select-person" data-id="${escape(contact.id)}" tabindex="0" aria-label="View ${escape(contact.name)}">
-    <input type="checkbox" data-action="include-contact" data-id="${escape(contact.id)}" ${contact.include_in_plan ? 'checked' : ''} aria-label="Include ${escape(contact.name)} in outreach">
+    ${contact.centre === 'connector' ? '<span class="contact-marker" aria-hidden="true"></span>' :
+      `<input type="checkbox" data-action="include-contact" data-id="${escape(contact.id)}" ${contact.include_in_plan ? 'checked' : ''} aria-label="Include ${escape(contact.name)} in outreach">`}
     <div class="row-body"><h3>${escape(contact.name)}</h3><p>${escape(contact.title)}</p><div class="tags">${contactBadges(contact)}</div>
     <p class="small muted">${source(contact.profile_url) || 'Public source not supplied.'}</p>
     <p class="small">Predicted direct reports: ${contactReports(contact)}</p>
-    <p class="small">Reach-out rank: ${escape(contact.rank ?? 'Not supplied')}</p>
-    <p class="small muted">Relationship: ${contact.centre === 'connector' ? 'Existing connection' : 'Not supplied'} · Channel: Not supplied · Last touch: Not supplied by CRM · Email: not enriched</p>
+    <p class="small">Reach-out rank: ${escape(contact.reach_out_rank ?? contact.rank ?? 'Not supplied')}</p>
+    <p class="small muted">Relationship: ${relationship ? escape(label(relationship)) : contact.centre === 'connector' ? 'Existing connection' : 'Not supplied'}${relationshipLabel ? ` · ${escape(relationshipLabel)}` : ''}</p>
+    <p class="small muted">Channel: ${contact.channel ? `${escape(label(contact.channel))} (recommended)` : 'Not supplied'} · Last touch: ${contact.last_touch ? `${escape(contact.last_touch.date)} · ${escape(contact.last_touch.type)}${contact.last_touch.label ? ` · ${escape(contact.last_touch.label)}` : ''}` : 'Not supplied by CRM'} · Email: not enriched</p>
     </div></article>`;
+}
+
+function renderConnectorPath(contact) {
+  const paths = (trace().paths?.connectors || []).filter(row => row.target_id === contact.id ||
+    (contact.centre === 'connector' && row.id === contact.id));
+  if (paths.length) return paths.map(row => `<p>${escape(row.name)} → ${escape(person(row.target_id)?.name || 'Target not supplied')}. ${row.intro_gate ? 'Cleared by Core for an introduction.' : 'Not cleared for an introduction.'}</p>
+    <p class="small muted">${escape(row.evidence || 'No path evidence supplied.')}${row.level ? ` · ${escape(row.level)}` : ''}</p>${source(row.source || row.profile_url,row.event_date)}`).join('');
+  const intro = draftsFor(contact.id).find(row => row.kind === 'intro_note' && !row.collapsed);
+  return intro ? `<p>Planned introduction via ${escape(intro.recipient)} to ${escape(contact.name)}.</p>` : '<p>No person-specific connector path supplied.</p>';
 }
 
 function renderSelectedContact(current) {
   if (!current) return '<p class="empty">Select a contact.</p>';
   const related = evidence().filter(card => card.contacts?.includes(current.id));
-  const draft = draftsFor(current.id).find(row => row.text && !row.collapsed);
+  const draft = draftsFor(current.id).find(row => row.text && !row.collapsed && row.kind !== 'intro_note') ||
+    (current.centre === 'connector' ? (trace().drafts || []).find(row =>
+      row.kind === 'intro_note' && !row.collapsed && row.recipient === current.name) : null);
   return `<div class="eyebrow">Selected contact</div><h2>${escape(current.name)}</h2><p>${escape(current.title)}</p>
     <div class="tags">${contactBadges(current)}</div>
     <h3>Why this person</h3><ul class="plain-list"><li>${escape(current.reason || 'No reason supplied.')}</li>
     ${related.filter(card => card.why_it_matters).map(card => `<li>${escape(card.why_it_matters)}</li>`).join('')}</ul>${source(current.profile_url)}
     <h3>Related signals</h3>${related.map(card => `<p>${escape(evidenceHeadline(card.signal))}</p>`).join('') || '<p>No related signals supplied.</p>'}
-    <h3>What they likely care about</h3><p>No person-specific priorities supplied.</p>
+    <h3>What they likely care about</h3>${crmItems(current.likely_cares,'No person-specific priorities supplied.')}
+    <p class="small muted">Buyer roles and priorities are planning suggestions based on buying centre, not verified personal authority or opinions.</p>
     <h3>Suggested opener</h3>${draft ? `<p class="draft-preview">${escape(draft.text)}</p><p class="small muted">From the current saved draft.</p>` : '<p>No saved opener supplied.</p>'}
-    <h3>Connector path</h3><p>No person-specific connector path supplied.</p>
+    <h3>Connector path</h3>${renderConnectorPath(current)}
+    <h3>Last touch</h3>${current.last_touch ? `<p>${escape(current.last_touch.date)} · ${escape(current.last_touch.type)} · ${escape(current.last_touch.owner)}</p><p>${escape(current.last_touch.what)}</p><p>Outcome: ${escape(current.last_touch.outcome)}</p>${current.last_touch.label ? tag(current.last_touch.label,'amber') : ''}` : '<p>No last-touch record supplied by CRM.</p>'}
     <h3>Reporting line</h3><p>${person(current.reports_to) ? `Reports to ${escape(person(current.reports_to).name)} (predicted from title hierarchy).` : 'No named manager supplied.'}</p>
     <h3>Predicted direct reports</h3><p>${contactReports(current)}</p>
     <p class="small muted">Email: not enriched · Phone: not enriched</p>
-    <label class="check-label"><input type="checkbox" data-action="include-contact" data-id="${escape(current.id)}" ${current.include_in_plan ? 'checked' : ''}>Include in outreach plan</label>
+    ${current.centre === 'connector' ? '<p class="small muted">Connectors are considered by routing, not selected as outreach targets.</p>' :
+      `<label class="check-label"><input type="checkbox" data-action="include-contact" data-id="${escape(current.id)}" ${current.include_in_plan ? 'checked' : ''}>Include in outreach plan</label>`}
     <div class="actions">${current.role_status === 'predicted' ? `<button data-action="verify-person" data-id="${escape(current.id)}">I verified this role</button>` : ''}<button data-action="open-contact" data-id="${escape(current.id)}">Open sequence</button></div>`;
 }
 
 function renderContacts() {
   const groups = state.view?.contacts?.buying_centres || {};
-  const included = orderedContacts().filter(row => row.include_in_plan);
+  const included = selected();
   const missing = state.view?.contacts?.missing_roles || [];
   return `${accountHeading('Build outreach plan','build-plan')}<div class="contacts-layout">
     <aside class="rail"><section class="rail-section"><h3>Buying centres</h3><nav class="rail-nav" aria-label="Buying centres">

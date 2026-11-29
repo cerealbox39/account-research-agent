@@ -101,6 +101,10 @@ def test_offline_research_claims_have_one_home_and_contact_cards_are_compact(tmp
             const expected = context.payload.trace.input.domain.endsWith('.example') ? 'Northstar Digital' : 'FPT';
             assert.ok(partners.some(row=>row.name === expected),expected);
         } else assert.ok(table.includes('No sourced existing partners supplied'));
+        if (context.payload.trace.input.name === 'UOB') {
+            assert.ok(table.includes('FPT'));
+            assert.ok(!table.includes('OurCrowd'));
+        }
         for (const person of run('contacts()')) {
             context.contactID=person.id;
             const card = run('renderContactCard(person(contactID))');

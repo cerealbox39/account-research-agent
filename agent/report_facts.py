@@ -893,6 +893,7 @@ PARTNER_ROLE_CANONICAL = {
     "technology partner": "technology partner",
     "strategic partner": "strategic partner",
 }
+TECH_PARTNER_ROLES = ("delivery partner", "SI", "cloud", "technology partner")
 PARTNER_SUFFIX_STRIP = re.compile(
     r"\s+(?:Asia\s+Pacific|Corporation|Corp\.?|Inc\.?|Ltd\.?|Limited|Pte\.?\s*Ltd\.?|LLC|Group|Holdings)$",
     re.I,
@@ -1061,6 +1062,11 @@ def extract_account_partners(pages, sources, *, publication_dates=None, referenc
     return [rows[k] for k in sorted(rows)]
 
 
+def _eligible_account_partner(role, day, reference):
+    recency = signal_recency(day, reference)
+    return recency != "future" and (role in TECH_PARTNER_ROLES or recency == "current")
+
+
 def account_partners(trace):
     reference = recorded_research_date(trace)
     company_name = trace.get("input", {}).get("name")
@@ -1077,12 +1083,13 @@ def account_partners(trace):
         if not (isinstance(name, str) and name.strip() and url and isinstance(claim, str) and claim.strip()):
             continue
         day = iso_day(item.get("event_date"))
-        if reference and day and day > reference:
+        role = item.get("role") or "strategic partner"
+        if not _eligible_account_partner(role, day, reference):
             continue
         devin_id = lookup.get(name.strip().casefold())
         rows[name.strip().casefold()] = {
             "name": name.strip(),
-            "role": item.get("role") or "strategic partner",
+            "role": role,
             "claim": redact(claim.strip()),
             "url": url,
             "event_date": day.isoformat() if day else None,
@@ -1096,10 +1103,10 @@ def account_partners(trace):
         if not isinstance(claim_text, str) or claim_text != redact(claim_text):
             continue
         day = iso_day(fact.get("event_date"))
-        if reference and day and day > reference:
-            continue
         event_date = day.isoformat() if day else None
         for name, role, claim in _extract_partner_mentions(claim_text, aliases):
+            if not _eligible_account_partner(role, day, reference):
+                continue
             key = name.casefold()
             devin_id = lookup.get(key)
             entry = {

@@ -3,9 +3,10 @@ import csv
 import io
 import re
 
+from .company import IDENTITY_DETAILS
 from .evidence import evidence_summary
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
-from .sources import profile_url
+from .sources import profile_url, public_url
 
 FIELDS = ("section", "id", "record", "field", "value", "source_url", "event_date")
 SECTIONS = {
@@ -50,10 +51,11 @@ def export_records(trace):
                           if isinstance(row.get(field), str) and row[field]), key)
             if section == "facts":
                 url, day = sources.get(row["source"], ""), row.get("event_date", "")
-                if url and day:
+                identity = key.startswith(tuple(f"f_{kind}_" for kind in IDENTITY_DETAILS)) and "value" in row
+                if url and (day or (identity and public_url(url))):
                     status = signal_recency(iso_day(day), reference)
                     field = f"claim ({status})" if status not in {"current", "unknown"} else "claim"
-                    yield label, key, title, [(field, row["claim"], url, day)]
+                    yield label, key, title, [(field, row["claim"], url, day or "undated")]
                 continue
             if section == "inactive_evidence":
                 yield label, key, title, [(f"claim ({row['recency']})", row["claim"], row["url"], row["event_date"] or "undated")]

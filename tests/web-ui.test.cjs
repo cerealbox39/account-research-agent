@@ -2239,6 +2239,17 @@ test('Why now splits each signal into bullet points without changing its sourced
   run('researchClaims=null');
 });
 
+test('Why now keeps its saved fact link when the cleaned text drops a photo note', () => {
+  const run = browser();
+  const quote = 'Ms Gillian Chua, UOB (seated right) and Mr David Nguyen, FPT (seated left) signed an MoU on 29 May 2026 to advance AI.';
+  run(`state.view={trace:{run_id:'uob',research_date:'2026-11-29',facts:[{id:'f-mou',claim:${JSON.stringify(quote)},url:'https://www.uob.com.sg/fpt',event_date:'2026-05-29'}]},company:{why_now:[
+    {trigger:'ai_investment',label:'AI investment',text:'Ms Gillian Chua, UOB and Mr David Nguyen, FPT signed an MoU on 29 May 2026 to advance AI.',claim:${JSON.stringify(quote)},url:'https://www.uob.com.sg/fpt',event_date:'2026-05-29'}]}};`);
+  const html = run('renderWhyNow()');
+  assert.match(html, /data-fact-id="f-mou"/);
+  assert.match(html, /Ms Gillian Chua, UOB and Mr David Nguyen, FPT signed an MoU/);
+  assert.doesNotMatch(html, /seated/);
+});
+
 test('copying Why now keeps each number, label and bullet on its own line', () => {
   const run = browser();
   run(`const text=value=>({nodeType:3,textContent:value});

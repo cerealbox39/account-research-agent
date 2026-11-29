@@ -656,12 +656,12 @@ function renderEvidence(embedded = false) {
 function findSummaryFact(row) {
   const url = safeURL(row.url);
   return url ? (trace().facts || []).find(item =>
-    researchClaimKey(item.claim) === researchClaimKey(row.claim) && item.event_date === row.event_date && factURL(item) === url) : undefined;
+    [row.claim, row.quote].some(claim => claim && researchClaimKey(item.claim) === researchClaimKey(claim)) && item.event_date === row.event_date && factURL(item) === url) : undefined;
 }
 
 function summaryClaimHTML(row, section, points = false) {
   const fact = findSummaryFact(row);
-  return fact ? claimHTML({...fact,claim:fact.claim.replace(/^\d{4}-\d{2}-\d{2}\s*[—–:]\s*/u,'')}, section, '', row.recency, points) : `<div class="claim" data-commentable data-section="${escape(section)}">${claimTextHTML(row.claim, section, points)}<div>${source(row.url, row.event_date, row.recency)}</div></div>`;
+  return fact ? claimHTML({...fact,claim:row.quote ? row.claim : fact.claim.replace(/^\d{4}-\d{2}-\d{2}\s*[—–:]\s*/u,'')}, section, '', row.recency, points) : `<div class="claim" data-commentable data-section="${escape(section)}">${claimTextHTML(row.claim, section, points)}<div>${source(row.url, row.event_date, row.recency)}</div></div>`;
 }
 
 function renderLookalike() {
@@ -844,7 +844,7 @@ function whyNowRows() {
 }
 
 function whyNowListHTML(rows, body) {
-  return rows.length ? `<ol class="plain-list numbered why-now-list">${rows.map((row, index) => `<li><span class="gap-index why-now-index" aria-hidden="true">${index + 1}</span><div class="why-now-body">${row.label || row.trigger ? `<span class="eyebrow">${escape(row.label || label(row.trigger))}</span>` : ''}${body({...row,claim:row.text || row.claim})}</div></li>`).join('')}</ol>` : noWhyNow;
+  return rows.length ? `<ol class="plain-list numbered why-now-list">${rows.map((row, index) => `<li><span class="gap-index why-now-index" aria-hidden="true">${index + 1}</span><div class="why-now-body">${row.label || row.trigger ? `<span class="eyebrow">${escape(row.label || label(row.trigger))}</span>` : ''}${body({...row,claim:row.text || row.claim,...(row.text && row.claim && {quote:row.claim})})}</div></li>`).join('')}</ol>` : noWhyNow;
 }
 
 function renderWhyNow() {

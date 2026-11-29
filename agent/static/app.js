@@ -1182,8 +1182,9 @@ function renderConnectorPath(contact) {
 
 function renderConnectorMessage(path) {
   const draft = sendDraft(path.target_id, path.id);
-  return `<div class="actions"><button data-action="message-connector" data-id="${escape(path.target_id)}" data-via="${escape(path.id)}"${draft ? '' : ' disabled'}>Message ${escape(path.name.trim().split(/\s+/)[0])}</button></div>
-    ${!draft && path.intro_gate && !outreachDrafts(path.target_id, path.id).length ? '<p class="small muted">Build the outreach plan to draft an intro</p>' : ''}`;
+  if (draft) return `<div class="actions"><button data-action="message-connector" data-id="${escape(path.target_id)}" data-via="${escape(path.id)}">Message ${escape(path.name.trim().split(/\s+/)[0])}</button></div>`;
+  return path.intro_gate && !outreachDrafts(path.target_id, path.id).length ?
+    '<p class="small muted">No intro drafted for this connector</p>' : '';
 }
 
 function renderContactDetails(contact) {

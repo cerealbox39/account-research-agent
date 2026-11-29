@@ -22,6 +22,47 @@ test('the landing screen offers UOB replay and saved history without a run', () 
   assert.match(html, /data-action="navigate" data-screen="history">View history/);
 });
 
+test('Detailed report shows named buying-centre contacts and predicted reports with roles', () => {
+  const run = browser();
+  run(`state.report='detail'; state.view={company:{sections:{}}, trace:{contacts:[
+    {id:'lead',name:'Priya Example',title:'Chief Technology Officer'},
+    {id:'report',name:'Linh Example',title:'Head of Modernisation',reports_to:'lead',rank:1,include_in_plan:true}
+  ]},contacts:{buying_centres:{'Executive sponsor':[{id:'lead',name:'Priya Example',title:'Chief Technology Officer'}],
+    'Modernisation programme':[{id:'report',name:'Linh Example',title:'Head of Modernisation',reports_to:'lead',role_status:'confirmed'}]},
+    direct_reports:{lead:['report'],report:[]}}};`);
+  const html = run('renderResearch()');
+  assert.match(html, /Buying-centre leads and reporting lines/);
+  assert.match(html, /Executive sponsor/);
+  assert.match(html, /Priya Example — Chief Technology Officer/);
+  assert.match(html, /Direct reports \(predicted from title hierarchy\):/);
+  assert.match(html, /<li>Linh Example — Head of Modernisation<\/li>/);
+  assert.match(html, /Reports to: Priya Example — Chief Technology Officer \(predicted from title hierarchy\)/);
+  assert.match(html, /No named direct reports in this research/);
+  assert.match(html, /Reach out first/);
+  assert.match(html, /Confirmed role/);
+  run("state.report='summary'");
+  assert.doesNotMatch(run('renderResearch()'), /Buying-centre leads and reporting lines/);
+});
+
+test('reporting lines escape names and roles, omit connector groups and never invent missing reports', () => {
+  const run = browser();
+  run(`state.view={trace:{contacts:[{id:'child',name:'Child <script>',title:'Head of "platform"'}]},contacts:{
+    buying_centres:{'<Executive>':[{id:'lead',name:'Lead <img>',title:'CTO & director'}],
+      Connectors:[{id:'connector',name:'External Connector',centre:'connector'}]},
+    direct_reports:{lead:['child','missing']}}};`);
+  const html = run('renderReportingLines()');
+  assert.match(html, /&lt;Executive&gt;/);
+  assert.match(html, /Lead &lt;img&gt; — CTO &amp; director/);
+  assert.match(html, /Child &lt;script&gt; — Head of &quot;platform&quot;/);
+  assert.doesNotMatch(html, /<img>|<script>|External Connector|<li>missing/);
+  run("state.view.contacts.direct_reports.lead=['missing']");
+  assert.match(run('renderReportingLines()'), /Direct-report names are not available/);
+  run('delete state.view.contacts.direct_reports');
+  assert.match(run('renderReportingLines()'), /Direct-report names are not available/);
+  run('state.view={}');
+  assert.match(run('renderReportingLines()'), /No named buying-centre contacts/);
+});
+
 test('history loads through GET, keeps Core ordering and escapes saved metadata', async () => {
   const requests = [];
   const rows = [

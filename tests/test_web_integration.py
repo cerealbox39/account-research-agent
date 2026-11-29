@@ -25,6 +25,20 @@ def post(client, view, action, **data):
     return response.json()
 
 
+def test_saved_report_exposes_names_roles_and_reporting_lines(workspace):
+    client, view, _root = workspace
+    saved = client.get(f"/api/runs/{view['trace']['run_id']}").json()
+    people = {row["id"]: row for row in saved["trace"]["contacts"]}
+    assert people["c_linh"]["reports_to"] == "c_priya"
+    assert set(saved["contacts"]["direct_reports"]["c_priya"]) == {"c_linh", "c_james"}
+    for rows in saved["contacts"]["buying_centres"].values():
+        for row in rows:
+            assert row["name"] == people[row["id"]]["name"]
+            assert row["title"] == people[row["id"]]["title"]
+            for child in saved["contacts"]["direct_reports"][row["id"]]:
+                assert people[child]["name"] and people[child]["title"]
+
+
 def test_saved_uob_history_and_private_context_through_http(workspace, monkeypatch):
     client, _view, root = workspace
     response = client.post('/api/runs', json={'company': 'UOB'})

@@ -546,6 +546,29 @@ function renderAccountContext() {
     ${renderLookalike()}</article>`;
 }
 
+function renderReportingLines() {
+  const summary = state.view?.contacts || {};
+  const firstTarget = orderedContacts().find(row => row.include_in_plan && row.centre !== 'connector');
+  const groups = Object.entries(summary.buying_centres || {}).map(([name, rows]) =>
+    [name, rows.filter(row => row.centre !== 'connector')]).filter(([, rows]) => rows.length);
+  const contactName = row => `${escape(row.name)} — ${escape(row.title || 'Role not supplied')}`;
+  return `<section class="panel report-section"><div class="panel-head"><h2>Buying-centre leads and reporting lines</h2></div>
+    <p class="small muted">Reporting lines are predicted from title hierarchy, not confirmed.</p>
+    ${groups.length ? groups.map(([name, rows]) => `<div class="reporting-group"><h3>${escape(name)}</h3>${rows.map(row => {
+      const manager = person(row.reports_to);
+      const ids = summary.direct_reports?.[row.id];
+      const reports = (ids || []).map(person).filter(Boolean);
+      return `<article class="report-contact"><h4>${contactName(row)}</h4>
+        ${firstTarget?.id === row.id ? tag('Reach out first', 'green') : ''}
+        ${row.role_status ? `<p class="small muted">${escape(label(row.role_status))} role</p>` : ''}
+        ${manager ? `<p>Reports to: ${contactName(manager)} (predicted from title hierarchy).</p>` : ''}
+        ${reports.length ? `<p>Direct reports (predicted from title hierarchy):</p><ul class="plain-list">${reports.map(report => `<li>${contactName(report)}</li>`).join('')}</ul>` :
+          `<p class="small muted">${ids?.length === 0 ? 'No named direct reports in this research.' : 'Direct-report names are not available in this research.'}</p>`}
+      </article>`;
+    }).join('')}</div>`).join('') : '<p class="empty">No named buying-centre contacts in this research.</p>'}
+  </section>`;
+}
+
 function renderResearch() {
   const company = state.view.company;
   const summary = state.view.evidence || {};
@@ -558,7 +581,7 @@ function renderResearch() {
   const strong = evidence().filter(card => card.tier === 'top').length;
   let content;
   if (state.report === 'detail') {
-    content = Object.entries(sections).map(([name, rows]) => `<section class="panel report-section"><div class="panel-head"><h2>${escape(name)}</h2></div>${rows.length ? rows.map(row => summaryClaimHTML(row, 'detail')).join('') : '<p class="empty">No dated source found.</p>'}</section>`).join('');
+    content = Object.entries(sections).map(([name, rows]) => `<section class="panel report-section"><div class="panel-head"><h2>${escape(name)}</h2></div>${rows.length ? rows.map(row => summaryClaimHTML(row, 'detail')).join('') : '<p class="empty">No dated source found.</p>'}</section>`).join('') + renderReportingLines();
   } else if (state.report === 'evidence') content = renderEvidence();
   else if (state.report === 'sources') content = sourcesTable();
   else content =

@@ -854,6 +854,21 @@ details[open]>summary::before {
   scroll-margin-top: 110px
 }
 
+.reporting-group {
+  margin-top: 24px;
+  min-width: 0;
+  overflow-wrap: anywhere
+}
+
+.report-contact {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line)
+}
+
+.report-contact:last-child {
+  border-bottom: 0
+}
+
 input,
 textarea,
 select {

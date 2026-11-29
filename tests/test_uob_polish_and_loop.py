@@ -1,8 +1,11 @@
 from pathlib import Path
 
+import pytest
+
 from agent import cli, core, drafts, run, sources
 from agent.company import company_summary
 from agent.evidence import evidence_summary
+from agent.outreach_copy import ROLE_LED_FIRST_EMAIL, outreach_lines
 
 PRESET_TAGS = (
     "too long",
@@ -23,7 +26,7 @@ def _isolate(monkeypatch, tmp_path):
     monkeypatch.setattr(sources, "request", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("Offline replay accessed network")))
 
 
-def test_uob_drafts_plain_opener_distinct_subject_pilot_and_full_sequence(monkeypatch, tmp_path):
+def test_uob_drafts_role_led_intro_and_full_sequence(monkeypatch, tmp_path):
     _isolate(monkeypatch, tmp_path)
     run_id, trace = core.start_run("UOB", offline=True)
 
@@ -41,19 +44,111 @@ def test_uob_drafts_plain_opener_distinct_subject_pilot_and_full_sequence(monkey
         assert len(seq) >= 3
 
         day0 = seq[0]
-        assert "Application Platform Strategy & Roadmap:" not in day0["text"]
-        assert "while evaluating" not in day0["text"]
-        assert "are likely focused on modernising your JBoss and WebSphere application platforms" in day0["text"]
-        assert "Devin's an AI engineer that takes legacy migration work off your team's plate." in day0["text"]
-        assert day0["subject"] == "JBoss/WebSphere to OpenShift pilot"
+        assert day0["cold_template"] == ROLE_LED_FIRST_EMAIL
+        assert day0["subject"] == "Legacy application modernisation at UOB"
         assert day0["subject"] not in day0["text"]
         assert day0["facts_used"]
+        if day0["recipient"] == "Federico Burgoni":
+            assert day0["text"] == (
+                "Hi Federico,\n\n"
+                "Given your role leading Group Strategy and Transformation at UOB, I thought Devin might be relevant "
+                "to your JBoss and Websphere application modernisation plans.\n\n"
+                "Devin is an AI software engineer that helps take legacy migration work off your team’s plate, "
+                "from updating code to running tests.\n\n"
+                "If JBoss or WebSphere modernisation is on your roadmap, would you be open to a 15-minute intro?\n\n"
+                "Best,\nBrie"
+            )
+        else:
+            assert day0["text"].startswith("Hi Lawrence,\n\nI thought Devin might be relevant to UOB’s")
 
     checks = core.run_checks(run_id)
     assert [row["id"] for row in checks if row["result"] == "fail"] == []
     by_id = {row["id"]: row["result"] for row in checks}
     assert by_id["sourced_claims"] == "pass"
     assert by_id["verified_numbers"] == "pass"
+
+
+def test_role_confirmation_preserves_the_saved_account_only_opener(monkeypatch, tmp_path):
+    from agent.contacts import verify_contact
+
+    _isolate(monkeypatch, tmp_path)
+    run_id, trace = core.start_run("UOB", offline=True)
+    draft = next(row for row in trace["drafts"] if row["kind"] == "first_email" and row["recipient"] == "Lawrence Goh")
+    verify_contact(trace, draft["contact"])
+    assert outreach_lines(trace, draft)["cold_opener"].startswith("Given your role")
+    core.save_trace(trace)
+    checks = {row["id"]: row["result"] for row in core.run_checks(run_id, contact_ids=[draft["contact"]], touch=draft["touch"])}
+    assert checks["sourced_claims"] == "pass"
+
+
+def test_role_led_format_adapts_to_cited_work_at_another_account(monkeypatch, tmp_path):
+    _isolate(monkeypatch, tmp_path)
+    _, trace = core.start_run("UOB", offline=True)
+    draft = next(row for row in trace["drafts"] if row.get("cold_template") == ROLE_LED_FIRST_EMAIL)
+    trace["input"]["name"] = "Example Co"
+    fact = next(row for row in trace["facts"] if row["id"] == draft["facts_used"][0])
+    for claim, topic, roadmap in (
+        ("Example Co announced a payments migration.", "Payments migration", "payments migration"),
+        ("Application Platform Strategy & Roadmap: Lead the modernisation of WebLogic applications.",
+         "Legacy application modernisation", "WebLogic modernisation"),
+        ("Example Co announced a migration from JBoss to OpenShift.", "Migration from JBoss to OpenShift",
+         "the migration from JBoss to OpenShift"),
+        ("Example Co announced a migration from JBoss to Kubernetes with support from the OpenShift team.",
+         "Migration from JBoss to Kubernetes", "the migration from JBoss to Kubernetes"),
+        ("Example Co announced a migration from IBM WebSphere to a managed Kubernetes cluster.",
+         "Migration from WebSphere to Kubernetes", "the migration from WebSphere to Kubernetes"),
+    ):
+        fact["claim"] = claim
+        lines = outreach_lines(trace, draft)
+        assert lines["cold_subject"] == f"{topic} at Example Co"
+        assert " at Example Co," in lines["cold_opener"]
+        assert lines["cold_cta"] == f"If {roadmap} is on your roadmap, would you be open to a 15-minute intro?"
+        assert "cold_opener" not in outreach_lines(trace, {**draft, "facts_used": []})
+    for claim in ("Example Co has not announced a payments migration.", "Example Co announced a migration.",
+                  "Example Co announced a migration from JBoss to a private cloud that also runs Kubernetes.",
+                  "Application Platform Strategy & Roadmap: Maintain JBoss and WebSphere instances."):
+        fact["claim"] = claim
+        assert "cold_opener" not in outreach_lines(trace, draft)
+
+
+def test_role_led_email_falls_back_if_the_topic_would_lead_with_regulation(monkeypatch, tmp_path):
+    _isolate(monkeypatch, tmp_path)
+    _, trace = core.start_run("UOB", offline=True)
+    draft = next(row for row in trace["drafts"] if row.get("cold_template") == ROLE_LED_FIRST_EMAIL)
+    fact_id = draft["facts_used"][0]
+    fact = next(row for row in trace["facts"] if row["id"] == fact_id)
+    fact["claim"] = "UOB announced a regulatory reporting migration."
+    slot = {key: draft[key] for key in drafts.SEQUENCE_FIELDS if key in draft}
+    slot["fact"] = (fact_id, fact["claim"])
+    contact = next(row for row in trace["contacts"] if row["id"] == draft["contact"])
+    monkeypatch.setattr(drafts, "request_draft_choices", lambda *_: {slot["id"]: ("{{fact}}\n\n{{offer}}", "", "cached")})
+    row, = drafts.generated_drafts(
+        trace, contact, [slot], None, drafts.evidence_facts(trace), None, "", {"hard": [], "soft": []},
+        drafts.settings_for(), None, None,
+    )
+    assert row.get("cold_template") != ROLE_LED_FIRST_EMAIL
+    assert not drafts.SECURITY_LEAD.search(row["subject"])
+
+
+@pytest.mark.parametrize(("change", "failed_check"), [
+    (lambda text: text.replace("15-minute", "20-minute"), "verified_numbers"),
+    (lambda text: text.replace("legacy migration work", "15 legacy migrations"), "verified_numbers"),
+    (lambda text: text.replace("Group Strategy", "Group Finance"), "sourced_claims"),
+    (lambda text: text.replace("Best,\nBrie", "Brie\nBest,"), "sourced_claims"),
+])
+def test_role_led_email_does_not_exempt_unapproved_edits(monkeypatch, tmp_path, change, failed_check):
+    _isolate(monkeypatch, tmp_path)
+    run_id, trace = core.start_run("UOB", offline=True)
+    draft = next(row for row in trace["drafts"] if row["kind"] == "first_email" and row["recipient"] == "Federico Burgoni")
+    core.edit_draft(run_id, draft["contact"], "email", draft["touch"], text=draft["text"])
+    edited = change(draft["text"])
+    if failed_check == "verified_numbers":
+        with pytest.raises(ValueError, match="number not present"):
+            core.edit_draft(run_id, draft["contact"], "email", draft["touch"], text=edited)
+    draft["text"] = edited
+    core.save_trace(trace)
+    checks = {row["id"]: row["result"] for row in core.run_checks(run_id, contact_ids=[draft["contact"]], touch=draft["touch"])}
+    assert checks[failed_check] == "fail"
 
 
 def test_uob_research_evidence_inactive_and_held_warm_path_wording(monkeypatch, tmp_path, capsys):
@@ -157,4 +252,3 @@ def test_company_fallback_skips_historical_event_years(monkeypatch):
     claims = [f["claim"] for f in facts]
     assert not any("In 2021" in c for c in claims)
     assert any("In 2026" in c for c in claims)
-

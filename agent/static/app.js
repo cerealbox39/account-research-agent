@@ -74,7 +74,8 @@ const state = {
   headerSearchController: null,
   busy: new Set(),
   panelOrder: [],
-  feedbackTags: new Set(),
+  feedbackCategory: 'drafts',
+  feedbackExcerpt: null,
   commentsOpen: false,
   collapsedReportSections: new Set(readCollapsedSections()),
 };
@@ -302,10 +303,13 @@ async function setting(data) {
   return result;
 }
 
-function navigate(screen, contact = state.contact) {
+function navigate(screen, contact = state.contact, {feedbackExcerpt = null} = {}) {
   if (!state.view && !['start', 'settings', 'history'].includes(screen)) screen = 'start';
   state.screen = screen;
   state.contact = contact;
+  state.feedbackExcerpt = feedbackExcerpt;
+  state.feedbackCategory = feedbackExcerpt ? 'research' : 'drafts';
+  if (feedbackExcerpt) window.getSelection()?.removeAllRanges();
   state.selection = null;
   $('#selection-tools').hidden = true;
   const params = new URLSearchParams({
@@ -459,10 +463,10 @@ async function startCandidateRun(candidate, accountView = 'ae') {
 }
 
 function renderChrome() {
-  const active = ['sequence', 'approve', 'feedback'].includes(state.screen) ? 'outreach' : state.screen;
+  const active = ['sequence', 'approve'].includes(state.screen) ? 'outreach' : state.screen;
   const showHeaderSearch = Boolean(state.view && !['start', 'history'].includes(state.screen));
   $('#header').innerHTML =
-    `<button class="brand" data-action="new-search" aria-label="Account Cracker, new search"><img class="logo" src="/static/cracker.svg" alt="" width="29" height="29">Account Cracker <span class="local">LOCAL</span></button>${state.view ? `<nav class="nav" aria-label="Main navigation">${['research','contacts','outreach','history'].map(screen => `<button data-action="navigate" data-screen="${screen}" class="${active === screen ? 'active' : ''}" ${active === screen ? 'aria-current="page"' : ''}>${label(screen)[0].toUpperCase() + label(screen).slice(1)}</button>`).join('')}</nav>` : ''}<div class="spacer"></div>${renderHeaderSearch()}<div class="tools">${showHeaderSearch ? `<button type="button" class="mobile-search-toggle${state.headerSearchOpen ? ' active' : ''}" data-action="toggle-header-search" aria-label="Search another company" aria-expanded="${state.headerSearchOpen ? 'true' : 'false'}">${searchIcon}</button>` : ''}${state.view ? '<button data-action="bug-feedback">Bug feedback</button><button class="hide-mobile" data-action="navigate" data-screen="sources">Sources</button>' : ''}<button data-action="navigate" data-screen="settings">Settings</button></div>`;
+    `<button class="brand" data-action="new-search" aria-label="Account Cracker, new search"><img class="logo" src="/static/cracker.svg" alt="" width="29" height="29">Account Cracker <span class="local">LOCAL</span></button>${state.view ? `<nav class="nav" aria-label="Main navigation">${['research','contacts','outreach','history'].map(screen => `<button data-action="navigate" data-screen="${screen}" class="${active === screen ? 'active' : ''}" ${active === screen ? 'aria-current="page"' : ''}>${label(screen)[0].toUpperCase() + label(screen).slice(1)}</button>`).join('')}</nav>` : ''}<div class="spacer"></div>${renderHeaderSearch()}<div class="tools">${showHeaderSearch ? `<button type="button" class="mobile-search-toggle${state.headerSearchOpen ? ' active' : ''}" data-action="toggle-header-search" aria-label="Search another company" aria-expanded="${state.headerSearchOpen ? 'true' : 'false'}">${searchIcon}</button>` : ''}${state.view ? '<button data-action="navigate" data-screen="feedback">Feedback</button><button class="hide-mobile" data-action="navigate" data-screen="sources">Sources</button>' : ''}<button data-action="navigate" data-screen="settings">Settings</button></div>`;
   if (typeof window !== 'undefined') $('#header').classList.toggle('scrolled', window.scrollY > 4);
   $('#footer').innerHTML = state.view && !['start', 'history'].includes(state.screen) ?
     `<span>${escape(trace().input?.name)}${trace().input?.domain?.endsWith('.example') ? ' · Fictional demo' : ''}</span><span>Routing thresholds are placeholders.</span><span>${escape(trace().mode || '')} research · $${Number(trace().totals?.cost_usd || 0).toFixed(4)} actual cost</span>` :
@@ -1600,15 +1604,83 @@ function renderSendLog() {
   return `<article class="panel"><h2>After-send log</h2>${rows.join('') || '<p class="empty">Nothing sent by this run yet.</p>'}</article>`;
 }
 
+function renderFeedbackForm() {
+  const category = state.feedbackCategory;
+  const excerpt = state.feedbackExcerpt;
+  const tags = ['Too long', 'Wrong person', 'Weak evidence', 'Wrong angle', 'Don’t lead with security'];
+  return `<h2>Give feedback</h2><form id="feedback-form">
+    <label class="field">Feedback type<select name="category">
+      ${Object.entries({drafts:'Drafts & rules',research:'Research',bug:'App bug'}).map(([value, text]) => `<option value="${value}"${value === category ? ' selected' : ''}>${escape(text)}</option>`).join('')}
+    </select></label>
+    <div data-feedback-fields="drafts"${category === 'drafts' ? '' : ' hidden'}>
+      <p class="note-hint">Draft feedback proposes rules for your approval. You can use text, tags, or a saved draft edit.</p>
+      <div class="feedback-tags">${tags.map(text => `<label><input type="checkbox" name="tags" value="${escape(text)}">${escape(text)}</label>`).join('')}</div>
+    </div>
+    <div data-feedback-fields="research"${category === 'research' ? '' : ' hidden'}>
+      <p class="note-hint">Research feedback goes into a local review queue.${excerpt ? ' Add a correction if needed.' : ' Describe what should change.'}</p>
+      ${excerpt ? `<blockquote>“${escape(excerpt.quote)}”</blockquote>` : ''}
+      <fieldset class="type-chips" aria-label="Research issue">${['outdated', 'wrong', 'missing', 'suggestion'].map(kind => `<label><input type="radio" name="kind" value="${kind}" ${kind === 'outdated' ? 'checked' : ''}><span>${escape(label(kind))}</span></label>`).join('')}</fieldset>
+      <label class="field">Source URL · optional<input name="source_url" type="url" placeholder="https://"${category === 'research' ? '' : ' disabled'}></label>
+    </div>
+    <p class="note-hint" data-feedback-fields="bug"${category === 'bug' ? '' : ' hidden'}>Bug reports stay in the local queue. No message is sent.</p>
+    <label class="field">Your feedback<textarea name="text" maxlength="10000"${feedbackTextRequired(category) ? ' required' : ''}></textarea></label>
+    <div class="form-actions"><button class="primary" type="submit">Send feedback</button></div>
+  </form>`;
+}
+
+function feedbackTextRequired(category) {
+  return category === 'bug' || (category === 'research' && !state.feedbackExcerpt);
+}
+
+function selectFeedbackCategory(form, category) {
+  state.feedbackCategory = category;
+  for (const group of form.querySelectorAll('[data-feedback-fields]')) {
+    group.hidden = group.dataset.feedbackFields !== category;
+  }
+  form.elements.source_url.disabled = category !== 'research';
+  form.elements.text.required = feedbackTextRequired(category);
+}
+
+async function submitFeedback(data) {
+  const category = data.get('category');
+  const text = data.get('text');
+  if (feedbackTextRequired(category) && !text.trim()) throw new Error('Enter your feedback before sending.');
+  switch (category) {
+    case 'drafts': {
+      const candidates = await action('feedback', {
+        contact_id: state.contact,
+        tags: data.getAll('tags'),
+        text
+      });
+      return candidates.length ? 'Candidate rules saved for your review.' : 'Feedback saved. No candidate rules were proposed.';
+    }
+    case 'research': {
+      const sourceUrl = data.get('source_url');
+      await action('research-feedback', {
+        ...(state.feedbackExcerpt || {section: 'General research'}),
+        kind: data.get('kind'),
+        text,
+        ...(sourceUrl ? {source_url: sourceUrl} : {})
+      });
+      state.feedbackExcerpt = null;
+      return 'Research review queued.';
+    }
+    case 'bug':
+      await action('bug-feedback', {text});
+      return 'Bug report queued locally. No message sent.';
+    default:
+      throw new Error('Choose a feedback type.');
+  }
+}
+
 function renderFeedback() {
   const rules = state.view.rules || {};
-  const tags = ['Too long', 'Wrong person', 'Weak evidence', 'Wrong angle', 'Don’t lead with security'];
   const activeRules = rules.rules || [];
   const candidateRows = (rules.candidates || trace().rule_candidates || []).map(rule => {
     const applied = rule.status === 'approved' && activeRules.some(active => active.id === rule.rule_id && active.enabled !== false);
     return `<article class="row rule-row"><div class="row-body"><p style="color:var(--ink)">${escape(rule.text)}</p><div class="meta">${escape(label(rule.kind))} · ${escape(typeof rule.origin === 'string' ? rule.origin : JSON.stringify(rule.origin))} · ${escape(rule.status)} · ${tag(applied ? 'Applied' : 'Not applied')}</div>${rule.status === 'pending' ? `<div class="actions"><button class="primary" data-action="approve-rule" data-id="${escape(rule.id)}">Approve rule</button><button class="icon" data-action="edit-rule" data-id="${escape(rule.id)}" aria-label="Edit candidate rule">✎</button><button class="danger" data-action="delete-rule" data-id="${escape(rule.id)}">Reject</button></div>` : ''}</div></article>`;
   }).join('') || '<p class="empty">No candidates yet.</p>';
-  return `${accountHeading()}<section class="compact"><div class="heading"><div><h1>Feedback & rules</h1><p class="subtitle">Candidates need your approval before they affect drafts.</p></div><div class="spacer"></div>${tag(`Version ${rules.version || trace().versions?.rules || 'Unknown'}`)}</div><section class="panel"><h2>What should change?</h2><form id="feedback-form"><div class="feedback-tags">${tags.map((text,index)=>`<label><input type="checkbox" name="tags" value="${escape(text)}" id="feedback-tag-${index}">${escape(text)}</label>`).join('')}</div><label class="field">Your feedback<textarea name="text" maxlength="10000" placeholder="What would you change?"></textarea></label><div class="form-actions"><button class="primary" type="submit">Propose rules</button></div></form><details><summary>Saved draft edits</summary><div class="detail-body">${(trace().drafts || []).filter(draft=>draft.diff || draft.edit_diff).map(draft=>`<h3>${escape(person(contactId(draft))?.name || contactId(draft))}</h3><pre>${escape(typeof (draft.diff || draft.edit_diff) === 'string' ? draft.diff || draft.edit_diff : JSON.stringify(draft.diff || draft.edit_diff,null,2))}</pre>`).join('') || '<p>No saved draft edits.</p>'}</div></details></section><section class="panel"><div class="panel-head"><h2>Candidate rules</h2></div>${candidateRows}</section><section class="panel"><div class="panel-head"><h2>Active rules</h2><button data-action="regenerate-all">Regenerate drafts</button></div>${activeRules.map(rule=>`<article class="row rule-row"><div class="row-body"><p style="color:var(--ink)">${escape(rule.text)}</p><div class="meta">${escape(label(rule.kind))} · ${escape(typeof rule.origin === 'string' ? rule.origin : JSON.stringify(rule.origin))}</div><div class="actions"><label class="check-label"><input type="checkbox" data-action="toggle-rule" data-id="${escape(rule.id)}" ${rule.enabled !== false ? 'checked' : ''}>Enabled</label><button class="icon" data-action="edit-rule" data-id="${escape(rule.id)}" aria-label="Edit rule">✎</button></div></div></article>`).join('') || '<p class="empty">Rules are awaiting the shared core.</p>'}</section><section class="panel"><h2>Research & app feedback queue</h2>${(state.view.research_feedback || []).map(item=>`<article class="row"><div class="row-body"><h3>${escape(item.section)} · ${escape(item.kind)}</h3><p>${escape(item.text || item.quote)}</p><div class="meta">${escape(item.status)}</div>${item.status !== 'approved' && item.section !== 'Application bug' ? `<div class="actions" style="margin-top:10px"><button data-action="approve-research-feedback" data-id="${escape(item.id)}">Approve review</button>${item.source_url ? `<button data-action="refresh-research-source" data-id="${escape(item.id)}">Approve & refresh source</button>` : ''}</div>` : ''}</div></article>`).join('') || '<p class="empty">No queued reviews.</p>'}<p class="note-hint">App bug reports stay in this local queue. The demo does not contact an engineer.</p></section></section>`;
+  return `${accountHeading()}<section class="compact"><div class="heading"><div><h1>Feedback & rules</h1><p class="subtitle">Candidates need your approval before they affect drafts.</p></div><div class="spacer"></div>${tag(`Version ${rules.version || trace().versions?.rules || 'Unknown'}`)}</div><section class="panel">${renderFeedbackForm()}<details><summary>Saved draft edits</summary><div class="detail-body">${(trace().drafts || []).filter(draft=>draft.diff || draft.edit_diff).map(draft=>`<h3>${escape(person(contactId(draft))?.name || contactId(draft))}</h3><pre>${escape(typeof (draft.diff || draft.edit_diff) === 'string' ? draft.diff || draft.edit_diff : JSON.stringify(draft.diff || draft.edit_diff,null,2))}</pre>`).join('') || '<p>No saved draft edits.</p>'}</div></details></section><section class="panel"><div class="panel-head"><h2>Candidate rules</h2></div>${candidateRows}</section><section class="panel"><div class="panel-head"><h2>Active rules</h2><button data-action="regenerate-all">Regenerate drafts</button></div>${activeRules.map(rule=>`<article class="row rule-row"><div class="row-body"><p style="color:var(--ink)">${escape(rule.text)}</p><div class="meta">${escape(label(rule.kind))} · ${escape(typeof rule.origin === 'string' ? rule.origin : JSON.stringify(rule.origin))}</div><div class="actions"><label class="check-label"><input type="checkbox" data-action="toggle-rule" data-id="${escape(rule.id)}" ${rule.enabled !== false ? 'checked' : ''}>Enabled</label><button class="icon" data-action="edit-rule" data-id="${escape(rule.id)}" aria-label="Edit rule">✎</button></div></div></article>`).join('') || '<p class="empty">Rules are awaiting the shared core.</p>'}</section><section class="panel"><h2>Research & app feedback queue</h2>${(state.view.research_feedback || []).map(item=>`<article class="row"><div class="row-body"><h3>${escape(item.section)} · ${escape(item.kind)}</h3><p>${escape(item.text || item.quote)}</p><div class="meta">${escape(item.status)}</div>${item.status !== 'approved' && item.section !== 'Application bug' ? `<div class="actions" style="margin-top:10px"><button data-action="approve-research-feedback" data-id="${escape(item.id)}">Approve review</button>${item.source_url ? `<button data-action="refresh-research-source" data-id="${escape(item.id)}">Approve & refresh source</button>` : ''}</div>` : ''}</div></article>`).join('') || '<p class="empty">No queued reviews.</p>'}<p class="note-hint">App bug reports stay in this local queue. The demo does not contact an engineer.</p></section></section>`;
 }
 
 function sourcesTable(inReport = false) {
@@ -1830,13 +1902,6 @@ function mobileNotesDialog(comments = false) {
     `<button data-action="mobile-notes">‹ My notes</button>${commentsHTML()}` :
     `${notepadHTML(true)}<button class="wide" data-action="view-comments">View comments${count ? ` · ${count}` : ''}</button>`, false, true);
   $('#dialog').classList.add('notes-dialog');
-}
-
-function researchFeedbackDialog() {
-  if (!state.selection?.quote) return;
-  openDialog('Research feedback',
-    `<blockquote>“${escape(state.selection.quote)}”</blockquote><form id="research-feedback-form"><fieldset class="type-chips" aria-label="Feedback type">${['outdated', 'wrong', 'missing', 'suggestion'].map(kind => `<label><input type="radio" name="kind" value="${kind}" ${kind === 'outdated' ? 'checked' : ''}><span>${escape(label(kind))}</span></label>`).join('')}</fieldset><label class="field">Correction · optional<textarea name="text" maxlength="10000" placeholder="What should change?"></textarea></label><label class="field">Source URL · optional<input name="source_url" type="url" placeholder="https://"></label><div class="form-actions"><button type="button" data-action="close-dialog">Cancel</button><button class="primary" type="submit">Queue feedback</button></div></form>`, false, true);
-  $('#selection-tools').hidden = true;
 }
 
 function commentsHTML() {
@@ -2067,7 +2132,9 @@ document.addEventListener('click', async event => {
         $('#company-search').focus();
         break;
       case 'navigate':
-        navigate(control.dataset.screen);
+        navigate(control.dataset.screen, state.contact, {
+          feedbackExcerpt: control.dataset.feedbackContext === 'selection' ? state.selection : null
+        });
         break;
       case 'refresh-history':
         await loadRunHistory();
@@ -2144,14 +2211,6 @@ document.addEventListener('click', async event => {
         break;
       case 'comment-selection':
         commentDialog();
-        break;
-      case 'bug-feedback':
-        openDialog('Bug feedback',
-          `<p class="intro">Queue a bug report for the GTM engineer. In this demo it stays local; no message is sent.</p><form id="bug-form"><label class="field">What happened?<textarea name="text" required maxlength="10000" placeholder="What did you expect? What happened instead?"></textarea></label><div class="form-actions"><button type="button" data-action="close-dialog">Cancel</button><button class="primary" type="submit">Queue feedback</button></div></form>`
-          );
-        break;
-      case 'research-feedback':
-        researchFeedbackDialog();
         break;
       case 'panel-order':
         showPanelOrder();
@@ -2425,30 +2484,6 @@ document.addEventListener('submit', async event => {
         render();
         notice('Comment pinned.');
         break;
-      case 'bug-form':
-        await action('bug-feedback', {
-          text: data.get('text')
-        });
-        closeDialog();
-        render();
-        notice('Queued locally for the GTM engineer. No message sent.');
-        break;
-      case 'research-feedback-form':
-        if (!state.selection?.quote) throw new Error('Highlight the information to review first.');
-        await action('research-feedback', {
-          ...state.selection,
-          kind: data.get('kind'),
-          text: data.get('text'),
-          ...(data.get('source_url') ? {
-            source_url: data.get('source_url')
-          } : {})
-        });
-        closeDialog();
-        state.selection = null;
-        window.getSelection()?.removeAllRanges();
-        render();
-        notice('Research review queued.');
-        break;
       case 'deprioritise-contact-form':
         await action('deprioritise-contact', {
           contact_id: form.dataset.id,
@@ -2502,15 +2537,12 @@ document.addEventListener('submit', async event => {
         render();
         notice('Outcome saved.');
         break;
-      case 'feedback-form':
-        await action('feedback', {
-          contact_id: state.contact,
-          tags: data.getAll('tags'),
-          text: data.get('text')
-        });
+      case 'feedback-form': {
+        const message = await submitFeedback(data);
         render();
-        notice('Candidate rules saved for your review.');
+        notice(message);
         break;
+      }
       case 'edit-rule-form':
         await action('edit-rule', {
           rule_id: form.dataset.ruleId,
@@ -2559,6 +2591,9 @@ document.addEventListener('submit', async event => {
   }, $('button[type="submit"]', form));
 });
 document.addEventListener('input', event => {
+  if (event.target.matches('#feedback-form select[name="category"]')) {
+    selectFeedbackCategory(event.target.form, event.target.value);
+  }
   if (event.target.matches('#notes-form textarea, #mobile-notes-form textarea')) state.notesDraft = event.target.value;
   if (event.target.matches('#notes-form select, #mobile-notes-form select')) state.interestDraft = event.target.value;
   if (event.target.id === 'company-search') {
@@ -2649,6 +2684,8 @@ async function readRoute() {
   const params = new URLSearchParams(location.hash.slice(1));
   const id = params.get('run');
   state.screen = params.get('screen') || 'start';
+  state.feedbackExcerpt = null;
+  state.feedbackCategory = 'drafts';
   const contact = params.get('contact');
   if (id && state.screen !== 'history' && id !== runID()) {
     try { await loadRun(id); } catch (error) {

@@ -311,6 +311,25 @@ def test_regenerated_warm_intro_targets_the_promoted_buyer(sequence_workspace):
             if row["kind"] == "intro_note"] == [("c_james", "Maya Chen")]
 
 
+def test_drafting_a_missing_connector_intro_preserves_existing_buyer_copy(sequence_workspace):
+    client, view, _ = sequence_workspace
+    run_id = view["trace"]["run_id"]
+    buyer, connector = "c_james", "c_maya"
+    direct = next(row for row in view["trace"]["drafts"] if row["contact"] == buyer and row["channel"] == "email")
+    post(client, view, "edit-draft", contact_id=buyer, channel="email", touch=direct["touch"],
+         text=direct["text"], subject="Manually edited subject")
+    post(client, view, "select-contact", contact_id="c_linh", included=False)
+    post(client, view, "reroute")
+    previous = core.load_trace(run_id)["drafts"]
+    assert not any(row["contact"] == buyer and row["kind"] == "intro_note" for row in previous)
+
+    new, = post(client, view, "regenerate", contact_id=buyer, via=connector)
+    assert (new["kind"], new["recipient"], new["contact"]) == ("intro_note", "Maya Chen", buyer)
+    assert new["touch"] > max(row["touch"] for row in previous if row["contact"] == buyer)
+    assert core.load_trace(run_id)["drafts"] == [*previous, new]
+    assert post(client, view, "regenerate", contact_id=buyer, via=connector) == []
+
+
 def test_saved_uob_history_and_private_context_through_http(workspace, monkeypatch):
     client, saved, root = workspace
     run_id = saved['trace']['run_id']

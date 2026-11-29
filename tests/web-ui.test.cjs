@@ -849,12 +849,10 @@ test('Contacts sends to the buyer directly or prepares the separate connector in
   } : null}});
   await click('draft-and-send');
   assert.deepEqual(JSON.parse(JSON.stringify(calls)),[['review','a',4]]);
-  await assert.rejects(run("prepareContactSend('a','c')"), /No open introduction/);
-  assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(1))), []);
-  await run('trace().drafts=[]; state.view.sequence=[]');
   await click('message-connector','c');
   assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(1))), [
-    ['regenerate',{contact_id:'a'}],['review','a',1],['checks',{c:'connector@example.test'}]]);
+    ['regenerate',{contact_id:'a',via:'c'}],['review','a',1],['checks',{c:'connector@example.test'}]]);
+  assert.equal(run("draftsFor('a').some(row=>row.id==='cold')"), true);
   assert.match(run('renderApprove()'), /data-recipient="c" value="connector@example\.test"/);
   await run("intro.channel='whatsapp'; calls.length=0; action=async()=>{throw new Error('Existing draft must not regenerate');}");
   await click('message-connector','c');
@@ -1559,9 +1557,77 @@ test('focus signal dropdown and feedback radios capitalize their displayed choic
     evidence:{cards:[{id:'signal-id',signal:'named_migration'}]},
     trace:{contacts:[{id:'james',name:'James'}],drafts:[]}};`);
   assert.match(run('renderSequence()'), /<option value="signal-id">Named migration<\/option>/);
-  run(`state.selection={quote:'Quoted claim'};openDialog=(title,html)=>{globalThis.dialogHTML=html;};researchFeedbackDialog();`);
-  assert.match(run('dialogHTML'), /name="kind" value="outdated" checked><span>Outdated<\/span>/);
-  assert.match(run('dialogHTML'), /name="kind" value="suggestion" ><span>Suggestion<\/span>/);
+  run(`state.feedbackCategory='research';`);
+  assert.match(run('renderFeedbackForm()'), /name="kind" value="outdated" checked><span>Outdated<\/span>/);
+  assert.match(run('renderFeedbackForm()'), /name="kind" value="suggestion" ><span>Suggestion<\/span>/);
+});
+
+test('a report highlight opens the shared feedback form with its research context', async () => {
+  const handlers = {};
+  const hashes = [];
+  const run = browser({
+    document:{addEventListener:(type,handler)=>{handlers[type]=handler;},querySelector:()=>({focus(){}})},
+    history:{pushState:(_,__,hash)=>hashes.push(hash)},
+    window:{getSelection:()=>({removeAllRanges(){}}),scrollTo(){}}
+  });
+  const start = source.indexOf("document.addEventListener('click'");
+  run(source.slice(start,source.indexOf("\ndocument.addEventListener(",start + 1)));
+  run(`state.view={trace:{run_id:'uob'}};
+    state.selection={quote:'UOB <claim>',section:'why now',fact_id:'uob-claim'};
+    work=async (_,callback)=>callback();render=()=>{};`);
+  const navigate = async (feedbackContext) => {
+    const control = {dataset:{action:'navigate',screen:'feedback',feedbackContext}};
+    await handlers.click({target:{closest:selector=>selector === '[data-action]' ? control : null}});
+    return run('renderFeedbackForm()');
+  };
+  const contextual = await navigate('selection');
+  const general = await navigate();
+  assert.deepEqual(hashes,['#screen=feedback&run=uob','#screen=feedback&run=uob']);
+  for (const html of [contextual,general]) {
+    assert.equal((html.match(/<form id="feedback-form">/g) || []).length,1);
+    assert.match(html,/type="submit">Send feedback<\/button>/);
+  }
+  assert.match(contextual,/<option value="research" selected>/);
+  assert.match(contextual,/UOB &lt;claim&gt;/);
+  assert.doesNotMatch(contextual,/<textarea[^>]*required/);
+  assert.match(general,/<option value="drafts" selected>/);
+  assert.doesNotMatch(general,/UOB &lt;claim&gt;/);
+});
+
+test('changing feedback type updates required fields without replacing the message', () => {
+  const groups = ['drafts','research','bug'].map(feedbackFields=>({dataset:{feedbackFields}}));
+  const form = {elements:{source_url:{},text:{value:'Keep my feedback'}},querySelectorAll:()=>groups};
+  const run = browser({form});
+  run("selectFeedbackCategory(form, 'research')");
+  assert.deepEqual(groups.map(group=>group.hidden),[true,false,true]);
+  assert.equal(form.elements.source_url.disabled,false);
+  assert.equal(form.elements.text.required,true);
+  run("selectFeedbackCategory(form, 'drafts')");
+  assert.deepEqual(groups.map(group=>group.hidden),[false,true,true]);
+  assert.equal(form.elements.source_url.disabled,true);
+  assert.equal(form.elements.text.required,false);
+  assert.equal(form.elements.text.value,'Keep my feedback');
+});
+
+test('the shared feedback submission routes each type to its existing backend action', async () => {
+  const calls = [];
+  const run = browser({record:(operation,data)=>calls.push([operation,JSON.parse(JSON.stringify(data))])});
+  run(`state.contact='uob-contact';
+    action=async (operation,data)=>{record(operation,data);return [{}];};
+    const send=values=>submitFeedback({get:key=>values[key],getAll:key=>values[key] || []});`);
+  assert.match(await run("send({category:'drafts',tags:['Too long'],text:''})"),/Candidate rules saved/);
+  run("state.feedbackExcerpt={quote:'UOB claim',section:'why now',fact_id:'uob-claim'}");
+  assert.equal(await run("send({category:'research',kind:'wrong',text:'',source_url:'https://uob.com.sg'})"),'Research review queued.');
+  assert.equal(run('state.feedbackExcerpt'),null);
+  await run("send({category:'research',kind:'missing',text:'Add the announcement'})");
+  assert.match(await run("send({category:'bug',text:'Layout issue',tags:['Wrong person']})"),/queued locally/);
+  await assert.rejects(run("send({category:'bug',text:'  '})"),/Enter your feedback/);
+  assert.deepEqual(calls,[
+    ['feedback',{contact_id:'uob-contact',tags:['Too long'],text:''}],
+    ['research-feedback',{quote:'UOB claim',section:'why now',fact_id:'uob-claim',kind:'wrong',text:'',source_url:'https://uob.com.sg'}],
+    ['research-feedback',{section:'General research',kind:'missing',text:'Add the announcement'}],
+    ['bug-feedback',{text:'Layout issue'}]
+  ]);
 });
 
 test('warm follow-up takes precedence over a collapsed cold backup', () => {

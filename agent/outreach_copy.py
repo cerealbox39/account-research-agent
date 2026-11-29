@@ -38,6 +38,9 @@ LOCALIZED_LINES = {
 }
 FIRST_EMAIL_OFFER = "Devin's an AI engineer that takes legacy migration work off your team's plate."
 FIRST_EMAIL_CTA = "Would you be open to a quick intro call?"
+ROLE_LED_FIRST_EMAIL = "role_led_first_email"
+MODERNISATION_VALUE = "Devin is an AI software engineer that helps take legacy migration work off your team’s plate, from updating code to running tests."
+FIRST_EMAIL_SIGNATURE = "Brie"
 FOLLOW_UP_OPENER = ("Hey {first_name} - I'm not sure if you've ever looked into autonomous AI engineering workflows "
                     "but I thought you might find Devin, our AI software engineer, interesting.")
 FOLLOW_UP_CALL = "If so, let me know and we can set up a quick call!"
@@ -204,6 +207,13 @@ MIGRATION_NOUN = re.compile(
     r"\b(?:names?|announced?|approved?|started?|launched?|began|underway(?:\s+with)?|committed to)\s+(?:a\s+|an\s+|its\s+|the\s+)?(?:multi-year\s+)?([\w][\w-]*(?:\s+[\w][\w-]*){0,3}?)\s+migration\b",
     re.I,
 )
+MIGRATION_FROM_TO = re.compile(
+    r"\b(?:announced?|approved?|started?|launched?|began|committed to)\s+(?:a |an |the |its )?"
+    r"migration from ([^.!?;,:]+?) to ([^.!?;,:]+)",
+    re.I,
+)
+ORIGIN_QUALIFIER = re.compile(r"^(?:(?:a|an|the|existing|current)\s+)*(?:(?:IBM(?=\s+WebSphere)|Oracle(?=\s+WebLogic))\s+)?", re.I)
+DESTINATION_QUALIFIER = re.compile(r"^(?:(?:a|an|the|new|managed|existing|Red Hat)\s+)*", re.I)
 
 
 def objective_phrase(fact):
@@ -236,6 +246,67 @@ def account_objective(facts, ordered_ids):
         if phrase := objective_phrase(row):
             return phrase
     return None
+
+
+def _modernisation_email_lines(trace, draft, target):
+    from .evidence import evidence_facts
+
+    company = trace["input"]["name"]
+    if not company or "\n" in company or "\r" in company:
+        return {}
+    facts = evidence_facts(trace)
+    for key in draft["facts_used"]:
+        fact = facts.get(key)
+        if not fact or not (public_url(fact["url"]) and iso_day(fact["event_date"])):
+            continue
+        claim = fact["claim"]
+        if re.search(r"\b(?:no|not|never|denied|cancelled|canceled)\b", claim, re.I):
+            continue
+        _, _, duty = claim.partition(": ")
+        if JOB_HEADING_DUTY.match(claim) and any(
+            cue[0].casefold() not in {"roadmap", "transformation"} for cue in JOB_MODERNISATION_CUE.finditer(duty)
+        ):
+            systems = [label for label, pattern in OPENER_LEGACY_SYSTEMS if pattern.search(claim)]
+            if not systems:
+                continue
+            systems = systems[:2]
+            work = " and ".join("Websphere" if name == "WebSphere" else name for name in systems)
+            plans = f"{work} application modernisation plans"
+            roadmap = f"{' or '.join(systems)} modernisation"
+            topic = "Legacy application modernisation"
+            break
+        if transition := MIGRATION_FROM_TO.search(claim):
+            origin_text = ORIGIN_QUALIFIER.sub("", transition[1].strip(), count=1)
+            destination_text = DESTINATION_QUALIFIER.sub("", transition[2].strip(), count=1)
+            origin = next((label for label, pattern in OPENER_LEGACY_SYSTEMS if pattern.fullmatch(origin_text)), None)
+            destination = next((label for label, pattern in MODERN_TARGETS if pattern.match(destination_text)), None)
+            if origin and destination:
+                topic = f"Migration from {origin} to {destination}"
+                roadmap = f"the migration from {origin} to {destination}"
+                plans = f"plans to migrate from {origin} to {destination}"
+                break
+        if (match := MIGRATION_NOUN.search(claim)) and match[1].casefold() not in {"a", "an", "the", "its"}:
+            roadmap = topic = f"{match[1]} migration"
+            plans = f"{topic} plans"
+            break
+    else:
+        return {}
+
+    account_opener = f"I thought Devin might be relevant to {company}’s {plans}."
+    opener = account_opener
+    title = " ".join((target.get("title") or "").split())
+    if title and target.get("role_status") in {"confirmed", "rep-confirmed"}:
+        head = re.fullmatch(r"Head(?:,\s*| of )(.+)", title)
+        role = f"leading {head[1]}" if head else f"as {title}"
+        opener = f"Given your role {role} at {company}, I thought Devin might be relevant to your {plans}."
+    return {
+        "cold_opener": opener,
+        "cold_account_opener": account_opener,
+        "cold_subject": f"{topic[0].upper()}{topic[1:]} at {company}",
+        "cold_offer": MODERNISATION_VALUE,
+        "cold_cta": f"If {roadmap} is on your roadmap, would you be open to a 15-minute intro?",
+        "cold_signature": FIRST_EMAIL_SIGNATURE,
+    }
 
 
 def _concrete_migration_pilot(trace, cited_ids):
@@ -395,7 +466,10 @@ def outreach_lines(trace, draft, *, language="en"):
         lines["forward_ask"] = templates["forward_ask"]
         lines["easy_out"] = templates["easy_out"]
     cold = draft.get("cold_template")
-    if cold and language == "en" and recipient.split():
+    if (cold == ROLE_LED_FIRST_EMAIL and language == "en" and direct and recipient_sourced
+            and draft.get("kind") == "first_email" and draft.get("channel") == "email" and angle == "pilot"):
+        lines.update(_modernisation_email_lines(trace, draft, target))
+    elif cold in {"first_email", "follow_up"} and language == "en" and recipient.split():
         first = recipient.split()[0]
         fact_rows = {row["id"]: row for row in trace.get("facts", ())}
         objective = account_objective(fact_rows, list(draft.get("facts_used", ())))

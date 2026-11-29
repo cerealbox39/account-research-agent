@@ -181,18 +181,21 @@ def edit_draft(
 
 def regenerate(
     run_id: str, *, contact_id: str | None = None, focus_signal: str | None = None, use_notes: bool = False,
+    via: str | None = None,
 ) -> list[Record]:
     trace = load_trace(run_id)
     config = load_run_config()
     steps = [row for row in load_sequence(run_id)
              if row["kind"] != "forwardable" or row["status"] in DELIVERED_STATES]
+    notes = [{key: row[key] for key in ("section", "quote", "text")} for row in research_items(trace, "research_note")] if use_notes else ()
+    if via is not None:
+        return _draft_missing_intro(trace, config, steps, contact_id, via, focus_signal, notes)
     delivered = {row["id"] for row in steps if row["status"] in DELIVERED_STATES}
     trace["drafts"] = [row for row in trace["drafts"] if row["kind"] != "forwardable" or row["id"] in delivered]
     trace["route"]["actions"] = [action for action in trace["route"]["actions"] if action != "forwardable_blurb"]
     blocked_steps = [row for row in steps if row["status"] == "blocked" and contact_id and row["contact"] != contact_id]
     history = {row["id"]: row for row in trace["drafts"] if row["id"] in delivered}
     whatsapp_before = {row["id"]: row for row in trace["drafts"] if row["channel"] == "whatsapp"}
-    notes = [{key: row[key] for key in ("section", "quote", "text")} for row in research_items(trace, "research_note")] if use_notes else ()
     drafts = research_drafts(trace, config, contact_id=contact_id, focus_signal=focus_signal, notes=notes,
                             blocked_steps=blocked_steps, previous_steps=steps)
     whatsapp_steps = {(row["id"], row["recipient"]) for row in steps if row["channel"] == "whatsapp"}
@@ -212,6 +215,38 @@ def regenerate(
     write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"], blocked_steps=blocked_steps,
                    changed_copy_ids=changed_copy_ids)
     return drafts
+
+
+def _draft_missing_intro(trace, config, steps, contact_id, via, focus_signal, notes):
+    path = next((row for row in warm_connectors(trace, contact_id) if row["id"] == via), None)
+    if not path or trace["route"]["name"] != "partner_or_warm_intro":
+        raise ValueError("No cleared introduction is available for this connector.")
+
+    def matches(row):
+        return (row["contact"] == contact_id and row["route"] == "warm_intro"
+                and row["kind"] == "intro_note" and row["recipient"] == path["name"])
+
+    previous = trace["drafts"]
+    if any(matches(row) for row in previous):
+        return []
+    paths = trace["paths"]
+    trace["paths"] = {**paths, "connectors": [path]}
+    try:
+        candidates = research_drafts(trace, config, contact_id=contact_id, focus_signal=focus_signal,
+                                     notes=notes, previous_steps=steps)
+    finally:
+        trace["paths"] = paths
+    intro = next((row for row in candidates if matches(row)), None)
+    if intro is None:
+        return []
+    touch = 1 + max((row["touch"] for row in [*previous, *steps] if row["contact"] == contact_id), default=0)
+    intro.update(id=f"d_{contact_id}_{touch:02}", touch=touch)
+    trace["drafts"] = [*previous, intro]
+    trace["pipeline_status"]["drafts"] = "complete"
+    save_trace(trace)
+    write_sequence(trace_path(trace["run_id"]).with_name("sequence.yml"), trace, config["send_mode"],
+                   blocked_steps=[row for row in steps if row["status"] == "blocked"])
+    return [intro]
 
 
 def refresh_positioning(*, offline: bool = False) -> Record:

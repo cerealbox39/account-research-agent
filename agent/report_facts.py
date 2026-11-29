@@ -64,10 +64,17 @@ SELF_REFERENTIAL = re.compile(
     r"total\s+annual\s+(?:revenue|income)|annual\s+(?:total\s+)?(?:revenue|income)|full[- ]year\s+(?:total\s+)?(?:revenue|income))\b",
     re.I,
 )
+IMPERSONAL_FIRST_PARTY_SUBJECT = re.compile(
+    r"^(?:core|payment|payments|batch|platform|service|services|system|systems|api|apis|database|network|"
+    r"ledger|settlement|portal|mobile|online|banking|engineering|checkout|login|production|total|annual|full[- ]year)\b",
+    re.I,
+)
 LEADING_ENTITY = re.compile(
     r"^(?:\d{4}-\d{2}-\d{2}\s*[—–-]\s*)?(?:(?:partner|rival|competitor|vendor|supplier|customer)\s+)?"
     r"(?P<entity>[A-Z][A-Za-z0-9&.'-]*(?:\s+[A-Z][A-Za-z0-9&.'-]*){0,3})\s+"
-    r"(?:reported|posted|recorded|generated|reached|announced|raised|secured|closed|appointed|named|hired|faced|suffered|is\s+hiring|plans|will|has)\b",
+    r"(?:reported|posted|recorded|generated|reached|announced|raised|secured|closed|appointed|named|hired|"
+    r"faced|suffered|experienced|disclosed|confirmed|logged|saw|invested|launched|signed|committed|expanded|"
+    r"is\s+hiring|plans|will|has)\b",
 )
 
 
@@ -122,7 +129,7 @@ def _belongs_to_company(sentence, *, company_name, domain, url, first_party):
     cleaned = _clean_plain_sentence(sentence)
     if match := LEADING_ENTITY.match(cleaned):
         entity = match.group("entity").strip()
-        if not SELF_REFERENTIAL.match(entity):
+        if not SELF_REFERENTIAL.match(entity) and not IMPERSONAL_FIRST_PARTY_SUBJECT.match(entity):
             return False
     return True
 

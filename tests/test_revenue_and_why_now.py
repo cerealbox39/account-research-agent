@@ -198,15 +198,24 @@ def test_multi_company_articles_exclude_other_companies_revenue_and_triggers():
     assert [row["trigger"] for row in rows] == ["funding_round"]
     assert "Partner Corp" not in rows[0]["text"]
 
-    # Impersonal first-party status/outage notices on the company's own site are retained.
+    # Impersonal first-party status/outage notices on the company's own site are retained,
+    # while named partner statements on the same newsroom page are still excluded.
     status_url = "https://acme.example/status/incident-42"
     own_pages = {
-        status_url: ("s_2", "2026-10-15 — Core payment settlement experienced a three-hour outage due to legacy batch locks."),
+        status_url: (
+            "s_2",
+            "2026-10-15 — Core payment settlement experienced a three-hour outage due to legacy batch locks. "
+            "Partner Corp experienced a separate outage and disclosed annual revenue of $2.5 billion for FY2025.",
+        ),
     }
     own_rows = extract_why_now(
         own_pages, _sources(status_url, "newsroom", "s_2"), reference=ref, company_name="Acme Corp", domain="acme.example",
     )
     assert [row["trigger"] for row in own_rows] == ["outage_incident"]
+    assert "Partner Corp" not in own_rows[0]["text"]
+    assert extract_annual_revenue(
+        own_pages, _sources(status_url, "newsroom", "s_2"), reference=ref, company_name="Acme Corp", domain="acme.example",
+    ) is None
 
 
 def test_offline_fixtures_expose_annual_revenue_and_why_now_via_api_and_exports(tmp_path, monkeypatch):

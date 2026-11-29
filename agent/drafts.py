@@ -12,8 +12,8 @@ from .evidence import LEGACY, NAMED_WORK, evidence_facts, evidence_summary, publ
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .model import model_json, model_snapshot_identity
 from .outreach_copy import (
-    BLURB_END, BLURB_START, BLURB_WORD_LIMIT, BOILERPLATE, NEW_THREAD_TEMPLATES, email_word_limit,
-    account_objective, outreach_lines, pick_template, plain_fact_opener, split_intro,
+    BLURB_END, BLURB_START, BLURB_WORD_LIMIT, BOILERPLATE, NEW_THREAD_TEMPLATES, ROLE_LED_FIRST_EMAIL,
+    account_objective, email_word_limit, outreach_lines, pick_template, plain_fact_opener, split_intro,
 )
 from .positioning import diff
 from .rep_rules import banned_phrases, parse_rules, word_limit
@@ -137,7 +137,12 @@ def contains_banned_phrase(text, banned):
     return any(phrase.casefold() in folded for phrase in banned)
 
 
-def validate_copy(text, subject, draft, limits, *, allowed_number_text):
+def unverified_numbers(text, subject, sourced_text, *, meeting_ask=None):
+    factual_lines = (line for line in text.splitlines() if line != meeting_ask)
+    return set(NUMBERS.findall("\n".join([subject, *factual_lines]))) - set(NUMBERS.findall(sourced_text))
+
+
+def validate_copy(text, subject, draft, limits, *, allowed_number_text, meeting_ask=None):
     if not isinstance(text, str) or not text.strip() or redact(text) != text or not isinstance(subject, str) or redact(subject) != subject:
         raise ValueError("Draft must contain usable text without email addresses or phone numbers")
     count = len(text.split())
@@ -155,7 +160,7 @@ def validate_copy(text, subject, draft, limits, *, allowed_number_text):
         raise ValueError("Draft contains a banned phrase")
     if SECURITY_LEAD.search((subject + "\n" + text).strip()):
         raise ValueError("Security and regulation cannot lead a draft")
-    if not set(NUMBERS.findall(text + "\n" + subject)).issubset(set(NUMBERS.findall(allowed_number_text))):
+    if unverified_numbers(text, subject, allowed_number_text, meeting_ask=meeting_ask):
         raise ValueError("Draft contains a number not present in a supplied source or the proposed offer")
     return count
 
@@ -576,6 +581,20 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
         if cold:
             row["cold_template"] = cold
         lines = outreach_lines(trace, row, language=settings["language"])
+        meeting_ask = None
+        role_led_text = ""
+        if (slot["kind"] == "first_email" and is_pilot and not proof_claim and not pilot_first
+                and row.get("template_id") != "T07_email1_pvp"):
+            role_led = outreach_lines(trace, {**row, "cold_template": ROLE_LED_FIRST_EMAIL}, language=settings["language"])
+            if "cold_opener" in role_led:
+                candidate = "\n\n".join([role_led["greeting"], role_led["cold_opener"], role_led["cold_offer"],
+                                          role_led["cold_cta"], role_led["signoff"] + "\n" + role_led["cold_signature"]])
+                if len(candidate.split()) <= limits[0] and not contains_banned_phrase(
+                    candidate + "\n" + role_led["cold_subject"], limits[1],
+                ):
+                    row["cold_template"] = ROLE_LED_FIRST_EMAIL
+                    role_led_text, meeting_ask = candidate, role_led["cold_cta"]
+                    lines = role_led
         prefers_short = text.rstrip().endswith((lines["short_cta"], BOILERPLATE["short_cta"]))
         lines.setdefault("greeting", BOILERPLATE["greeting"])
         allowed = {key: value for key, value in lines.items() if not contains_banned_phrase(value, limits[1])}
@@ -584,7 +603,9 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
         cta = allowed.get(primary) or allowed.get(alternate, "")
         selected_subject = subject_text.strip()
         subject_text = ""
-        if slot["channel"] == "linkedin":
+        if role_led_text:
+            text, subject_text = role_led_text, lines["cold_subject"]
+        elif slot["channel"] == "linkedin":
             text = linkedin_copy(greeting, claim, cta, offer if settings["length"] == "standard" else "", congrats=congrats)
             if text is None:
                 continue
@@ -640,7 +661,7 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
                 for drop in (signoff, cta):
                     if len(text.split()) > line_limit and drop:
                         text = "\n\n".join(line for line in text.split("\n\n") if line != drop)
-        if slot["channel"] == "email":
+        if slot["channel"] == "email" and not role_led_text:
             subject_keys = ("short_cta", "subject", "offer", "cta") if settings["language"] == "vi" else ("subject", "offer", "cta")
             subjects = [allowed[key] for key in subject_keys if key in allowed]
             if settings["subject_mode"] == "templated":
@@ -658,7 +679,7 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
                    original={"text": text, "subject": subject_text, "facts_used": facts_used}, edit_diff="")
         try:
             row["word_count"] = validate_copy(text, subject_text, row, limits,
-                                               allowed_number_text="\n".join([claim, proof_claim]))
+                                               allowed_number_text="\n".join([claim, proof_claim]), meeting_ask=meeting_ask)
         except ValueError as exc:
             raise ResearchError(f"Draft {slot['id']}: {exc}") from exc
         output.append(row)
@@ -795,8 +816,11 @@ def edit_saved_draft(trace, contact_id, channel, touch, text, subject=None, fact
     if channel == "whatsapp" and current_subject:
         raise ValueError("WhatsApp drafts do not have a subject")
     rules = active_rules((ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8"))
+    meeting_ask = (outreach_lines(trace, {**draft, "facts_used": keys}).get("cold_cta")
+                   if draft.get("cold_template") == ROLE_LED_FIRST_EMAIL else None)
     count = validate_copy(text, current_subject, draft, hard_limits(rules),
-                          allowed_number_text="\n".join([draft["offer"], *(facts[key]["claim"] for key in keys)]))
+                          allowed_number_text="\n".join([draft["offer"], *(facts[key]["claim"] for key in keys)]),
+                          meeting_ask=meeting_ask)
     original = draft["original"]
     updated = diff(original["subject"] + "\n\n" + original["text"] + "\n", current_subject + "\n\n" + text + "\n")
     changed = copy_contents(draft) != (text, current_subject, keys)

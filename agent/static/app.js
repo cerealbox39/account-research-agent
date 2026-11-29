@@ -615,7 +615,7 @@ function findSummaryFact(row) {
 
 function summaryClaimHTML(row, section) {
   const fact = findSummaryFact(row);
-  return fact ? claimHTML({...fact,claim:row.claim}, section, '', row.recency) : `<div class="claim" data-commentable data-section="${escape(section)}"><p>${researchText(row.claim,section)}</p><div>${source(row.url, row.event_date, row.recency)}</div></div>`;
+  return fact ? claimHTML({...fact,claim:fact.claim.replace(/^\d{4}-\d{2}-\d{2}\s*[—–:]\s*/u,'')}, section, '', row.recency) : `<div class="claim" data-commentable data-section="${escape(section)}"><p>${researchText(row.claim,section)}</p><div>${source(row.url, row.event_date, row.recency)}</div></div>`;
 }
 
 function renderLookalike() {

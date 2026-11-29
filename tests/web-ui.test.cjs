@@ -1394,6 +1394,10 @@ test('Why now preserves its original evidence identity without restoring display
   assert.match(html,/data-fact-id="original-uob-fact"/);
   assert.match(html,/<p>UOB announced/);
   assert.doesNotMatch(html,/2026-05-29 —/);
+  run('row.claim=row.claim.toLowerCase()');
+  const cleaned=run('summaryClaimHTML(row,"why-now")');
+  assert.match(cleaned,/<p>UOB announced its regional platform programme\.<\/p>/);
+  assert.match(cleaned,/data-fact-id="original-uob-fact"/);
 });
 
 test('dated legacy quote ranges match the unchanged prose, not an unrelated date', () => {

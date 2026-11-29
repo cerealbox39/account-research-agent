@@ -102,9 +102,25 @@ const person = id => contacts().find(contact => contact.id === id);
 const contactId = row => row.contact ?? row.contact_id;
 const orderedContacts = () => contacts().sort((a, b) => (a.reach_out_rank ?? a.rank ?? Infinity) - (b.reach_out_rank ?? b.rank ?? Infinity));
 const evidence = () => state.view?.evidence?.cards || trace().evidence || [];
-const draftsFor = id => (trace().drafts || []).filter(draft => contactId(draft) === id).sort((a, b) => a.touch - b
-  .touch);
-const sequenceFor = id => (state.view?.sequence || []).filter(step => contactId(step) === id);
+const linkedIntroId = id => person(id)?.linked_intro?.draft_id || state.view?.next_steps?.[id] || null;
+const draftsFor = id => {
+  const direct = (trace().drafts || []).filter(draft => contactId(draft) === id);
+  if (direct.length) return direct.sort((a, b) => a.touch - b.touch);
+  const contact = person(id);
+  if (contact?.centre !== 'connector') return [];
+  const introId = linkedIntroId(id);
+  return (trace().drafts || []).filter(draft =>
+    (introId && draft.id === introId) || (draft.kind === 'intro_note' && draft.recipient === contact.name && !draft.collapsed)
+  ).sort((a, b) => a.touch - b.touch);
+};
+const sequenceFor = id => {
+  const direct = (state.view?.sequence || []).filter(step => contactId(step) === id);
+  if (direct.length) return direct;
+  const contact = person(id);
+  if (contact?.centre !== 'connector') return [];
+  const ids = new Set([linkedIntroId(id), ...draftsFor(id).map(draft => draft.id)].filter(Boolean));
+  return (state.view?.sequence || []).filter(step => ids.has(step.id));
+};
 const unavailable = name => state.view?.unavailable?.includes(name);
 const timestamp = value => value && !Number.isNaN(Date.parse(value)) ? new Date(value).toLocaleString([], {
   dateStyle: 'medium',

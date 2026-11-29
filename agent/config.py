@@ -1,4 +1,5 @@
 """Config loading. All config is YAML/Markdown under config/, knowledge/, rules/."""
+import math
 import re
 from pathlib import Path
 
@@ -28,6 +29,9 @@ def load_run_config():
         raise ValueError(f"send_mode must be dry_run|live, got {cfg['send_mode']!r}")
     if cfg["mode"] not in ("live", "offline"):
         raise ValueError(f"mode must be live|offline, got {cfg['mode']!r}")
+    cap = cfg["max_spend"]
+    if isinstance(cap, bool) or not isinstance(cap, (int, float)) or not math.isfinite(cap) or cap < 0:
+        raise ValueError(f"max_spend must be a finite, non-negative number, got {cap!r}")
     return cfg
 
 

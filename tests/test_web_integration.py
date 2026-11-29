@@ -176,7 +176,7 @@ def test_offline_report_payload_runs_through_actual_ui(workspace):
         assert.ok(research.includes(run('state.view.company.annual_revenue.display')));
         assert.ok(research.includes('(SGD)'));
         assert.equal((research.match(/class="panel report-section"/g) || []).length,6);
-        assert.ok(run('renderWhyNow().includes(escape(state.view.company.why_now[0].text))'));
+        assert.ok(run('renderWhyNow().replace(/<[^>]+>/g, "").includes(escape(state.view.company.why_now[0].text))'));
     """, str(Path(__file__).resolve().parents[1] / "agent/static/app.js")],
         input=json.dumps(view), text=True, capture_output=True, check=False, timeout=15)
     assert rendered.returncode == 0, rendered.stderr
@@ -210,10 +210,12 @@ def test_uob_draft_page_and_editor_show_core_why_now_signals(workspace):
     assert result["expected"]
     for html, opener in ((result["page"], '<aside class="panel draft-why-now"'),
                          (result["editor"], '<aside class="draft-why-now"')):
-        card = html.split(opener)[1].split("</aside>")[0]
+        markup = html.split(opener)[1].split("</aside>")[0]
+        card = re.sub(r"<[^>]+>", "", markup)
+        assert re.findall(r'aria-hidden="true">(\d)</span>', markup) == [str(n) for n in range(1, len(result["expected"]) + 1)]
         positions = [card.index(text) for text in result["expected"]]
         assert positions == sorted(positions)
-        assert card.count("<li>") == len(result["expected"])
+        assert markup.count("<li>") == len(result["expected"])
 
 
 def test_saved_report_exposes_names_roles_and_reporting_lines(workspace):

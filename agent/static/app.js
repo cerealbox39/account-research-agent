@@ -547,8 +547,21 @@ let researchClaims = null;
 const researchSentences = new Intl.Segmenter('en', {granularity:'sentence'});
 const researchClaimKey = text => text.replace(/^\d{4}-\d{2}-\d{2}\s*[—–:]\s*/u,'').trim().replace(/\s+/gu,' ').toLocaleLowerCase();
 
-function researchText(text, section) {
-  if (!researchClaims || !text) return escape(text);
+const whyNowPurpose = /\s(?=to (?!(?:the|a|an|its|their|our|this|that|these|those|be)\b)[a-z]+\b)/gu;
+
+function claimPoints(sentence) {
+  const points = [];
+  for (const part of sentence.split(/(?<=;)\s+/u)) {
+    const split = [...part.matchAll(whyNowPurpose)].find(match => match.index >= 60 && part.length - match.index >= 25);
+    points.push(...(split ? [part.slice(0, split.index), part.slice(split.index + 1)] : [part]));
+  }
+  return points.map(point => `<span class="point">${escape(point)}</span>`).join(' ');
+}
+
+function researchText(text, section, points = false) {
+  const segmentHTML = segment => points ? claimPoints(segment.trim()) : escape(segment.trim());
+  if (!text) return escape(text);
+  if (!researchClaims) return points ? [...researchSentences.segment(String(text))].map(({segment}) => segmentHTML(segment)).join(' ') : escape(text);
   const names = {'brief-description':'Brief description','why-now':'Why now','suggested-play':'Key insight',
     summary:'A less obvious angle',detail:'Detailed report','recent-news':'News and activity',
     'tech-stack':'Tech stack','tech-stack-lifecycle':'Tech stack','competitive-intel':'Competitive intel',
@@ -561,11 +574,12 @@ function researchText(text, section) {
     if (home) {
       const params = new URLSearchParams({run:runID() || '',screen:'research',fact:home.id});
       const label = home.name === 'Key insight' && home.pilot ? home.pilot : `See ${home.name}`;
-      return `<a class="report-reference" href="#${escape(params.toString())}" data-research-fact="${home.id}">${escape(label)} ↗</a>`;
+      const reference = `<a class="report-reference" href="#${escape(params.toString())}" data-research-fact="${home.id}">${escape(label)} ↗</a>`;
+      return points ? `<span class="point">${reference}</span>` : reference;
     }
     const id = `research-claim-${researchClaims.size + 1}`;
     researchClaims.set(key,{id,name,pilot:section === 'suggested-play' ? segment.trim() : null});
-    return `<span id="${id}" tabindex="-1">${escape(segment.trim())}</span>`;
+    return `<span id="${id}" tabindex="-1">${segmentHTML(segment)}</span>`;
   }).join(' ');
 }
 
@@ -587,8 +601,12 @@ function focusResearchFact(id) {
   target.focus({preventScroll:true});
 }
 
-function claimHTML(fact, section, className = '', recency) {
-  return `<div class="claim ${className}" data-commentable data-fact-id="${escape(fact.id)}" data-section="${escape(section)}"><p>${researchText(fact.claim,section)}</p><div>${sourceForFact(fact, recency)}</div></div>`;
+function claimTextHTML(text, section, points) {
+  return `<p${points ? ' class="points"' : ''}>${researchText(text, section, points)}</p>`;
+}
+
+function claimHTML(fact, section, className = '', recency, points = false) {
+  return `<div class="claim ${className}" data-commentable data-fact-id="${escape(fact.id)}" data-section="${escape(section)}">${claimTextHTML(fact.claim, section, points)}<div>${sourceForFact(fact, recency)}</div></div>`;
 }
 
 function railHTML() {
@@ -641,9 +659,9 @@ function findSummaryFact(row) {
     researchClaimKey(item.claim) === researchClaimKey(row.claim) && item.event_date === row.event_date && factURL(item) === url) : undefined;
 }
 
-function summaryClaimHTML(row, section) {
+function summaryClaimHTML(row, section, points = false) {
   const fact = findSummaryFact(row);
-  return fact ? claimHTML({...fact,claim:fact.claim.replace(/^\d{4}-\d{2}-\d{2}\s*[—–:]\s*/u,'')}, section, '', row.recency) : `<div class="claim" data-commentable data-section="${escape(section)}"><p>${researchText(row.claim,section)}</p><div>${source(row.url, row.event_date, row.recency)}</div></div>`;
+  return fact ? claimHTML({...fact,claim:fact.claim.replace(/^\d{4}-\d{2}-\d{2}\s*[—–:]\s*/u,'')}, section, '', row.recency, points) : `<div class="claim" data-commentable data-section="${escape(section)}">${claimTextHTML(row.claim, section, points)}<div>${source(row.url, row.event_date, row.recency)}</div></div>`;
 }
 
 function renderLookalike() {
@@ -822,17 +840,17 @@ function whyNowRows() {
   return supplied.filter(row => (row.text || row.claim) && safeURL(row.url) && datedDay(row.event_date) && row.event_date <= reference);
 }
 
+function whyNowListHTML(rows, body) {
+  return rows.length ? `<ol class="plain-list numbered why-now-list">${rows.map((row, index) => `<li><span class="gap-index why-now-index" aria-hidden="true">${index + 1}</span><div class="why-now-body">${row.label || row.trigger ? `<span class="eyebrow">${escape(row.label || label(row.trigger))}</span>` : ''}${body({...row,claim:row.text || row.claim})}</div></li>`).join('')}</ol>` : noWhyNow;
+}
+
 function renderWhyNow() {
-  const rows = whyNowRows();
-  if (!rows) {
-    return (state.view?.company?.sections?.['Current pressure'] || []).map(row => summaryClaimHTML(row,'why-now')).join('') || noWhyNow;
-  }
-  return rows.length ? `<ul class="plain-list">${rows.map(row => `<li><span class="small muted">${escape(row.label || label(row.trigger || 'Trigger'))}</span>${summaryClaimHTML({...row,claim:row.text || row.claim},'why-now')}</li>`).join('')}</ul>` : noWhyNow;
+  return whyNowListHTML(whyNowRows() || state.view?.company?.sections?.['Current pressure'] || [], row => summaryClaimHTML(row,'why-now',true));
 }
 
 function renderDraftWhyNow(className = 'panel draft-why-now') {
   const rows = (whyNowRows() || state.view?.company?.sections?.['Current pressure'] || []).slice(0, 3);
-  return `<aside class="${className}" aria-label="Top why now signals"><h2>Why now</h2><p class="small muted">Top signals to work into the draft.</p>${rows.length ? `<ol class="plain-list">${rows.map(row => `<li>${row.label || row.trigger ? `<span class="eyebrow">${escape(row.label || label(row.trigger))}</span>` : ''}<p>${escape(row.text || row.claim)}</p>${source(row.url, datedDay(row.event_date) ? row.event_date : null)}</li>`).join('')}</ol>` : noWhyNow}</aside>`;
+  return `<aside class="${className}" aria-label="Top why now signals"><h2>Why now</h2><p class="small muted">Top signals to work into the draft.</p>${whyNowListHTML(rows, row => `${claimTextHTML(row.claim, 'why-now', true)}${source(row.url, datedDay(row.event_date) ? row.event_date : null)}`)}</aside>`;
 }
 
 function renderEditDraft(draft) {

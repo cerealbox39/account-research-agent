@@ -13,7 +13,8 @@ from datetime import datetime, timezone
 from html.parser import HTMLParser
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urljoin, urlsplit, urlunsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+import ssl
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 from urllib.robotparser import RobotFileParser
 from xml.etree import ElementTree
 
@@ -232,7 +233,13 @@ def request(url, *, headers=None, payload=None, public_only=False):
     body = json.dumps(payload).encode() if payload is not None else None
     req = Request(url, data=body, headers=headers or {})
     try:
-        with build_opener(NoRedirect()).open(req, timeout=60 if payload is not None else 15) as reply:
+        context = ssl.create_default_context()
+        try:
+            import certifi
+            context = ssl.create_default_context(cafile=certifi.where())
+        except ImportError:
+            pass
+        with build_opener(NoRedirect(), HTTPSHandler(context=context)).open(req, timeout=60 if payload is not None else 15) as reply:
             return reply.status, reply.headers, reply.read(MAX_BYTES + 1)
     except HTTPError as exc:
         return exc.code, exc.headers, b""

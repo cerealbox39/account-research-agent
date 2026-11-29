@@ -120,6 +120,17 @@ test('Research follows the approved stat-card, rail and report hierarchy', () =>
   for (let i=1;i<crmHeadings.length;i++) assert.ok(internal.indexOf(crmHeadings[i-1]) < internal.indexOf(crmHeadings[i]),crmHeadings[i]);
 });
 
+test('sidebar arrangement hides the standalone Source health but preserves its shared preference slot', () => {
+  const run = browser();
+  run(`let dialogHTML='';openDialog=(_title,html)=>{dialogHTML=html};
+    state.view={panel_order:['section_nav','source_health','my_notes']};showPanelOrder();`);
+  const html = run('dialogHTML');
+  assert.doesNotMatch(html,/Source health/);
+  assert.match(html,/data-index="0" data-direction="2"  aria-label="Move Report navigation down"/);
+  assert.match(html,/data-index="2" data-direction="-2"  aria-label="Move My notes up"/);
+  assert.equal(run('JSON.stringify(state.panelOrder)'), '["section_nav","source_health","my_notes"]');
+});
+
 test('report Copy uses the chosen section text without copying its button label', async () => {
   let copied;
   const header = {classList:{contains:()=>true},querySelector:()=>({innerText:'3. Recent news and activity'})};

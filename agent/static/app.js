@@ -1574,13 +1574,14 @@ function showPanelOrder() {
 }
 
 function renderPanelOrder() {
+  const panels = state.panelOrder.map((id,index) => ({id,index})).filter(row => row.id !== 'source_health');
   const names = {
     section_nav: 'Report navigation',
     my_notes: 'My notes',
     source_health: 'Source health'
   };
   openDialog('Arrange research panels',
-    `<div class="panel-order">${state.panelOrder.map((id,index)=>`<div class="row"><span class="row-body">${escape(names[id] || label(id))}</span><button class="icon" data-action="move-panel" data-index="${index}" data-direction="-1" ${index===0 ? 'disabled' : ''} aria-label="Move ${escape(names[id])} up">↑</button><button class="icon" data-action="move-panel" data-index="${index}" data-direction="1" ${index===state.panelOrder.length-1 ? 'disabled' : ''} aria-label="Move ${escape(names[id])} down">↓</button></div>`).join('')}</div><div class="form-actions"><button data-action="reset-panels">Reset</button><button class="primary" data-action="save-panels">Save order</button></div>`
+    `<div class="panel-order">${panels.map(({id,index},position)=>`<div class="row"><span class="row-body">${escape(names[id] || label(id))}</span><button class="icon" data-action="move-panel" data-index="${index}" data-direction="${(panels[position-1]?.index ?? index)-index}" ${position===0 ? 'disabled' : ''} aria-label="Move ${escape(names[id])} up">↑</button><button class="icon" data-action="move-panel" data-index="${index}" data-direction="${(panels[position+1]?.index ?? index)-index}" ${position===panels.length-1 ? 'disabled' : ''} aria-label="Move ${escape(names[id])} down">↓</button></div>`).join('')}</div><div class="form-actions"><button data-action="reset-panels">Reset</button><button class="primary" data-action="save-panels">Save order</button></div>`
     );
 }
 

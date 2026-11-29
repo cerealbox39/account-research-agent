@@ -913,26 +913,59 @@ def _infer_partner_role(sentence, default_role):
     return "strategic partner"
 
 
-def _extract_partner_mentions(sentence, company_aliases):
+PARTNER_NEGATION = re.compile(
+    r"\b(?:no|not|never|without|denied|denies|deny|ended|ends|terminated|terminates|declined|rumoured|rumored|considering|no\s+longer)\b"
+    r"(?:\s+\w+){0,4}\s+\b(?:partner\w*|collaborat\w*|mou|memorandum|alliance|agreement|deliver\w*)\b"
+    r"|\b(?:partner\w*|collaborat\w*|alliance|agreement)\b(?:\s+\w+){0,3}\s+\b(?:ended|terminated|cancelled|canceled|denied|rejected|expired)\b",
+    re.I,
+)
+PARTNER_FIRST_PARTY_SUBJECTS = {"we", "our", "the bank", "the group", "the company", "bank", "group", "company"}
+PARTNER_SUBJECT_VERB = re.compile(
+    r"\b(?P<subject>(?:The\s+)?[A-Z][A-Za-z0-9&.'-]*(?:\s+[A-Z][A-Za-z0-9&.'-]*){0,3})\s+"
+    r"(?:has\s+|have\s+)?(?:partnered|teamed\s+up|collaborated|signed\s+(?:a|an)\s+(?:MOU|memorandum\s+of\s+understanding|partnership|strategic\s+agreement)|entered\s+into\s+(?:a|an)\s+(?:partnership|strategic\s+partnership|alliance|MOU))\b"
+)
+
+
+def _clause_belongs_to_account(clause, company_aliases, *, first_party):
+    company_cf = {a.casefold() for a in company_aliases if a}
+    subject_match = PARTNER_SUBJECT_VERB.search(clause)
+    if subject_match:
+        subject = subject_match.group("subject").strip().casefold()
+        if subject in PARTNER_FIRST_PARTY_SUBJECTS:
+            return first_party or any(alias in clause.casefold() for alias in company_cf if len(alias) >= 3)
+        return any(subject == alias or alias in subject.split() for alias in company_cf if len(alias) >= 2)
+    if first_party:
+        return True
+    low = clause.casefold()
+    return any(re.search(rf"\b{re.escape(alias)}\b", low) for alias in company_cf if len(alias) >= 2)
+
+
+def _extract_partner_mentions(sentence, company_aliases, *, first_party=False):
     cleaned = _clean_plain_sentence(sentence)
     if not cleaned:
         return []
     company_cf = {a.casefold() for a in company_aliases if a}
     found = []
-    for pattern, fallback_role in PARTNER_ROLE_PATTERNS:
-        for match in pattern.finditer(cleaned):
-            raw_name = match.group("name").strip(" .,;:\"'()[]")
-            name = PARTNER_SUFFIX_STRIP.sub("", raw_name).strip()
-            if not name or len(name) < 2 or len(name) > 48:
-                continue
-            words = name.split()
-            if words[0].casefold() in PARTNER_STOPWORDS or name.casefold() in company_cf:
-                continue
-            if any(alias and (name.casefold() == alias or alias in name.casefold().split()) for alias in company_cf if len(alias) >= 3):
-                continue
-            raw_role = match.groupdict().get("role") or fallback_role
-            role = _infer_partner_role(cleaned, raw_role)
-            found.append((name, role, cleaned))
+    for clause in re.split(r";|\s+while\s+|\s+whereas\s+", cleaned, flags=re.I):
+        clause = clause.strip()
+        if not clause or PARTNER_NEGATION.search(clause):
+            continue
+        if not _clause_belongs_to_account(clause, company_aliases, first_party=first_party):
+            continue
+        for pattern, fallback_role in PARTNER_ROLE_PATTERNS:
+            for match in pattern.finditer(clause):
+                raw_name = match.group("name").strip(" .,;:\"'()[]")
+                name = PARTNER_SUFFIX_STRIP.sub("", raw_name).strip()
+                if not name or len(name) < 2 or len(name) > 48:
+                    continue
+                words = name.split()
+                if words[0].casefold() in PARTNER_STOPWORDS or name.casefold() in company_cf:
+                    continue
+                if any(alias and (name.casefold() == alias or alias in name.casefold().split()) for alias in company_cf if len(alias) >= 3):
+                    continue
+                raw_role = match.groupdict().get("role") or fallback_role
+                role = _infer_partner_role(clause, raw_role)
+                found.append((name, role, cleaned))
     return found
 
 
@@ -956,7 +989,7 @@ def extract_account_partners(pages, sources, *, publication_dates=None, referenc
             if reference and day and day > reference:
                 continue
             event_date = day.isoformat() if day else None
-            for name, role, claim in _extract_partner_mentions(raw_sentence, aliases):
+            for name, role, claim in _extract_partner_mentions(raw_sentence, aliases, first_party=first_party):
                 key = name.casefold()
                 devin_id = lookup.get(key)
                 entry = {

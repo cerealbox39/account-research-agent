@@ -191,3 +191,61 @@ def test_uob_offline_loop_end_to_end_checks_dry_run_send_and_outcome(tmp_path, m
     assert sent["outcomes"]
     outcome = core.record_outcome(run_id, first["contact"], first["touch"], status="replied", reply_tag="interested")
     assert outcome["status"] == "replied"
+
+
+def test_unrelated_vacancy_sentences_do_not_trigger_named_migration():
+    trace = {
+        "input": {"name": "Example Bank", "domain": "examplebank.com"},
+        "contacts": [], "facts": [], "sources": [], "evidence": {},
+    }
+    source = {"id": "s_job", "type": "careers_site", "url": "https://careers.examplebank.com/job/99"}
+    docs = [(
+        source["url"], "jobs", date(2026, 11, 16),
+        "Our platform team runs cloud migration workshops. Required skills: WebSphere administration experience.",
+        source,
+    )]
+    groups, _ = evidence.classify(trace, docs, date(2026, 11, 29))
+    assert not groups["named_migration"]
+
+
+def test_fixture_only_uob_connector_excluded_in_live_mode():
+    from pathlib import Path
+    from agent import routing
+    from agent.config import load_yaml
+
+    root = Path(__file__).resolve().parents[1]
+    rep = load_yaml("config/connectors.yml")
+    route_cfg = load_yaml("config/routing.yml")["routing"]
+    target = {"id": "c_exec", "name": "Federico Burgoni", "title": "Head, Group Strategy and Transformation"}
+    base_trace = {
+        "input": {"name": "UOB", "domain": "uob.com.sg"},
+        "contacts": [target], "facts": [], "sources": [],
+    }
+    live_paths, _ = routing.connector_paths(
+        {**base_trace, "mode": "live"}, rep, [], date(2026, 11, 29), root, target, True, True, route_cfg,
+    )
+    offline_paths, _ = routing.connector_paths(
+        {**base_trace, "mode": "offline"}, rep, [], date(2026, 11, 29), root, target, True, True, route_cfg,
+    )
+    assert not any(row["name"] == "Devon Lim" for row in live_paths)
+    assert any(row["name"] == "Devon Lim" for row in offline_paths)
+
+
+def test_extract_account_partners_rejects_negated_and_third_party_deals():
+    pages = {
+        "https://news.example.com/banks-2026": (
+            "s_news",
+            "2026-06-01 — DBS partnered with Infosys on core banking, while UOB reported FY25 results. "
+            "UOB is not partnered with RivalSoft and denied a partnership with FakeCorp. "
+            "UOB signed a memorandum of understanding with FPT on 2026-05-29 to scale AI software engineering.",
+        ),
+    }
+    sources = [{"id": "s_news", "type": "news", "url": "https://news.example.com/banks-2026"}]
+    partners = report_facts.extract_account_partners(
+        pages, sources, reference=date(2026, 11, 29), company_name="UOB", domain="uob.com.sg",
+    )
+    names = {row["name"] for row in partners}
+    assert "FPT" in names
+    assert "Infosys" not in names
+    assert "RivalSoft" not in names
+    assert "FakeCorp" not in names

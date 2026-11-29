@@ -147,6 +147,29 @@ def test_extract_why_now_covers_all_five_trigger_types_and_excludes_undated_or_n
     assert all("zero downtime" not in row["text"].lower() for row in rows)
 
 
+def test_multi_company_articles_exclude_other_companies_revenue_and_triggers():
+    ref = date(2026, 11, 28)
+    article_url = "https://news.example/fintech-roundup"
+    pages = {
+        article_url: (
+            "s_1",
+            "2026-10-10 — Partner Corp reported annual revenue of $2.5 billion for FY2025. "
+            "Partner Corp appointed Jane Doe as Chief Technology Officer. "
+            "Acme Corp reported annual revenue of $450 million for FY2025. "
+            "Acme Corp raised $50 million in Series B funding.",
+        ),
+    }
+    rev = extract_annual_revenue(
+        pages, _sources(article_url, "exa_contents"), reference=ref, company_name="Acme Corp", domain="acme.example",
+    )
+    assert rev is not None and rev["value"] == 450_000_000
+    rows = extract_why_now(
+        pages, _sources(article_url, "exa_contents"), reference=ref, company_name="Acme Corp", domain="acme.example",
+    )
+    assert [row["trigger"] for row in rows] == ["funding_round"]
+    assert "Partner Corp" not in rows[0]["text"]
+
+
 def test_offline_fixtures_expose_annual_revenue_and_why_now_via_api_and_exports(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline replay accessed the network"))

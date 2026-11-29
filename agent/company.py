@@ -423,11 +423,14 @@ def research_company(trace, config, max_spend=None, *, root=None):
             account_name=trace["input"]["name"], publication_dates=publication_dates, versions=trace["versions"],
         )
         reference = recorded_research_date(trace)
+        company_name = trace["input"]["name"]
         trace["annual_revenue"] = extract_annual_revenue(
             pages, trace["sources"], publication_dates=publication_dates, reference=reference,
+            company_name=company_name, domain=domain,
         )
         trace["why_now"] = extract_why_now(
             pages, trace["sources"], publication_dates=publication_dates, reference=reference,
+            company_name=company_name, domain=domain,
         )
     finally:
         trace["totals"] = {

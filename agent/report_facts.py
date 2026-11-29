@@ -1,9 +1,10 @@
 """Deterministic report views over sourced facts, annual revenue, why-now triggers, and tech mentions."""
 from datetime import date
 import re
+from urllib.parse import urlparse
 
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
-from .sources import public_url, redact
+from .sources import public_url, redact, scope
 
 TECHNOLOGIES = {
     "COBOL": r"\bcobol\b",
@@ -51,7 +52,79 @@ CITY_DATELINE_INLINE = re.compile(
     rf"(?P<date>(?i:{DAY_PATTERN}\s+{MONTH_PATTERN}\s+\d{{4}}|{MONTH_PATTERN}\s+{DAY_PATTERN},?\s+\d{{4}}))\s*[—–-]\s+",
 )
 SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"“'‘])|\n+")
-FIRST_PARTY_TYPES = {"newsroom", "ir", "annual_report", "edgar", "company_site"}
+FIRST_PARTY_TYPES = {"newsroom", "ir", "annual_report", "edgar", "company_site", "careers", "blog", "sec"}
+GENERIC_COMPANY_TOKENS = {
+    "bank", "group", "corp", "corporation", "inc", "incorporated", "ltd", "limited", "pte", "llc",
+    "plc", "holdings", "holding", "technologies", "technology", "systems", "solutions", "services",
+    "company", "co", "the", "of", "and", "international", "global", "financial", "capital",
+}
+SELF_REFERENTIAL = re.compile(
+    r"\b(?:we|our|the\s+(?:company|bank|group|firm|organisation|organization|team|core[- ]systems\s+team|"
+    r"engineering\s+team|platform\s+team|partnership|collaboration)|under\s+the\s+mou|"
+    r"total\s+annual\s+(?:revenue|income)|annual\s+(?:total\s+)?(?:revenue|income)|full[- ]year\s+(?:total\s+)?(?:revenue|income))\b",
+    re.I,
+)
+LEADING_ENTITY = re.compile(
+    r"^(?:\d{4}-\d{2}-\d{2}\s*[—–-]\s*)?(?:(?:partner|rival|competitor|vendor|supplier|customer)\s+)?"
+    r"(?P<entity>[A-Z][A-Za-z0-9&.'-]*(?:\s+[A-Z][A-Za-z0-9&.'-]*){0,3})\s+"
+    r"(?:reported|posted|recorded|generated|reached|announced|raised|secured|closed|appointed|named|hired|faced|suffered|is\s+hiring|plans|will|has)\b",
+)
+
+
+def _company_aliases(company_name, domain):
+    aliases = []
+    if isinstance(company_name, str) and company_name.strip():
+        full = " ".join(company_name.split()).strip()
+        aliases.append(full)
+        for token in re.findall(r"[A-Za-z0-9]+", full):
+            if len(token) >= 3 and token.casefold() not in GENERIC_COMPANY_TOKENS:
+                aliases.append(token)
+    if isinstance(domain, str) and domain.strip():
+        host = domain.strip().casefold().removeprefix("www.").split("/")[0]
+        stem = host.split(".")[0]
+        if len(stem) >= 3:
+            aliases.append(stem)
+    seen, out = set(), []
+    for item in aliases:
+        key = item.casefold()
+        if key not in seen:
+            seen.add(key)
+            out.append(item)
+    return out
+
+
+def _sentence_mentions_company(sentence, aliases):
+    for alias in aliases:
+        if re.search(rf"(?<![A-Za-z0-9]){re.escape(alias)}(?![A-Za-z0-9])", sentence, re.I):
+            return True
+    return False
+
+
+def _is_company_host(url, domain, aliases):
+    if domain and scope(url, domain):
+        return True
+    host = (urlparse(url).hostname or "").casefold().removeprefix("www.")
+    stem = host.split(".")[0] if host else ""
+    return bool(stem and any(alias.casefold() in stem for alias in aliases if len(alias) >= 3))
+
+
+def _belongs_to_company(sentence, *, company_name, domain, url, first_party):
+    if not company_name and not domain:
+        return True
+    aliases = _company_aliases(company_name, domain)
+    if not aliases:
+        return True
+    if _sentence_mentions_company(sentence, aliases):
+        return True
+    own_site = first_party or _is_company_host(url, domain, aliases)
+    if not own_site:
+        return False
+    cleaned = _clean_plain_sentence(sentence)
+    if match := LEADING_ENTITY.match(cleaned):
+        entity = match.group("entity").strip()
+        if not SELF_REFERENTIAL.match(entity):
+            return False
+    return bool(SELF_REFERENTIAL.search(cleaned))
 
 CURRENCY_MAP = {
     "s$": "SGD", "sg$": "SGD", "sgd": "SGD",
@@ -332,7 +405,7 @@ def _parse_revenue_sentence(sentence):
     }
 
 
-def extract_annual_revenue(pages, sources, *, publication_dates=None, reference=None):
+def extract_annual_revenue(pages, sources, *, publication_dates=None, reference=None, company_name=None, domain=None):
     source_types = {row["id"]: row.get("type", "") for row in sources}
     candidates = []
     for url, (source_id, text) in sorted(pages.items()):
@@ -342,6 +415,8 @@ def extract_annual_revenue(pages, sources, *, publication_dates=None, reference=
         first_party = source_types.get(source_id, "") in FIRST_PARTY_TYPES
         for raw_sentence in _split_sentences(text):
             if len(raw_sentence) > 500 or raw_sentence != redact(raw_sentence):
+                continue
+            if not _belongs_to_company(raw_sentence, company_name=company_name, domain=domain, url=url, first_party=first_party):
                 continue
             parsed = _parse_revenue_sentence(raw_sentence)
             if not parsed:
@@ -509,14 +584,18 @@ def _select_why_now_rows(candidates, reference, limit=5):
     return (selected + remaining)[:limit]
 
 
-def extract_why_now(pages, sources, *, publication_dates=None, reference=None):
+def extract_why_now(pages, sources, *, publication_dates=None, reference=None, company_name=None, domain=None):
+    source_types = {row["id"]: row.get("type", "") for row in sources}
     candidates = []
-    for url, (_, text) in sorted(pages.items()):
+    for url, (source_id, text) in sorted(pages.items()):
         if not public_url(url) or not isinstance(text, str) or not text.strip():
             continue
         default_day = _page_default_day(text, url, publication_dates)
+        first_party = source_types.get(source_id, "") in FIRST_PARTY_TYPES
         for raw_sentence in _split_sentences(text):
             if len(raw_sentence) > 360 or raw_sentence != redact(raw_sentence):
+                continue
+            if not _belongs_to_company(raw_sentence, company_name=company_name, domain=domain, url=url, first_party=first_party):
                 continue
             trigger = _classify_why_now_trigger(raw_sentence)
             if not trigger:

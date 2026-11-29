@@ -824,8 +824,14 @@ def why_now(trace):
             "url": url,
             "event_date": day.isoformat(),
         })
+    account = trace.get("input", {})
+    company_name = account.get("name", "")
+    candidates = [
+        row for row in candidates
+        if isinstance(text := row.get("text") or row.get("claim"), str)
+        and not unresolved_partnership_reference(text, company_name=company_name, domain=account.get("domain"))
+    ]
     selected = _select_why_now_rows(candidates, reference)
-    company_name = trace.get("input", {}).get("name", "")
     if company_name:
         from .outreach_copy import plain_fact_opener
         formatted = []

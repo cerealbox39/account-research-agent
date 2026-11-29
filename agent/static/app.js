@@ -1137,6 +1137,7 @@ function renderContactCard(contact) {
     ${deprioritised ? `<p class="contact-deprioritised"><span class="tag">Deprioritised</span> ${escape(contact.deprioritised_reason)}</p>` : ''}
     <div class="actions contact-actions">
       ${!deprioritised && contact.centre !== 'connector' ? `<button class="primary" data-action="draft-and-send" data-id="${id}">Draft &amp; send</button>` : ''}
+      ${!deprioritised && contact.include_in_plan === false ? `<button data-action="include-contact" data-id="${id}">Add to plan</button>` : ''}
       ${deprioritised ? `<button data-action="restore-contact" data-id="${id}">Restore</button>` :
         `<button data-action="deprioritise-contact" data-id="${id}" aria-controls="deprioritise-contact-${id}">Deprioritise</button>`}
       ${contact.role_status === 'predicted' ? `<button data-action="verify-person" data-id="${id}">I verified this role</button>` : ''}
@@ -2175,6 +2176,11 @@ document.addEventListener('click', async event => {
         await action('restore-contact', {
           contact_id: control.dataset.id
         });
+        state.checks = null;
+        render();
+        break;
+      case 'include-contact':
+        await action('select-contact', {contact_id: control.dataset.id, included: true});
         state.checks = null;
         render();
         break;

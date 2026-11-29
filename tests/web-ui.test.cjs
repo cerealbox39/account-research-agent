@@ -721,6 +721,23 @@ test('Contacts opens and cancels the inline reason, then saves and restores the 
     ['restore-contact',{contact_id:'a'}]]);
 });
 
+test('a non-included contact can be added directly to the outreach plan', async () => {
+  const calls = [], handlers = {};
+  const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;}}});
+  const start = source.indexOf("document.addEventListener('click'");
+  run(source.slice(start,source.indexOf("document.addEventListener('submit'",start)));
+  run(`work=async (_name,callback)=>callback(); render=()=>{};
+    state.view={trace:{contacts:[{id:'a',name:'Added contact',include_in_plan:false}]}};
+    action=async (name,data)=>{calls.push([name,data]); trace().contacts[0].include_in_plan=data.included;};`);
+  assert.match(run("renderContactCard(person('a'))"), /data-action="include-contact"[^>]*>Add to plan/);
+  await handlers.click({target:{closest:selector=>selector === '[data-action]' ?
+    {dataset:{action:'include-contact',id:'a'}} : null}});
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['select-contact',{contact_id:'a',included:true}]]);
+  assert.doesNotMatch(run("renderContactCard(person('a'))"), /Add to plan/);
+  run("Object.assign(trace().contacts[0],{include_in_plan:false,deprioritised_reason:'Later'})");
+  assert.doesNotMatch(run("renderContactCard(person('a'))"), /Add to plan/);
+});
+
 test('Draft & send regenerates only a missing draft before opening the shared review flow', async () => {
   const calls = [], handlers = {};
   const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;}}});

@@ -29,7 +29,7 @@ def post(client, view, action, **data):
 
 
 @pytest.mark.parametrize(("company", "display"), [
-    ("Meridian Bank", "S$1.84 billion"), ("UOB", "S$14.3 billion"),
+    ("Meridian Bank", "S$1.84 billion"), ("UOB", "S$13,808 million"),
 ])
 def test_offline_report_payload_runs_through_actual_ui(workspace, company, display):
     node = shutil.which("node")

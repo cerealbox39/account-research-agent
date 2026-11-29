@@ -7,12 +7,12 @@ import yaml
 from .company import evidence_date
 from .config import ROOT, document_version, load_yaml
 from .contact_research import add_source
-from .crm import champion_moved, match_customer
+from .crm import CASE_LABEL, champion_moved, match_customer, migration_cases
 from .evidence import LEGACY, NAMED_WORK, evidence_facts, evidence_summary, public_lookalike, register_fact
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .model import model_json, model_snapshot_identity
 from .outreach_copy import (
-    BLURB_END, BLURB_START, BLURB_WORD_LIMIT, BOILERPLATE, NEW_THREAD_TEMPLATES, ROLE_LED_FIRST_EMAIL,
+    BLURB_END, BLURB_START, BLURB_WORD_LIMIT, BOILERPLATE, MIGRATION_FOLLOW_UP, NEW_THREAD_TEMPLATES, ROLE_LED_FIRST_EMAIL,
     account_objective, email_word_limit, outreach_lines, pick_template, plain_fact_opener, split_intro,
 )
 from .positioning import diff
@@ -485,6 +485,39 @@ def request_draft_choices(snapshots, spend, model, prompt, inputs, claims):
     raise ResearchError("; ".join(f"Draft {ident}: {error['issue']}" for ident, error in errors.items()))
 
 
+def migration_email(trace, row, template, account_fact, limits, *, prior_case_url=None):
+    candidate_row = {**row, "cold_template": template, "facts_used": [account_fact]}
+    lines = outreach_lines(trace, candidate_row)
+    if "cold_opener" not in lines:
+        return None
+    cases = sorted(migration_cases(trace), key=lambda case: case["source"] == prior_case_url)
+    account_claim = evidence_facts(trace)[account_fact]["claim"]
+    meeting_ask = lines["cold_cta"] if template == ROLE_LED_FIRST_EMAIL else None
+    for case in [*cases, None]:
+        case_copy = case["migration_case"] if case else ""
+        candidate = "\n\n".join(filter(None, [
+            lines["greeting"], lines["cold_opener"], lines.get("cold_offer"), case_copy, lines["cold_cta"],
+            lines["signoff"] + "\n" + lines["cold_signature"],
+        ]))
+        number_text = account_claim + "\n" + case_copy
+        try:
+            validate_copy(candidate, lines["cold_subject"], candidate_row, limits,
+                          allowed_number_text=number_text, meeting_ask=meeting_ask)
+        except ValueError:
+            continue
+        proof = None
+        if case:
+            url, day = case["source"], iso_day(case["event_date"])
+            source = next((entry for entry in trace["sources"] if entry["type"] == "customer_case" and entry["url"] == url), None)
+            if source is None:
+                source = add_source(trace, "customer_case", url, {"status": "ok", "reason": "Curated public case study"})
+            fact = register_fact(trace, source, day, case_copy, "proof")
+            candidate_row["facts_used"].append(fact["id"])
+            proof = {"name": case["name"], "url": url, "label": CASE_LABEL, "published_metric": None, "fact_id": fact["id"]}
+        return candidate, lines["cold_subject"], candidate_row["facts_used"], proof, number_text, meeting_ask
+    return None
+
+
 def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, rules, settings, snapshots, spend, notes=(),
                      *, blocked_steps=None, signal_strength="strong", signal_strength_label="Strong signal",
                      outreach_angle="pilot", crm_strength=None, templates=None):
@@ -562,6 +595,12 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
         (row["id"] for row in slots if row["kind"] == "follow_up" and row["channel"] == "email" and row["route"] == "direct"),
         None)
     objective = account_objective(facts, [])
+    first_slot = next((row for row in slots if row["kind"] == "first_email" and row["route"] == "direct"), None)
+    previous_first = next((row for row in trace.get("drafts", ()) if row["contact"] == subject["id"]
+                           and row["kind"] == "first_email" and row["route"] == "direct"
+                           and row.get("focus_signal") == metadata["focus_signal"]), {})
+    migration_fact = first_slot["fact"][0] if first_slot else next(iter(previous_first.get("facts_used", ())), None)
+    prior_case_url = None if first_slot else (previous_first.get("proof") or {}).get("url")
     output = []
     for slot, spec in zip(slots, inputs["slots"]):
         text, subject_text, key = choices[slot["id"]]
@@ -581,24 +620,19 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
         if cold:
             row["cold_template"] = cold
         lines = outreach_lines(trace, row, language=settings["language"])
-        meeting_ask = None
-        role_led_text = ""
-        if (slot["kind"] == "first_email" and is_pilot and not proof_claim and not pilot_first
-                and row.get("template_id") != "T07_email1_pvp"):
-            role_led = outreach_lines(trace, {**row, "cold_template": ROLE_LED_FIRST_EMAIL}, language=settings["language"])
-            if "cold_opener" in role_led:
-                candidate = "\n\n".join([role_led["greeting"], role_led["cold_opener"], role_led["cold_offer"],
-                                          role_led["cold_cta"], role_led["signoff"] + "\n" + role_led["cold_signature"]])
-                candidate_subject = role_led["cold_subject"]
-                try:
-                    validate_copy(candidate, candidate_subject, row, limits, allowed_number_text=claim,
-                                  meeting_ask=role_led["cold_cta"])
-                except ValueError:
-                    pass
-                else:
-                    row["cold_template"] = ROLE_LED_FIRST_EMAIL
-                    role_led_text, meeting_ask = candidate, role_led["cold_cta"]
-                    lines = role_led
+        migration_template = None
+        migration_copy = None
+        draft_proof = proof if spec["proof"] else None
+        number_text, meeting_ask = "\n".join([claim, proof_claim]), None
+        if is_pilot and settings["language"] == "en" and slot["route"] == "direct" and slot["channel"] == "email":
+            if (slot["kind"] == "first_email" and not proof_claim and not pilot_first
+                    and row.get("template_id") not in {"T07_email1_pvp", "T06_last_touch_referral"}):
+                migration_template = ROLE_LED_FIRST_EMAIL
+            elif slot["kind"] == "follow_up" and len(settings["days"]) >= 3 and slot["day"] == settings["days"][-1]:
+                migration_template = MIGRATION_FOLLOW_UP
+            if migration_template and migration_fact:
+                migration_copy = migration_email(trace, row, migration_template, migration_fact, limits,
+                                                 prior_case_url=prior_case_url)
         prefers_short = text.rstrip().endswith((lines["short_cta"], BOILERPLATE["short_cta"]))
         lines.setdefault("greeting", BOILERPLATE["greeting"])
         allowed = {key: value for key, value in lines.items() if not contains_banned_phrase(value, limits[1])}
@@ -607,8 +641,11 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
         cta = allowed.get(primary) or allowed.get(alternate, "")
         selected_subject = subject_text.strip()
         subject_text = ""
-        if role_led_text:
-            text, subject_text = role_led_text, lines["cold_subject"]
+        if migration_copy:
+            text, subject_text, facts_used, draft_proof, number_text, meeting_ask = migration_copy
+            row["cold_template"] = migration_template
+            if migration_template == ROLE_LED_FIRST_EMAIL and draft_proof:
+                prior_case_url = draft_proof["url"]
         elif slot["channel"] == "linkedin":
             text = linkedin_copy(greeting, claim, cta, offer if settings["length"] == "standard" else "", congrats=congrats)
             if text is None:
@@ -665,7 +702,7 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
                 for drop in (signoff, cta):
                     if len(text.split()) > line_limit and drop:
                         text = "\n\n".join(line for line in text.split("\n\n") if line != drop)
-        if slot["channel"] == "email" and not role_led_text:
+        if slot["channel"] == "email" and not migration_copy:
             subject_keys = ("short_cta", "subject", "offer", "cta") if settings["language"] == "vi" else ("subject", "offer", "cta")
             subjects = [allowed[key] for key in subject_keys if key in allowed]
             if settings["subject_mode"] == "templated":
@@ -679,11 +716,11 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
             if subject_text and subject_text == offer and allowed.get("subject"):
                 subject_text = allowed["subject"]
         row.update(text=text, subject=subject_text, facts_used=facts_used,
-                   offer=offer_summary, proof=proof if spec["proof"] else None, model_response_key=key,
+                   offer=offer_summary, proof=draft_proof, model_response_key=key,
                    original={"text": text, "subject": subject_text, "facts_used": facts_used}, edit_diff="")
         try:
             row["word_count"] = validate_copy(text, subject_text, row, limits,
-                                               allowed_number_text="\n".join([claim, proof_claim]), meeting_ask=meeting_ask)
+                                               allowed_number_text=number_text, meeting_ask=meeting_ask)
         except ValueError as exc:
             raise ResearchError(f"Draft {slot['id']}: {exc}") from exc
         output.append(row)

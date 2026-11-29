@@ -5,7 +5,7 @@ import pytest
 from agent import cli, core, drafts, run, sources
 from agent.company import company_summary
 from agent.evidence import evidence_summary
-from agent.outreach_copy import ROLE_LED_FIRST_EMAIL, outreach_lines
+from agent.outreach_copy import MIGRATION_FOLLOW_UP, ROLE_LED_FIRST_EMAIL, outreach_lines
 
 PRESET_TAGS = (
     "too long",
@@ -55,11 +55,31 @@ def test_uob_drafts_role_led_intro_and_full_sequence(monkeypatch, tmp_path):
                 "to your JBoss and Websphere application modernisation plans.\n\n"
                 "Devin is an AI software engineer that helps take legacy migration work off your team’s plate, "
                 "from updating code to running tests.\n\n"
+                "Itaú Unibanco used Devin to analyse legacy services and rewrite them from .NET to Java.\n\n"
                 "If JBoss or WebSphere modernisation is on your roadmap, would you be open to a 15-minute intro?\n\n"
                 "Best,\nBrie"
             )
         else:
             assert day0["text"].startswith("Hi Lawrence,\n\nI thought Devin might be relevant to UOB’s")
+
+        day7 = next(row for row in seq if row["day"] == 7 and row["channel"] == "email")
+        assert day7["cold_template"] == MIGRATION_FOLLOW_UP
+        assert day7["subject"] == "A small Devin pilot at UOB"
+        assert "JBoss or WebSphere modernisation, Devin could start with one small change" in day7["text"]
+        assert "Cross-border income" not in day7["text"]
+        assert day0["facts_used"][0] == day7["facts_used"][0]
+        assert day7["text"].count("?") == 1
+        if day7.get("template_id") == "T06_last_touch_referral":
+            assert "Is there someone else who owns that work?" in day7["text"]
+        for draft, slug, name in ((day0, "itau", "Itaú Unibanco"), (day7, "nubank", "Nubank")):
+            proof = draft["proof"]
+            assert proof["name"] == name
+            assert proof["fact_id"] in draft["facts_used"]
+            cited = drafts.evidence_facts(trace)[proof["fact_id"]]
+            assert cited["url"] == f"https://devin.ai/customers/{slug}"
+            assert cited["claim"] in draft["text"]
+            results = core.run_checks(run_id, contact_ids=[contact_id], touch=draft["touch"])
+            assert not [check for check in results if check["result"] == "fail"]
 
     checks = core.run_checks(run_id)
     assert [row["id"] for row in checks if row["result"] == "fail"] == []
@@ -149,6 +169,38 @@ def test_role_led_email_does_not_exempt_unapproved_edits(monkeypatch, tmp_path, 
     core.save_trace(trace)
     checks = {row["id"]: row["result"] for row in core.run_checks(run_id, contact_ids=[draft["contact"]], touch=draft["touch"])}
     assert checks[failed_check] == "fail"
+
+
+@pytest.mark.parametrize("day", [0, 7])
+@pytest.mark.parametrize("edit", ["uncited", "fabricated", "metric"])
+def test_customer_example_must_match_its_cited_study(monkeypatch, tmp_path, day, edit):
+    _isolate(monkeypatch, tmp_path)
+    run_id, trace = core.start_run("UOB", offline=True)
+    draft = next(row for row in trace["drafts"] if row["channel"] == "email" and row["day"] == day)
+    case_id = draft["proof"]["fact_id"]
+    case_copy = drafts.evidence_facts(trace)[case_id]["claim"]
+    if edit == "uncited":
+        draft["facts_used"].remove(case_id)
+    elif edit == "fabricated":
+        draft["text"] = draft["text"].replace(case_copy, case_copy + " The team retired all production services.")
+    else:
+        draft["text"] = draft["text"].replace(case_copy, case_copy + " The team saved 40%.")
+    core.save_trace(trace)
+    checks = {row["id"]: row["result"] for row in core.run_checks(run_id, contact_ids=[draft["contact"]], touch=draft["touch"])}
+    assert checks["sourced_claims"] == "fail"
+    if edit == "metric":
+        assert checks["verified_numbers"] == "fail"
+
+
+def test_migration_drafts_do_not_invent_examples_when_no_case_is_available(monkeypatch, tmp_path):
+    _isolate(monkeypatch, tmp_path)
+    monkeypatch.setattr(drafts, "migration_cases", lambda _: iter(()))
+    _, trace = core.start_run("UOB", offline=True)
+    for draft in trace["drafts"]:
+        if draft["channel"] == "email" and draft["day"] in {0, 7}:
+            assert "Devin" in draft["text"]
+            assert draft["proof"] is None
+            assert not any(key.startswith("f_proof_") for key in draft["facts_used"])
 
 
 def test_uob_research_evidence_inactive_and_held_warm_path_wording(monkeypatch, tmp_path, capsys):

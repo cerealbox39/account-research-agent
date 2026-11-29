@@ -59,7 +59,7 @@ class Core:
 
     def search_accounts(self, query, *, offline=False):
         self.calls.append(("search", query, offline))
-        return [{"name": "Meridian Bank", "domain": "meridianbank.example"}]
+        return [{"name": "UOB", "domain": "uob.com.sg"}]
 
     def start_run(self, company, *, domain=None, offline=False, view="ae"):
         self.calls.append(("start", company, domain, offline, view))
@@ -115,12 +115,12 @@ def backend():
 
 def test_search_and_start_use_shared_core_and_server_mode(backend):
     assert backend.search("   ") == []
-    backend.search(" Meridian ")
-    view = backend.start("Meridian Bank", domain="meridianbank.example", view="sdr")
+    backend.search(" UOB ")
+    view = backend.start("UOB", domain="uob.com.sg", view="sdr")
     assert view["trace"]["run_id"] == "r_demo"
     assert backend.core.calls == [
-        ("search", "Meridian", True),
-        ("start", "Meridian Bank", "meridianbank.example", True, "sdr"),
+        ("search", "UOB", True),
+        ("start", "UOB", "uob.com.sg", True, "sdr"),
     ]
 
 

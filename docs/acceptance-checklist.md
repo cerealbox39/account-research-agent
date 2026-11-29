@@ -24,9 +24,9 @@ Every dispatched task must state which of these it satisfies. COS (this session)
 - [ ] **B6 — WhatsApp only for warm contacts; partners only from public sources.**
 - [ ] **B7 — Routing by expected deal size, not 2x2;** thresholds labelled placeholders.
 
-## C. Meridian Bank offline fixture (fictional demo)
+## C. UOB offline fixture
 
-- [ ] **C1** Research, contacts (Priya confirmed CIO, James predicted Head of Platform, Maya connector Likely 72, Linh confirmed Core Modernisation Lead, 2 missing roles), evidence (2 top signals: legacy-stack hiring + named core-ledger migration; mid: missing role; Java 8 EOL), route (large, warm path via Maya), drafts (Linh warm/migration, James direct/hiring), dry-run send, simulated reply — all from `--offline` with no API keys.
+- [ ] **C1** UOB research, contacts, evidence, routing, drafts, dry-run send, simulated reply, and feedback replay with `--offline` and no API keys. Test alternate routing paths with isolated inputs.
 
 ## D. Real public account
 
@@ -34,7 +34,7 @@ Every dispatched task must state which of these it satisfies. COS (this session)
 
 ## E. Tests
 
-- [ ] **E1** Unit tests green: routing table, connector strength bands, decay, keyword matching, all six pre-send checks, Meridian fixture graph, draft-regeneration hard-rule test.
+- [ ] **E1** Unit tests green: routing table, connector strength bands, decay, keyword matching, all six pre-send checks, UOB reporting lines, draft-regeneration hard-rule test.
 
 ## F. Deliverables
 

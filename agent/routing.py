@@ -12,7 +12,7 @@ from .contacts import name_key
 from .evidence import evidence_summary
 from .evidence_sources import iso_day
 from .partner_evidence import detect_partner_evidence
-from .sources import MissingSnapshot, Snapshots, profile_url, public_url, redact, scope, stable_key
+from .sources import Snapshots, profile_url, public_url, redact, scope, stable_key
 
 BANNER = "thresholds are placeholder assumptions"
 LEVELS = ("Unfamiliar", "Potential", "Likely", "Confirmed")
@@ -57,7 +57,7 @@ def dated_facts(trace):
             yield source, day, fact["claim"]
 
 
-def estimate_inputs(trace, snapshots, claims):
+def estimate_inputs(trace, claims):
     domain = trace["input"]["domain"]
     inputs = {}
     filing_types = {"annual_report", "edgar", "ir"}
@@ -78,19 +78,6 @@ def estimate_inputs(trace, snapshots, claims):
         if filing and (match := REVENUE.search(text)):
             unit = {"million": 1_000_000, "billion": 1_000_000_000}.get((match[2] or "").casefold(), 1)
             inputs.setdefault("revenue_usd", {**base, "label": "confirmed", "value": round(float(match[1].replace(",", "")) * unit)})
-    if snapshots.offline and domain == "meridianbank.example":
-        relative = "snapshots/meridian-bank-fixture-src/account.yml"
-        try:
-            sample = yaml.safe_load((snapshots.root / relative).read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            raise MissingSnapshot(f"Missing offline snapshot for routing: {relative}") from None
-        for key, field in (("employees", "employees"), ("engineers", "engineering_headcount"), ("revenue_usd", "revenue_usd")):
-            item = sample[field]
-            source = next((record["id"] for record in trace["sources"] if record.get("url") == "https://" + item.get("source", "")), relative)
-            inputs[key] = {"value": item["value"], "label": item["label"], "source": source}
-            if item.get("event_date"):
-                inputs[key]["event_date"] = str(item["event_date"])
-        inputs["regulated"] = {"value": sample["regulated"], "label": "confirmed", "source": relative}
     return inputs
 
 
@@ -198,8 +185,6 @@ def connector_paths(trace, rep, partners, reference, root, target, worthy, sourc
                 level, points = "Confirmed", points + weights["partner"]
             elif relation == "alumni" and record.get("overlap_years"):
                 level, points = "Potential", points + weights["alumni"]
-        if domain == "meridianbank.example" and record.get("strength_score") == 72 and level == "Likely":
-            points = 72  # Rep-supplied calibration in the fictional fixture.
         last = iso_day(record.get("last_ask"))
         cooldown = last is not None and (reference - last).days < route_config["cooldown_days"]
         cap = rep["open_ask_cap"]["customer" if relation == "customer" else "default"]
@@ -254,7 +239,7 @@ def research_route(trace, config=None, max_spend=None, *, band=None, reason=None
         pages = list(digest_pages(trace["sources"], snapshots, include_site_name=True).values())
         claims = facts + [(source, day, text) for source, text in pages if (day := iso_day(event_date(text)))]
         trace["partner_evidence"] = detect_partner_evidence(trace["input"], pages, facts, partner_config)
-        inputs = estimate_inputs(trace, snapshots, claims)
+        inputs = estimate_inputs(trace, claims)
     deal = estimate(inputs, rules, override)
     evidence = evidence_summary(trace)
     reference = iso_day(load_signals_config()["offline_reference_date"]) if snapshots.offline else date.today()

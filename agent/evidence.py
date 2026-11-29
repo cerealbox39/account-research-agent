@@ -535,7 +535,9 @@ def research_evidence(trace, config, max_spend=None, *, root=None):
         )
         if extra_why_now:
             existing_why_now = trace.get("why_now") if isinstance(trace.get("why_now"), list) else []
-            trace["why_now"] = _select_why_now_rows([*existing_why_now, *extra_why_now], reference)
+            trace["why_now"] = _select_why_now_rows(
+                [*existing_why_now, *extra_why_now], reference, company_name=company_name, domain=domain,
+            )
         extra_partners = extract_account_partners(
             all_pages, trace["sources"], reference=reference, company_name=company_name, domain=domain,
         )

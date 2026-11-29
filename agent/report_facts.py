@@ -713,7 +713,7 @@ def _classify_why_now_trigger(sentence):
     return None
 
 
-def _select_why_now_rows(candidates, reference, limit=5):
+def _select_why_now_rows(candidates, reference, limit=5, *, company_name=None, domain=None):
     deduped = {}
     for row in candidates:
         url = public_url(row.get("url"))
@@ -726,6 +726,8 @@ def _select_why_now_rows(candidates, reference, limit=5):
             continue
         text = _clean_plain_sentence(row.get("text") or claim)
         if len(text.split()) < 4 or len(text) > 320 or text != redact(text):
+            continue
+        if unresolved_partnership_reference(text, company_name=company_name, domain=domain):
             continue
         recency = signal_recency(day, reference)
         event_date = day.isoformat()
@@ -798,7 +800,7 @@ def extract_why_now(pages, sources, *, publication_dates=None, reference=None, c
                 "url": url,
                 "event_date": day.isoformat(),
             })
-    return _select_why_now_rows(candidates, reference)
+    return _select_why_now_rows(candidates, reference, company_name=company_name, domain=domain)
 
 
 def why_now(trace):
@@ -824,8 +826,9 @@ def why_now(trace):
             "url": url,
             "event_date": day.isoformat(),
         })
-    selected = _select_why_now_rows(candidates, reference)
-    company_name = trace.get("input", {}).get("name", "")
+    account = trace.get("input", {})
+    company_name = account.get("name", "")
+    selected = _select_why_now_rows(candidates, reference, company_name=company_name, domain=account.get("domain"))
     if company_name:
         from .outreach_copy import plain_fact_opener
         formatted = []
@@ -952,7 +955,7 @@ def _clause_belongs_to_account(clause, company_aliases, *, first_party):
     return any(re.search(rf"\b{re.escape(alias)}\b", low) for alias in company_cf if len(alias) >= 2)
 
 
-def _extract_partner_mentions(sentence, company_aliases, *, first_party=False):
+def _extract_partner_mentions(sentence, company_aliases, *, first_party=False, patterns=PARTNER_ROLE_PATTERNS):
     cleaned = _clean_plain_sentence(sentence)
     if not cleaned:
         return []
@@ -964,7 +967,7 @@ def _extract_partner_mentions(sentence, company_aliases, *, first_party=False):
             continue
         if not _clause_belongs_to_account(clause, company_aliases, first_party=first_party):
             continue
-        for pattern, fallback_role in PARTNER_ROLE_PATTERNS:
+        for pattern, fallback_role in patterns:
             for match in pattern.finditer(clause):
                 raw_name = match.group("name").strip(" .,;:\"'()[]")
                 name = PARTNER_SUFFIX_STRIP.sub("", raw_name).strip()
@@ -979,6 +982,24 @@ def _extract_partner_mentions(sentence, company_aliases, *, first_party=False):
                 role = _infer_partner_role(clause, raw_role)
                 found.append((name, role, cleaned))
     return found
+
+
+_PARTNERSHIP_PARTIES = r"\b(?:[Mm][Oo][Uu]|memorandum of understanding|partnership|collaboration)(?:\s+between|,?\s+signed\s+by)\s+"
+_PARTNERSHIP_REFERENCE_PATTERNS = PARTNER_ROLE_PATTERNS + (
+    (re.compile(rf"{_PARTNERSHIP_PARTIES}(?P<name>{PARTNER_ENTITY}?)\s+and\s+{PARTNER_ENTITY}\b"), "strategic partner"),
+    (re.compile(rf"{_PARTNERSHIP_PARTIES}{PARTNER_ENTITY}?\s+and\s+(?P<name>{PARTNER_ENTITY})\b"), "strategic partner"),
+)
+
+
+def unresolved_partnership_reference(claim, *, company_name=None, domain=None):
+    text = _clean_plain_sentence(claim)
+    return bool(re.match(
+        r"^(?:(?:under|through|as part of)\s+)?(?:the|this|that|its|our|their)\s+"
+        r"(?:(?:strategic|technology)\s+)?(?:partnership|collaboration|MoU|memorandum of understanding)\b",
+        text, re.I,
+    )) and not _extract_partner_mentions(
+        text, _company_aliases(company_name, domain), first_party=True, patterns=_PARTNERSHIP_REFERENCE_PATTERNS,
+    )
 
 
 def extract_account_partners(pages, sources, *, publication_dates=None, reference=None, company_name=None, domain=None):

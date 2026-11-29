@@ -15,6 +15,47 @@ def _sources(url, kind="ir", source_id="s_1"):
     return [{"id": source_id, "type": kind, "url": url, "status": "ok"}]
 
 
+@pytest.mark.parametrize("origin", ["saved", "fact"])
+def test_why_now_drops_unnamed_partnership_before_selecting_triggers(origin):
+    orphan = (
+        "The partnership aims to modernise how banking services are designed, delivered, and scaled across UOB’s key "
+        "markets, leveraging AI, data analytics, intelligent automation, cloud, APIs and modern architecture."
+    )
+    named = "UOB partnered with FPT to modernise banking platforms using AI."
+    url = "https://uob.com.sg/news"
+    day = "2026-05-29"
+    trace = {
+        "input": {"name": "UOB", "domain": "uob.com.sg"},
+        "research_date": "2026-11-29",
+        "deal_size": {"band": "small"},
+        "sources": _sources(url),
+        "facts": [],
+        "why_now": [{"trigger": "ai_investment", "claim": named, "url": url, "event_date": day}],
+    }
+    if origin == "saved":
+        trace["why_now"].append({"trigger": "ai_investment", "claim": orphan, "url": url, "event_date": day})
+    else:
+        trace["facts"].append({"id": "f_hook_a", "source": "s_1", "claim": orphan, "event_date": day})
+    assert [row["claim"] for row in why_now(trace)] == [named]
+    assert [row["claim"] for row in company.company_summary(trace)["why_now"]] == [named]
+
+
+def test_extract_why_now_keeps_named_partner_when_source_repeats_trigger():
+    url = "https://uob.com.sg/news"
+    day = "2026-05-29"
+    orphan = "The partnership aims to modernise how banking services are designed using AI across UOB’s markets."
+    named = "UOB and FPT announced a partnership to invest in AI and modernise banking services."
+    rows = extract_why_now(
+        {url: ("s_1", f"{orphan} {named}")},
+        _sources(url, "newsroom"),
+        publication_dates={url: day},
+        reference=date(2026, 11, 29),
+        company_name="UOB",
+        domain="uob.com.sg",
+    )
+    assert [(row["trigger"], row["claim"]) for row in rows] == [("ai_investment", named)]
+
+
 def test_extract_annual_revenue_reported_estimated_and_undated():
     ref = date(2026, 11, 28)
     url = "https://acme.example/investor-relations/fy25"

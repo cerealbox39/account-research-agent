@@ -1378,7 +1378,7 @@ function renderOutreachHistory() {
   </section>`;
 }
 
-const draftKey = draft => [contactId(draft), draft.channel, draft.touch].join(':');
+const draftKey = draft => JSON.stringify([trace().run_id, contactId(draft), draft.channel, draft.touch, draft.subject, draft.text || draft.body]);
 
 function activeDraft() {
   const drafts = draftsFor(state.contact);

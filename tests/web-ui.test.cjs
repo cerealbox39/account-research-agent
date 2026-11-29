@@ -2345,6 +2345,8 @@ test('the draft page and editor show the top three Why now signals beside the dr
   run(`state.draftEdit={subject:'Unsaved subject',text:'Unsaved <body>'}`);
   const rerendered = run('renderSequence()');
   assert.match(rerendered, /value="Unsaved subject"[\s\S]*>Unsaved &lt;body&gt;<\/textarea>/);
+  run(`activeDraft().text='Regenerated copy'`);
+  assert.doesNotMatch(run('renderSequence()'), /edit-draft-form|Unsaved/);
   run('state.editingDraft=null; state.draftEdit={}');
 
   run(`state.view.company={sections:{'Current pressure':[{claim:'Net interest income eased 2%.',url:'https://uob.example/results',event_date:'2026-08-07'}]}}`);

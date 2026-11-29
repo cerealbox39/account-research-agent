@@ -1180,10 +1180,16 @@ function renderConnectorPath(contact) {
   if (paths.length) return paths.map(row => `<h4>${escape(row.name)} can connect us</h4><p>${escape(row.name)} → ${escape(person(row.target_id)?.name || 'Target not supplied')}. ${row.intro_gate ? 'Cleared by Core for an introduction.' : 'Not cleared for an introduction.'}</p>
     <p class="small muted">${escape(row.evidence || 'No path evidence supplied.')}${row.level ? ` · ${escape(row.level)}` : ''}</p>${personSource(row.source,row.event_date) || personSource(row.profile_url)}
     ${!contact.deprioritised_reason && !person(row.target_id)?.deprioritised_reason && !person(row.id)?.deprioritised_reason ?
-      `<div class="actions"><button data-action="message-connector" data-id="${escape(row.target_id)}" data-via="${escape(row.id)}"${row.intro_gate ? '' : ' disabled'}>Message ${escape(row.name.trim().split(/\s+/)[0])}</button></div>` : ''}
+      renderConnectorMessage(row) : ''}
     `).join('');
   const intro = draftsFor(contact.id).find(row => row.kind === 'intro_note' && !row.collapsed);
   return intro ? `<h4>${escape(intro.recipient)} can connect us</h4><p>Planned introduction via ${escape(intro.recipient)} to ${escape(contact.name)}.</p>` : '<h4>Cold outreach</h4><p>No person-specific connector path supplied.</p>';
+}
+
+function renderConnectorMessage(path) {
+  const draft = sendDraft(path.target_id, path.id);
+  return `<div class="actions"><button data-action="message-connector" data-id="${escape(path.target_id)}" data-via="${escape(path.id)}"${draft ? '' : ' disabled'}>Message ${escape(path.name.trim().split(/\s+/)[0])}</button></div>
+    ${!draft && path.intro_gate && !outreachDrafts(path.target_id, path.id).length ? '<p class="small muted">Build the outreach plan to draft an intro</p>' : ''}`;
 }
 
 function renderContactDetails(contact) {
@@ -1309,17 +1315,8 @@ async function openSendFlow(contactId, touch = 1, {via} = {}) {
 }
 
 async function prepareContactSend(id, via) {
-  const path = via && connectorPath(id, via);
-  if (via && !path?.intro_gate) throw new Error('No cleared introduction is available for this connector.');
-  let draft = sendDraft(id, via);
-  const missing = !outreachDrafts(id, via).length && (!via || trace().route?.name === 'partner_or_warm_intro');
-  if (!draft && missing) {
-    await action('regenerate', {
-      contact_id: id,
-      ...(via ? {via} : draftsFor(id).length ? {missing_direct: true} : {})
-    });
-    draft = sendDraft(id, via);
-  }
+  if (!via && !draftsFor(id).length) await action('regenerate', {contact_id:id});
+  const draft = sendDraft(id, via);
   if (!draft) throw new Error(via ? 'No open introduction is available for this connector.' : 'No open email draft is available for this contact.');
   await openSendFlow(id, draft.touch, {via});
 }

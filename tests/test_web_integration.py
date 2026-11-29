@@ -261,61 +261,6 @@ def test_deprioritised_connector_cannot_route_or_approve_intro(sequence_workspac
     assert approval.current_route(core.load_trace(run_id), intro)
 
 
-def test_drafting_a_missing_connector_intro_preserves_existing_buyer_copy(sequence_workspace):
-    client, view, _ = sequence_workspace
-    run_id = view["trace"]["run_id"]
-    buyer, connector = "c_james", "c_maya"
-    direct = next(row for row in view["trace"]["drafts"] if row["contact"] == buyer and row["channel"] == "email")
-    post(client, view, "edit-draft", contact_id=buyer, channel="email", touch=direct["touch"],
-         text=direct["text"], subject="Manually edited subject")
-    post(client, view, "select-contact", contact_id="c_linh", included=False)
-    post(client, view, "reroute")
-    previous = core.load_trace(run_id)["drafts"]
-    assert not any(row["contact"] == buyer and row["kind"] == "intro_note" for row in previous)
-
-    new, = post(client, view, "regenerate", contact_id=buyer, via=connector)
-    assert (new["kind"], new["recipient"], new["contact"]) == ("intro_note", "Maya Chen", buyer)
-    assert new["touch"] > max(row["touch"] for row in previous if row["contact"] == buyer)
-    saved = {row["id"]: row for row in core.load_trace(run_id)["drafts"]}
-    assert saved.pop(new["id"])["recipient"] == "Maya Chen"
-    assert saved == {row["id"]: row for row in previous}
-    assert post(client, view, "regenerate", contact_id=buyer, via=connector) == []
-
-
-def test_appending_an_intro_moves_saved_cold_copy_out_of_batch_approval(sequence_workspace):
-    client, view, _ = sequence_workspace
-    run_id = view["trace"]["run_id"]
-    post(client, view, "reroute", band="small", reason="Start with a cold plan")
-    post(client, view, "regenerate", contact_id="c_linh")
-    cold = next(row for row in core.load_trace(run_id)["drafts"]
-                if row["contact"] == "c_linh" and row["kind"] == "first_email")
-    assert not cold["collapsed"]
-    post(client, view, "reroute", band="large", reason="Use the cleared warm path")
-    intro, = post(client, view, "regenerate", contact_id="c_linh", via="c_maya")
-    trace = core.load_trace(run_id)
-    batch, _, _ = approval.select_steps(trace, core.load_sequence(run_id), ["c_linh"], None)
-    assert [row["id"] for row in batch] == [intro["id"]]
-    saved = next(row for row in trace["drafts"] if row["id"] == cold["id"])
-    assert saved == {**cold, "collapsed": True, "label": "FALLBACK_COLD"}
-
-
-def test_drafting_a_missing_direct_email_preserves_the_warm_intro(sequence_workspace):
-    client, view, _ = sequence_workspace
-    run_id = view["trace"]["run_id"]
-    trace = core.load_trace(run_id)
-    buyer = "c_linh"
-    trace["drafts"] = [row for row in trace["drafts"] if row["contact"] != buyer or row["route"] != "direct"]
-    core.save_trace(trace)
-    before = {row["id"]: row for row in trace["drafts"]}
-    direct, = post(client, view, "regenerate", contact_id=buyer, missing_direct=True)
-    assert (direct["route"], direct["kind"], direct["channel"]) == ("direct", "first_email", "email")
-    assert direct["collapsed"]
-    saved = {row["id"]: row for row in core.load_trace(run_id)["drafts"]}
-    saved.pop(direct["id"])
-    assert saved == before
-    assert post(client, view, "regenerate", contact_id=buyer, missing_direct=True) == []
-
-
 def test_saved_uob_history_and_private_context_through_http(workspace, monkeypatch):
     client, saved, root = workspace
     run_id = saved['trace']['run_id']

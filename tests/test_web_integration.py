@@ -58,7 +58,7 @@ def test_meridian_detailed_report_fields_through_get(workspace):
     news = report["recent_news"]
     assert news and news == sorted(news, key=lambda row: (-int(row["event_date"].replace("-", "")), row["fact_id"]))
     facts = {row["id"]: row for row in view["trace"]["facts"]}
-    urls = {row["id"]: row["url"] for row in view["trace"]["sources"]}
+    urls = {row["id"]: row["url"] for row in view["trace"]["sources"] if row.get("url")}
     for row in news:
         fact = facts[row["fact_id"]]
         assert (row["claim"], row["url"], row["event_date"]) == (fact["claim"], urls[fact["source"]], fact["event_date"])

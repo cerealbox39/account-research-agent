@@ -52,7 +52,21 @@ def start_and_print_run(args, *, send_mode=None):
             print(f"- {label}: {detail['value']} [{detail['url']} · {detail['event_date'] or 'undated'}]")
         else:
             print(f"- {label}: Unknown")
+    if rev := summary.get("annual_revenue"):
+        tags = []
+        if rev["estimated"]:
+            tags.append("estimated")
+        if rev["recency"] not in {"current", "unknown"}:
+            tags.append(rev["recency"])
+        note = f" ({', '.join(tags)})" if tags else ""
+        print(f"- Annual revenue: {rev['display']} ({rev['currency']}, {rev['period']}){note} [{rev['url']} · {rev['event_date'] or 'undated'}]")
+    else:
+        print("- Annual revenue: Unknown")
     print(f"Expected deal band: {summary['deal_band']} — {BANNER}")
+    if triggers := summary.get("why_now"):
+        print("\nWhy now:")
+        for row in triggers:
+            print(f"- [{row['label']}] {row['text']} [{row['url']} · {row['event_date']}]")
     if relationships := summary["crm"]["relationships"]:
         print("\nCRM relationships (proprietary):")
         for row in relationships:

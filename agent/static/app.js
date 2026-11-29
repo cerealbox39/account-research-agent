@@ -97,14 +97,29 @@ const contacts = () => {
   const annotated = new Map(Object.values(state.view?.contacts?.buying_centres || {}).flat().map(row => [row.id,row]));
   return (trace().contacts || []).map(row => ({...row,...annotated.get(row.id)}));
 };
-const selected = () => contacts().filter(contact => contact.include_in_plan && contact.centre !== 'connector');
+const selected = () => contacts().filter(contact => contact.include_in_plan);
 const person = id => contacts().find(contact => contact.id === id);
-const contactId = row => row.contact ?? row.contact_id;
+const contactId = row => row ? (row.contact ?? row.contact_id) : null;
 const orderedContacts = () => contacts().sort((a, b) => (a.reach_out_rank ?? a.rank ?? Infinity) - (b.reach_out_rank ?? b.rank ?? Infinity));
 const evidence = () => state.view?.evidence?.cards || trace().evidence || [];
-const draftsFor = id => (trace().drafts || []).filter(draft => contactId(draft) === id).sort((a, b) => a.touch - b
-  .touch);
-const sequenceFor = id => (state.view?.sequence || []).filter(step => contactId(step) === id);
+const linkedIntroId = id => person(id)?.linked_intro?.draft_id || state.view?.next_steps?.[id] || null;
+const draftsFor = id => {
+  const direct = (trace().drafts || []).filter(draft => contactId(draft) === id);
+  if (direct.length) return direct.sort((a, b) => a.touch - b.touch);
+  const contact = person(id);
+  if (contact?.centre !== 'connector') return [];
+  const introId = linkedIntroId(id);
+  if (!introId) return [];
+  return (trace().drafts || []).filter(draft => draft.id === introId).sort((a, b) => a.touch - b.touch);
+};
+const sequenceFor = id => {
+  const direct = (state.view?.sequence || []).filter(step => contactId(step) === id);
+  if (direct.length) return direct;
+  const contact = person(id);
+  if (contact?.centre !== 'connector') return [];
+  const ids = new Set([linkedIntroId(id), ...draftsFor(id).map(draft => draft.id)].filter(Boolean));
+  return (state.view?.sequence || []).filter(step => ids.has(step.id));
+};
 const unavailable = name => state.view?.unavailable?.includes(name);
 const timestamp = value => value && !Number.isNaN(Date.parse(value)) ? new Date(value).toLocaleString([], {
   dateStyle: 'medium',
@@ -811,8 +826,7 @@ function renderContactCard(contact) {
   const relationship = contact.relationship !== undefined ? contact.relationship : crmRelationships(contact)[0]?.status;
   const relationshipLabel = contact.relationship_label || crmRelationships(contact)[0]?.label;
   return `<article class="row contact-row ${contact.id === state.contact ? 'selected' : ''}" data-action="select-person" data-id="${escape(contact.id)}" tabindex="0" aria-label="View ${escape(contact.name)}">
-    ${contact.centre === 'connector' ? '<span class="contact-marker" aria-hidden="true"></span>' :
-      `<input type="checkbox" data-action="include-contact" data-id="${escape(contact.id)}" ${contact.include_in_plan ? 'checked' : ''} aria-label="Include ${escape(contact.name)} in outreach">`}
+    <input type="checkbox" data-action="include-contact" data-id="${escape(contact.id)}" ${contact.include_in_plan ? 'checked' : ''} aria-label="Include ${escape(contact.name)} in outreach">
     <div class="row-body"><h3>${escape(contact.name)}</h3><p>${escape(contact.title)}</p><div class="tags">${contactBadges(contact)}</div>
     <p class="small muted">${source(contact.profile_url) || 'Public source not supplied.'}</p>
     <p class="small">Predicted direct reports: ${contactReports(contact)}</p>
@@ -850,8 +864,7 @@ function renderSelectedContact(current) {
     <h3>Reporting line</h3><p>${person(current.reports_to) ? `Reports to ${escape(person(current.reports_to).name)} (predicted from title hierarchy).` : 'No named manager supplied.'}</p>
     <h3>Predicted direct reports</h3><p>${contactReports(current)}</p>
     <p class="small muted">Email: not enriched · Phone: not enriched</p>
-    ${current.centre === 'connector' ? '<p class="small muted">Connectors are considered by routing, not selected as outreach targets.</p>' :
-      `<label class="check-label"><input type="checkbox" data-action="include-contact" data-id="${escape(current.id)}" ${current.include_in_plan ? 'checked' : ''}>Include in outreach plan</label>`}
+    <label class="check-label"><input type="checkbox" data-action="include-contact" data-id="${escape(current.id)}" ${current.include_in_plan ? 'checked' : ''}>Include in outreach plan</label>${current.centre === 'connector' ? '<p class="small muted">Also used by routing as an intro path.</p>' : ''}
     <div class="actions">${current.role_status === 'predicted' ? `<button data-action="verify-person" data-id="${escape(current.id)}">I verified this role</button>` : ''}<button data-action="open-contact" data-id="${escape(current.id)}">Open sequence</button></div>`;
 }
 
@@ -962,7 +975,10 @@ function renderSequence() {
   const step = steps.find(item => Number(item.touch) === Number(draft?.touch) && item.channel === draft?.channel) ||
     nextStep(contact.id);
   const paused = ['paused', 'stopped', 'replied', 'bounced'].includes(step?.status);
-  const outcomes = (trace().outcomes || []).filter(item => contactId(item) === contact.id);
+  const outcomeContactId = contact.centre === 'connector' ? (contactId(draft) || contact.linked_intro?.target_contact_id || contact.id) : contact.id;
+  const outcomes = (trace().outcomes || []).filter(item =>
+    contactId(item) === outcomeContactId && (contact.centre !== 'connector' || !draft || Number(item.touch) === Number(draft.touch))
+  );
   const reply = [...outcomes].reverse().find(item => item.reply_tag || item.status === 'replied');
   return `<div class="heading"><div><button data-action="navigate" data-screen="outreach">‹ Outreach plan</button><h1 style="margin-top:17px">${escape(contact.name)}</h1><p class="subtitle">${escape(contact.title)}</p><div class="tags">${tag(label(draft?.route || trace().route?.name || 'Not routed'))}${tag(label(contact.role_status))}${paused ? tag('Auto-paused','amber') : ''}</div></div><div class="spacer"></div><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div><section class="compact">${channelRowHTML(draft)}${renderTimeline(steps.filter(item => !item.collapsed), draft)}${steps.some(item => item.collapsed) ? `<details class="cold-backup"><summary>Cold backup · fallback only</summary>${renderTimeline(steps.filter(item => item.collapsed), draft)}</details>` : ''}<article class="panel"><div class="panel-head"><h2>${draft ? `Step ${escape(draft.touch)} · ${escape(channelName(draft.channel))}` : 'Next-step draft'}</h2>${draft ? `<button class="icon" data-action="edit-draft" aria-label="Edit draft" ${['sent','opened','replied','bounced'].includes(step?.status) ? 'disabled title="Delivered drafts are read-only"' : ''}>✎</button>` : ''}</div>${draft ? `<div class="tags">${signalStrengthTag(draft)}</div>${draft.subject ? `<div class="subject">Subject: ${escape(draft.subject)}</div>` : ''}<div class="draft">${escape(draft.text || draft.body || '')}</div>` : `<p class="empty">${unavailable('load_sequence') ? 'Drafting and sequences are awaiting the shared core.' : 'No draft for this contact yet.'}</p>`}<div class="actions"><button class="primary" data-action="approve-contact" ${!draft || paused || ['sent','opened','copy_ready'].includes(step?.status) ? 'disabled' : ''}>${draft?.channel === 'whatsapp' ? 'Review WhatsApp draft' : `Send step ${escape(draft?.touch || 1)} (dry run)`}</button><button data-action="regenerate-contact">Regenerate</button>${canCopyDraft(draft) ? '<button data-action="copy-draft">Copy</button>' : ''}${draft?.channel === 'linkedin' && contact.profile_url ? link(contact.profile_url,'Open profile ↗','secondary-link') : ''}</div>${paused ? '<p class="note-hint">Later steps stay paused after a reply. Nothing will be sent.</p>' : ''}<details><summary>Focus signal · My notes · Proof · Rules · Sequence details</summary><form id="regenerate-form" class="detail-body"><label class="field">Focus signal<select name="focus_signal"><option value="">Use current focus</option>${evidence().map(card=>`<option value="${escape(card.id)}">${escape(label(card.signal))}</option>`).join('')}</select></label><label class="check-label" style="margin-top:15px"><input type="checkbox" name="use_notes">Use My notes when regenerating</label><div class="form-actions"><button type="submit">Regenerate with choices</button></div></form><div class="detail-body"><p>Rules version ${escape(state.view.rules?.version || trace().versions?.rules || 'Unknown')}</p><pre>${escape(JSON.stringify(draft?.facts_used || [],null,2))}</pre></div></details></article><article class="panel reply"><div class="panel-head"><h2>Latest reply</h2>${reply ? tag(label(reply.reply_tag || reply.status),'amber') : ''}</div>${reply ? `<p>${escape(reply.text || reply.reply || label(reply.reply_tag))}</p><p class="small muted" style="margin-top:13px">${escape(reply.next_action || 'Remaining steps are paused after a reply.')}</p>${reply.suggested_referral ? `<button style="margin-top:14px" data-action="open-contact" data-id="${escape(reply.suggested_referral)}">View ${escape(person(reply.suggested_referral)?.name || 'suggested referral')} ↗</button>` : ''}` : '<p class="empty">No reply recorded.</p>'}<details><summary>Record an outcome · Simulate a reply</summary><form id="outcome-form" class="detail-body"><div class="form-row"><label class="field">Outcome<select name="status"><option value="replied">Replied</option><option value="sent">Sent</option><option value="bounced">Bounced</option></select></label><label class="field">Reply tag<select name="reply_tag"><option value="Interested">Interested</option><option value="Not now">Not now</option><option value="Wrong person">Wrong person</option><option value="Unsubscribe">Unsubscribe</option></select></label></div><p class="note-hint">Manual entry for the demo. No inbox is connected.</p><div class="form-actions"><button type="submit" ${!draft ? 'disabled' : ''}>Save outcome</button></div></form></details></article></section>`;
 }
@@ -1920,7 +1936,7 @@ document.addEventListener('submit', async event => {
       case 'edit-draft-form': {
         const draft = activeDraft();
         await action('edit-draft', {
-          contact_id: state.contact,
+          contact_id: contactId(draft) || state.contact,
           channel: draft.channel,
           touch: draft.touch,
           text: data.get('text'),
@@ -1934,7 +1950,7 @@ document.addEventListener('submit', async event => {
       }
       case 'regenerate-form':
         await action('regenerate', {
-          contact_id: state.contact,
+          contact_id: contactId(activeDraft()) || person(state.contact)?.linked_intro?.target_contact_id || state.contact,
           focus_signal: data.get('focus_signal') || null,
           use_notes: data.has('use_notes')
         });
@@ -1943,7 +1959,7 @@ document.addEventListener('submit', async event => {
         break;
       case 'outcome-form':
         await action('outcome', {
-          contact_id: state.contact,
+          contact_id: contactId(activeDraft()) || state.contact,
           touch: activeDraft()?.touch || 1,
           status: data.get('status'),
           reply_tag: data.get('status') === 'replied' ? data.get('reply_tag') : null

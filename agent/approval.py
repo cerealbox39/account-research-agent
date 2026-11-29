@@ -6,6 +6,7 @@ import re
 import yaml
 
 from .config import ROOT
+from .contacts import name_key
 from .drafts import NUMBERS, active_rules
 from .evidence import evidence_facts
 from .evidence_sources import iso_day
@@ -24,7 +25,7 @@ EXCERPT = re.compile(r"“(.+?)…”")
 
 
 def select_steps(trace, steps, contact_ids, touch):
-    contacts = {row["id"]: row for row in trace["contacts"] if row["centre"] != "connector"}
+    contacts = {row["id"]: row for row in trace["contacts"]}
     explicit = contact_ids is not None
     selected = set(contact_ids) if explicit else {key for key, row in contacts.items() if row["include_in_plan"]}
     if not selected <= contacts.keys():
@@ -33,8 +34,18 @@ def select_steps(trace, steps, contact_ids, touch):
         raise ValueError("Touch must be a positive integer")
     steps_by_id = {row["id"]: row for row in steps}
     drafts = []
+    seen_ids = set()
     for contact in sorted(selected):
-        contact_rows = [row for row in trace["drafts"] if row["contact"] == contact and row["kind"] != "forwardable"]
+        row_contact = contacts[contact]
+        if row_contact["centre"] == "connector":
+            contact_rows = [
+                row for row in trace["drafts"]
+                if row["kind"] == "intro_note"
+                and name_key(row.get("recipient", "")) == name_key(row_contact["name"])
+                and current_route(trace, row)
+            ]
+        else:
+            contact_rows = [row for row in trace["drafts"] if row["contact"] == contact and row["kind"] != "forwardable"]
         relevant = [row for row in contact_rows
                     if (row["touch"] == touch if touch is not None else not row["collapsed"] or explicit)]
         if touch is None and relevant:
@@ -53,7 +64,10 @@ def select_steps(trace, steps, contact_ids, touch):
             open_rows = eligible
             day = min((row["day"] for row in open_rows), default=None)
             relevant = [row for row in open_rows if row["day"] == day]
-        drafts.extend(relevant)
+        for item in relevant:
+            if item["id"] not in seen_ids:
+                seen_ids.add(item["id"])
+                drafts.append(item)
     return sorted(drafts, key=lambda row: (row["contact"], row["touch"])), contacts, steps_by_id
 
 
@@ -204,7 +218,13 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
             long.append(row["id"])
     available = bool(drafts) and all(by_id.get(row["id"], {}).get("status") in OPEN for row in drafts)
     if contact_ids is not None:
-        available &= set(contact_ids) == {row["contact"] for row in drafts}
+        covered = {row["contact"] for row in drafts}
+        intro_recipients = {name_key(row.get("recipient", "")) for row in drafts if row["kind"] == "intro_note"}
+        for cid in contact_ids:
+            if cid in contacts and contacts[cid]["centre"] == "connector":
+                if name_key(contacts[cid]["name"]) in intro_recipients:
+                    covered.add(cid)
+        available &= set(contact_ids) <= covered
     waiting = [row["id"] for row in drafts if awaits_warm_intro(row, steps)]
 
     def result(key, status, detail):

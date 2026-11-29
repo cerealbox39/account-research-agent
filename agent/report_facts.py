@@ -1,8 +1,10 @@
-"""Deterministic report views over sourced facts and technology mentions."""
+"""Deterministic report views over sourced facts, annual revenue, why-now triggers, and tech mentions."""
+from datetime import date
 import re
+from urllib.parse import urlparse
 
-from .evidence_sources import iso_day, recorded_research_date
-from .sources import public_url, redact
+from .evidence_sources import iso_day, recorded_research_date, signal_recency
+from .sources import public_url, redact, scope
 
 TECHNOLOGIES = {
     "COBOL": r"\bcobol\b",
@@ -23,6 +25,237 @@ LIFECYCLE_URLS = {
 }
 ACTIVITY_CATEGORIES = {"pressure", "hook", "evidence", "funding"}
 ACTIVITY_DATE_PREFIX = re.compile(r"^\s*(\d{4}-\d{2}-\d{2})(?:T\d\d:\d\d)?\s*[—–:-]\s*")
+MONTH_NAMES = (
+    ("January", "Jan"), ("February", "Feb"), ("March", "Mar"), ("April", "Apr"),
+    ("May",), ("June", "Jun"), ("July", "Jul"), ("August", "Aug"),
+    ("September", "Sept", "Sep"), ("October", "Oct"), ("November", "Nov"), ("December", "Dec"),
+)
+MONTH_NUMBERS = {
+    name.casefold(): number for number, names in enumerate(MONTH_NAMES, 1) for name in names
+}
+MONTH_PATTERN = rf"(?:{'|'.join(MONTH_NUMBERS)})\.?"
+ORDINAL = r"(?:st|nd|rd|th)"
+DAY_PATTERN = rf"\d{{1,2}}{ORDINAL}?"
+EXPLICIT_DAY = re.compile(
+    rf"\b(?:\d{{4}}-\d{{2}}-\d{{2}}(?:\b|(?=T\d{{2}}:\d{{2}}))"
+    rf"|{MONTH_PATTERN}\s+{DAY_PATTERN},?\s+\d{{4}}"
+    rf"|{DAY_PATTERN}\s+{MONTH_PATTERN}\s+\d{{4}})\b",
+    re.I,
+)
+CITY_DATELINE_PREFIX = re.compile(
+    rf"^\s*[A-Z][A-Za-z .'-]{{1,35}},\s+(?:{DAY_PATTERN}\s+{MONTH_PATTERN}\s+\d{{4}}"
+    rf"|{MONTH_PATTERN}\s+{DAY_PATTERN},?\s+\d{{4}})\s*[—–:-]\s*",
+    re.I,
+)
+CITY_DATELINE_INLINE = re.compile(
+    rf"(?:^|\s)[A-Z][A-Za-z.'-]{{1,25}}(?:\s+[A-Z][A-Za-z.'-]{{1,20}})?,\s+"
+    rf"(?P<date>(?i:{DAY_PATTERN}\s+{MONTH_PATTERN}\s+\d{{4}}|{MONTH_PATTERN}\s+{DAY_PATTERN},?\s+\d{{4}}))\s*[—–-]\s+",
+)
+SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"“'‘])|\n+")
+FIRST_PARTY_TYPES = {"newsroom", "ir", "annual_report", "edgar", "company_site", "careers", "blog", "sec"}
+GENERIC_COMPANY_TOKENS = {
+    "bank", "group", "corp", "corporation", "inc", "incorporated", "ltd", "limited", "pte", "llc",
+    "plc", "holdings", "holding", "technologies", "technology", "systems", "solutions", "services",
+    "company", "co", "the", "of", "and", "international", "global", "financial", "capital",
+}
+SELF_REFERENTIAL = re.compile(
+    r"\b(?:we|our|the\s+(?:company|bank|group|firm|organisation|organization|team|core[- ]systems\s+team|"
+    r"engineering\s+team|platform\s+team|partnership|collaboration)|under\s+the\s+mou|"
+    r"total\s+annual\s+(?:revenue|income)|annual\s+(?:total\s+)?(?:revenue|income)|full[- ]year\s+(?:total\s+)?(?:revenue|income))\b",
+    re.I,
+)
+IMPERSONAL_FIRST_PARTY_SUBJECT = re.compile(
+    r"^(?:core|payment|payments|batch|platform|service|services|system|systems|api|apis|database|network|"
+    r"ledger|settlement|portal|mobile|online|banking|engineering|checkout|login|production|total|annual|full[- ]year)\b",
+    re.I,
+)
+LEADING_ENTITY = re.compile(
+    r"^(?:\d{4}-\d{2}-\d{2}\s*[—–-]\s*)?(?:(?:partner|rival|competitor|vendor|supplier|customer)\s+)?"
+    r"(?P<entity>[A-Z][A-Za-z0-9&.'-]*(?:\s+[A-Z][A-Za-z0-9&.'-]*){0,3})\s+"
+    r"(?:reported|posted|recorded|generated|reached|announced|raised|secured|closed|appointed|named|hired|"
+    r"faced|suffered|experienced|disclosed|confirmed|logged|saw|invested|launched|signed|committed|expanded|"
+    r"is\s+hiring|plans|will|has)\b",
+)
+
+
+def _company_aliases(company_name, domain):
+    aliases = []
+    if isinstance(company_name, str) and company_name.strip():
+        full = " ".join(company_name.split()).strip()
+        aliases.append(full)
+        for token in re.findall(r"[A-Za-z0-9]+", full):
+            if len(token) >= 3 and token.casefold() not in GENERIC_COMPANY_TOKENS:
+                aliases.append(token)
+    if isinstance(domain, str) and domain.strip():
+        host = domain.strip().casefold().removeprefix("www.").split("/")[0]
+        stem = host.split(".")[0]
+        if len(stem) >= 3:
+            aliases.append(stem)
+    seen, out = set(), []
+    for item in aliases:
+        key = item.casefold()
+        if key not in seen:
+            seen.add(key)
+            out.append(item)
+    return out
+
+
+def _sentence_mentions_company(sentence, aliases):
+    for alias in aliases:
+        if re.search(rf"(?<![A-Za-z0-9]){re.escape(alias)}(?![A-Za-z0-9])", sentence, re.I):
+            return True
+    return False
+
+
+def _is_company_host(url, domain, aliases):
+    if domain and scope(url, domain):
+        return True
+    host = (urlparse(url).hostname or "").casefold().removeprefix("www.")
+    stem = host.split(".")[0] if host else ""
+    return bool(stem and any(alias.casefold() in stem for alias in aliases if len(alias) >= 3))
+
+
+def _belongs_to_company(sentence, *, company_name, domain, url, first_party):
+    if not company_name and not domain:
+        return True
+    aliases = _company_aliases(company_name, domain)
+    if not aliases:
+        return True
+    if _sentence_mentions_company(sentence, aliases):
+        return True
+    own_site = first_party or _is_company_host(url, domain, aliases)
+    if not own_site:
+        return False
+    cleaned = _clean_plain_sentence(sentence)
+    if match := LEADING_ENTITY.match(cleaned):
+        entity = match.group("entity").strip()
+        if not SELF_REFERENTIAL.match(entity) and not IMPERSONAL_FIRST_PARTY_SUBJECT.match(entity):
+            return False
+    return True
+
+CURRENCY_MAP = {
+    "s$": "SGD", "sg$": "SGD", "sgd": "SGD",
+    "us$": "USD", "usd": "USD", "$": "USD",
+    "€": "EUR", "eur": "EUR",
+    "£": "GBP", "gbp": "GBP",
+    "a$": "AUD", "au$": "AUD", "aud": "AUD",
+    "c$": "CAD", "ca$": "CAD", "cad": "CAD",
+    "hk$": "HKD", "hkd": "HKD",
+    "¥": "JPY", "jpy": "JPY",
+    "cny": "CNY", "rmb": "CNY",
+    "chf": "CHF",
+    "₹": "INR", "inr": "INR",
+    "rm": "MYR", "myr": "MYR",
+    "idr": "IDR", "thb": "THB", "vnd": "VND", "krw": "KRW", "nzd": "NZD", "twd": "TWD", "php": "PHP",
+}
+SCALE_MAP = {
+    "trillion": 1_000_000_000_000, "tn": 1_000_000_000_000, "t": 1_000_000_000_000,
+    "billion": 1_000_000_000, "bn": 1_000_000_000, "b": 1_000_000_000,
+    "million": 1_000_000, "mn": 1_000_000, "m": 1_000_000,
+    "thousand": 1_000, "k": 1_000,
+}
+CURRENCY_TOKEN = (
+    r"(?:US\$|SG\$|AU\$|CA\$|HK\$|S\$|A\$|C\$|€|£|¥|₹|\$"
+    r"|\b(?:USD|SGD|EUR|GBP|AUD|CAD|HKD|JPY|CNY|RMB|CHF|INR|MYR|RM|IDR|THB|VND|KRW|NZD|TWD|PHP)\b)"
+)
+AMOUNT_PATTERN = re.compile(
+    rf"(?P<display>(?P<currency>{CURRENCY_TOKEN})\s*"
+    rf"(?P<number>\d{{1,3}}(?:,\d{{3}})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+    rf"(?:\s*(?P<scale>trillion|billion|million|thousand|tn|bn|mn|[TBK]|M)\b)?)",
+)
+REVENUE_SIGNAL = re.compile(
+    r"\b(?:annual(?:ised|ized)?\s+(?:recurring\s+)?revenue|full[- ]year\s+(?:total\s+)?(?:revenue|income)"
+    r"|total\s+annual\s+(?:revenue|income)|annual\s+total\s+income|yearly\s+revenue"
+    r"|fiscal[- ]year\s+(?:total\s+)?revenue|FY\s*(?:20)?\d{2}\s+(?:total\s+)?(?:revenue|income)"
+    r"|(?:total\s+)?revenue(?:\s+for\s+(?:FY\s*(?:20)?\d{2}|fiscal\s+year|full[- ]year|20\d{2}))"
+    r"|(?:total\s+)?revenue\s+(?:of|was|reached|stood\s+at|grew\s+to|rose\s+to|surpassed|exceeded|hit|at)\b"
+    rf"|(?:total\s+)?revenue\s+to\s+(?:nearly\s+|about\s+|approximately\s+|over\s+|roughly\s+)?(?={CURRENCY_TOKEN})"
+    r"|annual\s+recurring\s+revenue|\bARR\b)",
+    re.I,
+)
+ANNUAL_PERIOD_MARKER = re.compile(
+    r"\b(?:annual(?:ised|ized)?|yearly|full[- ]year|fiscal[- ]year|FY\s*(?:20)?\d{2}|trailing\s+twelve\s+months|TTM|ARR)\b",
+    re.I,
+)
+SUB_ANNUAL_MARKER = re.compile(
+    r"\b(?:[1-4]Q\d{2}|Q[1-4](?:\s*20\d{2})?|[12]H\d{2}|H[12]\s*20\d{2}"
+    r"|(?:first|second|third|fourth)\s+quarter|quarter(?:ly)?|half[- ]year|six[- ]month|nine[- ]month|monthly|MRR)\b",
+    re.I,
+)
+NON_REVENUE_ONLY = re.compile(
+    r"\b(?:net\s+profit|operating\s+profit|net\s+interest\s+income|net\s+fee\s+income|trading\s+income"
+    r"|assets\s+under\s+management|\bAUM\b|dividend|valuation|market\s+cap|FDI|raised\b.{0,40}\bfunding"
+    r"|AI\s+investment|supplementary\s+payout)\b",
+    re.I,
+)
+ESTIMATED_REVENUE = re.compile(
+    r"(?:~|\b(?:estimat(?:ed|es|ing)|approx(?:imately|\.)?|about|around|roughly|nearly"
+    r"|projected|forecast(?:ed)?|guidance|unofficial|expected|run[- ]rate)\b)",
+    re.I,
+)
+PERIOD_PATTERNS = (
+    (re.compile(r"\bFY\s*(20\d{2})\b", re.I), lambda m: f"FY{m[1]}"),
+    (re.compile(r"\bFY\s*(\d{2})\b", re.I), lambda m: f"FY{m[1]}"),
+    (re.compile(r"\bfiscal\s+year(?:\s+ended\s+[^,.;)]{1,30})?\s+(20\d{2})\b", re.I), lambda m: f"FY{m[1]}"),
+    (re.compile(r"\bfull[- ]year\s+(20\d{2})\b", re.I), lambda m: f"FY{m[1]}"),
+    (re.compile(r"\b(?:for|in)\s+(20\d{2})\b", re.I), lambda m: m[1]),
+    (re.compile(r"\b(?:trailing\s+twelve\s+months|TTM)\b", re.I), lambda _m: "TTM"),
+    (re.compile(r"\b(?:annual\s+recurring\s+revenue|ARR)\b", re.I), lambda _m: "ARR"),
+)
+
+WHY_NOW_LABELS = {
+    "outage_incident": "Outage / incident",
+    "ai_investment": "AI investment",
+    "funding_round": "Funding round",
+    "leadership_change": "Leadership change",
+    "legacy_migration_hiring": "Legacy / migration hiring",
+}
+WHY_NOW_PRIORITY = {
+    "outage_incident": 0,
+    "ai_investment": 1,
+    "funding_round": 2,
+    "leadership_change": 3,
+    "legacy_migration_hiring": 4,
+}
+OUTAGE_TRIGGER = re.compile(
+    r"\b(?:outages?|downtime|service\s+disruptions?|major\s+incidents?|system\s+failures?"
+    r"|disrupted\s+(?:payments|banking|settlement|services|operations)|failed\s+batch)\b",
+    re.I,
+)
+OUTAGE_NEGATION = re.compile(r"\b(?:no|zero|without|avoid(?:ing)?|prevent(?:ing)?)\s+(?:major\s+)?(?:outages?|downtime|disruptions?)\b", re.I)
+AI_TERM = re.compile(r"\b(?:AI|artificial\s+intelligence|generative\s+AI|genAI)\b", re.I)
+AI_COMMITMENT = re.compile(
+    r"\b(?:invest(?:ment|ing|ed|s)?|committ?(?:ed|ing|ment)|spend(?:ing)?|budget|fund(?:ed|ing)"
+    r"|moderni[sz](?:e|ing|ation)|transformation|partnership|initiative|scaling\s+AI)\b",
+    re.I,
+)
+FUNDING_TRIGGER = re.compile(
+    r"\b(?:raised|secured|closed|announced)\b.{0,100}\b(?:funding|series\s+[a-f]|seed\s+round|pre-seed|venture\s+round|growth\s+round)\b",
+    re.I,
+)
+LEADERSHIP_ACTION = re.compile(r"\b(?:appoint(?:ed|s|ing|ment)|nam(?:ed|es)|joins|joined|hired|promoted)\b", re.I)
+LEADERSHIP_ROLE = re.compile(
+    r"\b(?:CIO|CTO|CISO|chief\s+(?:technology|information(?:\s+security)?|digital|AI)\s+officer"
+    r"|(?:head|vp|vice\s+president|svp|evp)\s+of\s+(?:software\s+|platform\s+|core\s+)?(?:engineering|technology|platform|digital))\b",
+    re.I,
+)
+LEGACY_HIRING_VERB = re.compile(
+    r"\b(?:hir(?:e|es|ing)|open\s+[\w\s-]{0,30}role|recruiting|job\s+post|vacanc\w*)\b",
+    re.I,
+)
+LEGACY_HIRING_TARGET = re.compile(
+    r"\b(?:cobol|mainframes?|as/400|java\s*8|\.net\s+framework|angularjs|oracle\s+forms"
+    r"|migrat\w*|moderni[sz]\w*|legacy|core[- ](?:systems|ledger|banking)|platform\s+engineer)\b",
+    re.I,
+)
+MIGRATION_INITIATIVE_VERB = re.compile(
+    r"\b(?:multi-year|strategic\s+priority|needs\s+to\s+rewrite|rewrit(?:e|ing)|replatform\w*)\b",
+    re.I,
+)
+MIGRATION_INITIATIVE_TARGET = re.compile(
+    r"\b(?:core[- ](?:ledger|systems|banking)|legacy|batch\s+job|monolith|migrat\w*|moderni[sz]\w*)\b",
+    re.I,
+)
 
 
 def fact_sources(trace):
@@ -75,3 +308,361 @@ def recent_news(trace):
         key = (event_date, url, " ".join(normalized.casefold().split()))
         news.setdefault(key, {"fact_id": fact["id"], "event_date": key[0], "url": url, "claim": claim})
     return sorted(news.values(), key=lambda row: (-iso_day(row["event_date"]).toordinal(), row["fact_id"]))
+
+
+def _parse_day(token):
+    cleaned = re.sub(rf"(?<=\d){ORDINAL}\b|[.,]", "", token.strip(), flags=re.I)
+    if "-" in cleaned and len(cleaned) >= 10:
+        return iso_day(cleaned[:10])
+    parts = cleaned.split()
+    if len(parts) != 3:
+        return None
+    first, second, year = parts
+    try:
+        day_num, month_name = (int(first), second) if first.isdecimal() else (int(second), first)
+        return date(int(year), MONTH_NUMBERS[month_name.casefold()], day_num)
+    except (KeyError, ValueError):
+        return None
+
+
+def _extract_days(text):
+    days = []
+    for match in EXPLICIT_DAY.finditer(text):
+        day = _parse_day(match.group(0))
+        if day and day not in days:
+            days.append(day)
+    return days
+
+
+def _page_default_day(text, url, publication_dates):
+    if publication_dates and (pub := iso_day(publication_dates.get(url))):
+        return pub
+    head = text[:700]
+    if prefix := ACTIVITY_DATE_PREFIX.match(head):
+        if day := iso_day(prefix[1]):
+            return day
+    if dateline := CITY_DATELINE_INLINE.search(text[:4000]):
+        if day := _parse_day(dateline.group("date")):
+            return day
+    head_days = _extract_days(head)
+    return head_days[0] if len(head_days) == 1 else None
+
+
+def _split_sentences(text):
+    cleaned = " ".join(text.split())
+    if not cleaned:
+        return []
+    return [part.strip() for part in SENTENCE_SPLIT.split(cleaned) if part.strip()]
+
+
+def _clean_plain_sentence(sentence):
+    text = " ".join(sentence.split()).strip()
+    text = ACTIVITY_DATE_PREFIX.sub("", text).strip()
+    text = CITY_DATELINE_PREFIX.sub("", text).strip()
+    if not text:
+        return ""
+    text = text[0].upper() + text[1:]
+    if text[-1] not in ".!?":
+        text += "."
+    return text
+
+
+def _parse_revenue_sentence(sentence):
+    if not REVENUE_SIGNAL.search(sentence):
+        return None
+    if SUB_ANNUAL_MARKER.search(sentence) and not ANNUAL_PERIOD_MARKER.search(sentence):
+        return None
+    if NON_REVENUE_ONLY.search(sentence) and not re.search(r"\b(?:annual\s+(?:total\s+)?(?:revenue|income)|total\s+annual\s+(?:revenue|income)|full[- ]year\s+(?:total\s+)?(?:revenue|income)|FY\s*(?:20)?\d{2}\s+(?:total\s+)?(?:revenue|income))\b", sentence, re.I):
+        return None
+    matches = list(AMOUNT_PATTERN.finditer(sentence))
+    best = None
+    for idx, match in enumerate(matches):
+        prev_end = matches[idx - 1].end() if idx > 0 else 0
+        next_start = matches[idx + 1].start() if idx + 1 < len(matches) else len(sentence)
+        before = sentence[prev_end:match.start()]
+        after = sentence[match.end():next_start]
+        rev_before = [m.end() for m in REVENUE_SIGNAL.finditer(before + match.group("currency"))]
+        bad_before = [m.end() for m in NON_REVENUE_ONLY.finditer(before)]
+        sub_before = [m.end() for m in SUB_ANNUAL_MARKER.finditer(before)]
+        ann_before = [m.end() for m in ANNUAL_PERIOD_MARKER.finditer(before)]
+        after_clause = re.split(r"[,;.]", after, maxsplit=1)[0]
+        ann_after = ANNUAL_PERIOD_MARKER.search(after_clause[:40])
+        sub_modifies_revenue = bool(re.search(
+            rf"{SUB_ANNUAL_MARKER.pattern}\s+(?:total\s+)?(?:revenue|income)", before, re.I,
+        ))
+        if bad_before and (not rev_before or bad_before[-1] > rev_before[-1]):
+            continue
+        if sub_before and (sub_modifies_revenue or (not ann_after and (not ann_before or sub_before[-1] > ann_before[-1]))):
+            continue
+        if not rev_before and not REVENUE_SIGNAL.search(after[:60]):
+            continue
+        currency_raw = match.group("currency").strip().casefold()
+        currency = CURRENCY_MAP.get(currency_raw)
+        if not currency:
+            continue
+        raw_num = match.group("number").replace(",", "")
+        try:
+            base = float(raw_num)
+        except ValueError:
+            continue
+        scale_raw = (match.group("scale") or "").casefold()
+        multiplier = SCALE_MAP.get(scale_raw, 1)
+        value = base * multiplier
+        if multiplier == 1 and value < 100_000:
+            continue
+        if value <= 0:
+            continue
+        numeric = int(round(value)) if abs(value - round(value)) < 1e-6 else round(value, 2)
+        display = " ".join(match.group("display").split())
+        best = (numeric, display, currency)
+        break
+    if best is None:
+        return None
+    period = "Annual"
+    for pattern, formatter in PERIOD_PATTERNS:
+        if hit := pattern.search(sentence):
+            period = formatter(hit)
+            break
+    estimated = bool(ESTIMATED_REVENUE.search(sentence))
+    return {
+        "value": best[0],
+        "display": best[1],
+        "currency": best[2],
+        "period": period,
+        "estimated": estimated,
+    }
+
+
+def extract_annual_revenue(pages, sources, *, publication_dates=None, reference=None, company_name=None, domain=None):
+    source_types = {row["id"]: row.get("type", "") for row in sources}
+    candidates = []
+    for url, (source_id, text) in sorted(pages.items()):
+        if not public_url(url) or not isinstance(text, str) or not text.strip():
+            continue
+        default_day = _page_default_day(text, url, publication_dates)
+        first_party = source_types.get(source_id, "") in FIRST_PARTY_TYPES
+        for raw_sentence in _split_sentences(text):
+            if len(raw_sentence) > 500 or raw_sentence != redact(raw_sentence):
+                continue
+            if not _belongs_to_company(raw_sentence, company_name=company_name, domain=domain, url=url, first_party=first_party):
+                continue
+            parsed = _parse_revenue_sentence(raw_sentence)
+            if not parsed:
+                continue
+            sentence_days = _extract_days(raw_sentence)
+            day = sentence_days[0] if len(sentence_days) == 1 else default_day
+            if reference and day and day > reference:
+                continue
+            event_date = day.isoformat() if day else None
+            claim = _clean_plain_sentence(raw_sentence)
+            row = {
+                "value": parsed["value"],
+                "display": parsed["display"],
+                "currency": parsed["currency"],
+                "period": parsed["period"],
+                "claim": claim,
+                "url": url,
+                "event_date": event_date,
+                "recency": signal_recency(day, reference),
+                "estimated": parsed["estimated"],
+            }
+            rank = (
+                1 if row["estimated"] else 0,
+                0 if event_date else 1,
+                -(day.toordinal()) if day else 0,
+                0 if first_party else 1,
+                url,
+                claim,
+            )
+            candidates.append((rank, row))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: item[0])
+    return candidates[0][1]
+
+
+def annual_revenue(trace):
+    reference = recorded_research_date(trace)
+    saved = trace.get("annual_revenue")
+    if isinstance(saved, dict):
+        url = public_url(saved.get("url"))
+        value = saved.get("value")
+        currency = saved.get("currency")
+        period = saved.get("period")
+        claim = saved.get("claim")
+        if (url and isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
+                and isinstance(currency, str) and currency.strip()
+                and isinstance(period, str) and period.strip()
+                and isinstance(claim, str) and claim.strip()):
+            day = iso_day(saved.get("event_date"))
+            if not (reference and day and day > reference):
+                return {
+                    "value": value,
+                    "display": saved.get("display") or f"{currency} {value:,}",
+                    "currency": currency,
+                    "period": period,
+                    "claim": redact(claim.strip()),
+                    "url": url,
+                    "event_date": day.isoformat() if day else None,
+                    "recency": signal_recency(day, reference),
+                    "estimated": bool(saved.get("estimated", False)),
+                }
+        return None
+    if "annual_revenue" in trace:
+        return None
+    # Older traces without saved annual_revenue: scan sourced facts deterministically.
+    candidates = []
+    for _, fact, url in fact_sources(trace):
+        claim_text = fact.get("claim", "")
+        if not isinstance(claim_text, str) or claim_text != redact(claim_text):
+            continue
+        parsed = _parse_revenue_sentence(claim_text)
+        if not parsed:
+            continue
+        day = iso_day(fact.get("event_date"))
+        if reference and day and day > reference:
+            continue
+        event_date = day.isoformat() if day else None
+        claim = _clean_plain_sentence(claim_text)
+        row = {
+            "value": parsed["value"],
+            "display": parsed["display"],
+            "currency": parsed["currency"],
+            "period": parsed["period"],
+            "claim": claim,
+            "url": url,
+            "event_date": event_date,
+            "recency": signal_recency(day, reference),
+            "estimated": parsed["estimated"],
+        }
+        rank = (1 if row["estimated"] else 0, 0 if event_date else 1, -(day.toordinal()) if day else 0, url, claim)
+        candidates.append((rank, row))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: item[0])
+    return candidates[0][1]
+
+
+def _classify_why_now_trigger(sentence):
+    if OUTAGE_TRIGGER.search(sentence) and not OUTAGE_NEGATION.search(sentence):
+        return "outage_incident"
+    if FUNDING_TRIGGER.search(sentence):
+        return "funding_round"
+    if AI_TERM.search(sentence) and AI_COMMITMENT.search(sentence):
+        return "ai_investment"
+    if LEADERSHIP_ACTION.search(sentence) and LEADERSHIP_ROLE.search(sentence):
+        return "leadership_change"
+    if ((LEGACY_HIRING_VERB.search(sentence) and LEGACY_HIRING_TARGET.search(sentence))
+            or (MIGRATION_INITIATIVE_VERB.search(sentence) and MIGRATION_INITIATIVE_TARGET.search(sentence))):
+        return "legacy_migration_hiring"
+    return None
+
+
+def _select_why_now_rows(candidates, reference, limit=5):
+    deduped = {}
+    for row in candidates:
+        url = public_url(row.get("url"))
+        day = iso_day(row.get("event_date"))
+        trigger = row.get("trigger")
+        claim = row.get("claim", "")
+        if not url or not day or trigger not in WHY_NOW_LABELS or not isinstance(claim, str) or not claim.strip():
+            continue
+        if reference and day > reference:
+            continue
+        text = _clean_plain_sentence(row.get("text") or claim)
+        if len(text.split()) < 4 or len(text) > 320 or text != redact(text):
+            continue
+        recency = signal_recency(day, reference)
+        event_date = day.isoformat()
+        norm = " ".join(re.findall(r"\w+", text.casefold()))
+        key = (norm, url, event_date)
+        entry = {
+            "trigger": trigger,
+            "label": WHY_NOW_LABELS[trigger],
+            "text": text,
+            "claim": redact(claim.strip()),
+            "url": url,
+            "event_date": event_date,
+            "recency": recency,
+        }
+        existing = deduped.get(key)
+        if existing is None or WHY_NOW_PRIORITY[trigger] < WHY_NOW_PRIORITY[existing["trigger"]]:
+            deduped[key] = entry
+    ordered = sorted(
+        deduped.values(),
+        key=lambda r: (
+            0 if r["recency"] == "current" else 1,
+            -iso_day(r["event_date"]).toordinal(),
+            WHY_NOW_PRIORITY[r["trigger"]],
+            r["url"],
+            r["text"],
+        ),
+    )
+    selected, remaining, seen_triggers, seen_url_trigger = [], [], set(), set()
+    for row in ordered:
+        ut = (row["url"], row["trigger"])
+        if ut in seen_url_trigger:
+            continue
+        seen_url_trigger.add(ut)
+        if row["trigger"] not in seen_triggers:
+            seen_triggers.add(row["trigger"])
+            selected.append(row)
+        else:
+            remaining.append(row)
+    return (selected + remaining)[:limit]
+
+
+def extract_why_now(pages, sources, *, publication_dates=None, reference=None, company_name=None, domain=None):
+    source_types = {row["id"]: row.get("type", "") for row in sources}
+    candidates = []
+    for url, (source_id, text) in sorted(pages.items()):
+        if not public_url(url) or not isinstance(text, str) or not text.strip():
+            continue
+        default_day = _page_default_day(text, url, publication_dates)
+        first_party = source_types.get(source_id, "") in FIRST_PARTY_TYPES
+        for raw_sentence in _split_sentences(text):
+            if len(raw_sentence) > 360 or raw_sentence != redact(raw_sentence):
+                continue
+            if not _belongs_to_company(raw_sentence, company_name=company_name, domain=domain, url=url, first_party=first_party):
+                continue
+            trigger = _classify_why_now_trigger(raw_sentence)
+            if not trigger:
+                continue
+            sentence_days = _extract_days(raw_sentence)
+            day = sentence_days[0] if len(sentence_days) == 1 else default_day
+            if not day or (reference and day > reference):
+                continue
+            candidates.append({
+                "trigger": trigger,
+                "text": _clean_plain_sentence(raw_sentence),
+                "claim": raw_sentence.strip(),
+                "url": url,
+                "event_date": day.isoformat(),
+            })
+    return _select_why_now_rows(candidates, reference)
+
+
+def why_now(trace):
+    reference = recorded_research_date(trace)
+    candidates = []
+    if isinstance(trace.get("why_now"), list):
+        candidates.extend(row for row in trace["why_now"] if isinstance(row, dict))
+    for category, fact, url in fact_sources(trace):
+        if category in {"lifecycle", "regulation", "proof", "aitool"}:
+            continue
+        claim = fact.get("claim", "")
+        day = iso_day(fact.get("event_date"))
+        if not day or not isinstance(claim, str) or claim != redact(claim):
+            continue
+        cleaned = _clean_plain_sentence(claim)
+        trigger = _classify_why_now_trigger(cleaned)
+        if not trigger:
+            continue
+        candidates.append({
+            "trigger": trigger,
+            "text": cleaned,
+            "claim": claim,
+            "url": url,
+            "event_date": day.isoformat(),
+        })
+    return _select_why_now_rows(candidates, reference)

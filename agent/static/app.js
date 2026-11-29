@@ -625,7 +625,9 @@ function reportPanel(id, title, content) {
 async function copyReportSection(id) {
   const section = $(`#report-${id}`);
   if (!section) return;
-  await copyText([...section.children].map(node => node.classList.contains('panel-head') ? $('h2',node).innerText : node.innerText).join('\n\n'));
+  const text = [...section.children].map(node => node.classList.contains('panel-head') ? $('h2',node).innerText : node.innerText).join('\n\n');
+  const sources = [...new Set([...section.querySelectorAll('a[href]')].map(node => safeURL(node.getAttribute('href'))).filter(Boolean))];
+  await copyText([text, sources.length ? `Sources:\n${sources.join('\n')}` : ''].filter(Boolean).join('\n\n'));
 }
 
 function datedDay(value) {

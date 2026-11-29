@@ -131,15 +131,18 @@ test('sidebar arrangement hides the standalone Source health but preserves its s
   assert.equal(run('JSON.stringify(state.panelOrder)'), '["section_nav","source_health","my_notes"]');
 });
 
-test('report Copy uses the chosen section text without copying its button label', async () => {
+test('report Copy preserves full safe citation URLs without copying its button label', async () => {
   let copied;
   const header = {classList:{contains:()=>true},querySelector:()=>({innerText:'3. Recent news and activity'})};
   const body = {classList:{contains:()=>false},innerText:'2026-05-01\nA sourced announcement.\nexample.test'};
-  const run = browser({document:{querySelector:selector=>selector === '#report-news' ? {children:[header,body]} : null},
+  const urls = ['https://example.test/news?year=2026&view=full','https://example.test/news?year=2026&view=full',
+    'https://example.test/results','javascript:alert(1)','https://user:pass@example.test/private'];
+  const run = browser({document:{querySelector:selector=>selector === '#report-news' ? {children:[header,body],
+    querySelectorAll:()=>urls.map(url=>({getAttribute:()=>url}))} : null},
     copyResult:text=>{copied=text}});
   run('copyText=async text=>copyResult(text)');
   await run('copyReportSection("news")');
-  assert.equal(copied,'3. Recent news and activity\n\n2026-05-01\nA sourced announcement.\nexample.test');
+  assert.equal(copied,'3. Recent news and activity\n\n2026-05-01\nA sourced announcement.\nexample.test\n\nSources:\nhttps://example.test/news?year=2026&view=full\nhttps://example.test/results');
   copied=null;
   await run('copyReportSection("missing")');
   assert.equal(copied,null);

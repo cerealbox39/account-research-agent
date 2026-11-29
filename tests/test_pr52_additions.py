@@ -303,6 +303,27 @@ def test_existing_partners_prefer_an_explicit_date_to_an_incidental_year():
     assert [(row["name"], row["event_date"]) for row in partners] == [("Acme", "2026-09-15")]
 
 
+def test_existing_partners_infer_role_from_their_own_timeline_bullet():
+    url = "https://www.uobgroup.com/news/partners"
+    trace = {
+        "input": {"name": "UOB", "domain": "uobgroup.com"},
+        "research_date": "2026-11-29",
+        "sources": [{"id": "s_news", "type": "newsroom", "url": url}],
+        "facts": [],
+    }
+    text = (
+        "UOB milestones \u25aa UOB partnered with Acme on payments "
+        "\u25aa UOB partnered with Beta as its systems integrator."
+    )
+    trace["account_partners"] = report_facts.extract_account_partners(
+        {url: ("s_news", text)}, trace["sources"], publication_dates={url: "2024-10-01"}, company_name="UOB",
+    )
+    assert [(row["name"], row["role"]) for row in trace["account_partners"]] == [
+        ("Acme", "strategic partner"), ("Beta", "SI"),
+    ]
+    assert [row["name"] for row in report_facts.account_partners(trace)] == ["Beta"]
+
+
 def test_existing_partners_keep_older_systems_integrator_mentions():
     url = "https://www.uobgroup.com/news/partners"
     trace = {

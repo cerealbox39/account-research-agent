@@ -1001,7 +1001,7 @@ def _extract_partner_mentions(sentence, company_aliases, *, first_party=False, p
                 if any(alias and (name.casefold() == alias or alias in name.casefold().split()) for alias in company_cf if len(alias) >= 3):
                     continue
                 raw_role = match.groupdict().get("role") or fallback_role
-                role = _infer_partner_role(clause, raw_role)
+                role = _infer_partner_role(_bullet_claim(clause, match.start("name")), raw_role)
                 found.append((name, role, _bullet_claim(cleaned, offset + match.start("name"))))
     return found
 

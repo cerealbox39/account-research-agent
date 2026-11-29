@@ -1554,3 +1554,61 @@ test('Competitive intel omits contradictory Approach line when devin_position is
   assert.match(competitive, /Devin position: Unknown\./);
   assert.doesNotMatch(competitive, /Approach: Complement/);
 });
+
+function withFit(run, rows) {
+  run(`state.view={trace:{run_id:'fit-test',research_date:'2026-11-29',facts:[],contacts:[]},
+    company:{sections:{}},contacts:{},
+    evidence:{cards:[],use_case_fit:${JSON.stringify(rows)}}};`);
+}
+
+test('use-case fit radar renders all six axes in fixed order with expandable evidence', () => {
+  const run = browser();
+  withFit(run, [
+    {axis:'test_coverage_qa',label:'Test coverage and QA',score:1,evidence_ids:[],evidence:[]},
+    {axis:'legacy_modernization',label:'Legacy code modernization',score:3,evidence_ids:['f1','f2'],
+     evidence:[{id:'f2',claim:'Hiring COBOL developers for the ledger migration.',url:'https://acme.example/jobs',event_date:'2026-11-08'},
+               {id:'f1',claim:'Core migration is a multi-year programme.',url:'https://acme.example/annual',event_date:'2026-09-03'}]},
+    {axis:'backlog_features',label:'Backlog tickets and features',score:2,evidence_ids:['f3'],
+     evidence:[{id:'f3',claim:'Jira backlog is growing.',url:'https://acme.example/eng',event_date:'2026-10-01'}]},
+  ]);
+  const html = run('renderSummarySection()');
+  assert.match(html, /Use-case fit/);
+  assert.match(html, /aria-label="Use-case fit radar chart"/);
+  for (const label of ['Legacy code modernization','Vulnerability and tech-debt fixes','Test coverage and QA',
+                       'Codebase documentation','Backlog tickets and features','First-pass PR review']) {
+    assert.ok(html.includes(label), label);
+  }
+  const order = ['legacy_modernization','vulnerability','test_coverage','codebase','backlog','pr_review']
+    .map(key => ({legacy_modernization:'Legacy code modernization',vulnerability:'Vulnerability and tech-debt fixes',
+      test_coverage:'Test coverage and QA',codebase:'Codebase documentation',backlog:'Backlog tickets and features',
+      pr_review:'First-pass PR review'}[key]))
+    .map(label => html.indexOf(label + ' —'));
+  assert.deepEqual(order, [...order].sort((a,b) => a-b), 'rows must render in fixed axis order, not input order');
+  assert.match(html, /Legacy code modernization — 3 of 5/);
+  assert.match(html, /Hiring COBOL developers for the ledger migration\./);
+  assert.match(html, /href="https:\/\/acme\.example\/jobs"/);
+  assert.match(html, /Source, 2026-11-08/);
+  assert.match(html, /Test coverage and QA — 1 of 5/);
+  assert.match(html, /No matching evidence in this run/);
+});
+
+test('use-case fit polygon carries no numeric labels and claims stay escaped', () => {
+  const run = browser();
+  withFit(run, [
+    {axis:'legacy_modernization',label:'Legacy code modernization',score:5,evidence_ids:['f1'],
+     evidence:[{id:'f1',claim:'Migration with <script>alert(1)</script> inside.',url:'https://acme.example/x',event_date:'2026-01-01'}]},
+  ]);
+  const html = run('renderSummarySection()');
+  const svg = html.split('fit-chart')[1].split('</svg>')[0];
+  for (const [,content] of svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)) {
+    assert.doesNotMatch(content, /\d/, 'no numbers inside the chart');
+  }
+  assert.doesNotMatch(html, /<script>alert/);
+  assert.match(html, /&lt;script&gt;alert/);
+});
+
+test('use-case fit stays empty when the run has no fit rows', () => {
+  const run = browser();
+  run(`state.view={trace:{run_id:'no-fit',facts:[],contacts:[]},company:{sections:{}},evidence:{cards:[]},contacts:{}};`);
+  assert.doesNotMatch(run('renderSummarySection()'), /Use-case fit/);
+});

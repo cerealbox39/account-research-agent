@@ -2626,3 +2626,29 @@ dialog .intro {
   font-size: 13px;
   line-height: 1.8;
 }
+
+.fit-chart svg {
+  width: 100%;
+  height: auto;
+  display: block
+}
+
+.fit-rows {
+  margin-top: 8px
+}
+
+.fit-rows details {
+  margin-top: 0;
+  padding-top: 8px;
+  border-top: none
+}
+
+.fit-row p {
+  margin: 4px 0
+}
+
+.fit-evidence {
+  margin: 6px 0 10px;
+  padding-left: 18px;
+  font-size: 12px
+}

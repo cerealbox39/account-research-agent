@@ -8,7 +8,7 @@ import yaml
 
 from agent import approval, cli, core, drafts, gmail, routing, run, sources
 from agent.evidence import evidence_facts
-from agent.outreach_copy import BLURB_END, BLURB_START, BOILERPLATE, LOCALIZED_LINES, split_intro
+from agent.outreach_copy import BLURB_END, BLURB_START, BOILERPLATE, LOCALIZED_LINES, outreach_lines, split_intro
 from agent.web_core import CoreBackend
 
 
@@ -957,6 +957,37 @@ def test_gmail_compose_returns_email_links_and_records_sequence_and_log(compose_
         "d_c_mei": "sent", "d_c_wei": "sent", "d_c_jon": "copy_ready",
     }
     assert all(row["send_mode"] == "gmail_compose" for row in sequence["steps"] if row["channel"] == "email")
+
+
+@pytest.mark.parametrize("connector_in_contacts", [False, True])
+def test_gmail_compose_intros_never_fall_back_to_buyer_email(compose_run, without_gmail_api, connector_in_contacts):
+    trace = core.load_trace(compose_run)
+    connector = "Wei Lim" if connector_in_contacts else "Kai Goh"
+    trace["paths"]["connectors"] = [{"name": connector, "intro_gate": True, "target_id": "c_mei",
+                                     "source": "https://uob.example/news", "event_date": "2026-05-29"}]
+    trace["route"]["name"] = "partner_or_warm_intro"
+    intro = next(row for row in trace["drafts"] if row["contact"] == "c_mei")
+    intro.update(kind="intro_note", route="warm_intro", recipient=connector)
+    lines = outreach_lines(trace, intro)
+    intro["text"] = "\n\n".join([lines["greeting"], lines["intro_ask"], lines["signoff"],
+                                 BLURB_START, trace["facts"][0]["claim"], BLURB_END])
+    core.save_trace(trace)
+    path = run.trace_path(compose_run)
+    drafts.write_sequence(path.with_name("sequence.yml"), trace, "dry_run")
+    emails = {"c_mei": "buyer@uob.example"}
+    if connector_in_contacts:
+        emails["c_wei"] = "connector@uob.example"
+    scope = {"contact_ids": ["c_mei"], "touch": 1, "recipient_emails": emails}
+    checks = core.run_checks(compose_run, **scope)
+    assert all(row["result"] != "fail" for row in checks), checks
+    send = dict(scope, send_mode="gmail_compose", approved=True, acknowledged_warnings=warnings(checks))
+    if connector_in_contacts:
+        assert core.send(compose_run, **send)["compose"][0]["to"] == emails["c_wei"]
+    else:
+        with pytest.raises(ValueError, match="needs a recipient email"):
+            core.send(compose_run, **send)
+        assert not core.load_trace(compose_run)["outcomes"]
+        assert not path.with_name("sent-log.yml").exists()
 
 
 def test_gmail_compose_keeps_linkedin_copy_only(compose_run, without_gmail_api):

@@ -239,14 +239,17 @@ def account_aliases(trace):
             if canonical_domain(account) == domain for alias in aliases]
 
 
-def recipient_for(draft, contacts, recipient_emails):
+def recipient_for(draft, contacts, recipient_emails, *, require_connector=False):
     """Resolve the recipient email for one draft. Intro notes go to the connector, not the target."""
     target_id = draft["contact"]
-    if draft.get("kind") == "intro_note" and draft.get("recipient"):
-        connector = next((cid for cid, row in contacts.items()
-                          if name_key(row["name"]) == name_key(draft["recipient"])), None)
-        if connector:
-            target_id = connector
+    if draft.get("kind") == "intro_note":
+        recipient_name = name_key(draft.get("recipient") or "")
+        connectors = [cid for cid, row in contacts.items()
+                      if recipient_name and name_key(row["name"]) == recipient_name]
+        if require_connector and (len(connectors) != 1 or connectors[0] == target_id):
+            return None
+        if connectors:
+            target_id = connectors[0]
     contact = contacts.get(target_id, {})
     supplied = {key.strip(): value.strip() for key, value in (recipient_emails or {}).items()
                 if isinstance(value, str) and value.strip()}
@@ -288,7 +291,7 @@ def send(
         for draft in drafts:
             if draft["channel"] != "email":
                 continue
-            email = recipient_for(draft, contacts, recipient_emails or {})
+            email = recipient_for(draft, contacts, recipient_emails or {}, require_connector=gmail_compose)
             if email and "@" in email:
                 recipients[draft["id"]] = email
             else:

@@ -95,6 +95,8 @@ def test_role_led_format_adapts_to_cited_work_at_another_account(monkeypatch, tm
          "the migration from JBoss to OpenShift"),
         ("Example Co announced a migration from JBoss to Kubernetes with support from the OpenShift team.",
          "Migration from JBoss to Kubernetes", "the migration from JBoss to Kubernetes"),
+        ("Example Co announced a migration from IBM WebSphere to a managed Kubernetes cluster.",
+         "Migration from WebSphere to Kubernetes", "the migration from WebSphere to Kubernetes"),
     ):
         fact["claim"] = claim
         lines = outreach_lines(trace, draft)

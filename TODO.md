@@ -13,9 +13,11 @@ Source of truth for outstanding requests. Rules:
 
 Implementation merged in PR #62. Remaining: the user follows `docs/gmail-setup.md` (~10 min in Google Cloud console), runs `python -m agent.cli gmail-auth` once, then we send a real test email to an inbox the user owns and confirm it lands.
 
-### 2. CRM-driven outreach routing
+### 2. CRM-driven outreach routing — Option B (user approved)
 
-The sequence itself should act on CRM warmth, not just display the label. Example: when a current user or prior touches exist in CRM, lead with a re-engagement step referencing that history instead of a cold-style direct email. Follow-up to the route-labeling fix.
+The sequence itself should act on CRM warmth, not just display the label. When the account has a current user or champion in CRM (e.g. Devon Lim at UOB), the plan leads with a re-engagement email to that warm contact — even if they are CRM-only and not in the discovered contacts — asking them to champion or connect. Cold outreach to the other contacts becomes the fallback. Also personalizes per-contact emails when the target has their own history.
+
+Includes (same user request): outreach emails should carry a customer social-proof line in the Devin context, similar in spirit to "Google and Verizon are customers — any interest in joining them?". Must follow the plain-language copy standard.
 
 ### 3. QA leftovers from the earlier audit — verify, then fix what still reproduces
 

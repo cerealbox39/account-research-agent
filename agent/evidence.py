@@ -19,6 +19,7 @@ from .evidence_sources import (
 from .model import model_json
 from .report_facts import (
     _select_why_now_rows, extract_account_partners, extract_annual_revenue, extract_why_now,
+    merge_account_partner_mentions,
     tech_stack as detected_tech_stack,
 )
 from .run import normalize_company
@@ -542,12 +543,9 @@ def research_evidence(trace, config, max_spend=None, *, root=None):
             all_pages, trace["sources"], reference=reference, company_name=company_name, domain=domain,
         )
         if extra_partners:
-            merged = {row["name"].casefold(): row for row in (trace.get("account_partners") or []) if isinstance(row, dict) and row.get("name")}
-            for row in extra_partners:
-                key = row["name"].casefold()
-                if key not in merged or (row.get("event_date") or "") > (merged[key].get("event_date") or ""):
-                    merged[key] = row
-            trace["account_partners"] = [merged[k] for k in sorted(merged)]
+            trace["account_partners"] = merge_account_partner_mentions([
+                *(trace.get("account_partners") or []), *extra_partners,
+            ])
     finally:
         trace["totals"] = {"tokens_in": spend.tokens_in, "tokens_out": spend.tokens_out, "cost_usd": round(spend.cost, 8)}
 

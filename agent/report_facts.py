@@ -1023,11 +1023,22 @@ def unresolved_partnership_reference(claim, *, company_name=None, domain=None):
     )
 
 
+def merge_account_partner_mentions(mentions):
+    rows = {}
+    for row in mentions:
+        if not isinstance(row, dict) or not row.get("name"):
+            continue
+        key = (row["name"].casefold(), row.get("role") in TECH_PARTNER_ROLES)
+        if key not in rows or (row.get("event_date") or "") > (rows[key].get("event_date") or ""):
+            rows[key] = row
+    return [rows[key] for key in sorted(rows)]
+
+
 def extract_account_partners(pages, sources, *, publication_dates=None, reference=None, company_name=None, domain=None):
     source_types = {row["id"]: row.get("type", "") for row in sources}
     aliases = _company_aliases(company_name, domain)
     lookup = _devin_partner_lookup()
-    rows = {}
+    mentions = []
     for url, (source_id, text) in sorted(pages.items()):
         if not public_url(url) or not isinstance(text, str) or not text.strip():
             continue
@@ -1045,9 +1056,8 @@ def extract_account_partners(pages, sources, *, publication_dates=None, referenc
                 continue
             event_date = day.isoformat() if day else None
             for name, role, claim in _extract_partner_mentions(raw_sentence, aliases, first_party=own_site):
-                key = name.casefold()
-                devin_id = lookup.get(key)
-                entry = {
+                devin_id = lookup.get(name.casefold())
+                mentions.append({
                     "name": name,
                     "role": role,
                     "claim": claim,
@@ -1055,11 +1065,8 @@ def extract_account_partners(pages, sources, *, publication_dates=None, referenc
                     "event_date": event_date,
                     "on_devin_partner_list": devin_id is not None,
                     "devin_partner_id": devin_id,
-                }
-                existing = rows.get(key)
-                if existing is None or ((event_date or "") > (existing["event_date"] or "")):
-                    rows[key] = entry
-    return [rows[k] for k in sorted(rows)]
+                })
+    return merge_account_partner_mentions(mentions)
 
 
 def _eligible_account_partner(role, day, reference):
@@ -1086,13 +1093,17 @@ def account_partners(trace):
         role = item.get("role") or "strategic partner"
         if not _eligible_account_partner(role, day, reference):
             continue
-        devin_id = lookup.get(name.strip().casefold())
-        rows[name.strip().casefold()] = {
+        key = name.strip().casefold()
+        event_date = day.isoformat() if day else None
+        if key in rows and (event_date or "") <= (rows[key]["event_date"] or ""):
+            continue
+        devin_id = lookup.get(key)
+        rows[key] = {
             "name": name.strip(),
             "role": role,
             "claim": redact(claim.strip()),
             "url": url,
-            "event_date": day.isoformat() if day else None,
+            "event_date": event_date,
             "on_devin_partner_list": devin_id is not None,
             "devin_partner_id": devin_id,
         }

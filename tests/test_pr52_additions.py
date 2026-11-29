@@ -276,6 +276,31 @@ def test_uob_offline_ourcrowd_partner_claim_is_a_plain_sentence(tmp_path, monkey
     assert not any(mark in ourcrowd["claim"] for mark in "\u2022\u25aa")
 
 
+def test_existing_partners_keep_older_tech_evidence_across_source_merges():
+    url = "https://www.uobgroup.com/news/partners"
+    trace = {
+        "input": {"name": "UOB", "domain": "uobgroup.com"},
+        "research_date": "2026-11-29",
+        "sources": [{"id": "s_news", "type": "newsroom", "url": url}],
+        "facts": [],
+    }
+    tech = "UOB partnered with Acme on software on 2022-05-01."
+    strategic = "UOB partnered with Acme on payments on 2024-05-01."
+
+    def extract(text):
+        return report_facts.extract_account_partners(
+            {url: ("s_news", text)}, trace["sources"], company_name="UOB",
+        )
+
+    for mentions in (
+        extract(f"{tech} {strategic}"),
+        report_facts.merge_account_partner_mentions([*extract(tech), *extract(strategic)]),
+    ):
+        trace["account_partners"] = mentions
+        partner, = report_facts.account_partners(trace)
+        assert (partner["name"], partner["claim"]) == ("Acme", tech)
+
+
 def test_existing_partners_keep_tech_or_recent_sourced_relationships():
     url = "https://www.uobgroup.com/news/partners"
     trace = {

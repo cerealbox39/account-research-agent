@@ -250,9 +250,149 @@ def test_extract_account_partners_splits_bullet_joined_timeline_into_one_plain_c
 def test_uob_offline_ourcrowd_partner_claim_is_a_plain_sentence(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     _, uob = core.start_run("UOB", offline=True)
-    ourcrowd = next(p for p in core.company_summary(uob)["partners"] if p["name"] == "OurCrowd")
+    ourcrowd = next(p for p in uob["account_partners"] if p["name"] == "OurCrowd")
     assert ourcrowd["claim"].startswith("UOB partnered with OurCrowd")
     assert not any(mark in ourcrowd["claim"] for mark in "\u2022\u25aa")
+
+
+def test_existing_partners_do_not_use_publication_date_for_a_year_only_event():
+    url = "https://www.uobgroup.com/news/partners"
+    recent = "2026-10-01"
+    trace = {
+        "input": {"name": "UOB", "domain": "uobgroup.com"},
+        "research_date": "2026-11-29",
+        "sources": [{"id": "s_news", "type": "newsroom", "url": url}],
+        "facts": [],
+    }
+    claim = "In 2020, UOB partnered with Acme on payments."
+    explicit = "UOB partnered with Beta on payments on September 15, 2026."
+    trace["account_partners"] = report_facts.extract_account_partners(
+        {url: ("s_news", f"{claim} {explicit}")}, trace["sources"],
+        publication_dates={url: recent}, company_name="UOB",
+    )
+    assert [(row["name"], row["event_date"]) for row in trace["account_partners"]] == [
+        ("Acme", None), ("Beta", "2026-09-15"),
+    ]
+    trace["account_partners"][0]["event_date"] = recent
+    trace["facts"] = [{
+        "id": "f_hook_1", "claim": "UOB partnered with Delta on payments in 2020.",
+        "event_date": recent, "source": "s_news",
+    }]
+    assert [row["name"] for row in report_facts.account_partners(trace)] == ["Beta"]
+
+
+def test_existing_partners_prefer_an_explicit_date_to_an_incidental_year():
+    url = "https://www.uobgroup.com/news/partners"
+    current = "UOB partnered with Acme on 2026-09-15 to renew a deal first signed in 2020."
+    future = "UOB partnered with Beta on 2026-12-15 on software following a trial in 2020."
+    trace = {
+        "input": {"name": "UOB", "domain": "uobgroup.com"},
+        "research_date": "2026-11-29",
+        "sources": [{"id": "s_news", "type": "newsroom", "url": url}],
+        "facts": [
+            {"id": "f_hook_1", "claim": current, "event_date": "2020-01-01", "source": "s_news"},
+            {"id": "f_hook_2", "claim": future, "event_date": "2020-01-01", "source": "s_news"},
+        ],
+    }
+    assert [(row["name"], row["event_date"]) for row in report_facts.account_partners(trace)] == [
+        ("Acme", "2026-09-15"),
+    ]
+    partners = report_facts.extract_account_partners(
+        {url: ("s_news", f"{current} {future}")}, trace["sources"], reference=date(2026, 11, 29), company_name="UOB",
+    )
+    assert [(row["name"], row["event_date"]) for row in partners] == [("Acme", "2026-09-15")]
+
+
+def test_existing_partners_infer_role_from_their_own_timeline_bullet():
+    url = "https://www.uobgroup.com/news/partners"
+    trace = {
+        "input": {"name": "UOB", "domain": "uobgroup.com"},
+        "research_date": "2026-11-29",
+        "sources": [{"id": "s_news", "type": "newsroom", "url": url}],
+        "facts": [],
+    }
+    text = (
+        "UOB milestones \u25aa UOB partnered with Acme on payments "
+        "\u25aa UOB partnered with Beta as its systems integrator."
+    )
+    trace["account_partners"] = report_facts.extract_account_partners(
+        {url: ("s_news", text)}, trace["sources"], publication_dates={url: "2024-10-01"}, company_name="UOB",
+    )
+    assert [(row["name"], row["role"]) for row in trace["account_partners"]] == [
+        ("Acme", "strategic partner"), ("Beta", "SI"),
+    ]
+    assert [row["name"] for row in report_facts.account_partners(trace)] == ["Beta"]
+
+
+def test_existing_partners_keep_older_systems_integrator_mentions():
+    url = "https://www.uobgroup.com/news/partners"
+    trace = {
+        "input": {"name": "UOB", "domain": "uobgroup.com"},
+        "research_date": "2026-11-29",
+        "sources": [{"id": "s_news", "type": "newsroom", "url": url}],
+        "facts": [{
+            "id": "f_hook_1", "claim": "UOB partnered with Acme as its systems integrator on 2022-05-01.",
+            "event_date": "2022-05-01", "source": "s_news",
+        }],
+    }
+    partner, = report_facts.account_partners(trace)
+    assert (partner["name"], partner["role"]) == ("Acme", "SI")
+
+
+def test_existing_partners_keep_older_tech_evidence_across_source_merges():
+    url = "https://www.uobgroup.com/news/partners"
+    trace = {
+        "input": {"name": "UOB", "domain": "uobgroup.com"},
+        "research_date": "2026-11-29",
+        "sources": [{"id": "s_news", "type": "newsroom", "url": url}],
+        "facts": [],
+    }
+    tech = "UOB partnered with Acme on software on 2022-05-01."
+    strategic = "UOB partnered with Acme on payments on 2024-05-01."
+
+    def extract(text):
+        return report_facts.extract_account_partners(
+            {url: ("s_news", text)}, trace["sources"], company_name="UOB",
+        )
+
+    for mentions in (
+        extract(f"{tech} {strategic}"),
+        report_facts.merge_account_partner_mentions([*extract(tech), *extract(strategic)]),
+    ):
+        trace["account_partners"] = mentions
+        partner, = report_facts.account_partners(trace)
+        assert (partner["name"], partner["claim"]) == ("Acme", tech)
+
+
+def test_existing_partners_keep_tech_or_recent_sourced_relationships():
+    url = "https://www.uobgroup.com/news/partners"
+    trace = {
+        "input": {"name": "UOB", "domain": "uobgroup.com"},
+        "sources": [
+            {"id": "s_clock", "type": "evidence_clock", "fetched_at": "2024-02-29T00:00:00Z"},
+            {"id": "s_news", "type": "newsroom", "url": url},
+        ],
+        "account_partners": [
+            {"name": "Acme", "role": "cloud", "claim": "Acme is a cloud partner.", "event_date": None, "url": url},
+            {"name": "Beta", "role": "strategic partner", "claim": "UOB partnered with Beta.", "event_date": None, "url": url},
+            {"name": "Delta", "role": "delivery partner", "claim": "Delta is a delivery partner.",
+             "event_date": "2023-02-27", "url": url},
+        ],
+        "facts": [
+            {"id": "f_hook_1", "claim": "UOB partnered with Evergreen.", "event_date": "2023-02-28", "source": "s_news"},
+            {"id": "f_hook_2", "claim": "UOB partnered with Foxtrot.", "event_date": "2023-02-27", "source": "s_news"},
+            {"id": "f_hook_3", "claim": "UOB partnered with Gamma on software.", "event_date": "2024-03-01", "source": "s_news"},
+            {"id": "f_hook_4", "claim": "UOB partnered with Delta.", "event_date": "2023-02-27", "source": "s_news"},
+            {"id": "f_hook_5", "claim": "UOB partnered with Acme.", "event_date": "2023-02-27", "source": "s_news"},
+            {"id": "f_hook_6", "claim": "UOB partnered with Indigo on software.", "event_date": "2023-02-27", "source": "s_news"},
+        ],
+    }
+    assert [(row["name"], row["role"]) for row in report_facts.account_partners(trace)] == [
+        ("Acme", "cloud"), ("Delta", "delivery partner"), ("Evergreen", "strategic partner"), ("Indigo", "technology partner"),
+    ]
+
+    trace["sources"].pop(0)
+    assert [row["name"] for row in report_facts.account_partners(trace)] == ["Acme", "Delta", "Gamma", "Indigo"]
 
 
 def test_bullet_split_partner_claims_keep_group_level_gating():

@@ -893,6 +893,8 @@ PARTNER_ROLE_CANONICAL = {
     "technology partner": "technology partner",
     "strategic partner": "strategic partner",
 }
+TECH_PARTNER_ROLES = ("delivery partner", "SI", "cloud", "technology partner")
+PARTNER_YEAR_ONLY = re.compile(r"(?:^|\b(?:in|since|during)\s+)(?:19|20)\d{2}\b", re.I)
 PARTNER_SUFFIX_STRIP = re.compile(
     r"\s+(?:Asia\s+Pacific|Corporation|Corp\.?|Inc\.?|Ltd\.?|Limited|Pte\.?\s*Ltd\.?|LLC|Group|Holdings)$",
     re.I,
@@ -921,7 +923,7 @@ def _infer_partner_role(sentence, default_role):
         return "cloud"
     if re.search(r"\b(?:delivery|implementation)\b", low):
         return "delivery partner"
-    if re.search(r"\b(?:systems?\s+integrat|\bsi\b)\b", low):
+    if re.search(r"\b(?:systems?\s+integrat(?:ors?|ion)|si)\b", low):
         return "SI"
     if re.search(r"\b(?:ai|technology|digital|modernis|moderniz|automation|software)\b", low):
         return "technology partner"
@@ -999,7 +1001,7 @@ def _extract_partner_mentions(sentence, company_aliases, *, first_party=False, p
                 if any(alias and (name.casefold() == alias or alias in name.casefold().split()) for alias in company_cf if len(alias) >= 3):
                     continue
                 raw_role = match.groupdict().get("role") or fallback_role
-                role = _infer_partner_role(clause, raw_role)
+                role = _infer_partner_role(_bullet_claim(clause, match.start("name")), raw_role)
                 found.append((name, role, _bullet_claim(cleaned, offset + match.start("name"))))
     return found
 
@@ -1022,11 +1024,31 @@ def unresolved_partnership_reference(claim, *, company_name=None, domain=None):
     )
 
 
+def merge_account_partner_mentions(mentions):
+    rows = {}
+    for row in mentions:
+        if not isinstance(row, dict) or not row.get("name"):
+            continue
+        key = (row["name"].casefold(), row.get("role") in TECH_PARTNER_ROLES)
+        if key not in rows or (row.get("event_date") or "") > (rows[key].get("event_date") or ""):
+            rows[key] = row
+    return [rows[key] for key in sorted(rows)]
+
+
+def _partner_event_day(claim, fallback):
+    days = _extract_days(claim)
+    if len(days) == 1:
+        return days[0]
+    if PARTNER_YEAR_ONLY.search(EXPLICIT_DAY.sub("", claim)):
+        return None
+    return fallback
+
+
 def extract_account_partners(pages, sources, *, publication_dates=None, reference=None, company_name=None, domain=None):
     source_types = {row["id"]: row.get("type", "") for row in sources}
     aliases = _company_aliases(company_name, domain)
     lookup = _devin_partner_lookup()
-    rows = {}
+    mentions = []
     for url, (source_id, text) in sorted(pages.items()):
         if not public_url(url) or not isinstance(text, str) or not text.strip():
             continue
@@ -1039,26 +1061,27 @@ def extract_account_partners(pages, sources, *, publication_dates=None, referenc
             if not _belongs_to_company(raw_sentence, company_name=company_name, domain=domain, url=url, first_party=first_party):
                 continue
             sentence_days = _extract_days(raw_sentence)
-            day = sentence_days[0] if len(sentence_days) == 1 else default_day
-            if reference and day and day > reference:
-                continue
-            event_date = day.isoformat() if day else None
+            fallback = sentence_days[0] if len(sentence_days) == 1 else default_day
             for name, role, claim in _extract_partner_mentions(raw_sentence, aliases, first_party=own_site):
-                key = name.casefold()
-                devin_id = lookup.get(key)
-                entry = {
+                day = _partner_event_day(claim, fallback)
+                if reference and day and day > reference:
+                    continue
+                devin_id = lookup.get(name.casefold())
+                mentions.append({
                     "name": name,
                     "role": role,
                     "claim": claim,
                     "url": url,
-                    "event_date": event_date,
+                    "event_date": day.isoformat() if day else None,
                     "on_devin_partner_list": devin_id is not None,
                     "devin_partner_id": devin_id,
-                }
-                existing = rows.get(key)
-                if existing is None or ((event_date or "") > (existing["event_date"] or "")):
-                    rows[key] = entry
-    return [rows[k] for k in sorted(rows)]
+                })
+    return merge_account_partner_mentions(mentions)
+
+
+def _eligible_account_partner(role, day, reference):
+    recency = signal_recency(day, reference)
+    return recency != "future" and (role in TECH_PARTNER_ROLES or recency == "current")
 
 
 def account_partners(trace):
@@ -1076,16 +1099,21 @@ def account_partners(trace):
         claim = item.get("claim")
         if not (isinstance(name, str) and name.strip() and url and isinstance(claim, str) and claim.strip()):
             continue
-        day = iso_day(item.get("event_date"))
-        if reference and day and day > reference:
+        day = _partner_event_day(claim, iso_day(item.get("event_date")))
+        role = item.get("role") or "strategic partner"
+        if not _eligible_account_partner(role, day, reference):
             continue
-        devin_id = lookup.get(name.strip().casefold())
-        rows[name.strip().casefold()] = {
+        key = name.strip().casefold()
+        event_date = day.isoformat() if day else None
+        if key in rows and (event_date or "") <= (rows[key]["event_date"] or ""):
+            continue
+        devin_id = lookup.get(key)
+        rows[key] = {
             "name": name.strip(),
-            "role": item.get("role") or "strategic partner",
+            "role": role,
             "claim": redact(claim.strip()),
             "url": url,
-            "event_date": day.isoformat() if day else None,
+            "event_date": event_date,
             "on_devin_partner_list": devin_id is not None,
             "devin_partner_id": devin_id,
         }
@@ -1095,11 +1123,11 @@ def account_partners(trace):
         claim_text = fact.get("claim", "")
         if not isinstance(claim_text, str) or claim_text != redact(claim_text):
             continue
-        day = iso_day(fact.get("event_date"))
-        if reference and day and day > reference:
-            continue
-        event_date = day.isoformat() if day else None
         for name, role, claim in _extract_partner_mentions(claim_text, aliases):
+            day = _partner_event_day(claim, iso_day(fact.get("event_date")))
+            if not _eligible_account_partner(role, day, reference):
+                continue
+            event_date = day.isoformat() if day else None
             key = name.casefold()
             devin_id = lookup.get(key)
             entry = {

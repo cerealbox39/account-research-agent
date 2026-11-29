@@ -24,7 +24,7 @@ EXCERPT = re.compile(r"“(.+?)…”")
 
 
 def select_steps(trace, steps, contact_ids, touch):
-    contacts = {row["id"]: row for row in trace["contacts"] if row["centre"] != "connector"}
+    contacts = {row["id"]: row for row in trace["contacts"]}
     explicit = contact_ids is not None
     selected = set(contact_ids) if explicit else {key for key, row in contacts.items() if row["include_in_plan"]}
     if not selected <= contacts.keys():

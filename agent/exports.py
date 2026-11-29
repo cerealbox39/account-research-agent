@@ -6,6 +6,7 @@ import re
 from .company import IDENTITY_DETAILS
 from .evidence import evidence_summary
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
+from .report_facts import annual_revenue, why_now
 from .sources import profile_url, public_url
 
 FIELDS = ("section", "id", "record", "field", "value", "source_url", "event_date")
@@ -38,6 +39,17 @@ def export_records(trace):
     yield "Account", "", trace["input"]["name"] or trace["input"]["domain"], [
         (key, trace["input"][key], "", "") for key in ("domain", "view") if trace["input"].get(key)
     ]
+    if rev := annual_revenue(trace):
+        qualifiers = []
+        if rev["estimated"]:
+            qualifiers.append("estimated")
+        if rev["recency"] not in {"current", "unknown"}:
+            qualifiers.append(rev["recency"])
+        suffix = f" ({', '.join(qualifiers)})" if qualifiers else ""
+        summary = f"{rev['display']} ({rev['currency']}, {rev['period']}){suffix} — {rev['claim']}"
+        yield "Annual revenue", "", rev["period"], [("annual_revenue", summary, rev["url"], rev["event_date"] or "undated")]
+    for idx, trigger in enumerate(why_now(trace), 1):
+        yield "Why now", f"why_now_{idx}", trigger["label"], [(trigger["trigger"], trigger["text"], trigger["url"], trigger["event_date"])]
     for section, label in SECTIONS.items():
         if section == "evidence":
             data = [{key: value for key, value in card.items() if key != "sources"} for card in evidence["cards"]]

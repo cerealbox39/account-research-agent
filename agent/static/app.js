@@ -97,7 +97,7 @@ const contacts = () => {
   const annotated = new Map(Object.values(state.view?.contacts?.buying_centres || {}).flat().map(row => [row.id,row]));
   return (trace().contacts || []).map(row => ({...row,...annotated.get(row.id)}));
 };
-const selected = () => contacts().filter(contact => contact.include_in_plan && contact.centre !== 'connector');
+const selected = () => contacts().filter(contact => contact.include_in_plan);
 const person = id => contacts().find(contact => contact.id === id);
 const contactId = row => row.contact ?? row.contact_id;
 const orderedContacts = () => contacts().sort((a, b) => (a.reach_out_rank ?? a.rank ?? Infinity) - (b.reach_out_rank ?? b.rank ?? Infinity));
@@ -811,8 +811,7 @@ function renderContactCard(contact) {
   const relationship = contact.relationship !== undefined ? contact.relationship : crmRelationships(contact)[0]?.status;
   const relationshipLabel = contact.relationship_label || crmRelationships(contact)[0]?.label;
   return `<article class="row contact-row ${contact.id === state.contact ? 'selected' : ''}" data-action="select-person" data-id="${escape(contact.id)}" tabindex="0" aria-label="View ${escape(contact.name)}">
-    ${contact.centre === 'connector' ? '<span class="contact-marker" aria-hidden="true"></span>' :
-      `<input type="checkbox" data-action="include-contact" data-id="${escape(contact.id)}" ${contact.include_in_plan ? 'checked' : ''} aria-label="Include ${escape(contact.name)} in outreach">`}
+    <input type="checkbox" data-action="include-contact" data-id="${escape(contact.id)}" ${contact.include_in_plan ? 'checked' : ''} aria-label="Include ${escape(contact.name)} in outreach">
     <div class="row-body"><h3>${escape(contact.name)}</h3><p>${escape(contact.title)}</p><div class="tags">${contactBadges(contact)}</div>
     <p class="small muted">${source(contact.profile_url) || 'Public source not supplied.'}</p>
     <p class="small">Predicted direct reports: ${contactReports(contact)}</p>
@@ -850,8 +849,7 @@ function renderSelectedContact(current) {
     <h3>Reporting line</h3><p>${person(current.reports_to) ? `Reports to ${escape(person(current.reports_to).name)} (predicted from title hierarchy).` : 'No named manager supplied.'}</p>
     <h3>Predicted direct reports</h3><p>${contactReports(current)}</p>
     <p class="small muted">Email: not enriched · Phone: not enriched</p>
-    ${current.centre === 'connector' ? '<p class="small muted">Connectors are considered by routing, not selected as outreach targets.</p>' :
-      `<label class="check-label"><input type="checkbox" data-action="include-contact" data-id="${escape(current.id)}" ${current.include_in_plan ? 'checked' : ''}>Include in outreach plan</label>`}
+    <label class="check-label"><input type="checkbox" data-action="include-contact" data-id="${escape(current.id)}" ${current.include_in_plan ? 'checked' : ''}>Include in outreach plan</label>${current.centre === 'connector' ? '<p class="small muted">Also used by routing as an intro path.</p>' : ''}
     <div class="actions">${current.role_status === 'predicted' ? `<button data-action="verify-person" data-id="${escape(current.id)}">I verified this role</button>` : ''}<button data-action="open-contact" data-id="${escape(current.id)}">Open sequence</button></div>`;
 }
 

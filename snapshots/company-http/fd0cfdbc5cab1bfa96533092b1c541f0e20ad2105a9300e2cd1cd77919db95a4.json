@@ -1,8 +1,1 @@
-{
-  "status": "ok",
-  "reason": "Fictional Meridian Bank fixture",
-  "url": "https://meridianbank.example/about",
-  "text": "2026-10-12 — Fictional Meridian Bank provides deposit, lending and payments products for consumers and mid-market firms in Singapore. The company operates in the banking industry. The company has 14,200 employees.",
-  "links": [],
-  "fetched_at": "2026-11-28T07:00:00+00:00"
-}
+{"fetched_at": "2026-11-28T07:00:00+00:00", "links": [], "reason": "Fictional Meridian Bank fixture", "status": "ok", "text": "2026-10-12 — Fictional Meridian Bank provides deposit, lending and payments products for consumers and mid-market firms in Singapore. The company operates in the banking industry. The company has 14,200 employees. The company reported annual revenue of S$1.84 billion for FY2026. On 2026-08-14, Meridian Bank faced a four-hour outage in its interest-posting codebase.", "url": "https://meridianbank.example/about"}

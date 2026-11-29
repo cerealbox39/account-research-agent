@@ -5,6 +5,7 @@ description = "Local account research agent for Cognition AEs (GTM take-home)"
 requires-python = ">=3.10"
 dependencies = [
     "pyyaml>=6.0",
+    "pypdf==6.21.4",
 ]
 
 [project.optional-dependencies]

@@ -1,6 +1,7 @@
 """Replayable public-source clients."""
 import hashlib
 import http.client
+import io
 import ipaddress
 import json
 import math
@@ -295,6 +296,8 @@ class Robots(RobotFileParser):
         if self.allow_all or self.disallow_all:
             return self.allow_all
         entries = [entry for entry in self.entries if entry.applies_to(useragent)]
+        if not entries:
+            entries = [entry for entry in self.entries if "*" in entry.useragents]
         if not entries and self.default_entry:
             entries = [self.default_entry]
         _, _, path, query, _ = urlsplit(url)
@@ -305,7 +308,11 @@ class Robots(RobotFileParser):
                 path = rule.path
                 if not path:
                     continue
-                pattern = re.escape(path.removesuffix("%24")).replace("%2A", ".*")
+                if hasattr(rule, "applies_to"):
+                    if length := rule.applies_to(target):
+                        matches.append((length, rule.allowance))
+                    continue
+                pattern = "".join(".*" if ch == "*" else re.escape(ch) for ch in path.removesuffix("%24"))
                 if path.endswith("%24"):
                     pattern += "$"
                 if re.match(pattern, target):
@@ -334,7 +341,17 @@ def pdf_text(body):
             ["pdftotext", "-layout", "-", "-"], input=body, capture_output=True, timeout=20, check=True,
         )
     except FileNotFoundError:
-        raise ResearchError("PDF text extraction requires pdftotext (Poppler)") from None
+        try:
+            from pypdf import PdfReader
+        except ImportError:
+            raise ResearchError("PDF text extraction requires pdftotext (Poppler) or pypdf") from None
+        try:
+            text = "\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(body)).pages).strip()
+        except Exception as exc:
+            raise ResearchError("PDF text extraction failed") from exc
+        if text:
+            return text
+        raise ResearchError("PDF text extraction failed")
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
         raise ResearchError("PDF text extraction failed") from None
     return proc.stdout.decode("utf-8", errors="replace").strip()

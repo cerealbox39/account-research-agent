@@ -1,7 +1,7 @@
 # Local mock CRM. Use data/crm.local.yml for private notes; never commit them.
 accounts:
   meridianbank.example:
-    proprietary_info: "Demo note: ask which team would own a small pilot."
+    proprietary_info: "Ask which team would own a small pilot."
     relationships:
       - name: Linh Tran
         role: Core Modernisation Lead
@@ -28,7 +28,7 @@ accounts:
       - {date: '2026-08-20', contact: Maya Chen, type: Workshop, owner: Demo solutions engineer, what: Walked through a test-generation sandbox., outcome: Sandbox enabled.}
       - {date: '2026-09-01', contact: Priya Natarajan, type: Email, owner: Demo account lead, what: Shared a short pilot brief., outcome: Replied asking for scope.}
   uobgroup.com: &uob
-    proprietary_info: "Demo note (Mock fixture): ask which platform team owns the JBoss/WebSphere modernisation pilot."
+    proprietary_info: "Ask which platform team owns the JBoss/WebSphere modernisation pilot."
     relationships:
       - name: Devon Lim
         role: Staff Engineer, Platform (Mock fixture)

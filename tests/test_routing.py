@@ -141,3 +141,13 @@ def test_only_positive_licence_language_counts(wording, expected):
     claims = [({"url": "https://acme.example/about", "id": "s1", "type": "company_site"}, date(2026, 11, 20), wording)]
     observed = routing.estimate_inputs(trace, sources.Snapshots(False), claims)
     assert ("regulated" in observed) is expected
+
+
+def test_financial_statement_employee_label_counts_as_confirmed_input():
+    trace = {"input": {"name": "Acme", "domain": "acme.example"}}
+    claims = [({"url": "https://acme.example/financials.pdf", "id": "s1", "type": "company_detail"},
+               date(2025, 12, 31), "Employees (number) 31,224")]
+    observed = routing.estimate_inputs(trace, sources.Snapshots(False), claims)
+    assert observed["employees"] == {
+        "source": "s1", "event_date": "2025-12-31", "label": "confirmed", "value": 31224,
+    }

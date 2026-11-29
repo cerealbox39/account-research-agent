@@ -83,6 +83,26 @@ AS_OF_DATE = (
     rf"as of\s+(?P<as_of>\d{{4}}-\d{{2}}-\d{{2}}|[a-z]+\.?\s+\d{{1,2}}{ORDINAL}?,?\s+\d{{4}}"
     rf"|\d{{1,2}}{ORDINAL}?\s+[a-z]+\.?\s+\d{{4}}),\s+"
 )
+DETAIL_DOCUMENT = re.compile(r"condensed-financial-statements?-4q", re.I)
+HEADCOUNT_LABEL = re.compile(rf"\bEmployees\s*\(number\)\s+({COUNT})\b", re.I)
+REPORTING_PERIOD = re.compile(
+    r"\b(?:financial|fiscal)\s+year\s+ended\s+"
+    r"(\d{1,2}\s+[A-Za-z]+\.?\s+\d{4}|[A-Za-z]+\.?\s+\d{1,2},?\s+\d{4})",
+    re.I,
+)
+SERVICE_STATEMENT = re.compile(
+    r"(?P<quote>Customers have access to a diverse range of products and services, including\s+"
+    r"(?P<services>[^.]{3,160}?)\s+which are available across[^.]*\.)",
+    re.I,
+)
+FOUNDING_YEAR = re.compile(
+    r"\b(?:incorporation|incorporated|founded|established)\s+in\s+((?:18|19|20)\d{2})\b",
+    re.I,
+)
+CORPORATE_SUFFIX = re.compile(
+    r"\s+(?:Limited|Ltd\.?|Incorporated|Inc\.?|Corporation|Corp\.?|Group|Holdings)\b\.?$",
+    re.I,
+)
 
 
 def normalize_domain(value):
@@ -138,10 +158,64 @@ def account_domain(trace, exa):
     return account["domain"], search
 
 
+def financial_statement_headcount(text):
+    count = HEADCOUNT_LABEL.search(text)
+    period = REPORTING_PERIOD.search(text)
+    if not count or not period:
+        return None
+    day = parse_source_date(period[1])
+    if not day or len(day) != 10:
+        return None
+    return {
+        "value": int(count[1].replace(",", "").replace(" ", "").replace("\u00a0", "").replace("\u202f", "")),
+        "quote": " ".join(count[0].split()),
+        "event_date": day,
+    }
+
+
+def financial_statement_business(text):
+    normalized = " ".join(text.split())
+    services = SERVICE_STATEMENT.search(normalized)
+    if not services:
+        return None
+    first = normalized[:160]
+    name_match = re.match(
+        r"([A-Z][A-Za-z0-9&.'-]*(?:\s+[A-Z][A-Za-z0-9&.'-]*){1,5}\s+"
+        r"(?:Limited|Ltd\.?|Incorporated|Inc\.?|Corporation|Corp\.?|Group|Holdings))\b",
+        first,
+    )
+    company_name = None
+    if name_match:
+        company_name = CORPORATE_SUFFIX.sub("", name_match[1]).strip()
+    period = REPORTING_PERIOD.search(normalized)
+    day = parse_source_date(period[1]) if period else None
+    return {
+        "services": " ".join(services["services"].split()),
+        "quote": services["quote"],
+        "company_name": company_name,
+        "event_date": day if day and len(day) == 10 else None,
+    }
+
+
+def detail_document_links(links, domain):
+    def priority(url):
+        path = urlsplit(url).path.casefold()
+        years = [int(year) for year in re.findall(r"20\d{2}", path)]
+        condensed = "condensed-financial-statement" in path
+        return (-max(years, default=0), 0 if condensed else 1, url)
+
+    return sorted(
+        {url for url in links if scope(url, domain) and DETAIL_DOCUMENT.search(urlsplit(url).path)},
+        key=priority,
+    )
+
+
 def collect_company_sources(domain, snapshots, exa, resolution):
     site = CompanySite(snapshots)
     rows, pages, publication_dates = {}, {}, {}
+    detail_facts = []
     visited = set()
+    links_found = set()
 
     def record(kind, url, result, text=None):
         source_id = "s_" + stable_key(kind, url)[:12]
@@ -156,13 +230,14 @@ def collect_company_sources(domain, snapshots, exa, resolution):
     if resolution:
         record("exa_company", "https://api.exa.ai/search", resolution)
 
-    def direct(url, kind="company_site"):
+    def direct(url, kind="company_site", *, model_input=True):
         if url in visited:
             return {}
         visited.add(url)
         result = site.fetch(url, domain)
         final = result.get("url", url)
         visited.add(final)
+        links_found.update(result.get("links", []))
         if kind == "company_site":
             path = urlsplit(final).path.lower()
             if re.search(r"annual[-_/]*report", path):
@@ -171,7 +246,7 @@ def collect_company_sources(domain, snapshots, exa, resolution):
                 kind = "engineering_blog"
             elif "careers" in path:
                 kind = "careers_site"
-        record(kind, final, result, result.get("text"))
+        record(kind, final, result, result.get("text") if model_input else None)
         return result
 
     base = "https://" + domain
@@ -224,13 +299,40 @@ def collect_company_sources(domain, snapshots, exa, resolution):
     for url in third_party[:4]:
         record_indexed(url)
 
+    for url in detail_document_links(links_found, domain)[:2]:
+        result = direct(url, "company_detail", model_input=False)
+        text = result.get("text")
+        final = result.get("url", url)
+        if result.get("status") != "ok" or not text:
+            continue
+        source_id = "s_" + stable_key("company_detail", final)[:12]
+        if detail := financial_statement_headcount(text):
+            fact_id = "f_employees_" + stable_key(detail["quote"], final, detail["event_date"])[:12]
+            detail_facts.append({
+                "id": fact_id, "claim": detail["quote"], "source": source_id,
+                "event_date": detail["event_date"], "extracted_by": "rules",
+                "quote": detail["quote"], "value": detail["value"],
+            })
+        if business := financial_statement_business(text):
+            fact_id = "f_services_" + stable_key(business["quote"], final, business["event_date"])[:12]
+            fact = {
+                "id": fact_id, "claim": business["quote"], "source": source_id,
+                "event_date": business["event_date"], "extracted_by": "rules",
+                "quote": business["quote"], "value": business["services"],
+            }
+            if business["company_name"]:
+                fact["company_name"] = business["company_name"]
+            detail_facts.append(fact)
+        if any(fact["id"].startswith("f_employees_") for fact in detail_facts):
+            break
+
     for url, (_, text) in pages.items():
         dates = reported_dates.get(url, set())
         if len(dates) == 1:
             day = next(iter(dates))
             if not evidence_date(day, text):
                 publication_dates[url] = day
-    return list(rows.values()), pages, publication_dates
+    return list(rows.values()), pages, publication_dates, detail_facts
 
 
 def evidence_date(value, text):
@@ -422,6 +524,16 @@ def extract_company_facts(domain, pages, snapshots, spend, model, *, account_nam
             for sentence in (s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()):
                 if len(sentence) < 35 or len(sentence) > 300 or sentence != redact(sentence):
                     continue
+                founding = FOUNDING_YEAR.search(sentence)
+                if ("founded" not in have and founding
+                        and (re.search(r"\b(?:our|its)\s+(?:incorporation|incorporated|founded|established)\b", sentence, re.I)
+                             or account_name and account_name.casefold() in sentence.casefold())):
+                    fid = "f_founded_" + stable_key(sentence, url, None)[:12]
+                    facts[fid] = {
+                        "id": fid, "claim": sentence, "source": source, "event_date": None,
+                        "extracted_by": "rules", "quote": sentence, "value": int(founding[1]),
+                    }
+                    have.add("founded")
                 if ("industry" not in have
                         and re.search(r"\bis an? (?:[\w-]+ )*bank\b", sentence, re.I)
                         and account_detail_value("industry", "banking", sentence, account_name=account_name)):
@@ -474,11 +586,12 @@ def research_company(trace, config, max_spend=None, *, root=None):
     try:
         exa = Exa(snapshots, spend)
         domain, resolution = account_domain(trace, exa)
-        trace["sources"], pages, publication_dates = collect_company_sources(domain, snapshots, exa, resolution)
+        trace["sources"], pages, publication_dates, detail_facts = collect_company_sources(domain, snapshots, exa, resolution)
         trace["facts"] = extract_company_facts(
             domain, pages, snapshots, spend, model,
             account_name=trace["input"]["name"], publication_dates=publication_dates, versions=trace["versions"],
         )
+        trace["facts"].extend(fact for fact in detail_facts if not any(row["id"] == fact["id"] for row in trace["facts"]))
         reference = recorded_research_date(trace)
         company_name = trace["input"]["name"]
         trace["annual_revenue"] = extract_annual_revenue(
@@ -497,6 +610,103 @@ def research_company(trace, config, max_spend=None, *, root=None):
         trace["totals"] = {
             "tokens_in": spend.tokens_in, "tokens_out": spend.tokens_out, "cost_usd": round(spend.cost, 8),
         }
+
+
+def overview_display_name(input_name, legal_name):
+    input_name = " ".join(str(input_name or "").split())
+    legal_name = " ".join(str(legal_name or "").split())
+    if not legal_name:
+        return input_name
+    if input_name and input_name.casefold() == legal_name.casefold():
+        return legal_name
+    initials = "".join(word[0].upper() for word in re.findall(r"[A-Za-z0-9]+", legal_name) if word)
+    if input_name and len(input_name) <= 6 and input_name.upper() == initials:
+        return f"{legal_name} ({input_name})"
+    return input_name or legal_name
+
+
+def account_overview(trace, details, revenue):
+    facts = {}
+    sources = {source["id"]: source for source in trace["sources"]}
+    for fact in trace["facts"]:
+        category = fact["id"].split("_", 2)[1] if fact["id"].startswith("f_") else None
+        if category in {"founded", "services"} and fact.get("value") and public_url(sources.get(fact["source"], {}).get("url")):
+            facts[category] = fact
+    employees = details.get("employee_count")
+    if not (facts.get("founded") and facts.get("services") and employees and revenue):
+        return None
+    legal_name = facts["services"].get("company_name")
+    name = overview_display_name(trace.get("input", {}).get("name"), legal_name)
+    if not name:
+        return None
+    services_text = str(facts["services"]["value"]).strip().rstrip(".")
+    if "," in services_text:
+        services_text = re.sub(r",?\s+and\s+([^,]+)$", r", and \1", services_text)
+    period = revenue.get("period")
+    revenue_text = revenue.get("display")
+    if not services_text or not period or not revenue_text:
+        return None
+    text = (
+        f"{name} was founded in {facts['founded']['value']} and offers banking products and services, including {services_text}. "
+        f"It has {employees['value']:,} employees and annual revenue of {revenue_text} for {period}."
+    )
+    rows = [
+        ("Founded", facts["founded"]),
+        ("Services", facts["services"]),
+        ("Employees", {"source": employees.get("source"), "url": employees.get("url"), "event_date": employees.get("event_date")}),
+    ]
+    grouped = {}
+    for label, fact in rows:
+        url = fact.get("url") or sources.get(fact.get("source"), {}).get("url")
+        url = public_url(url)
+        if not url:
+            continue
+        key = (url, fact.get("event_date"))
+        grouped.setdefault(key, {"labels": [], "url": url, "event_date": fact.get("event_date")})["labels"].append(label)
+    revenue_url = public_url(revenue.get("url"))
+    if revenue_url:
+        key = (revenue_url, revenue.get("event_date"))
+        grouped.setdefault(key, {"labels": [], "url": revenue_url, "event_date": revenue.get("event_date")})["labels"].append("Annual revenue")
+    citations = [
+        {"label": " · ".join(row["labels"]), "url": row["url"], "event_date": row["event_date"]}
+        for row in grouped.values()
+    ]
+    return {
+        "text": text,
+        "founded_year": facts["founded"]["value"],
+        "services": services_text,
+        "employees": employees["value"],
+        "annual_revenue": revenue_text,
+        "period": period,
+        "sources": citations,
+    }
+
+
+RELATIONSHIP_LABELS = {"current_user": "current user", "past_champion": "past champion", "replied": "previously replied"}
+
+
+def route_display(trace, crm):
+    """Plain-language outreach route: warm partner intro, CRM re-engagement, or cold outreach."""
+    paths = trace.get("paths") or {}
+    connector = next((row for row in paths.get("connectors", []) if row.get("intro_gate") and row.get("name")), None)
+    partner = next((row for row in paths.get("partners", []) if row.get("status") == "confirmed"), None)
+    if connector or partner:
+        via = connector["name"] if connector else partner["name"]
+        return {"category": "warm_intro", "label": "Warm intro", "detail": f"via {via}"}
+    relationships = [row for row in (crm.get("relationships") or []) if row.get("name")]
+    touches = crm.get("prior_touches") or []
+    if relationships:
+        strongest = min(relationships, key=lambda row: (list(RELATIONSHIP_LABELS).index(row.get("status"))
+                                                        if row.get("status") in RELATIONSHIP_LABELS else len(RELATIONSHIP_LABELS),
+                                                        row["name"].casefold()))
+        status = RELATIONSHIP_LABELS.get(strongest.get("status"))
+        detail = f"{strongest['name']} · {status}" if status else strongest["name"]
+        return {"category": "crm_reengagement", "label": "CRM re-engagement", "detail": detail}
+    if touches:
+        count = len(touches)
+        return {"category": "crm_reengagement", "label": "CRM re-engagement",
+                "detail": f"{count} prior touchpoint{'s' if count != 1 else ''} in CRM"}
+    return {"category": "cold", "label": "Cold outreach", "detail": ""}
 
 
 def company_summary(trace):
@@ -539,10 +749,12 @@ def company_summary(trace):
     if not news:
         gaps.append("No dated news or activity found in the run sources.")
     notes, crm = proprietary_context(trace)
+    revenue = annual_revenue(trace)
     return {
-        "account_details": details, "annual_revenue": annual_revenue(trace), "why_now": why_now_rows,
+        "account_details": details, "annual_revenue": revenue, "account_overview": account_overview(trace, details, revenue),
+        "why_now": why_now_rows,
         "deal_band": trace["deal_size"]["band"], "sections": sections,
         "what_we_dont_know": gaps, "source_health": trace["sources"],
         "tech_stack": stack, "recent_news": news, "partners": account_partners(trace),
-        "proprietary_info": notes, "crm": crm,
+        "proprietary_info": notes, "crm": crm, "route_display": route_display(trace, crm),
     }

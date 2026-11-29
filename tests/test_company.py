@@ -102,7 +102,7 @@ def test_first_party_is_read_before_discovery_and_linkedin_is_not_fetched(tmp_pa
     monkeypatch.setattr(sources.time, "sleep", lambda _: None)
     snapshots = sources.Snapshots(False, tmp_path)
     spend = sources.Spend(1.0)
-    rows, pages, publication_dates = company.collect_company_sources("acme.example", snapshots, sources.Exa(snapshots, spend), None)
+    rows, pages, publication_dates, detail_facts = company.collect_company_sources("acme.example", snapshots, sources.Exa(snapshots, spend), None)
     urls = [url for url, _ in called]
     assert urls[:4] == ["https://acme.example/robots.txt", "https://acme.example/newsroom",
                         "https://acme.example/investor-relations", "https://acme.example/"]
@@ -112,6 +112,7 @@ def test_first_party_is_read_before_discovery_and_linkedin_is_not_fetched(tmp_pa
     assert any(row["status"] == "blocked" and "robots.txt" in row["reason"] for row in rows)
     assert "https://third-party.example/news" in pages
     assert not publication_dates
+    assert detail_facts == []
     assert spend.cost == pytest.approx(0.007)
 
 
@@ -138,7 +139,7 @@ def test_sec_filings_are_fetched_through_exa_and_recorded_as_edgar(tmp_path, mon
     monkeypatch.setattr(sources.time, "sleep", lambda _: None)
     snapshots = sources.Snapshots(False, tmp_path)
     spend = sources.Spend(1.0)
-    rows, pages, publication_dates = company.collect_company_sources("acme.example", snapshots, sources.Exa(snapshots, spend), None)
+    rows, pages, publication_dates, detail_facts = company.collect_company_sources("acme.example", snapshots, sources.Exa(snapshots, spend), None)
     filing = next(row for row in rows if row.get("url", "").startswith("https://www.sec.gov/"))
     assert filing["type"] == "edgar"
     assert filing["status"] == "ok"
@@ -196,7 +197,7 @@ def test_live_research_uses_custom_endpoint_and_model(tmp_path, monkeypatch, bas
     monkeypatch.setenv("OPENAI_MODEL", model_id)
     monkeypatch.setattr(company, "account_domain", lambda *args: ("acme.example", None))
     monkeypatch.setattr(company, "collect_company_sources", lambda *args: (
-        [], {"https://acme.example/about": ("s1", "Example company")}, {},
+        [], {"https://acme.example/about": ("s1", "Example company")}, {}, [],
     ))
 
     def request(url, *, headers, payload):
@@ -406,6 +407,117 @@ def test_company_headcount_accepts_dated_company_totals(quote, expected):
     assert company.account_detail_value("employees", 1200, quote, account_name="ExampleCo") == expected
 
 
+@pytest.mark.parametrize("period", ["31 December 2025", "December 31, 2025"])
+def test_financial_statement_headcount_uses_the_reporting_period(period):
+    text = (f"Audited Financial Results for the Financial Year Ended {period}\n"
+            "Employees (number) 31,224 32,071 (3)")
+    assert company.financial_statement_headcount(text) == {
+        "value": 31224,
+        "quote": "Employees (number) 31,224",
+        "event_date": "2025-12-31",
+    }
+
+
+@pytest.mark.parametrize("text", [
+    "Annual Report 2025\nEmployees (number) 31,224",
+    "Audited Financial Results for the Financial Year Ended 31 December 2025\nAbout 6,000 junior employees received a payout.",
+])
+def test_financial_statement_headcount_rejects_undated_or_subset_counts(text):
+    assert company.financial_statement_headcount(text) is None
+
+
+def test_financial_statement_business_extracts_services_and_legal_name():
+    text = ("United Overseas Bank Limited Head Office\n"
+            "Condensed Financial Statements For the Financial Year ended 31 December 2025\n"
+            "Customers have access to a diverse range of products and services, including deposits, insurance, card, "
+            "wealth management, investment and loan products which are available across the Group’s global branch network. "
+            "In 2025, profit before tax declined.")
+    assert company.financial_statement_business(text) == {
+        "services": "deposits, insurance, card, wealth management, investment and loan products",
+        "quote": "Customers have access to a diverse range of products and services, including deposits, insurance, card, "
+                 "wealth management, investment and loan products which are available across the Group’s global branch network.",
+        "company_name": "United Overseas Bank",
+        "event_date": "2025-12-31",
+    }
+
+
+def test_account_overview_requires_complete_sourced_components():
+    trace = {
+        "input": {"name": "UOB"},
+        "facts": [
+            {"id": "f_founded_a", "value": 1935, "source": "s_ar"},
+            {"id": "f_services_b", "value": "deposits and loan products", "source": "s_pdf", "company_name": "United Overseas Bank"},
+        ],
+        "sources": [
+            {"id": "s_ar", "url": "https://bank.example/annual-report"},
+            {"id": "s_pdf", "url": "https://bank.example/financial-statements.pdf"},
+        ],
+    }
+    details = {"employee_count": {"value": 31224, "url": "https://bank.example/financial-statements.pdf", "event_date": "2025-12-31"}}
+    revenue = {"display": "S$13,808 million", "period": "FY2025", "url": "https://bank.example/factsheet.pdf", "event_date": None}
+    overview = company.account_overview(trace, details, revenue)
+    assert overview["text"] == (
+        "United Overseas Bank (UOB) was founded in 1935 and offers banking products and services, including "
+        "deposits and loan products. It has 31,224 employees and annual revenue of S$13,808 million for FY2025."
+    )
+    assert overview["sources"][0]["label"] == "Founded"
+    assert company.account_overview(trace, {**details, "employee_count": None}, revenue) is None
+    assert company.account_overview(trace, details, None) is None
+
+
+def test_route_display_is_always_warm_partner_crm_or_cold():
+    assert company.route_display({"paths": {}}, {}) == {"category": "cold", "label": "Cold outreach", "detail": ""}
+
+    connector = {"paths": {"connectors": [{"name": "Devon Lim", "intro_gate": True}]}}
+    assert company.route_display(connector, {}) == {
+        "category": "warm_intro", "label": "Warm intro", "detail": "via Devon Lim",
+    }
+
+    partner = {"paths": {"partners": [{"name": "Cognizant", "status": "confirmed"},
+                                      {"name": "Infosys", "status": "possible, unconfirmed"}]}}
+    assert company.route_display(partner, {})["detail"] == "via Cognizant"
+
+    gated_beats_crm = company.route_display(connector, {"relationships": [{"name": "Devon Lim", "status": "current_user"}]})
+    assert gated_beats_crm["category"] == "warm_intro"
+
+    relationships = {"relationships": [{"name": "Devon Lim", "status": "current_user"},
+                                       {"name": "Fictional contact", "status": "replied"}]}
+    assert company.route_display({"paths": {}}, relationships) == {
+        "category": "crm_reengagement", "label": "CRM re-engagement", "detail": "Devon Lim · current user",
+    }
+
+    touches = {"prior_touches": [{"type": "Event"}, {"type": "Workshop"}]}
+    assert company.route_display({"paths": {}}, touches)["detail"] == "2 prior touchpoints in CRM"
+
+    ungated_connector = {"paths": {"connectors": [{"name": "Devon Lim", "intro_gate": False}]}}
+    assert company.route_display(ungated_connector, {})["category"] == "cold"
+
+
+def test_detail_document_links_prefers_latest_condensed_statement():
+    base = "https://company.example/investor-relations/assets/pdfs/investor/financial"
+    links = [
+        f"{base}/2024/condensed-financial-statement-4q-2024-results.pdf",
+        f"{base}/2025/condensed-financial-statements-4q-2025.pdf",
+        "https://company.example/AR2025/css/uob-annual-report-2025.webflow.css",
+        "https://other.example/investor-relations/assets/pdfs/investor/financial/2025/condensed-financial-statements-4q-2025.pdf",
+    ]
+    assert company.detail_document_links(links, "company.example")[:2] == [
+        f"{base}/2025/condensed-financial-statements-4q-2025.pdf",
+        f"{base}/2024/condensed-financial-statement-4q-2024-results.pdf",
+    ]
+
+
+def test_company_detail_sources_stay_out_of_downstream_model_pages(tmp_path):
+    from agent.contact_research import digest_pages
+
+    relative = "snapshots/company-http/detail.json"
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"text": "Employees (number) 31,224"}), encoding="utf-8")
+    rows = [{"type": "company_detail", "url": "https://company.example/financials.pdf", "status": "ok", "snapshot": relative}]
+    assert digest_pages(rows, sources.Snapshots(True, tmp_path)) == {}
+
+
 @pytest.mark.parametrize(("quote", "expected"), [
     ("ExampleCo's headquarters are in London", "London"),
     ("ExampleCo’s global headquarters are located in London.", "London"),
@@ -484,7 +596,7 @@ def test_domain_only_company_research_matches_the_quoted_domain_stem(monkeypatch
     day = "2025-12-31"
     _, trace = run.start_trace(raw, offline=True)
     monkeypatch.setattr(company, "collect_company_sources", lambda *args: (
-        [{"id": "s1", "url": url}], {url: ("s1", f"{day}. {quote}")}, {},
+        [{"id": "s1", "url": url}], {url: ("s1", f"{day}. {quote}")}, {}, [],
     ))
     monkeypatch.setattr(company, "model_json", lambda *args: {"facts": [
         {"section": "employees", "source_url": url, "event_date": day, "quote": quote, "value": 1200},

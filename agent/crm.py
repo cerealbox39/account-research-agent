@@ -73,9 +73,11 @@ def proprietary_context(trace):
     except (OSError, ValueError):
         LOG.warning("Ignoring data/crm.local.yml: check that it is readable and contains an accounts mapping.")
         local = {}
-    account = {**_account(_read_fixture("crm.yml"), trace), **local}
+    fixture_account = _account(_read_fixture("crm.yml"), trace)
+    account = {**fixture_account, **local}
     value = account.get("proprietary_info")
     notes = text_value(value)
+    notes_label = LOCAL_LABEL if "proprietary_info" in local else MOCK_LABEL if "proprietary_info" in fixture_account else None
     relationships = []
     rows = account.get("relationships")
     fields = ("name", "role", "status", "owner")
@@ -105,7 +107,10 @@ def proprietary_context(trace):
                 "label": LOCAL_LABEL if "prior_touches" in local else MOCK_LABEL,
             })
     touches.sort(key=lambda row: (-iso_day(row["date"]).toordinal(), row["type"], row["what"]))
-    return notes, {"label": "proprietary", "relationships": relationships, "prior_touches": touches}
+    crm = {"label": "proprietary", "relationships": relationships, "prior_touches": touches}
+    if notes_label:
+        crm["notes_label"] = notes_label
+    return notes, crm
 
 
 def official_customer_url(value):

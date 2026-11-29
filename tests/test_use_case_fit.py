@@ -35,6 +35,16 @@ def test_cobol_migration_fact_scores_legacy_axis_only():
         assert rows[axis]["evidence_ids"] == []
 
 
+def test_british_modernisation_and_middleware_fact_scores_legacy_axis():
+    trace = trace_with(
+        [fact("f_uob", "Own enterprise platforms including JBoss and WebSphere aligned with application-modernisation.")],
+        [{"id": "e_named_migration", "signal": "named_migration", "facts": ["f_uob"]}],
+    )
+    row = next(row for row in score_use_case_fit(trace) if row["axis"] == "legacy_modernization")
+    assert row["score"] == 2
+    assert row["evidence_ids"] == ["f_uob"]
+
+
 def test_score_scales_with_distinct_matching_facts():
     facts = [fact(f"f_{i}", claim) for i, claim in enumerate([
         "COBOL roles on the core systems team",

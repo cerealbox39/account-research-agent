@@ -16,8 +16,9 @@ def test_private_notes_and_uob_lookalike(tmp_path, monkeypatch):
     assert summary["lookalike"]["strength"] == summary["icp_strength"] == "strong"
     assert "not evidence of a relationship" in summary["lookalike"]["why"]
     assert all(row["proof"] is None for row in trace["drafts"])
-    assert "Mock fixture" in (core.company_summary(trace)["proprietary_info"] or "")
+    assert core.company_summary(trace)["proprietary_info"] == "Ask which platform team owns the JBoss/WebSphere modernisation pilot."
     crm_view = core.company_summary(trace)["crm"]
+    assert crm_view["notes_label"] == "Mock fixture"
     assert crm_view["label"] == "proprietary"
     rel_names = [row["name"] for row in crm_view["relationships"]]
     assert "Devon Lim" in rel_names and "Fictional UOB contact" in rel_names
@@ -37,6 +38,7 @@ def test_private_notes_and_uob_lookalike(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(crm, "ROOT", tmp_path)
     assert core.company_summary(trace)["proprietary_info"] == "demo-private-note"
+    assert core.company_summary(trace)["crm"]["notes_label"] == "Local CRM"
     assert core.company_summary(trace)["crm"]["relationships"] == [
         {"name": "Local Contact", "role": "Engineer", "status": "current_user", "owner": "Private owner",
          "flags": [], "event_attendance": [], "trials": [], "product_usage": None, "rep_notes": [], "label": "Local CRM"},

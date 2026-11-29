@@ -124,7 +124,7 @@ def _belongs_to_company(sentence, *, company_name, domain, url, first_party):
         entity = match.group("entity").strip()
         if not SELF_REFERENTIAL.match(entity):
             return False
-    return bool(SELF_REFERENTIAL.search(cleaned))
+    return True
 
 CURRENCY_MAP = {
     "s$": "SGD", "sg$": "SGD", "sgd": "SGD",

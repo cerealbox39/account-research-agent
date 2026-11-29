@@ -191,6 +191,16 @@ def test_multi_company_articles_exclude_other_companies_revenue_and_triggers():
     assert [row["trigger"] for row in rows] == ["funding_round"]
     assert "Partner Corp" not in rows[0]["text"]
 
+    # Impersonal first-party status/outage notices on the company's own site are retained.
+    status_url = "https://acme.example/status/incident-42"
+    own_pages = {
+        status_url: ("s_2", "2026-10-15 — Core payment settlement experienced a three-hour outage due to legacy batch locks."),
+    }
+    own_rows = extract_why_now(
+        own_pages, _sources(status_url, "newsroom", "s_2"), reference=ref, company_name="Acme Corp", domain="acme.example",
+    )
+    assert [row["trigger"] for row in own_rows] == ["outage_incident"]
+
 
 def test_offline_fixtures_expose_annual_revenue_and_why_now_via_api_and_exports(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "ROOT", tmp_path)

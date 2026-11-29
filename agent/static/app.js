@@ -44,6 +44,7 @@ const state = {
   settings: {},
   screen: 'start',
   editingDraft: null,
+  draftEdit: {},
   outreachHistory: {entries: [], reply_tags: []},
   outreachHistoryRecipient: '',
   outreachHistoryVersion: 0,
@@ -871,7 +872,8 @@ function renderDraftWhyNow(className = 'panel draft-why-now') {
 }
 
 function renderEditDraft(draft) {
-  return `<form id="edit-draft-form">${draft.channel === 'whatsapp' ? '' : `<label class="field">Subject<input name="subject" maxlength="500" value="${escape(draft.subject || '')}"></label>`}<label class="field">Draft<textarea name="text" required maxlength="30000" style="min-height:280px">${escape(draft.text || draft.body || '')}</textarea></label><p class="note-hint">The core saves the edit diff for feedback.</p><div class="form-actions"><button type="button" data-action="cancel-edit-draft">Cancel</button><button class="primary" type="submit">Save draft</button></div></form>`;
+  const {subject = draft.subject || '', text = draft.text || draft.body || ''} = state.draftEdit;
+  return `<form id="edit-draft-form">${draft.channel === 'whatsapp' ? '' : `<label class="field">Subject<input name="subject" maxlength="500" value="${escape(subject)}"></label>`}<label class="field">Draft<textarea name="text" required maxlength="30000" style="min-height:280px">${escape(text)}</textarea></label><p class="note-hint">The core saves the edit diff for feedback.</p><div class="form-actions"><button type="button" data-action="cancel-edit-draft">Cancel</button><button class="primary" type="submit">Save draft</button></div></form>`;
 }
 
 function renderResearchMetrics() {
@@ -2388,12 +2390,14 @@ document.addEventListener('click', async event => {
         const draft = activeDraft();
         if (!draft) return;
         state.editingDraft = draftKey(draft);
+        state.draftEdit = {};
         render();
         document.querySelector('#edit-draft-form textarea')?.focus();
         break;
       }
       case 'cancel-edit-draft':
         state.editingDraft = null;
+        state.draftEdit = {};
         render();
         break;
       case 'copy-draft':
@@ -2581,6 +2585,7 @@ document.addEventListener('submit', async event => {
           subject: data.get('subject')
         });
         state.editingDraft = null;
+        state.draftEdit = {};
         state.checks = null;
         render();
         notice('Draft and edit diff saved.');
@@ -2671,6 +2676,7 @@ document.addEventListener('input', event => {
   }
   if (event.target.matches('#notes-form textarea, #mobile-notes-form textarea')) state.notesDraft = event.target.value;
   if (event.target.matches('#notes-form select, #mobile-notes-form select')) state.interestDraft = event.target.value;
+  if (event.target.matches('#edit-draft-form [name]')) state.draftEdit[event.target.name] = event.target.value;
   if (event.target.id === 'company-search') {
     state.query = event.target.value;
     clearTimeout(searchTimer);

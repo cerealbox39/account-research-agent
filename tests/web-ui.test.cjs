@@ -2342,7 +2342,10 @@ test('the draft page and editor show the top three Why now signals beside the dr
   assert.match(editMain, /class="sequence-main"[\s\S]*<form id="edit-draft-form">[\s\S]*value="Platforms"[\s\S]*data-action="cancel-edit-draft"[\s\S]*<\/form>/);
   assert.doesNotMatch(editMain, /data-action="edit-draft"|data-action="approve-contact"/);
   assert.equal([...editAside.matchAll(/<li>/g)].length, 3);
-  run('state.editingDraft=null');
+  run(`state.draftEdit={subject:'Unsaved subject',text:'Unsaved <body>'}`);
+  const rerendered = run('renderSequence()');
+  assert.match(rerendered, /value="Unsaved subject"[\s\S]*>Unsaved &lt;body&gt;<\/textarea>/);
+  run('state.editingDraft=null; state.draftEdit={}');
 
   run(`state.view.company={sections:{'Current pressure':[{claim:'Net interest income eased 2%.',url:'https://uob.example/results',event_date:'2026-08-07'}]}}`);
   assert.match(run('renderDraftWhyNow()'), /<div class="why-now-body"><p class="points"><span class="point">Net interest income eased 2%\.<\/span><\/p><a href="https:\/\/uob\.example\/results"/);

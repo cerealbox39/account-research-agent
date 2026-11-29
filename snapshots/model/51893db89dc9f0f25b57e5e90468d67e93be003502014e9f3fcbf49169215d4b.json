@@ -8,7 +8,7 @@
         "suggested_pilot": "Propose an upgrade and regression-test pass on one Java 8 batch job."
       },
       "named_migration": {
-        "why_it_matters": "Meridian needs to rewrite the job that posts interest. Devin could start with that job.",
+        "why_it_matters": "Meridian still needs to rewrite the batch job that posts interest.",
         "suggested_pilot": "Propose rewriting the job that posts interest and testing that it still works."
       },
       "missing_role": {

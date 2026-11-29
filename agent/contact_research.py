@@ -46,7 +46,7 @@ def employer_key(value):
 
 
 def digest_pages(source_rows, snapshots, *, include_site_name=False, preserve_paragraphs=False):
-    pages = {}
+    pages, site_names = {}, {}
     for row in source_rows:
         url = row.get("url")
         if not url or row.get("status") != "ok" or not row.get("snapshot") or row["type"] in {
@@ -57,10 +57,14 @@ def digest_pages(source_rows, snapshots, *, include_site_name=False, preserve_pa
         if isinstance(data.get("results"), list):
             data = next((hit for hit in data["results"] if public_url(hit.get("url")) == url), {})
         if include_site_name and (site_name := clean_text(data.get("homepage_site_name"))):
-            row = {**row, "homepage_site_name": site_name}
+            site_names.setdefault(url, site_name)
         if data.get("text"):
             text = data["text"] if preserve_paragraphs else " ".join(data["text"].split())
             pages.setdefault(url, (row, text))
+    for url, site_name in site_names.items():
+        if url in pages:
+            row, text = pages[url]
+            pages[url] = ({**row, "homepage_site_name": site_name}, text)
     return pages
 
 

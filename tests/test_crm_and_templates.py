@@ -17,15 +17,27 @@ def test_private_notes_and_uob_lookalike(tmp_path, monkeypatch):
     assert "not evidence of a relationship" in summary["lookalike"]["why"]
     assert all(row["proof"] is None for row in trace["drafts"])
     assert core.company_summary(trace)["proprietary_info"] is None
+    assert core.company_summary(trace)["crm"] == {
+        "label": "proprietary",
+        "relationships": [{"name": "Fictional UOB contact", "role": "Demo engineering lead",
+                           "status": "replied", "owner": "Demo account lead"}],
+    }
 
     (tmp_path / "data").mkdir()
     (tmp_path / "data/crm.local.yml").write_text(
-        "accounts:\n  uobgroup.com:\n    proprietary_info: demo-private-note\n", encoding="utf-8",
+        "accounts:\n  uob.com.sg:\n    proprietary_info: demo-private-note\n"
+        "    relationships:\n      - {name: Local Contact, role: Engineer, status: current_user, owner: Private owner}\n"
+        "      - {name: Invalid Contact, role: Engineer, status: unsupported, owner: Private owner}\n", encoding="utf-8",
     )
     monkeypatch.setattr(crm, "ROOT", tmp_path)
     assert core.company_summary(trace)["proprietary_info"] == "demo-private-note"
+    assert core.company_summary(trace)["crm"]["relationships"] == [
+        {"name": "Local Contact", "role": "Engineer", "status": "current_user", "owner": "Private owner"},
+    ]
     assert "demo-private-note" not in json.dumps(core.load_trace(run_id))
     assert "demo-private-note" not in core.export_run(run_id)
+    assert "Local Contact" not in json.dumps(core.load_trace(run_id))
+    assert "Local Contact" not in core.export_run(run_id)
 
 
 @pytest.mark.parametrize("broken", ["accounts: [private-note", "accounts: [private-note]",

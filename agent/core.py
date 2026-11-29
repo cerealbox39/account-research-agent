@@ -23,8 +23,8 @@ from .partner_evidence import PartnerEvidence
 from .positioning import apply_positioning, propose_positioning
 from .rep_rules import apply_candidate, clean_rule_text, enforceable, read_rulebook, update_rule
 from .routing import research_route, write_connectors
-from .run import list_runs, load_trace, normalize_company, save_trace, start_trace, trace_path
-from .sources import Exa, ResearchError, Snapshots, Spend
+from .run import list_runs, load_trace, normalize_company, offline_company_name, save_trace, start_trace, trace_path
+from .sources import Exa, MissingSnapshot, ResearchError, Snapshots, Spend
 
 Record = dict[str, Any]
 
@@ -65,7 +65,14 @@ def search_accounts(query: str, *, offline: bool = False, max_spend: float | Non
     config = load_run_config()
     snapshots = Snapshots(offline or config["mode"] == "offline")
     spend = Spend(config["max_spend"] if max_spend is None else max_spend)
-    candidates, _ = search_company_candidates(name, Exa(snapshots, spend))
+    exa = Exa(snapshots, spend)
+    try:
+        candidates, _ = search_company_candidates(name, exa)
+    except MissingSnapshot:
+        alias = offline_company_name(name)
+        if not snapshots.offline or alias == name:
+            raise
+        candidates, _ = search_company_candidates(alias, exa)
     return candidates
 
 
@@ -75,22 +82,29 @@ def start_run(
 ) -> tuple[str, Record]:
     config = load_run_config()
     run_id, trace = start_trace(company, domain=domain, offline=offline, max_spend=max_spend, view=view)
-    trace["pipeline_status"] = {
-        "company": "pending", "contacts": "pending",
-        "evidence": "pending", "route": "pending",
-        "drafts": "pending", "checks": "pending",
-        "send": "pending", "feedback": "pending",
-    }
-    blocked_steps = []
-    for step, research in (("company", research_company), ("contacts", research_contacts), ("evidence", research_evidence),
-                           ("route", research_route), ("drafts", partial(research_drafts, blocked_steps=blocked_steps))):
-        try:
-            research(trace, config, max_spend)
-        except ResearchError as exc:
-            trace["pipeline_status"][step] = str(exc)
-            save_trace(trace)
-            raise RunStepError(run_id, step, exc) from exc
-        trace["pipeline_status"][step] = "complete"
+    name = trace["input"]["name"]
+    alias = offline_company_name(name) if trace["mode"] == "offline" else name
+    for attempt in dict.fromkeys((name, alias)):
+        if attempt != name:
+            trace = load_trace(run_id)
+            trace["input"]["name"] = attempt
+        trace["pipeline_status"] = dict.fromkeys(
+            ("company", "contacts", "evidence", "route", "drafts", "checks", "send", "feedback"), "pending",
+        )
+        blocked_steps = []
+        for step, research in (("company", research_company), ("contacts", research_contacts), ("evidence", research_evidence),
+                               ("route", research_route), ("drafts", partial(research_drafts, blocked_steps=blocked_steps))):
+            try:
+                research(trace, config, max_spend)
+            except ResearchError as exc:
+                if attempt != alias and isinstance(exc, MissingSnapshot):
+                    break
+                trace["pipeline_status"][step] = str(exc)
+                save_trace(trace)
+                raise RunStepError(run_id, step, exc) from exc
+            trace["pipeline_status"][step] = "complete"
+        else:
+            break
     save_trace(trace)
     write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"], blocked_steps=blocked_steps)
     return run_id, load_trace(run_id)

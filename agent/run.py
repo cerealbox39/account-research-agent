@@ -12,6 +12,17 @@ from pathlib import Path
 from .config import ROOT, load_run_config, load_routing_config, rules_version, positioning_version
 from .trace import write_trace, read_trace
 
+OFFLINE_COMPANY_NAMES = {
+    "meridian": "Meridian Bank",
+    "meridian bank": "Meridian Bank",
+    "ternwheel logistics": "Ternwheel Logistics",
+    "uob": "UOB",
+}
+
+
+def offline_company_name(name):
+    return OFFLINE_COMPANY_NAMES.get(" ".join(name.split()).casefold(), name)
+
 
 def normalize_company(raw):
     """RULES: name/domain normalisation for step 0. No AI."""

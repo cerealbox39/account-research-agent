@@ -86,7 +86,7 @@ Use only non-sensitive, non-confidential, non-personal data with the free tier; 
 
 ### Real-account offline snapshot
 
-Run `agent run "UOB" --offline` (resolving to UOB's group domain, `uobgroup.com`, or search for **UOB** in the offline web UI) to replay a cached live run against a real public bank, recorded once with PII stripped and replayed without API keys or network access. Pass `--domain uob.com.sg` (or run `agent run "uob.com.sg" --offline`) to replay the Singapore retail-banking site specifically.
+Run `agent run "UOB" --offline` (or search for **UOB** in the offline web UI) to replay the cached Singapore run (`uob.com.sg`) without API keys or network access. The recording uses public sources with PII stripped. Pass `--domain uobgroup.com` to replay the separate group-domain recording.
 
 ### GitHub Models (retired)
 

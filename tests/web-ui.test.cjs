@@ -893,6 +893,20 @@ test('header search results reflect loading, empty, and error states cleanly', (
   assert.match(run('renderHeaderSearchResults()'), /Offline cache miss/);
 });
 
+test('starting the group candidate keeps its domain separate from its company name', async () => {
+  const requests = [];
+  const run = browser({
+    document: {querySelectorAll: () => [], querySelector: () => ({})},
+    fetch: async (path, options) => {
+      requests.push([path, options.method, JSON.parse(options.body)]);
+      return {ok: true, json: async () => ({trace: {contacts: []}})};
+    },
+  });
+  run('notice=()=>{}; navigate=()=>{}');
+  await run("startCandidateRun({name:'UOB',domain:'uobgroup.com'})");
+  assert.deepEqual(requests, [['/api/runs', 'POST', {company:'UOB',domain:'uobgroup.com',view:'ae'}]]);
+});
+
 test('header search skips duplicate API requests when resubmitting an unchanged query', async () => {
   let calls = 0;
   const run = browser({

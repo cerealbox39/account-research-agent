@@ -11,6 +11,7 @@ from .sources import host, public_url, scope
 
 CASE_LABEL = "example — verify before use"
 LOG = logging.getLogger(__name__)
+RELATIONSHIP_STATUSES = {"past_champion", "current_user", "replied"}
 OFFICIAL_HOSTS = {"devin.ai", "cognition.com", "www.citigroup.com", "news.cognizant.com"}
 WORK = {
     "named_migration": "bounded_migration",
@@ -56,16 +57,25 @@ def _read_fixture(name):
     return data or {}
 
 
-def proprietary_info(trace):
+def proprietary_context(trace):
     try:
-        account = _account(_read_fixture("crm.local.yml"), trace)
+        local = _account(_read_fixture("crm.local.yml"), trace)
     except (OSError, ValueError):
         LOG.warning("Ignoring data/crm.local.yml: check that it is readable and contains an accounts mapping.")
-        account = {}
-    if "proprietary_info" not in account:
-        account = _account(_read_fixture("crm.yml"), trace)
+        local = {}
+    account = {**_account(_read_fixture("crm.yml"), trace), **local}
     value = account.get("proprietary_info")
-    return (value.strip() or None) if isinstance(value, str) else None
+    notes = (value.strip() or None) if isinstance(value, str) else None
+    relationships = []
+    rows = account.get("relationships")
+    fields = ("name", "role", "status", "owner")
+    for row in rows if isinstance(rows, list) else ():
+        if not isinstance(row, dict) or not all(isinstance(row.get(key), str) and row[key].strip() for key in fields):
+            continue
+        relationship = {key: row[key].strip() for key in fields}
+        if relationship["status"] in RELATIONSHIP_STATUSES:
+            relationships.append(relationship)
+    return notes, {"label": "proprietary", "relationships": relationships}
 
 
 def official_customer_url(value):

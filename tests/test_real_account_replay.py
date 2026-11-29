@@ -5,18 +5,23 @@ from functools import partial
 
 import pytest
 
-from agent import core, drafts, run, sources
+from agent import cli, core, crm, drafts, run, sources
 from agent.config import load_yaml
+from agent.web_core import CoreBackend
 
 
-@pytest.mark.parametrize(("unrelated_date", "split_migration", "paragraph_break"), [
-    (False, False, False), (True, False, False), (True, True, False), (True, True, True),
+@pytest.mark.parametrize(("unrelated_date", "split_migration", "paragraph_break", "spec_content", "domain_homepage"), [
+    (False, False, False, False, None), (True, False, False, False, None), (True, True, False, False, None),
+    (True, True, True, False, None), pytest.param(False, False, False, True, None, id="live-spec-content"),
+    pytest.param(False, False, False, True, "/", id="domain-only-third-party-copilot"),
+    pytest.param(False, False, False, True, "/about", id="domain-only-shared-redirect"),
 ])
 def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
-    tmp_path, monkeypatch, unrelated_date, split_migration, paragraph_break,
+    tmp_path, monkeypatch, capsys, unrelated_date, split_migration, paragraph_break, spec_content, domain_homepage,
 ):
     domain = "acme.example"
     base = f"https://{domain}"
+    domain_only = domain_homepage is not None
     release, undated, stale = (f"{base}/newsroom/{slug}" for slug in ("billing", "rewrite", "ledger"))
     leader = f"{base}/leadership"
     recent_day = (date.today() - timedelta(days=7)).isoformat()
@@ -30,6 +35,19 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
         stale: "Acme announced a migration of its ledger platform.",
         leader: f"{recent_day} — Alice Test, Chief Technology Officer.",
     }
+    funding = f"{base}/newsroom/funding"
+    tool = "https://news.example/engineering" if domain_only else f"{base}/newsroom/developer-tools"
+    account_args = [domain] if domain_only else ["Acme", "--domain", domain]
+    relationship = {"name": "Alice Test", "role": "Chief Technology Officer", "status": "replied", "owner": "Demo AE"}
+    if spec_content:
+        documents[leader] = f"{recent_day} — Acme appointed Alice Test as Chief Technology Officer."
+        documents[funding] = f"{recent_day} — Acme raised a Series A funding round."
+        documents[tool] = f"{recent_day} — Acme uses GitHub Copilot."
+        (tmp_path / "data").mkdir()
+        (tmp_path / "data/crm.local.yml").write_text(
+            json.dumps({"accounts": {domain: {"relationships": [relationship]}}}), encoding="utf-8",
+        )
+        monkeypatch.setattr(crm, "ROOT", tmp_path)
     gemini = "gemini-3.1-flash-lite"
     endpoint = "https://generativelanguage.googleapis.com/v1beta/openai"
     monkeypatch.setenv("EXA_API_KEY", "test-only")
@@ -46,6 +64,11 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
         return 200, {}, json.dumps(data).encode()
 
     def request(url, *, headers=None, payload=None, public_only=False):
+        if domain_homepage == "/about" and url in {f"{base}/newsroom", f"{base}/"}:
+            return 301, {"Location": domain_homepage}, b""
+        if domain_only and url == f"{base}{domain_homepage}":
+            html = '<meta property="og:site_name" content="Acme"><p>Welcome to Acme.</p>'
+            return 200, {"Content-Type": "text/html"}, html.encode()
         if url == release and paragraph_break:
             html = f"<p>Acme opened its first office on {stale_day}.</p><p>{release_context}</p>"
             return 200, {"Content-Type": "text/html"}, html.encode()
@@ -59,8 +82,14 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
                     {"url": release, "publishedDate": recent_day + "T00:00:00.000Z"},
                     {"url": undated},
                     {"url": stale, "publishedDate": stale_day},
-                ]})
+                ] + ([{"url": funding}] if spec_content else [])
+                  + ([{"url": tool}] if spec_content and not domain_only else [])})
+            if domain_only and "engineering conference talk" in payload["query"]:
+                return reply({"results": [{"url": tool}]})
             return reply({"results": []})
+        if domain_only and url == "https://api.exa.ai/contents":
+            assert payload["urls"] == [tool]
+            return reply({"results": [{"url": tool, "text": documents[tool]}]})
         assert url == f"{endpoint}/chat/completions"
         assert payload["model"] == gemini and payload["temperature"] == 0
         inputs = json.loads(payload["messages"][1]["content"])
@@ -75,6 +104,9 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
                  "quote": release_quote if page == release else documents[page]}
                 for page, day in ((release, recent_day), (undated, recent_day), (stale, stale_day))
             ]}
+            if spec_content:
+                result["facts"].append({"section": "funding", "source_url": funding, "event_date": recent_day,
+                                        "quote": documents[funding], "value": "Series A"})
         elif schema == "contacts_response":
             result = {"contacts": [{"source_url": leader, "name": "Alice Test", "title": "Chief Technology Officer"}]}
         elif schema == "evidence_wording":
@@ -93,17 +125,40 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
                       "usage": {"prompt_tokens": 25, "completion_tokens": 10}})
 
     monkeypatch.setattr(sources, "request", request)
-    live_id, live = core.start_run("Acme", domain=domain)
+    if spec_content:
+        assert cli.main(["run", *account_args]) == 0
+        output = capsys.readouterr().out
+        for snippet in ("new_tech_eng_leader", "funding —", "Funding round/stage: Series A",
+                        "Alice Test — Chief Technology Officer; replied; owner: Demo AE",
+                        "Devin position: complements", "AI coding tools detected: GitHub Copilot"):
+            assert snippet in output
+        live_id = core.list_runs()[0]["run_id"]
+        view = CoreBackend().get(live_id)
+        live = view["trace"]
+        assert view["company"]["crm"] == {"label": "proprietary", "relationships": [relationship]}
+        assert view["company"]["account_details"]["funding_stage"]["value"] == "Series A"
+        assert {card["signal"] for card in view["evidence"]["cards"]} == {"funding", "new_tech_eng_leader"}
+        footprint = view["evidence"]["ai_footprint"]
+        assert footprint["devin_position"] == "complements"
+        assert footprint["tools"] == ["GitHub Copilot"]
+        assert footprint["sources"] == [{"claim": documents[tool], "url": tool, "event_date": recent_day,
+                                         "recency": "current"}]
+    else:
+        live_id, live = core.start_run("Acme", domain=domain)
     assert live["mode"] == "live"
     assert live["versions"]["model"] == gemini
-    assert {fact["claim"]: fact["event_date"] for fact in live["facts"] if fact["extracted_by"] == "llm"} == {
+    expected_facts = {
         release_quote: recent_day, documents[stale]: stale_day,
     }
-    assert [card["signal"] for card in live["evidence"]] == ["named_migration"]
-    fact_ids = live["evidence"][0]["facts"]
-    assert [(fact["claim"], fact["event_date"]) for fact in live["facts"] if fact["id"] in fact_ids] == [
-        (release_context, recent_day),
-    ]
+    if spec_content:
+        expected_facts[documents[funding]] = recent_day
+    assert {fact["claim"]: fact["event_date"] for fact in live["facts"] if fact["extracted_by"] == "llm"} == expected_facts
+    if not spec_content:
+        assert [card["signal"] for card in live["evidence"]] == ["named_migration"]
+        fact_ids = live["evidence"][0]["facts"]
+        assert [(fact["claim"], fact["event_date"]) for fact in live["facts"] if fact["id"] in fact_ids] == [
+            (release_context, recent_day),
+        ]
     inactive = {(row["url"], row["recency"]) for row in live["inactive_evidence"]}
     assert inactive >= {(undated, "undated"), (stale, "stale")}
     assert not any(row["url"] == release and release_quote in row["claim"] for row in live["inactive_evidence"])
@@ -113,10 +168,13 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
     for var in ("EXA_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr(sources, "request", lambda *args, **kwargs: pytest.fail("Offline replay used the network"))
-    _, replay = core.start_run("Acme", domain=domain, offline=True)
+    _, replay = core.start_run(domain if domain_only else "Acme", domain=None if domain_only else domain, offline=True)
     assert replay["mode"] == "offline"
     for field in ("versions", "facts", "evidence", "drafts", "rules_hash"):
         assert replay[field] == live[field]
+    if spec_content:
+        assert core.company_summary(replay)["crm"] == view["company"]["crm"]
+        assert core.evidence_summary(replay)["ai_footprint"] == footprint
     assert all((tmp_path / "snapshots" / "model" / f"{draft['model_response_key'].removeprefix('sha256:')}.json").is_file()
                for draft in replay["drafts"])
 
@@ -133,7 +191,7 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "ROOT", tmp_path)
 
     candidates = core.search_accounts("UOB", offline=True)
-    assert any(c["domain"] == "uob.com.sg" for c in candidates)
+    assert [(row["name"], row["domain"]) for row in candidates] == [("UOB", "uob.com.sg"), ("UOB", "uobgroup.com")]
 
     _, bare = core.start_run("UOB", offline=True)
     _, bare_repeat = core.start_run("UOB", offline=True)
@@ -141,8 +199,10 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
         {**bare_repeat, "run_id": "X"}, sort_keys=True,
     )
     assert bare["mode"] == "offline"
+    assert bare["input"]["domain"] == "uob.com.sg"
     assert bare["facts"]
     assert bare["contacts"]
+    assert len(bare["contacts"]) == 3
     assert bare["route"]["name"] == "brief_only"
     assert bare["drafts"]
     for draft in bare["drafts"]:
@@ -185,9 +245,19 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
     }
     source_urls = {src["id"]: src.get("url") for src in first["sources"]}
     assert any("uob.com.sg" in (url or "") for url in source_urls.values())
+    for trace in (bare, first):
+        details = core.company_summary(trace)["account_details"]
+        for key, expected in (("industry", "banking"), ("hq_location", "Singapore")):
+            assert details[key]["value"] == expected
+            assert details[key]["event_date"] is None
+            assert details[key]["url"] == "https://www.uobgroup.com/AR2025/index.html"
+        urls = {src["id"]: src.get("url") for src in trace["sources"]}
+        assert any(fact["event_date"] == "2026-05-29"
+                   and urls[fact["source"]].endswith("/uob-fpt-mou.page")
+                   for fact in trace["facts"])
     for fact in first["facts"]:
         assert source_urls.get(fact["source"])
-        assert fact.get("event_date")
+        assert fact.get("event_date") or fact["id"].startswith(("f_industry_", "f_hq_"))
         assert fact["claim"] == sources.redact(fact["claim"])
 
     _, by_domain = core.start_run("uob.com.sg", offline=True)
@@ -199,3 +269,7 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
     assert by_domain["contacts"]
     assert by_domain["drafts"]
     assert by_domain["partner_evidence"] == first["partner_evidence"]
+
+    _, group = core.start_run(candidates[1]["name"], domain=candidates[1]["domain"], offline=True)
+    assert group["input"]["domain"] == "uobgroup.com"
+    assert len(group["contacts"]) == 1

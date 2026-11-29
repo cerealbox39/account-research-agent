@@ -30,6 +30,19 @@ def test_offline_exports_are_byte_stable_and_keep_source_and_event_date(tmp_path
         core.export_run(first, format="json")
 
 
+def test_uob_exports_cite_undated_company_identity(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    run_id, trace = core.start_run("UOB", offline=True)
+    details = core.company_summary(trace)["account_details"]
+    markdown = core.export_run(run_id)
+    rows = list(csv.DictReader(io.StringIO(core.export_run(run_id, format="csv"))))
+    for key in ("industry", "hq_location"):
+        detail = details[key]
+        assert f"**claim (undated):** {detail['claim']} (<{detail['url']}> · undated)" in markdown
+        assert any(row["field"] == "claim (undated)" and row["value"] == detail["claim"]
+                   and row["source_url"] == detail["url"] and row["event_date"] == "undated" for row in rows)
+
+
 def test_cli_writes_shared_exports_and_prints_markdown_without_clipboard(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli, "ROOT", tmp_path)
     monkeypatch.setattr(run, "ROOT", tmp_path)

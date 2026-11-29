@@ -8,6 +8,18 @@ from agent import cli, core, drafts, positioning, run, sources
 from agent.outreach_copy import split_intro
 
 
+def test_employee_count_is_not_used_as_company_news():
+    trace = {
+        "research_date": "2026-11-29",
+        "sources": [{"id": "s1", "url": "https://acme.example/financials.pdf"}],
+        "facts": [
+            {"id": "f_employees_detail", "claim": "Employees (number) 31,224", "source": "s1", "event_date": "2025-12-31"},
+            {"id": "f_evidence_news", "claim": "Acme announced a ledger migration.", "source": "s1", "event_date": "2026-11-20"},
+        ],
+    }
+    assert drafts.company_news_facts(trace) == [("f_evidence_news", "Acme announced a ledger migration.")]
+
+
 def test_meridian_warm_and_direct_drafts_replay_and_track_sequence(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline drafts used the network"))

@@ -50,7 +50,7 @@ def digest_pages(source_rows, snapshots, *, include_site_name=False, preserve_pa
     for row in source_rows:
         url = row.get("url")
         if not url or row.get("status") != "ok" or not row.get("snapshot") or row["type"] in {
-            "exa_search", "exa_company", "exa_contact_search", "exa_people",
+            "exa_search", "exa_company", "exa_contact_search", "exa_people", "company_detail",
         }:
             continue
         data = snapshots.read_source(row["snapshot"])

@@ -102,7 +102,7 @@ def test_first_party_is_read_before_discovery_and_linkedin_is_not_fetched(tmp_pa
     monkeypatch.setattr(sources.time, "sleep", lambda _: None)
     snapshots = sources.Snapshots(False, tmp_path)
     spend = sources.Spend(1.0)
-    rows, pages, publication_dates = company.collect_company_sources("acme.example", snapshots, sources.Exa(snapshots, spend), None)
+    rows, pages, publication_dates, detail_facts = company.collect_company_sources("acme.example", snapshots, sources.Exa(snapshots, spend), None)
     urls = [url for url, _ in called]
     assert urls[:4] == ["https://acme.example/robots.txt", "https://acme.example/newsroom",
                         "https://acme.example/investor-relations", "https://acme.example/"]
@@ -112,6 +112,7 @@ def test_first_party_is_read_before_discovery_and_linkedin_is_not_fetched(tmp_pa
     assert any(row["status"] == "blocked" and "robots.txt" in row["reason"] for row in rows)
     assert "https://third-party.example/news" in pages
     assert not publication_dates
+    assert detail_facts == []
     assert spend.cost == pytest.approx(0.007)
 
 
@@ -227,7 +228,7 @@ def test_live_research_uses_custom_endpoint_and_model(tmp_path, monkeypatch, bas
     monkeypatch.setenv("OPENAI_MODEL", model_id)
     monkeypatch.setattr(company, "account_domain", lambda *args: ("acme.example", None))
     monkeypatch.setattr(company, "collect_company_sources", lambda *args: (
-        [], {"https://acme.example/about": ("s1", "Example company")}, {},
+        [], {"https://acme.example/about": ("s1", "Example company")}, {}, [],
     ))
 
     def request(url, *, headers, payload):
@@ -437,6 +438,50 @@ def test_company_headcount_accepts_dated_company_totals(quote, expected):
     assert company.account_detail_value("employees", 1200, quote, account_name="ExampleCo") == expected
 
 
+@pytest.mark.parametrize("period", ["31 December 2025", "December 31, 2025"])
+def test_financial_statement_headcount_uses_the_reporting_period(period):
+    text = (f"Audited Financial Results for the Financial Year Ended {period}\n"
+            "Employees (number) 31,224 32,071 (3)")
+    assert company.financial_statement_headcount(text) == {
+        "value": 31224,
+        "quote": "Employees (number) 31,224",
+        "event_date": "2025-12-31",
+    }
+
+
+@pytest.mark.parametrize("text", [
+    "Annual Report 2025\nEmployees (number) 31,224",
+    "Audited Financial Results for the Financial Year Ended 31 December 2025\nAbout 6,000 junior employees received a payout.",
+])
+def test_financial_statement_headcount_rejects_undated_or_subset_counts(text):
+    assert company.financial_statement_headcount(text) is None
+
+
+def test_detail_document_links_prefers_latest_condensed_statement():
+    base = "https://company.example/investor-relations/assets/pdfs/investor/financial"
+    links = [
+        f"{base}/2024/condensed-financial-statement-4q-2024-results.pdf",
+        f"{base}/2025/condensed-financial-statements-4q-2025.pdf",
+        "https://company.example/AR2025/css/uob-annual-report-2025.webflow.css",
+        "https://other.example/investor-relations/assets/pdfs/investor/financial/2025/condensed-financial-statements-4q-2025.pdf",
+    ]
+    assert company.detail_document_links(links, "company.example")[:2] == [
+        f"{base}/2025/condensed-financial-statements-4q-2025.pdf",
+        f"{base}/2024/condensed-financial-statement-4q-2024-results.pdf",
+    ]
+
+
+def test_company_detail_sources_stay_out_of_downstream_model_pages(tmp_path):
+    from agent.contact_research import digest_pages
+
+    relative = "snapshots/company-http/detail.json"
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"text": "Employees (number) 31,224"}), encoding="utf-8")
+    rows = [{"type": "company_detail", "url": "https://company.example/financials.pdf", "status": "ok", "snapshot": relative}]
+    assert digest_pages(rows, sources.Snapshots(True, tmp_path)) == {}
+
+
 @pytest.mark.parametrize(("quote", "expected"), [
     ("ExampleCo's headquarters are in London", "London"),
     ("ExampleCo’s global headquarters are located in London.", "London"),
@@ -515,7 +560,7 @@ def test_domain_only_company_research_matches_the_quoted_domain_stem(monkeypatch
     day = "2025-12-31"
     _, trace = run.start_trace(raw, offline=True)
     monkeypatch.setattr(company, "collect_company_sources", lambda *args: (
-        [{"id": "s1", "url": url}], {url: ("s1", f"{day}. {quote}")}, {},
+        [{"id": "s1", "url": url}], {url: ("s1", f"{day}. {quote}")}, {}, [],
     ))
     monkeypatch.setattr(company, "model_json", lambda *args: {"facts": [
         {"section": "employees", "source_url": url, "event_date": day, "quote": quote, "value": 1200},

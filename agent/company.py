@@ -83,6 +83,13 @@ AS_OF_DATE = (
     rf"as of\s+(?P<as_of>\d{{4}}-\d{{2}}-\d{{2}}|[a-z]+\.?\s+\d{{1,2}}{ORDINAL}?,?\s+\d{{4}}"
     rf"|\d{{1,2}}{ORDINAL}?\s+[a-z]+\.?\s+\d{{4}}),\s+"
 )
+DETAIL_DOCUMENT = re.compile(r"condensed-financial-statements?-4q", re.I)
+HEADCOUNT_LABEL = re.compile(rf"\bEmployees\s*\(number\)\s+({COUNT})\b", re.I)
+REPORTING_PERIOD = re.compile(
+    r"\b(?:financial|fiscal)\s+year\s+ended\s+"
+    r"(\d{1,2}\s+[A-Za-z]+\.?\s+\d{4}|[A-Za-z]+\.?\s+\d{1,2},?\s+\d{4})",
+    re.I,
+)
 
 
 def normalize_domain(value):
@@ -138,11 +145,41 @@ def account_domain(trace, exa):
     return account["domain"], search
 
 
+def financial_statement_headcount(text):
+    count = HEADCOUNT_LABEL.search(text)
+    period = REPORTING_PERIOD.search(text)
+    if not count or not period:
+        return None
+    day = parse_source_date(period[1])
+    if not day or len(day) != 10:
+        return None
+    return {
+        "value": int(count[1].replace(",", "").replace(" ", "").replace("\u00a0", "").replace("\u202f", "")),
+        "quote": " ".join(count[0].split()),
+        "event_date": day,
+    }
+
+
+def detail_document_links(links, domain):
+    def priority(url):
+        path = urlsplit(url).path.casefold()
+        years = [int(year) for year in re.findall(r"20\d{2}", path)]
+        condensed = "condensed-financial-statement" in path
+        return (-max(years, default=0), 0 if condensed else 1, url)
+
+    return sorted(
+        {url for url in links if scope(url, domain) and DETAIL_DOCUMENT.search(urlsplit(url).path)},
+        key=priority,
+    )
+
+
 def collect_company_sources(domain, snapshots, exa, resolution):
     site = CompanySite(snapshots)
     edgar = Edgar(snapshots)
     rows, pages, publication_dates = {}, {}, {}
+    detail_facts = []
     visited = set()
+    links_found = set()
 
     def record(kind, url, result, text=None):
         source_id = "s_" + stable_key(kind, url)[:12]
@@ -157,13 +194,14 @@ def collect_company_sources(domain, snapshots, exa, resolution):
     if resolution:
         record("exa_company", "https://api.exa.ai/search", resolution)
 
-    def direct(url, kind="company_site"):
+    def direct(url, kind="company_site", *, model_input=True):
         if url in visited:
             return {}
         visited.add(url)
         result = edgar.filing(url) if kind == "edgar" else site.fetch(url, domain)
         final = result.get("url", url)
         visited.add(final)
+        links_found.update(result.get("links", []))
         if kind == "company_site":
             path = urlsplit(final).path.lower()
             if re.search(r"annual[-_/]*report", path):
@@ -172,7 +210,7 @@ def collect_company_sources(domain, snapshots, exa, resolution):
                 kind = "engineering_blog"
             elif "careers" in path:
                 kind = "careers_site"
-        record(kind, final, result, result.get("text"))
+        record(kind, final, result, result.get("text") if model_input else None)
         return result
 
     base = "https://" + domain
@@ -225,13 +263,29 @@ def collect_company_sources(domain, snapshots, exa, resolution):
     for url in third_party[:4]:
         record_indexed(url)
 
+    for url in detail_document_links(links_found, domain)[:2]:
+        result = direct(url, "company_detail", model_input=False)
+        text = result.get("text")
+        final = result.get("url", url)
+        if result.get("status") != "ok" or not text:
+            continue
+        if detail := financial_statement_headcount(text):
+            source_id = "s_" + stable_key("company_detail", final)[:12]
+            fact_id = "f_employees_" + stable_key(detail["quote"], final, detail["event_date"])[:12]
+            detail_facts.append({
+                "id": fact_id, "claim": detail["quote"], "source": source_id,
+                "event_date": detail["event_date"], "extracted_by": "rules",
+                "quote": detail["quote"], "value": detail["value"],
+            })
+            break
+
     for url, (_, text) in pages.items():
         dates = reported_dates.get(url, set())
         if len(dates) == 1:
             day = next(iter(dates))
             if not evidence_date(day, text):
                 publication_dates[url] = day
-    return list(rows.values()), pages, publication_dates
+    return list(rows.values()), pages, publication_dates, detail_facts
 
 
 def evidence_date(value, text):
@@ -449,11 +503,12 @@ def research_company(trace, config, max_spend=None, *, root=None):
     try:
         exa = Exa(snapshots, spend)
         domain, resolution = account_domain(trace, exa)
-        trace["sources"], pages, publication_dates = collect_company_sources(domain, snapshots, exa, resolution)
+        trace["sources"], pages, publication_dates, detail_facts = collect_company_sources(domain, snapshots, exa, resolution)
         trace["facts"] = extract_company_facts(
             domain, pages, snapshots, spend, model,
             account_name=trace["input"]["name"], publication_dates=publication_dates, versions=trace["versions"],
         )
+        trace["facts"].extend(fact for fact in detail_facts if not any(row["id"] == fact["id"] for row in trace["facts"]))
         reference = recorded_research_date(trace)
         company_name = trace["input"]["name"]
         trace["annual_revenue"] = extract_annual_revenue(

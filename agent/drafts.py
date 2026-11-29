@@ -145,7 +145,7 @@ def company_news_facts(trace):
     reference = recorded_research_date(trace)
     candidates = []
     for key, row in facts.items():
-        if key.startswith(("f_regulation_", "f_lifecycle_", "f_proof_")):
+        if key.startswith(("f_regulation_", "f_lifecycle_", "f_proof_", "f_employees_")):
             continue
         day = iso_day(row.get("event_date"))
         if not day:

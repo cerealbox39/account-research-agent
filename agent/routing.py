@@ -18,7 +18,7 @@ BANNER = "thresholds are placeholder assumptions"
 LEVELS = ("Unfamiliar", "Potential", "Likely", "Confirmed")
 INPUTS = ("employees", "engineers", "regulated", "revenue_usd")
 NUM = r"(\d[\d,]*(?:\.\d+)?)"
-EMPLOYEES = re.compile(NUM + r"\s+(?:full.time\s+)?employees\b", re.I)
+EMPLOYEES = re.compile(NUM + r"\s+(?:full.time\s+)?employees\b|\bEmployees\s*\(number\)\s+" + NUM, re.I)
 ENGINEERS = re.compile(NUM + r"\s+(?:(?:software|technology|engineering) )?(?:engineers|engineering staff|technology staff)\b", re.I)
 REVENUE = re.compile(r"\b(?:total |annual |net )?revenues?(?: was| were| of|:)\s+(?:US\$\s*|USD\s*\$?\s*)" + NUM + r"\s*(billion|million)?\b", re.I)
 LICENSE = re.compile(r"\b(?:licensed|regulated) (?:by|as)\b", re.I)
@@ -70,7 +70,8 @@ def estimate_inputs(trace, snapshots, claims):
         base = {"source": source["id"], "event_date": day.isoformat()}
         for key, pattern, label in (("employees", EMPLOYEES, "confirmed"), ("engineers", ENGINEERS, "predicted")):
             if match := pattern.search(text):
-                inputs.setdefault(key, {**base, "label": label, "value": int(float(match[1].replace(",", "")))})
+                raw = next(group for group in match.groups() if group)
+                inputs.setdefault(key, {**base, "label": label, "value": int(float(raw.replace(",", "")))})
         if any(not NEGATION.search(re.split(r"[.;!?]", text[:match.start()])[-1])
                for match in LICENSE.finditer(text)):
             inputs.setdefault("regulated", {**base, "label": "confirmed", "value": True})

@@ -256,6 +256,14 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
             assert details[key]["value"] == expected
             assert details[key]["event_date"] is None
             assert details[key]["url"] == "https://www.uobgroup.com/AR2025/index.html"
+        assert details["employee_count"] == {
+            "value": 31224,
+            "claim": "Employees (number) 31,224",
+            "url": "https://www.uob.com.sg/investor-relations/assets/pdfs/investor/financial/2025/condensed-financial-statements-4q-2025.pdf",
+            "event_date": "2025-12-31",
+        }
+        assert any(row["name"] == "employees" and row["value"] == 31224 and row["label"] == "confirmed"
+                   for row in trace["deal_size"]["inputs"])
         urls = {src["id"]: src.get("url") for src in trace["sources"]}
         assert any(fact["event_date"] == "2026-05-29"
                    and urls[fact["source"]].endswith("/uob-fpt-mou.page")

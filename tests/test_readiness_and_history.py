@@ -1,8 +1,11 @@
 import os
+import shutil
 
 from fastapi.testclient import TestClient
 
+import agent.config
 from agent import cli, core, run
+from agent.config import ROOT
 from agent.web import create_app
 
 
@@ -22,6 +25,7 @@ def test_doctor_status_only_and_optional_web(monkeypatch, capsys):
     output = capsys.readouterr().out
     assert "do-not-print-secret" not in output
     assert "OPENAI_API_KEY: environment" in output
+    assert "Config files: all 9 parse and load." in output
     assert "Offline fixture for Meridian Bank: found" in output
     assert "Offline fixture for UOB: found" in output
     assert "optional dependencies missing" in output
@@ -35,6 +39,29 @@ def test_doctor_missing_fixtures(tmp_path, monkeypatch, capsys):
     output = capsys.readouterr().out
     assert "Offline fixture for UOB: missing" in output
     assert "Offline replay: not ready" in output
+
+
+def test_doctor_broken_config_file_fails(tmp_path, monkeypatch, capsys):
+    target = tmp_path / "config"
+    shutil.copytree(ROOT / "config", target)
+    (target / "drafts.yml").write_text("{ not yaml", encoding="utf-8")
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    assert cli.main(["doctor"]) == 1
+    output = capsys.readouterr().out
+    assert "Config files: config/drafts.yml is not readable YAML." in output
+    assert "parse and load" not in output
+
+
+def test_doctor_invalid_run_config_fails(tmp_path, monkeypatch, capsys):
+    target = tmp_path / "config"
+    shutil.copytree(ROOT / "config", target)
+    run_yml = (target / "run.yml").read_text(encoding="utf-8")
+    (target / "run.yml").write_text(run_yml.replace("dry_run", "send_everything"), encoding="utf-8")
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    monkeypatch.setattr(agent.config, "ROOT", tmp_path)
+    assert cli.main(["doctor"]) == 1
+    output = capsys.readouterr().out
+    assert "Config files: config/run.yml is invalid" in output
 
 
 def test_run_history_contract_and_limits(tmp_path, monkeypatch):

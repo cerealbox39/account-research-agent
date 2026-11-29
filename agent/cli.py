@@ -10,13 +10,16 @@ import subprocess
 import sys
 from importlib import import_module
 
+import yaml
+
 from .approval import REPLY_TAGS
 from .company import ACCOUNT_DETAILS, search_company_candidates
-from .config import ROOT
+from .config import ROOT, load_run_config
 from .core import (
     RunStepError, approve_positioning, approve_rule, company_summary, contact_summary, edit_rule, evidence_summary, export_run, get_settings,
     key_status, list_rules, load_sequence, load_trace, record_outcome, refresh_positioning, regenerate, reroute, run_checks, send, start_run, submit_feedback,
 )
+from .drafts import settings_for
 from .feedback import TAGS
 from .routing import BANNER
 from .sources import Exa, ResearchError, Snapshots, Spend
@@ -381,9 +384,47 @@ def cmd_approve(args):
         return 1
 
 
+
+CONFIG_FILES = (
+    "config/connectors.yml", "config/contact_hierarchy.yml", "config/drafts.yml",
+    "config/outreach-templates.yml", "config/partners.yml", "config/rep_prefs.yml",
+    "config/routing.yml", "config/run.yml", "config/signals.yml",
+)
+
+
+def check_config_files():
+    problems = []
+    for relpath in CONFIG_FILES:
+        path = ROOT / relpath
+        if not path.is_file():
+            problems.append(f"{relpath} is missing")
+            continue
+        try:
+            if not isinstance(yaml.safe_load(path.read_text(encoding="utf-8")), dict):
+                problems.append(f"{relpath} is not a YAML mapping")
+        except (OSError, UnicodeError, yaml.YAMLError):
+            problems.append(f"{relpath} is not readable YAML")
+    if problems:
+        print("Config files: " + "; ".join(problems) + ".")
+        return False
+    try:
+        load_run_config()
+    except (ValueError, KeyError) as exc:
+        print(f"Config files: config/run.yml is invalid: {exc}.")
+        return False
+    try:
+        settings_for()
+    except (ValueError, KeyError, TypeError) as exc:
+        print(f"Config files: config/drafts.yml is invalid: {exc}.")
+        return False
+    print(f"Config files: all {len(CONFIG_FILES)} parse and load.")
+    return True
+
+
 def cmd_doctor(_args):
     python_ok = sys.version_info >= (3, 10)
     print(f"Python: {'.'.join(map(str, sys.version_info[:3]))} (requires 3.10 or later)")
+    configs_ok = check_config_files()
     try:
         keys = key_status()
     except ValueError:
@@ -417,7 +458,7 @@ def cmd_doctor(_args):
     else:
         print("Web UI: serve dependencies are installed.")
     print("Offline replay: ready." if offline_ready else "Offline replay: not ready.")
-    return 0 if offline_ready else 1
+    return 0 if offline_ready and configs_ok else 1
 
 
 def cmd_serve(args):

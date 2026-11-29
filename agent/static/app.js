@@ -918,11 +918,6 @@ function renderLookalikeTable() {
       <td>${escape(row.impact || 'Not supplied.')}</td><td>${escape(row.deal_size || 'Not supplied.')}</td><td>${escape(row.status ? label(row.status) : 'Not supplied.')}</td></tr>`).join('') || '<tr><td colspan="6">No similar customer supplied by research.</td></tr>'}</tbody></table></div>`;
 }
 
-function crmFieldHTML(heading, content) {
-  const rows = crmRelationships();
-  return `<div class="report-subsection"><h3>${heading}</h3>${rows.map(row => `<div class="crm-record"><h4>${escape(row.name)}</h4>${row.label ? tag(row.label,'amber') : ''}${content(row)}</div>`).join('') || '<p>Not supplied by the CRM.</p>'}</div>`;
-}
-
 function crmItems(items, empty) {
   return items?.length ? `<ul class="plain-list">${items.map(item => `<li>${escape(item)}</li>`).join('')}</ul>` : `<p class="muted">${empty}</p>`;
 }
@@ -931,10 +926,6 @@ function renderInternalInfo() {
   const notes = state.view?.company?.proprietary_info;
   const touches = state.view?.company?.crm?.prior_touches || [];
   return `<p class="small muted">Internal — from CRM. Local context only. Not included in outreach or exports.</p>
-    ${crmFieldHTML('Owner and flags',row => `<p>Relationship owner: ${escape(row.owner)}</p>${crmItems(row.flags,'No flags supplied.')}`)}
-    ${crmFieldHTML('Event attendance',row => crmItems(row.event_attendance,'No event attendance supplied.'))}
-    ${crmFieldHTML('Trials or product usage',row => `<h4>Trials</h4>${crmItems(row.trials,'No trial records supplied.')}<h4>Product usage</h4><p>${escape(row.product_usage || 'No product-usage records supplied.')}</p>`)}
-    ${crmFieldHTML('Notes other reps have entered',row => crmItems(row.rep_notes,'No rep notes supplied.'))}
     ${notes ? `<h4>Private CRM notes</h4><p class="crm-notes">${escape(notes)}</p>` : ''}
     <div class="report-subsection"><h3>Prior touches</h3><div class="table-wrap report-table-wrap" role="region" aria-label="Prior touches" tabindex="0"><table class="report-table"><thead><tr>${['Date','Type','Owner','What','Outcome'].map(text => `<th scope="col">${text}</th>`).join('')}</tr></thead><tbody>
       ${touches.map(row => `<tr><td>${escape(row.date)}</td><td>${escape(row.type)}</td><td>${escape(row.owner)}</td><td>${escape(row.what)}${row.contact ? `<p class="small">Contact: ${escape(row.contact)}</p>` : ''}${row.label ? tag(row.label,'amber') : ''}</td><td>${escape(row.outcome)}</td></tr>`).join('') || '<tr><td colspan="5">No prior-touch records supplied by the CRM.</td></tr>'}

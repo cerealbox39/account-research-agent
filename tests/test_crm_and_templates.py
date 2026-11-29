@@ -17,11 +17,16 @@ def test_private_notes_and_uob_lookalike(tmp_path, monkeypatch):
     assert "not evidence of a relationship" in summary["lookalike"]["why"]
     assert all(row["proof"] is None for row in trace["drafts"])
     assert core.company_summary(trace)["proprietary_info"] is None
-    assert core.company_summary(trace)["crm"] == {
+    crm_view = core.company_summary(trace)["crm"]
+    assert {"label": crm_view["label"], "relationships": [
+        {key: row[key] for key in ("name", "role", "status", "owner")} for row in crm_view["relationships"]
+    ]} == {
         "label": "proprietary",
         "relationships": [{"name": "Fictional UOB contact", "role": "Demo engineering lead",
                            "status": "replied", "owner": "Demo account lead"}],
     }
+    assert crm_view["relationships"][0]["label"] == "Mock fixture"
+    assert crm_view["prior_touches"][0]["type"] == "Workshop"
 
     (tmp_path / "data").mkdir()
     (tmp_path / "data/crm.local.yml").write_text(
@@ -32,7 +37,8 @@ def test_private_notes_and_uob_lookalike(tmp_path, monkeypatch):
     monkeypatch.setattr(crm, "ROOT", tmp_path)
     assert core.company_summary(trace)["proprietary_info"] == "demo-private-note"
     assert core.company_summary(trace)["crm"]["relationships"] == [
-        {"name": "Local Contact", "role": "Engineer", "status": "current_user", "owner": "Private owner"},
+        {"name": "Local Contact", "role": "Engineer", "status": "current_user", "owner": "Private owner",
+         "flags": [], "event_attendance": [], "trials": [], "product_usage": None, "rep_notes": [], "label": "Local CRM"},
     ]
     assert "demo-private-note" not in json.dumps(core.load_trace(run_id))
     assert "demo-private-note" not in core.export_run(run_id)

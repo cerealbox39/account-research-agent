@@ -10,6 +10,8 @@ from .evidence_sources import iso_day
 from .sources import host, public_url, scope
 
 CASE_LABEL = "example — verify before use"
+MOCK_LABEL = "Mock fixture"
+LOCAL_LABEL = "Local CRM"
 LOG = logging.getLogger(__name__)
 RELATIONSHIP_STATUSES = {"past_champion", "current_user", "replied"}
 OFFICIAL_HOSTS = {"devin.ai", "cognition.com", "www.citigroup.com", "news.cognizant.com"}
@@ -57,6 +59,14 @@ def _read_fixture(name):
     return data or {}
 
 
+def text_value(value):
+    return value.strip() or None if isinstance(value, str) else None
+
+
+def text_list(value):
+    return [text for item in value if (text := text_value(item))] if isinstance(value, list) else []
+
+
 def proprietary_context(trace):
     try:
         local = _account(_read_fixture("crm.local.yml"), trace)
@@ -65,7 +75,7 @@ def proprietary_context(trace):
         local = {}
     account = {**_account(_read_fixture("crm.yml"), trace), **local}
     value = account.get("proprietary_info")
-    notes = (value.strip() or None) if isinstance(value, str) else None
+    notes = text_value(value)
     relationships = []
     rows = account.get("relationships")
     fields = ("name", "role", "status", "owner")
@@ -74,8 +84,28 @@ def proprietary_context(trace):
             continue
         relationship = {key: row[key].strip() for key in fields}
         if relationship["status"] in RELATIONSHIP_STATUSES:
+            relationship.update(
+                flags=text_list(row.get("flags")),
+                event_attendance=text_list(row.get("event_attendance")),
+                trials=text_list(row.get("trials")),
+                product_usage=text_value(row.get("product_usage")),
+                rep_notes=text_list(row.get("rep_notes")),
+                label=LOCAL_LABEL if "relationships" in local else MOCK_LABEL,
+            )
             relationships.append(relationship)
-    return notes, {"label": "proprietary", "relationships": relationships}
+    touches = []
+    rows = account.get("prior_touches")
+    for row in rows if isinstance(rows, list) else ():
+        if not isinstance(row, dict) or not (day := iso_day(row.get("date"))):
+            continue
+        touch = {key: text_value(row.get(key)) for key in ("type", "owner", "what", "outcome")}
+        if all(touch.values()):
+            touches.append({
+                **touch, "date": day.isoformat(), "contact": text_value(row.get("contact")),
+                "label": LOCAL_LABEL if "prior_touches" in local else MOCK_LABEL,
+            })
+    touches.sort(key=lambda row: (-iso_day(row["date"]).toordinal(), row["type"], row["what"]))
+    return notes, {"label": "proprietary", "relationships": relationships, "prior_touches": touches}
 
 
 def official_customer_url(value):
@@ -124,6 +154,7 @@ def match_customer(trace, cards):
             score = rank
             best = {
                 **customer, "url": url, "label": CASE_LABEL, "strength": "strong" if rank >= 3 else "mid",
+                "mock_why": customer.get("why"),
                 "why": "Similarity based on " + " and ".join(
                     label for matched, label in ((same_industry, "industry"), (same_region, "region"), (same_work, "engineering work"))
                     if matched
@@ -136,7 +167,16 @@ def match_customer(trace, cards):
 def lookalike_summary(match):
     if not match:
         return None
-    return {key: match[key] for key in ("name", "url", "why", "label", "strength")}
+    result = {key: match[key] for key in ("name", "url", "why", "label", "strength")}
+    for key in ("mock_why", "work_summary", "impact", "deal_size"):
+        result[key] = text_value(match.get(key))
+    day = iso_day(match.get("work_date"))
+    result["work_date"] = day.isoformat() if day else None
+    result["status"] = match["status"] if match.get("status") in ("ongoing", "paused") else None
+    result["mock_label"] = MOCK_LABEL if any(result[key] is not None for key in (
+        "mock_why", "work_summary", "work_date", "impact", "deal_size", "status",
+    )) else None
+    return result
 
 
 def champion_moved(claim, name):

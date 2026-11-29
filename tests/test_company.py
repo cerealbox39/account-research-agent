@@ -463,6 +463,20 @@ def test_live_candidate_rejects_prefixed_legal_name_in_title(title, tmp_path, mo
     assert rows[0]["display_name"] == "United Overseas Bank Limited (UOB)"
 
 
+@pytest.mark.parametrize("title", ["About DBS Bank Ltd (DBS)", "DBS (Discover DBS Bank Ltd)"])
+def test_candidate_uses_result_text_over_title_with_words_before_brand(title, tmp_path, monkeypatch):
+    url = "https://dbs.com/about"
+    exa = sources.Exa(sources.Snapshots(False, tmp_path), sources.Spend(1))
+    monkeypatch.setattr(exa, "search", lambda *a, **kw: {"results": [
+        {"title": title, "url": url, "text": "DBS Bank Ltd (DBS) is headquartered in Singapore."},
+    ]})
+    monkeypatch.setattr(sources.CompanySite, "_fetch", lambda *_: pytest.fail("The result already contains the legal name"))
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Unexpected network request"))
+
+    rows, _ = company.search_company_candidates("DBS", exa)
+    assert rows[0]["display_name"] == "DBS Bank Ltd (DBS)"
+
+
 @pytest.mark.parametrize("title", ["DBS (DBS Bank Ltd) | Home", "DBS Bank Ltd (DBS) | Home"])
 def test_result_title_accepts_explicit_abbreviation_matching_alias(title):
     fields = company.sourced_legal_name(title, ("DBS", "dbs"), "https://dbs.com/", title=True)

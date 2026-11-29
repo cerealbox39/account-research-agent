@@ -120,7 +120,6 @@ LEGAL_ENTITY = (
     rf"(?P<legal>{LEGAL_NAME})(?:\s*\((?P<short>{ABBREVIATION})\))?)"
 )
 LEGAL_PAIR = re.compile(LEGAL_ENTITY)
-TITLE_LEAD_IN = re.compile(r"^(?:(?:careers|jobs)\s+(?:at|with)|news\s+from|welcome\s+to)\s+", re.I)
 LEGAL_MENTION = re.compile(
     rf"(?:^|(?i:copyright\s*(?:©\s*)?|©\s*|legal name:\s*)|[.!?;]\s+)"
     rf"(?:(?:19|20)\d{{2}}(?:\s*[-–]\s*(?:19|20)\d{{2}})?\s+)?{LEGAL_ENTITY}"
@@ -147,13 +146,27 @@ def compact_name(value):
     return "".join(name_key(value).split())
 
 
+def brand_word_pattern(word):
+    return re.escape(word[0]) + (rf"(?:{re.escape(word[1:])})?" if len(word) > 1 else "")
+
+
+def title_has_leading_words(legal_name, aliases):
+    keys = {compact_name(alias) for alias in aliases}
+    forms = [brand_word_pattern(word) for word in name_key(brand_form(legal_name)).split()]
+    for start in range(len(forms)):
+        prefix = ""
+        for form in forms[start:]:
+            prefix += form
+            if any(re.fullmatch(prefix, key) for key in keys):
+                return start > 0
+    return False
+
+
 def legal_name_fields(legal_name, short, aliases, url):
     brand = brand_form(legal_name)
     words = [word for word in name_key(brand).split() if word not in {"and", "of", "the"}]
     initials = "".join(word[0] for word in words)
-    brand_initials = "".join(
-        re.escape(word[0]) + (rf"(?:{re.escape(word[1:])})?" if len(word) > 1 else "") for word in words
-    )
+    brand_initials = "".join(map(brand_word_pattern, words))
     keys = {compact_name(alias) for alias in aliases}
     matches = {compact_name(brand), compact_name(legal_name)}
     if short:
@@ -183,7 +196,7 @@ def sourced_legal_name(text, aliases, url, *, title=False):
     for match in matches:
         groups = match.groupdict()
         legal = groups["legal"] or groups.get("expanded")
-        if title and TITLE_LEAD_IN.match(legal):
+        if title and title_has_leading_words(legal, aliases):
             continue
         fields = legal_name_fields(legal, groups["short"] or groups.get("before"), aliases, url)
         if fields.get("abbreviation"):

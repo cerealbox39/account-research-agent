@@ -163,11 +163,11 @@ def collect_documents(trace, snapshots, spend):
     docs, tool_sources = [], {}
     for url, (source, raw_text) in digest_pages(trace["sources"], snapshots, preserve_paragraphs=True).items():
         text = " ".join(raw_text.split())
+        if not scope(url, domain) and not re.search(rf"(?<!\w){re.escape(account)}(?!\w)", local_name(text)):
+            continue
         kind = document_kind(url, source)
         for tool in mentioned_tools(text):
             tool_sources.setdefault(tool, (url, kind, None, tool, source))
-        if not scope(url, domain) and not re.search(rf"(?<!\w){re.escape(account)}(?!\w)", local_name(text)):
-            continue
         dated = [f for f in trace["facts"] if f["source"] == source["id"] and iso_day(f["event_date"])]
         published = [f for f in dated if f["quote"] in text and not evidence_date(f["event_date"], text)]
         contexts = list(publication_contexts(raw_text, published) if published else dated_contexts(text))

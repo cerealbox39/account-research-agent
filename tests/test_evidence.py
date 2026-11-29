@@ -99,14 +99,17 @@ def test_signals_on_one_page_use_their_nearby_dates(monkeypatch):
                      "2026-11-08 — Hiring a Staff Platform Engineer.": "2026-11-08"}
 
 
-def tool_footprint(monkeypatch, text):
-    url = "https://acme.test/engineering"
-    source = {"id": "s1", "type": "company_site", "status": "ok", "url": url}
-    monkeypatch.setattr(evidence, "digest_pages", lambda *a, **kw: {url: (source, text)})
-    monkeypatch.setattr(evidence.Exa, "search", lambda *a: {"status": "empty"})
-    monkeypatch.setattr(evidence.CompanySite, "fetch", lambda *a: {"status": "empty"})
+def tool_footprint(monkeypatch, text, *, url="https://acme.test/engineering"):
+    monkeypatch.setattr(evidence, "digest_pages", lambda rows, *a, **kw: {
+        url: (source, text) for source in rows if source["url"] == url and source["status"] == "ok"
+    })
+    monkeypatch.setattr(evidence.Exa, "search", lambda *a: {"status": "ok", "results": [{"url": url}]})
+    monkeypatch.setattr(evidence.Exa, "contents", lambda *a: {"status": "ok"})
+    monkeypatch.setattr(evidence.CompanySite, "fetch", lambda _, page, domain: {
+        "status": "ok" if page == url else "empty",
+    })
     trace = {
-        "input": {"domain": "acme.test", "name": "Acme"}, "sources": [source], "facts": [], "contacts": [],
+        "input": {"domain": "acme.test", "name": "Acme"}, "sources": [], "facts": [], "contacts": [],
         "research_date": "2026-11-28", "mode": "live", "versions": {}, "totals": {},
     }
     evidence.research_evidence(trace, {"max_spend": 1})
@@ -120,6 +123,16 @@ def test_tool_inventory_outside_dated_passages_is_reported_without_adoption(monk
     assert footprint["tools"] == ["GitHub Copilot"]
     assert footprint["devin_position"] == "unknown"
     assert "without clear current assistant use" in footprint["devin_position_basis"]
+
+
+@pytest.mark.parametrize(("text", "tools", "position"), [
+    ("2026-11-01 — OtherCo uses GitHub Copilot.", [], "replaces"),
+    ("2026-11-01 — Acme uses GitHub Copilot.", ["GitHub Copilot"], "complements"),
+])
+def test_tool_mentions_from_third_party_search_results_must_relate_to_account(monkeypatch, text, tools, position):
+    footprint = tool_footprint(monkeypatch, text, url="https://news.example/articles/engineering")
+    assert footprint["tools"] == tools
+    assert footprint["devin_position"] == position
 
 
 @pytest.mark.parametrize(("claim", "tools", "position"), [

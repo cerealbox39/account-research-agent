@@ -1380,19 +1380,11 @@ form .field+.field {
   padding: 0
 }
 
-.contact-group {
-  margin-bottom: 23px
-}
-
 #report-contacts,
 #all-contacts,
-.contact-group,
+#contact-list,
 .missing-roles {
   scroll-margin-top: calc(var(--header-height, 76px) + 20px)
-}
-
-.contact-group>.eyebrow {
-  margin-bottom: 10px
 }
 
 .contact-marker {
@@ -1419,6 +1411,24 @@ form .field+.field {
   display: flex;
   justify-content: space-between;
   gap: 10px
+}
+
+.contact-row .eyebrow {
+  margin-bottom: 5px
+}
+
+.contact-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px
+}
+
+button.contact-rank {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 4px 7px;
+  font-variant-numeric: tabular-nums
 }
 
 .contact-card-head .tags {

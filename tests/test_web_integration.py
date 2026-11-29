@@ -118,9 +118,9 @@ def test_offline_research_claims_have_one_home_and_contact_cards_are_compact(tmp
             const card = run('renderContactCard(person(contactID))');
             const [glance,detail] = card.split('<details class="contact-card-details">');
             assert.ok(glance.includes(run('escape(person(contactID).name)')));
-            assert.ok(glance.includes('Reach-out rank:'));
+            assert.ok(glance.includes('data-action="rank-contact"'));
             assert.ok(detail.startsWith('<summary>Details</summary>'));
-            assert.ok(detail.includes('Predicted direct reports:'));
+            assert.ok(detail.includes('<summary>Direct reports'));
             for (const label of ['Relationship:','Channel:','Last touch:','Email: not enriched']) {
                 assert.ok(detail.includes(label),label);
                 assert.ok(!glance.includes(label),label);
@@ -242,6 +242,37 @@ def test_contact_channel_follows_current_route_after_reroute(sequence_workspace)
     rerouted = client.get(f"/api/runs/{run_id}").json()
     assert channels(rerouted)["c_linh"] == "email"
     assert channels(rerouted)["c_maya"] is None
+
+
+def test_manual_contact_rank_survives_reload_verify_and_add(workspace):
+    client, view, _ = workspace
+    run_url = f"/api/runs/{view['trace']['run_id']}"
+    original = sorted(view["trace"]["contacts"], key=lambda row: row["rank"])
+    lead, manager, *others = original
+    assert (lead["name"], manager["name"]) == ("Federico Burgoni", "Lawrence Goh")
+
+    def saved_order():
+        return sorted(client.get(run_url).json()["trace"]["contacts"], key=lambda row: row["rank"])
+
+    for invalid in (0, True, 1.5, len(original) + 1):
+        response = client.post(f"{run_url}/rank-contact",
+                               json={"data": {"contact_id": manager["id"], "rank": invalid}})
+        assert response.status_code == 400
+    assert saved_order() == original
+
+    post(client, view, "rank-contact", contact_id=manager["id"], rank=1)
+    expected = [manager["id"], lead["id"], *(row["id"] for row in others)]
+    ranked = saved_order()
+    assert [row["id"] for row in ranked] == expected
+    assert [row["rank"] for row in ranked] == list(range(1, len(original) + 1))
+    assert {row["id"]: row["include_in_plan"] for row in ranked} == {
+        row["id"]: row["include_in_plan"] for row in original
+    }
+    assert lead["id"] in client.get(run_url).json()["contacts"]["direct_reports"][manager["id"]]
+
+    post(client, view, "verify-contact", contact_id=manager["id"])
+    added = post(client, view, "add-contact", name="New Test Rep", title="Chief Information Officer")
+    assert [row["id"] for row in saved_order()] == [*expected, added["id"]]
 
 
 def test_saved_uob_history_and_private_context_through_http(workspace, monkeypatch):

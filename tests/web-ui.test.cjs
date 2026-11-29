@@ -386,8 +386,11 @@ test('changing buying-centre location updates the rail without redrawing unsaved
     setAttribute(name,value) {this.attributes[name]=value;},
     removeAttribute(name) {delete this.attributes[name];}
   }));
+  const cards = ['group-0','group-1'].map(contactGroup=>({dataset:{contactGroup},hidden:false}));
+  const openDetails = {open:true};
+  cards[0].details = openDetails;
   const document = {
-    querySelectorAll:()=>buttons,
+    querySelectorAll:selector=>selector === '#contact-list [data-contact-group]' ? cards : buttons,
     querySelector:selector=>({scrollIntoView:options=>scrolls.push([selector,options.block])}),
   };
   const run = browser({document,CSS:{escape:value=>value}});
@@ -395,15 +398,52 @@ test('changing buying-centre location updates the rail without redrawing unsaved
   assert.equal(run('state.contactGroup'), 'group-0');
   assert.equal(run('state.notesDraft'), 'Keep UOB note');
   assert.deepEqual(buttons.map(button=>button.selected), [false,true,false]);
+  assert.deepEqual(cards.map(card=>card.hidden), [false,true]);
+  assert.equal(openDetails.open,true);
   assert.equal(buttons[1].attributes['aria-current'], 'location');
   run(`showContactGroup('missing-roles')`);
   assert.deepEqual(buttons.map(button=>button.selected), [false,false,true]);
   assert.equal(buttons[1].attributes['aria-current'], undefined);
   assert.equal(buttons[2].attributes['aria-current'], 'location');
-  assert.deepEqual(scrolls, [['#group-0','start'],['#missing-roles','start']]);
+  assert.deepEqual(cards.map(card=>card.hidden), [false,false]);
+  assert.deepEqual(scrolls, [['#contact-list','start'],['#missing-roles','start']]);
   run(`showContactGroup('not-a-group')`);
   assert.equal(run('state.contactGroup'), 'missing-roles');
   assert.equal(scrolls.length, 2);
+});
+
+test('Contacts shows global rank buttons and a collapsed direct-reports disclosure', () => {
+  const run = browser();
+  run(`const first={id:'first',name:'First',rank:1,centre:'modernisation_programme',reports_to:'second'};
+    const second={id:'second',name:'Second',rank:2,centre:'executive_sponsor'};
+    const child={id:'third',name:'Third <rep>',title:'Lead & engineer',rank:3,centre:'executive_sponsor',reports_to:'second'};
+    state.view={trace:{contacts:[second,child,first]},contacts:{buying_centres:{
+      'Executive sponsor':[second,child],'Modernisation programme':[first]},direct_reports:{first:[],second:['first','third'],third:[]}}};`);
+  const html = run('renderContacts()');
+  const first = html.indexOf('data-action="rank-contact" data-id="first"');
+  const second = html.indexOf('data-action="rank-contact" data-id="second"');
+  const third = html.indexOf('data-action="rank-contact" data-id="third"');
+  assert.ok(first >= 0 && first < second && second < third);
+  assert.match(html, /data-id="first" aria-label="Change reach-out rank for First, currently 1">1<\/button>/);
+  assert.match(html, /<details class="contact-card-details contact-direct-reports"><summary>Direct reports \(2\)<\/summary>[\s\S]*Third &lt;rep&gt; — Lead &amp; engineer/);
+});
+
+test('Contacts rank button opens a move dialog and submits the chosen position to Core', async () => {
+  const calls = [], handlers = {};
+  const run = browser({calls,FormData:class { get() {return '1';} },
+    document:{addEventListener:(type,handler)=>{handlers[type]=handler;}}});
+  const start = source.indexOf("document.addEventListener('click'");
+  run(source.slice(start,source.indexOf("document.addEventListener('input'",start)));
+  run(`work=async (_name,callback)=>callback(); render=()=>{}; closeDialog=()=>calls.push('close');
+    openDialog=(title,body)=>calls.push([title,body]);
+    action=async (name,data)=>calls.push([name,data]);
+    state.view={trace:{contacts:[{id:'a',name:'A',rank:1},{id:'b',name:'B',rank:2}]}};
+  `);
+  await handlers.click({target:{closest:selector=>selector === '[data-action]' ? {dataset:{action:'rank-contact',id:'b'}} : null}});
+  assert.equal(calls[0][0],'Change reach-out rank');
+  assert.match(calls[0][1], /Move B[\s\S]*value="1">1<\/option>[\s\S]*value="2" selected>2<\/option>/);
+  await handlers.submit({target:{id:'rank-contact-form',dataset:{id:'b'},querySelector:()=>null},preventDefault(){}});
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(1))), [['rank-contact',{contact_id:'b',rank:1}],'close']);
 });
 
 test('UOB report hierarchy separates name and title while preserving buyer, role and first-target badges', () => {
@@ -670,7 +710,7 @@ test('Contacts includes centre counts, safe sourced cards, collapsed details and
   const html = run('renderContacts()');
   for (const title of ['All contacts <span>2','Executive sponsor <span>1','Security / risk (supporting) <span>None',
     'Why this person','What they likely care about','Platform reliability','Suggested opener','<h4>Cold outreach</h4>',
-    'Child — Head of platform','Reach-out rank: 1','Relationship: Not supplied','Channel: Not supplied',
+    'Child — Head of platform','currently 1">1</button>','Relationship: Not supplied','Channel: Not supplied',
     'Last touch: Not supplied by CRM','Email: not enriched','1 selected','Lead &lt;script&gt;','Build outreach plan']) {
     assert.ok(html.includes(title), title);
   }

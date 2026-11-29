@@ -118,7 +118,8 @@ const contacts = () => {
 const selected = () => contacts().filter(contact => contact.include_in_plan);
 const person = id => contacts().find(contact => contact.id === id);
 const contactId = row => row ? (row.contact ?? row.contact_id) : null;
-const orderedContacts = () => contacts().sort((a, b) => (a.reach_out_rank ?? a.rank ?? Infinity) - (b.reach_out_rank ?? b.rank ?? Infinity));
+const contactRank = row => row.reach_out_rank ?? row.rank ?? Infinity;
+const orderedContacts = () => contacts().sort((a, b) => contactRank(a) - contactRank(b));
 const evidence = () => state.view?.evidence?.cards || trace().evidence || [];
 const linkedIntroId = id => person(id)?.linked_intro?.draft_id || state.view?.next_steps?.[id] || null;
 const draftsFor = id => {
@@ -1119,21 +1120,25 @@ function contactBadges(contact) {
     ${first?.id === contact.id ? tag('Reach out first','green') : ''}`;
 }
 
-function contactReports(contact) {
+function renderDirectReports(contact) {
   const ids = state.view?.contacts?.direct_reports?.[contact.id];
-  if (!ids) return 'Not supplied.';
-  const rows = ids.map(person).filter(Boolean);
-  return rows.length ? rows.map(row => `${escape(row.name)} — ${escape(row.title)}`).join('; ') :
-    ids.length ? 'Names not supplied.' : 'No named direct reports.';
+  const rows = (ids || []).map(person).filter(Boolean);
+  return `<details class="contact-card-details contact-direct-reports"><summary>Direct reports${ids ? ` (${rows.length})` : ''}</summary>
+    <div class="detail-body">${rows.length ? `<p>Predicted from title hierarchy.</p>
+      <ul class="plain-list">${rows.map(row => `<li>${escape(row.name)} — ${escape(row.title)}</li>`).join('')}</ul>` :
+      `<p>${!ids || ids.length ? 'Direct-report names are not available in this research.' : 'No named direct reports in this research.'}</p>`}</div></details>`;
 }
 
-function renderContactCard(contact) {
+function renderContactCard(contact, {id: group, name: centre, hidden} = {}) {
   const id = escape(contact.id);
   const deprioritised = Boolean(contact.deprioritised_reason);
-  return `<article class="contact-card contact-row">
-    <header class="contact-card-head"><div><h3>${escape(contact.name)}</h3><p>${escape(contact.title)}</p></div><div class="tags">${contactBadges(contact)}</div></header>
+  const rank = contactRank(contact);
+  return `<article class="contact-card contact-row"${group ? ` data-contact-group="${escape(group)}"` : ''}${hidden ? ' hidden' : ''}>
+    <header class="contact-card-head"><div>${centre ? `<div class="eyebrow">${escape(centre)}</div>` : ''}
+    <div class="contact-name"><h3>${escape(contact.name)}</h3>${Number.isFinite(rank) ?
+      `<button class="contact-rank" data-action="rank-contact" data-id="${id}" aria-label="Change reach-out rank for ${escape(contact.name)}, currently ${escape(rank)}">${escape(rank)}</button>` : ''}</div>
+    <p>${escape(contact.title)}</p></div><div class="tags">${contactBadges(contact)}</div></header>
     <p class="small contact-reason">${escape(contact.reason || 'No selection reason supplied.')}</p>
-    <p class="small">Reach-out rank: ${escape(contact.reach_out_rank ?? contact.rank ?? 'Not supplied')}</p>
     ${deprioritised ? `<p class="contact-deprioritised"><span class="tag">Deprioritised</span> ${escape(contact.deprioritised_reason)}</p>` : ''}
     <div class="actions contact-actions">
       ${!deprioritised && contact.centre !== 'connector' ? `<button class="primary" data-action="draft-and-send" data-id="${id}">Draft &amp; send</button>` : ''}
@@ -1146,6 +1151,7 @@ function renderContactCard(contact) {
       <div class="actions"><button class="primary" type="submit">Save</button><button type="button" data-action="cancel-deprioritise">Cancel</button></div>
     </form>`}
     <details class="contact-card-details"><summary>Details</summary><div class="detail-body">${renderContactDetails(contact)}</div></details>
+    ${renderDirectReports(contact)}
     </article>`;
 }
 
@@ -1178,7 +1184,6 @@ function renderContactDetails(contact) {
     <p class="small muted">Last touch: ${contact.last_touch ? [contact.last_touch.date, contact.last_touch.type, contact.last_touch.label, contact.last_touch.owner].filter(Boolean).map(escape).join(' · ') : 'Not supplied by CRM'}</p>
     ${contact.last_touch ? `<p>${escape(contact.last_touch.what)}</p><p>Outcome: ${escape(contact.last_touch.outcome)}</p>` : ''}
     <p class="small">Reporting line: ${person(contact.reports_to) ? `Reports to ${escape(person(contact.reports_to).name)} (predicted from title hierarchy).` : 'No named manager supplied.'}</p>
-    <p class="small">Predicted direct reports: ${contactReports(contact)}</p>
     <p class="small muted">Email: not enriched · Phone: not enriched</p>
     <div class="actions"><button data-action="open-contact" data-id="${escape(contact.id)}" ${introUnavailable ? 'disabled' : ''}>Open sequence</button></div>${introUnavailable ? '<p class="small muted">No open introduction is available for this connector.</p>' : ''}`;
 }
@@ -1192,19 +1197,26 @@ function contactGroups() {
 }
 
 function renderContacts() {
-  const groups = contactGroups();
+  const groups = Object.entries(contactGroups()).map(([name, rows], index) => ({id:`group-${index}`, name, rows}));
   const included = selected();
   const missing = state.view?.contacts?.missing_roles || [];
   const navigation = [['all-contacts','All contacts',contacts().length],
-    ...Object.entries(groups).map(([name,rows],index) => [`group-${index}`,name,rows.length || 'None']),
+    ...groups.map(({id,name,rows}) => [id,name,rows.length || 'None']),
     ['missing-roles','Missing roles',missing.length]];
   const activeGroup = navigation.some(([id]) => id === state.contactGroup) ? state.contactGroup : 'all-contacts';
+  const centre = groups.find(group => group.id === activeGroup);
+  const cards = groups.flatMap(group => group.rows.map(contact => ({contact, group})))
+    .sort((a, b) => contactRank(a.contact) - contactRank(b.contact));
   return `${accountHeading('','',true)}<div class="contacts-layout">
     <aside class="rail"><section class="rail-section"><h3>Buying centres</h3><nav class="rail-nav" aria-label="Buying centres">
       ${navigation.map(([id,name,count]) => `<button data-action="scroll-group" data-group="${id}"${id === activeGroup ? ' class="selected" aria-current="location"' : ''}>${escape(name)} <span>${escape(count)}</span></button>`).join('')}
     </nav><button data-action="add-contact">Add contact</button></section>
     <section class="rail-section my-notes-panel"><h3>My notes</h3>${notepadHTML()}</section></aside>
-    <section id="all-contacts">${renderMissingRoles()}${Object.entries(groups).map(([name,rows],index) => `<section class="contact-group" id="group-${index}"><h3 class="eyebrow">${escape(name)}</h3>${rows.length ? rows.map(renderContactCard).join('') : '<p class="empty">No public contact found. No name has been inferred.</p>'}</section>`).join('')}
+    <section id="all-contacts">${renderMissingRoles()}<section id="contact-list">
+    ${cards.map(({contact,group}) => renderContactCard(contact, {
+      id:group.id, name:group.name, hidden:Boolean(centre && group !== centre)
+    })).join('')}
+    <p id="empty-contact-centre" class="empty"${(centre ? centre.rows.length : cards.length) ? ' hidden' : ''}>No public contact found. No name has been inferred.</p></section>
     ${renderPartnerEvidence()}</section>
   </div><div class="build-bar"><p><strong>${included.length} selected</strong>${included.length ? ` — ${included.map(row => escape(row.name)).join(', ')}` : ''} · No email or phone enrichment.</p><button class="primary" data-action="build-plan" ${selected().length ? '' : 'disabled'}>Build outreach plan</button></div>`;
 }
@@ -1218,6 +1230,16 @@ function routeBanner() {
 
 function outreachTarget(contact) {
   return contact?.centre === 'connector' ? person(contactId(nextStep(contact.id) || {}) || contact.linked_intro?.target_contact_id) : contact;
+}
+
+function openContactRankDialog(id) {
+  const contact = person(id);
+  if (!contact) return;
+  const options = contacts().map((_, index) => index + 1)
+    .map(rank => `<option value="${rank}"${rank === contactRank(contact) ? ' selected' : ''}>${rank}</option>`).join('');
+  openDialog('Change reach-out rank',
+    `<form id="rank-contact-form" data-id="${escape(id)}"><label class="field">Move ${escape(contact.name)} to rank<select name="rank" required>${options}</select></label>
+    <div class="form-actions"><button type="button" data-action="close-dialog">Cancel</button><button class="primary" type="submit">Save</button></div></form>`);
 }
 
 const approvalContactIDs = () => [...new Set(selected().map(contact => contact.id))];
@@ -1805,7 +1827,12 @@ function showContactGroup(id) {
     if (active) button.setAttribute('aria-current', 'location');
     else button.removeAttribute('aria-current');
   }
-  $(`#${CSS.escape(id)}`)?.scrollIntoView({behavior:'smooth',block:'start'});
+  const cards = $$('#contact-list [data-contact-group]');
+  const filter = id !== 'all-contacts' && id !== 'missing-roles';
+  for (const card of cards) card.hidden = filter && card.dataset.contactGroup !== id;
+  const empty = $('#empty-contact-centre');
+  if (empty) empty.hidden = cards.some(card => !card.hidden);
+  $(`#${filter ? 'contact-list' : id}`)?.scrollIntoView({behavior:'smooth',block:'start'});
 }
 
 function mobileNotesDialog(comments = false) {
@@ -2191,6 +2218,9 @@ document.addEventListener('click', async event => {
       case 'scroll-group':
         showContactGroup(control.dataset.group);
         break;
+      case 'rank-contact':
+        openContactRankDialog(control.dataset.id);
+        break;
       case 'add-contact':
         openDialog('Add a contact',
           `<form id="add-contact-form"><label class="field">Name<input name="name" required maxlength="200"></label><label class="field">Role / title<input name="title" required maxlength="300"></label><label class="field">Public profile URL (optional)<input name="url" type="url" placeholder="https://"></label><label class="check-label" style="margin-top:16px"><input type="checkbox" name="connector">A connector I know</label><p class="note-hint">Starts as predicted until you verify the role. No email or phone lookup.</p><div class="form-actions"><button class="primary" type="submit">Add contact</button></div></form>`
@@ -2434,6 +2464,11 @@ document.addEventListener('submit', async event => {
           reason: String(data.get('reason') || '').trim()
         });
         state.checks = null;
+        render();
+        break;
+      case 'rank-contact-form':
+        await action('rank-contact', {contact_id: form.dataset.id, rank: Number(data.get('rank'))});
+        closeDialog();
         render();
         break;
       case 'add-contact-form':

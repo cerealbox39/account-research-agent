@@ -483,6 +483,21 @@ def test_result_title_accepts_explicit_abbreviation_matching_alias(title):
     assert fields["display_name"] == "DBS Bank Ltd (DBS)"
 
 
+def test_result_title_skips_unrelated_initials_and_considers_later_segment():
+    title = "International Business Machines Corporation (IBM) | United Overseas Bank Limited (UOB)"
+    fields = company.sourced_legal_name(title, ("UOB", "uob"), "https://uob.com.sg/", title=True)
+    assert fields["display_name"] == "United Overseas Bank Limited (UOB)"
+
+
+@pytest.mark.parametrize(("title", "domain", "expected"), [
+    ("United Overseas Bank Limited", "uob.com.sg", "United Overseas Bank Limited (UOB)"),
+    ("UOB Asset Management Ltd", "uobam.com.sg", "UOB Asset Management Ltd"),
+])
+def test_result_title_matches_domain_stem_without_explicit_abbreviation(title, domain, expected):
+    fields = company.sourced_legal_name(title, ("Singapore banks", domain.split(".")[0]), f"https://{domain}/", title=True)
+    assert fields["display_name"] == expected
+
+
 @pytest.mark.parametrize("title", [
     "Careers at DBS Bank Ltd (DBS)",
     "Careers at Development Bank of Singapore Ltd (DBS)",

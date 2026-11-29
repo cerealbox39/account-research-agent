@@ -150,13 +150,18 @@ def brand_word_pattern(word):
     return re.escape(word[0]) + (rf"(?:{re.escape(word[1:])})?" if len(word) > 1 else "")
 
 
-def title_matches_brand(words, initials, short, aliases):
+def title_matches_brand(words, initial_words, initials, short, aliases):
     first_words = words[1:] if words[:1] == ["the"] else words
     alias_stems = {name_key(alias).removeprefix("the ").partition(" ")[0] for alias in aliases}
     if first_words and first_words[0] in alias_stems:
         return True
-    query = next(iter(aliases), "")
-    return bool(initials and initials in {compact_name(short or ""), compact_name(query)})
+    alias_keys = {compact_name(alias) for alias in aliases}
+    if short:
+        return initials in alias_keys and initials == compact_name(short)
+    if initials and initials in alias_keys:
+        return True
+    pattern = "".join(map(brand_word_pattern, initial_words))
+    return bool(pattern and any(re.fullmatch(pattern, compact_name(stem)) for stem in aliases[1:]))
 
 
 def legal_name_fields(legal_name, short, aliases, url, *, title=False):
@@ -166,7 +171,7 @@ def legal_name_fields(legal_name, short, aliases, url, *, title=False):
     initials = "".join(word[0] for word in initial_words)
     keys = {compact_name(alias) for alias in aliases}
     if title:
-        if not title_matches_brand(words, initials, short, aliases):
+        if not title_matches_brand(words, initial_words, initials, short, aliases):
             return {}
     else:
         brand_initials = "".join(map(brand_word_pattern, initial_words))

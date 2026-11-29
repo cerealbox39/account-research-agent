@@ -1324,6 +1324,30 @@ test('Gmail compose offers a recipient field for a warm connector saved only in 
   assert.doesNotMatch(html, /data-recipient="connector_other"/);
 });
 
+test('recheck omits a Settings connector recipient once its intro field disappears', async () => {
+  const calls = [];
+  const run = browser({calls});
+  run(`render=()=>{};action=async (name,data)=>{calls.push(data);return [];};
+    const intro={id:'intro',contact:'mei',touch:1,day:0,channel:'email',kind:'intro_note',route:'warm_intro',recipient:'Kai Goh'};
+    const followUp={id:'follow',contact:'mei',touch:2,day:3,channel:'email',kind:'follow_up',route:'direct',recipient:'Mei Tan'};
+    state.view={next_steps:{mei:'intro'},sequence:[intro,followUp],trace:{
+      contacts:[{id:'mei',name:'Mei Tan'}],drafts:[intro,followUp],
+      paths:{connectors:[{id:'connector_kai',name:'Kai Goh',target_id:'mei',intro_gate:true}]}
+    }};
+    state.approval={contact_ids:['mei']};state.sendMode='gmail_compose';
+    state.recipients={mei:'mei@example.test',connector_kai:'kai@example.test'};`);
+  await run('runChecks()');
+  assert.equal(calls[0].recipient_emails.connector_kai, 'kai@example.test');
+  run("state.view.next_steps.mei='follow'");
+  assert.doesNotMatch(run('renderApprove()'), /data-recipient="connector_kai"/);
+  await run('runChecks()');
+  assert.equal(calls[1].recipient_emails.mei, 'mei@example.test');
+  assert.equal(calls[1].recipient_emails.connector_kai, undefined);
+  run('delete state.recipients.mei');
+  await run('runChecks()');
+  assert.equal(calls[2].recipient_emails, undefined);
+});
+
 test('Open in Gmail uses the approval gates and renders one native link per approved email', async () => {
   const handlers = {};
   const calls = [];
@@ -1334,7 +1358,7 @@ test('Open in Gmail uses the approval gates and renders one native link per appr
   run(`render=()=>{}; notice=(...args)=>notices.push(args); updateSendGate=()=>{};
     state.view={trace:{contacts:[{id:'mei',name:'Mei Tan'},{id:'wei',name:'Wei Lim'}]}};
     state.approval={contact_ids:['mei','wei'],touch:1}; state.sendMode='gmail_compose';
-    state.recipients={mei:'mei+uob@example.test',wei:'wei@example.test'};
+    state.recipients={mei:'mei+uob@example.test',wei:'wei@example.test',connector_kai:'kai@example.test'};
     state.checks=Array.from({length:6},(_,id)=>({id,result:'pass'}));
     state.checks[0]={id:'role_status',result:'warn'};
     action=async (name,data)=>{calls.push({name,data});const compose=[
@@ -1357,6 +1381,7 @@ test('Open in Gmail uses the approval gates and renders one native link per appr
   assert.equal(calls[0].name, 'send');
   assert.equal(calls[0].data.send_mode, 'gmail_compose');
   assert.equal(calls[0].data.recipient_emails.mei, 'mei+uob@example.test');
+  assert.equal(calls[0].data.recipient_emails.connector_kai, undefined);
   const html = run('renderApprove()');
   const links = Array.from(html.matchAll(/<a href="(https:\/\/mail\.google\.com\/mail\/\?[^"]+)" target="_blank" rel="noopener noreferrer"[^>]*>Open in Gmail ↗<\/a>/g), match => match[1]);
   assert.deepEqual(links, [

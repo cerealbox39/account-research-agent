@@ -33,6 +33,20 @@ def print_claim(fact, prefix="- "):
     print(f"{prefix}{fact['claim']} [{fact['url']} · {date}{label}]")
 
 
+def cmd_gmail_auth(_args):
+    try:
+        from .gmail import GmailSetupError, authenticate, status
+        state = status()
+        if state["authenticated"]:
+            print("Gmail is already authenticated. Delete the Keychain entry to re-authorize.")
+            return
+        authenticate()
+        print("Gmail authorized. The token is stored in your macOS Keychain.")
+    except GmailSetupError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+
+
 def start_and_print_run(args, *, send_mode=None):
     try:
         run_id, trace = start_run(
@@ -391,14 +405,22 @@ def cmd_approve(args):
                 raise ValueError("Recording an outcome requires one --contact and --touch")
             result = record_outcome(args.run_id, args.contact[0], args.touch, status=args.outcome, reply_tag=args.reply_tag)
         elif args.send:
-            result = send(args.run_id, **scope, acknowledged_warnings=args.ack)
+            recipients = {}
+            for item in args.recipient:
+                if "=" not in item:
+                    raise ValueError("Use --recipient contact=email@example.com")
+                key, _, value = item.partition("=")
+                recipients[key.strip()] = value.strip()
+            send_mode = args.send_mode or load_run_config().get("send_mode", "dry_run")
+            result = send(args.run_id, **scope, send_mode=send_mode, acknowledged_warnings=args.ack,
+                          approved=args.approved, recipient_emails=recipients)
         else:
             result = {"checks": run_checks(args.run_id, **scope)}
     except (ValueError, FileNotFoundError) as exc:
         print(exc, file=sys.stderr)
         return 1
     print(json.dumps(result, indent=2, ensure_ascii=False))
-    if args.send and not result["exports"]:
+    if args.send and not result.get("exports") and not (result.get("delivery") or {}).get("delivered"):
         return 1
 
 
@@ -543,11 +565,20 @@ def main(argv=None):
     approve.add_argument("--contact", action="append")
     approve.add_argument("--touch", type=int)
     approve.add_argument("--ack", action="append", default=[])
+    approve.add_argument("--send-mode", choices=["dry_run", "gmail_draft", "gmail_send"],
+                         help="dry_run writes the outbox only; gmail_draft creates Gmail drafts for review; gmail_send delivers immediately")
+    approve.add_argument("--approved", action="store_true",
+                         help="Confirm you reviewed the drafts; required for gmail_draft and gmail_send")
+    approve.add_argument("--recipient", action="append", default=[],
+                         help="Recipient email as contact-id=address or name=address; repeatable")
     action = approve.add_mutually_exclusive_group()
     action.add_argument("--send", action="store_true")
     action.add_argument("--outcome", choices=["sent", "replied", "bounced"])
     approve.add_argument("--reply-tag")
     approve.set_defaults(func=cmd_approve)
+
+    gmail = sub.add_parser("gmail-auth", help="Authorize Gmail delivery once; the token is stored in the macOS Keychain")
+    gmail.set_defaults(func=cmd_gmail_auth)
 
     ru = sub.add_parser("rules")
     ru.add_argument("action", nargs="?", choices=["list", "approve", "edit"], default="list")

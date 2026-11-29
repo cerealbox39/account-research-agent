@@ -239,13 +239,33 @@ def account_aliases(trace):
             if canonical_domain(account) == domain for alias in aliases]
 
 
+def recipient_for(draft, contacts, recipient_emails):
+    """Resolve the recipient email for one draft. Intro notes go to the connector, not the target."""
+    target_id = draft["contact"]
+    if draft.get("kind") == "intro_note" and draft.get("recipient"):
+        connector = next((cid for cid, row in contacts.items()
+                          if name_key(row["name"]) == name_key(draft["recipient"])), None)
+        if connector:
+            target_id = connector
+    contact = contacts.get(target_id, {})
+    supplied = {key.strip(): value.strip() for key, value in (recipient_emails or {}).items()
+                if isinstance(value, str) and value.strip()}
+    for key in (target_id, contact.get("name") or "", name_key(contact.get("name") or "")):
+        if key and key in supplied:
+            return supplied[key]
+    return None
+
+
 def send(
     run_id: str, *, contact_ids: Iterable[str] | None = None, touch: int | None = None,
     send_mode: str = "dry_run", acknowledged_warnings: Iterable[str] = (), approved: bool = False,
-    recipient_emails: dict[str, str] | None = None,
+    recipient_emails: dict[str, str] | None = None, gmail_service=None,
 ) -> Record:
-    if send_mode != "dry_run":
-        raise ValueError("Only dry_run is available; no live mailbox is connected")
+    if send_mode not in {"dry_run", "gmail_draft", "gmail_send"}:
+        raise ValueError("Choose dry_run, gmail_draft or gmail_send")
+    live = send_mode in {"gmail_draft", "gmail_send"}
+    if live and not approved:
+        raise ValueError("Live Gmail delivery requires explicit approval; review the checks and approve first")
     trace = load_trace(run_id)
     path = trace_path(run_id)
     steps = load_sequence(run_id)
@@ -258,10 +278,45 @@ def send(
     if any(row["result"] == "fail" or row["result"] == "warn" and row["id"] not in acknowledged for row in checks):
         save_trace(trace)
         return result
+    contacts = {row["id"]: row for row in trace["contacts"]}
+    recipients = {}
+    if live:
+        missing = []
+        for draft in drafts:
+            if draft["channel"] != "email":
+                continue
+            email = recipient_for(draft, contacts, recipient_emails or {})
+            if email and "@" in email:
+                recipients[draft["id"]] = email
+            else:
+                missing.append(draft["id"])
+        if missing:
+            save_trace(trace)
+            raise ValueError("Live Gmail delivery needs a recipient email for every email draft; missing: "
+                             + ", ".join(sorted(missing)))
     event = f"send-{len(trace['approvals']) + 1:03}"
-    result["exports"] = write_dry_run(path.parents[2] / "outbox" / run_id / event, drafts,
-                                      {row["id"]: row for row in trace["contacts"]})
+    result["exports"] = write_dry_run(path.parents[2] / "outbox" / run_id / event, drafts, contacts)
     copies = {row["id"] for row in drafts if row["channel"] != "email"}
+    delivery = {"delivered": [], "failed": []}
+    if live:
+        if gmail_service is None:
+            from .gmail import build_service
+            gmail_service = build_service()
+        from .gmail import create_draft, send_message
+        for draft in drafts:
+            if draft["channel"] != "email":
+                continue
+            try:
+                if send_mode == "gmail_send":
+                    gmail_id = send_message(gmail_service, recipients[draft["id"]], draft["subject"], draft["text"])
+                else:
+                    gmail_id = create_draft(gmail_service, recipients[draft["id"]], draft["subject"], draft["text"])
+                delivery["delivered"].append({"id": draft["id"], "gmail_id": gmail_id})
+                if send_mode == "gmail_draft":
+                    copies.add(draft["id"])
+            except Exception as exc:
+                delivery["failed"].append({"id": draft["id"], "error": str(exc)})
+        result["delivery"] = delivery
     prior_outcome_ids = {row["id"] for row in trace["outcomes"]}
     copied = []
     for step in steps:
@@ -271,15 +326,20 @@ def send(
             if record["id"] in prior_outcome_ids:
                 record = outcome_entry(step, "copy_ready", send_mode, approval_event=event)
             copied.append(record)
+    sent_ids = {row["id"] for row in delivery["delivered"]} if live else {row["id"] for row in drafts if row["channel"] == "email"}
     for draft in drafts:
-        if draft["channel"] == "email":
+        if draft["channel"] == "email" and draft["id"] in sent_ids and send_mode != "gmail_draft":
             result["outcomes"].append(outcome(trace, steps, draft["contact"], draft["touch"], "sent", None, send_mode))
     result["outcomes"].extend(copied)
     trace["outcomes"].extend(result["outcomes"])
     trace["exports"].append({"id": event, "send_mode": send_mode, "formats": result["exports"]})
-    trace["approvals"].append({"id": event, "drafts": [row["id"] for row in drafts], "send_mode": send_mode,
-                               "acknowledged_warnings": sorted(acknowledged & {row["id"] for row in checks if row["result"] == "warn"})})
-    trace["pipeline_status"]["send"] = "complete"
+    approval = {"id": event, "drafts": [row["id"] for row in drafts], "send_mode": send_mode,
+                "acknowledged_warnings": sorted(acknowledged & {row["id"] for row in checks if row["result"] == "warn"})}
+    if live:
+        approval["delivery"] = delivery
+    trace["approvals"].append(approval)
+    if not delivery["failed"]:
+        trace["pipeline_status"]["send"] = "complete"
     save_sequence(path.with_name("sequence.yml"), trace, send_mode, steps)
     append_outcomes(path.with_name("sent-log.yml"), result["outcomes"])
     save_trace(trace)

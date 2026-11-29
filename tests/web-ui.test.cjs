@@ -1348,6 +1348,43 @@ test('recheck omits a Settings connector recipient once its intro field disappea
   assert.equal(calls[2].recipient_emails, undefined);
 });
 
+test('switching send mode rechecks when the offered recipient fields change', async () => {
+  const handlers = {};
+  const calls = [];
+  const run = browser({document:{addEventListener:(type,handler)=>{handlers[type]=handler;}},calls});
+  const start = source.indexOf("document.addEventListener('click'");
+  run(source.slice(start, source.indexOf("\ndocument.addEventListener(", start + 1)));
+  run(`render=()=>{};updateSendGate=()=>{};
+    state.view={trace:{contacts:[{id:'mei',name:'Mei Tan'}],
+      paths:{connectors:[{id:'connector_kai',name:'Kai Goh',target_id:'mei',intro_gate:true}]},
+      drafts:[{id:'intro',contact:'mei',touch:1,channel:'email',kind:'intro_note',route:'warm_intro',recipient:'Kai Goh'}]}};
+    state.approval={contact_ids:['mei'],touch:1};state.sendMode='gmail_compose';
+    state.recipients={connector_kai:'kai@wrong.example'};
+    const checksFor = bad => [...Array.from({length:5},(_,id)=>({id,result:'pass'})),
+      {id:'domain_match',result:bad ? 'fail' : 'pass'}];
+    state.checks=checksFor(true);
+    action=async (name,data)=>{
+      calls.push({name,data,checksCleared:state.checks===null});
+      return checksFor(Boolean(data.recipient_emails?.connector_kai));
+    };`);
+  const select = mode => handlers.click({target:{closest:s=>s === '[data-action]' ? {dataset:{action:'send-mode',mode}} : null}});
+  await select('dry_run');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].name, 'checks');
+  assert.equal(calls[0].checksCleared, true);
+  assert.equal(calls[0].data.recipient_emails, undefined);
+  run('state.approved=true');
+  assert.equal(run('canSend()'), true);
+  await select('gmail_compose');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].data.recipient_emails.connector_kai, 'kai@wrong.example');
+  assert.equal(run('state.approved'), false);
+  run('state.approved=true');
+  assert.equal(run('canSend()'), false);
+  await select('gmail_compose');
+  assert.equal(calls.length, 2);
+});
+
 test('Open in Gmail uses the approval gates and renders one native link per approved email', async () => {
   const handlers = {};
   const calls = [];

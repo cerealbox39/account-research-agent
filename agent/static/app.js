@@ -2159,11 +2159,17 @@ document.addEventListener('click', async event => {
         state.approved = control.checked;
         updateSendGate();
         break;
-      case 'send-mode':
+      case 'send-mode': {
+        const scope = approvalScope();
+        const previousRecipients = new Set(approvalRecipientFields(scope).map(({id}) => id));
         state.sendMode = control.dataset.mode;
         state.approved = false;
-        render();
+        const recipients = approvalRecipientFields(scope);
+        if (recipients.length !== previousRecipients.size || recipients.some(({id}) => !previousRecipients.has(id))) {
+          await runChecks();
+        } else render();
         break;
+      }
       case 'send': {
         if (!canSend(true)) return;
         const approval = state.approval;

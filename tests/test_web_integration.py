@@ -292,31 +292,21 @@ def test_deprioritised_connector_cannot_route_or_approve_intro(sequence_workspac
     assert approval.current_route(core.load_trace(run_id), intro)
 
 
-def test_regenerated_warm_intro_targets_the_promoted_buyer(sequence_workspace):
+def test_reranking_preserves_drafts_and_reroute_updates_warm_target(sequence_workspace):
     client, view, _ = sequence_workspace
     run_id = view["trace"]["run_id"]
-    initial = next(row for row in view["trace"]["drafts"] if row["kind"] == "intro_note")
-    assert initial["contact"] == "c_linh"
-    unrelated = next(row for row in view["trace"]["drafts"]
-                     if row["contact"] == "c_linh" and row["kind"] == "first_email")
-    post(client, view, "edit-draft", contact_id="c_linh", channel="email", touch=unrelated["touch"],
-         text=unrelated["text"], subject="Keep this edited buyer email")
+    drafts = view["trace"]["drafts"]
+    intro = next(row for row in drafts if row["kind"] == "intro_note")
+    assert intro["contact"] == "c_linh"
 
     post(client, view, "rank-contact", contact_id="c_james", rank=1)
+    assert core.load_trace(run_id)["drafts"] == drafts
     post(client, view, "reroute")
     rerouted = core.load_trace(run_id)
+    assert rerouted["drafts"] == drafts
     assert any(path["target_id"] == "c_james" and path["intro_gate"]
                for path in rerouted["paths"]["connectors"])
-    assert not approval.current_route(rerouted, initial)
-
-    intro, = post(client, view, "regenerate", contact_id="c_james", via="c_maya")
-    refreshed = core.load_trace(run_id)
-    saved = next(row for row in refreshed["drafts"] if row["id"] == unrelated["id"])
-    assert saved["subject"] == "Keep this edited buyer email"
-    assert (intro["contact"], intro["recipient"]) == ("c_james", "Maya Chen")
-    batch, _, _ = approval.select_steps(refreshed, core.load_sequence(run_id), None, None)
-    assert [row["id"] for row in batch if row["kind"] == "intro_note"] == [intro["id"]]
-    assert unrelated["id"] not in {row["id"] for row in batch}
+    assert not approval.current_route(rerouted, intro)
 
 
 def test_drafting_a_missing_connector_intro_preserves_existing_buyer_copy(sequence_workspace):

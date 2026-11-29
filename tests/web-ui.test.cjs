@@ -428,35 +428,24 @@ test('Contacts shows global rank buttons and a collapsed direct-reports disclosu
   assert.match(html, /<details class="contact-card-details contact-direct-reports"><summary>Direct reports \(2\)<\/summary>[\s\S]*Third &lt;rep&gt; — Lead &amp; engineer/);
 });
 
-test('building outreach after reranking regenerates the intro for the new warm target', async () => {
+test('Build outreach plan reroutes without replacing existing drafts after a rank change', async () => {
   const calls = [], handlers = {};
   const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;}}});
   const start = source.indexOf("document.addEventListener('click'");
   run(source.slice(start,source.indexOf("document.addEventListener('submit'",start)));
   run(`work=async (_name,callback)=>callback();navigate=()=>{};render=()=>{};
-    const intro={contact:'old',kind:'intro_note',route:'warm_intro',recipient:'Maya'};
-    const paths=[{id:'a',score:50,name:'Another cleared connector'},{id:'maya',score:80,name:'Maya'}]
-      .map(path=>({...path,target_id:'old',intro_gate:true}));
-    const saved={contact:'unrelated',kind:'first_email',text:'Saved rep edit'};
-    state.view={trace:{route:{name:'partner_or_warm_intro'},drafts:[intro,saved],paths:{connectors:paths}}};
-    let target='old';
-    action=async (name,data)=>{
-      calls.push([name,data]);
-      if (name==='reroute') paths.forEach(path=>{path.target_id=target;});
-      if (name==='regenerate') {
-        const next={...intro,contact:target};
-        trace().drafts=data?.via ? [...trace().drafts,next] : [next];
-      }
-    };`);
+    const paths=[{id:'maya',target_id:'old',intro_gate:true}];
+    state.view={trace:{route:{name:'partner_or_warm_intro'},paths:{connectors:paths},drafts:[
+      {contact:'old',kind:'intro_note',route:'warm_intro',recipient:'Maya',text:'Saved edit'}]}};
+    action=async name=>{calls.push(name);if(name==='reroute') paths[0].target_id='new';};`);
   const build = () => handlers.click({target:{closest:selector=>selector === '[data-action]' ?
     {dataset:{action:'build-plan'}} : null}});
   await build();
-  assert.deepEqual(JSON.parse(JSON.stringify(calls.splice(0))), [['reroute',null]]);
-  run("target='new'");
+  assert.deepEqual(calls, ['reroute']);
+  assert.equal(run('trace().drafts[0].text'), 'Saved edit');
+  run('trace().drafts=[]');
   await build();
-  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['reroute',null],['regenerate',{contact_id:'new',via:'maya'}]]);
-  assert.equal(run("trace().drafts.find(row=>row.contact==='unrelated')?.text"), 'Saved rep edit');
-  assert.equal(run("trace().drafts.some(row=>row.contact==='new' && row.kind==='intro_note')"), true);
+  assert.deepEqual(calls, ['reroute','reroute','regenerate']);
 });
 
 test('Contacts rank button opens a move dialog and submits the chosen position to Core', async () => {

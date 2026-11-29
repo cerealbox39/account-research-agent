@@ -35,9 +35,6 @@ def select_steps(trace, steps, contact_ids, touch):
     if touch is not None and (type(touch) is not int or touch < 1):
         raise ValueError("Touch must be a positive integer")
     steps_by_id = {row["id"]: row for row in steps}
-    current_warm_targets = {row["contact"] for row in trace["drafts"]
-                            if row["kind"] == "intro_note" and row["route"] == "warm_intro"
-                            and current_route(trace, row)} if touch is None else set()
     drafts = []
     seen_ids = set()
     for contact in sorted(selected):
@@ -51,8 +48,6 @@ def select_steps(trace, steps, contact_ids, touch):
             ]
         else:
             contact_rows = [row for row in trace["drafts"] if row["contact"] == contact and row["kind"] != "forwardable"]
-            if current_warm_targets and contact not in current_warm_targets:
-                contact_rows = [row for row in contact_rows if row["route"] != "warm_intro"]
         relevant = [row for row in contact_rows
                     if (row["touch"] == touch if touch is not None else not row["collapsed"] or explicit)]
         if touch is None and relevant:

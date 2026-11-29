@@ -2316,20 +2316,12 @@ document.addEventListener('click', async event => {
           `<form id="add-contact-form"><label class="field">Name<input name="name" required maxlength="200"></label><label class="field">Role / title<input name="title" required maxlength="300"></label><label class="field">Public profile URL (optional)<input name="url" type="url" placeholder="https://"></label><label class="check-label" style="margin-top:16px"><input type="checkbox" name="connector">A connector I know</label><p class="note-hint">Starts as predicted until you verify the role. No email or phone lookup.</p><div class="form-actions"><button class="primary" type="submit">Add contact</button></div></form>`
           );
         break;
-      case 'build-plan': {
+      case 'build-plan':
         navigate('outreach');
         await action('reroute');
-        const drafts = trace().drafts || [];
-        const intros = drafts.filter(row => row.kind === 'intro_note' && row.route === 'warm_intro');
-        const [path] = (trace().paths?.connectors || []).filter(row => row.intro_gate)
-          .sort((a,b) => b.score - a.score || a.id.localeCompare(b.id));
-        const retargeted = trace().route?.name === 'partner_or_warm_intro' && path && intros.length &&
-          !intros.some(row => contactId(row) === path.target_id);
-        if (!drafts.length) await action('regenerate');
-        else if (retargeted) await action('regenerate', {contact_id:path.target_id, via:path.id});
+        if (!(trace().drafts || []).length) await action('regenerate');
         render();
         break;
-      }
       case 'regenerate-all':
         await action('regenerate');
         render();

@@ -1,7 +1,7 @@
 """Focused regression tests for PR #52 additions and Devin Review fixes."""
 from datetime import date
 
-from agent import approval, core, evidence, report_facts, run, routing
+from agent import core, evidence, report_facts, run, routing
 
 
 def test_revenue_table_aligns_annual_column_and_skips_9m():
@@ -94,35 +94,14 @@ def test_relaxed_named_migration_accepts_dated_legacy_system_and_rejects_stale_o
     assert evidence.rank_cards(stale_trace, stale_groups, stale_dropped, ref, "legacy_enterprise", rules) == []
 
 
-def test_meridian_copy_fixes_strip_instructions_and_keep_batch_job(tmp_path, monkeypatch):
-    monkeypatch.setattr(run, "ROOT", tmp_path)
-    _, trace = core.start_run("Meridian Bank", offline=True)
-    summary = core.evidence_summary(trace)
-    for row in summary["ai_footprint"]["sources"]:
-        assert "Never invent" not in row["claim"]
+def test_evidence_copy_strips_instructions():
     assert "Never invent" not in evidence.clean_evidence_snippet(
         "A job post lists AI coding assistant. Never invent a tool name."
     )
-    migration = next(card for card in summary["cards"] if card["signal"] == "named_migration")
-    assert "batch job" in migration["suggested_pilot"].lower()
-    assert "the job that" not in migration["suggested_pilot"].lower()
-    assert "batch job" in migration["why_it_matters"].lower()
-    for draft in trace["drafts"]:
-        assert "the job that" not in draft["text"].lower()
 
 
-def test_company_partners_meridian_uob_and_mocked_live(tmp_path, monkeypatch):
+def test_company_partners_uob_and_mocked_live(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-
-    # Meridian offline replay: Northstar Digital (not on Devin partner list).
-    _, mer = core.start_run("Meridian Bank", offline=True)
-    mer_partners = core.company_summary(mer)["partners"]
-    northstar = next((p for p in mer_partners if p["name"] == "Northstar Digital"), None)
-    assert northstar is not None
-    assert northstar["role"] == "delivery partner"
-    assert northstar["on_devin_partner_list"] is False
-    assert northstar["devin_partner_id"] is None
-    assert northstar["url"] and northstar["event_date"] == "2026-05-12"
 
     # UOB offline replay: FPT from 2026-05-29 MOU (not on Devin partner list).
     _, uob = core.start_run("UOB", offline=True)

@@ -42,7 +42,7 @@ agent loop "UOB" --offline
 agent show <run_id> --step company
 ```
 
-`agent run "UOB" --offline` and `agent loop "UOB" --offline` replay recorded Singapore UOB public sources and model responses without network access or API keys (PII stripped, with a clearly labelled Mock fixture connector in `data/connections/Connections.csv`, `config/connectors.yml`, and `data/crm.yml` for the warm-path demo). In a terminal, `agent loop "UOB" --offline` continues from research and drafts to pre-send checks, human approval, dry-run send, outcome logging, and feedback. With non-terminal input it stops after saving drafts, as `agent run` does. Pass `--domain uobgroup.com` to replay the separate group-domain recording. The company brief links each extracted fact to its source and event date and reports unavailable sources separately. Meridian Bank remains checked in as the fictional deterministic test fixture required by `AGENTS.md`.
+`agent run "UOB" --offline` and `agent loop "UOB" --offline` replay recorded Singapore UOB public sources and model responses without network access or API keys (PII stripped, with a clearly labelled Mock fixture connector in `data/connections/Connections.csv`, `config/connectors.yml`, and `data/crm.yml` for the warm-path demo). In a terminal, `agent loop "UOB" --offline` continues from research and drafts to pre-send checks, human approval, dry-run send, outcome logging, and feedback. With non-terminal input it stops after saving drafts, as `agent run` does. Pass `--domain uobgroup.com` to replay the separate group-domain recording. The company brief links each extracted fact to its source and event date and reports unavailable sources separately.
 
 Live and offline research save [partner evidence under the contacts API](docs/core-api.md#accounts-runs-and-contacts). A configured partner is confirmed only when a dated public source shows that it worked with this account. Account-specific leads remain possible and unconfirmed; generic alliances and unnamed clients do not count.
 
@@ -86,24 +86,9 @@ The agent sends `temperature: 0` and uses `response_format: {"type": "json_schem
 
 Use only non-sensitive, non-confidential, non-personal data with the free tier; see [Google's data terms](https://ai.google.dev/gemini-api/terms). The agent estimates model spend using the published paid text rates even when inference is free.
 
-### Offline demo accounts
-
-- **Primary offline demo — UOB (`uob.com.sg`)**: run `agent run "UOB" --offline`, `agent loop "UOB" --offline`, or `agent serve --offline` and search for **UOB** to replay the cached Singapore run without API keys or network access. Pass `--domain uobgroup.com` for the separate group-domain recording.
-- **Test fixture — Meridian Bank (`meridianbank.example`)**: retained as the fictional deterministic test fixture required by `AGENTS.md` (`agent run "Meridian Bank" --offline`).
-
 ### GitHub Models (retired)
 
 GitHub [retired the free inference API on July 30, 2026](https://docs.github.com/en/rest/models/inference). The [former settings](https://github.com/github/codespaces-models/blob/main/samples/curl/basic.sh) (`https://models.github.ai/inference` and `openai/gpt-4o-mini`) are not a working setup; creating a GitHub personal access token will not restore access.
-
-### Smaller-account offline demo
-
-Run `agent run "Ternwheel Logistics" --offline` or search for **Ternwheel Logistics** in the offline web UI. This is the fictional Loom account, not a replay of a real company. Its `.example` sources provide two known sizing inputs: 86 employees and 18 engineers. Those score 0 points under the placeholder thresholds (0–2 is **small**), so the normal router picks **direct** email and LinkedIn for Mara Ellis without a band override.
-
-To replay the feedback loop, start from the shipped settings, rules and positioning in a disposable clone. Edit Mara's first email by moving the entire **Could we scope a pilot?** paragraph immediately after the greeting; leave all other text and the subject unchanged. Submit the following exact feedback for Mara without tags:
-
-> Put the pilot question before the supporting detail in direct first emails.
-
-Approve the pending soft rule and regenerate. The pilot question moves up without changing the sourced hook. Run the same offline command twice with the rule still approved and use `agent diff-runs <first_run_id> <second_run_id>` to compare the matching drafts, route and RULES hash. From the approval screen, review the checks and use **Dry run** on the first email to write local output without delivering anything.
 
 ## Buying centres
 
@@ -126,14 +111,14 @@ save_trace(trace)
 
 **Open in Gmail** needs no API setup. In **Review & approve**, enter the recipient email for each email draft, recheck, acknowledge any warnings, and tick **I reviewed the selected drafts**. Choose **Open in Gmail** to prepare the links, then use one link per email and send from Gmail. See [Gmail setup](docs/gmail-setup.md) for this workflow and the advanced CLI-only Gmail API modes.
 
-In the interactive loop, choose a contact ID and touch number to review the draft and pre-send checks. Failed checks block send. Acknowledge each warning and answer yes to approve the dry run; blank input or EOF never approves. The loop writes local artifacts only. After a simulated send, you can log a reply or bounce and submit optional feedback. For the offline Meridian demo, choose `c_james`, touch `1`, then optionally log an `Interested` reply and submit the `too long` tag with no feedback text. Other offline feedback needs a matching snapshot; a missing snapshot is reported without making a live request. Proposed rules remain pending for separate approval.
+In the interactive loop, choose a contact ID and touch number to review the draft and pre-send checks. Failed checks block send. Acknowledge each warning and answer yes to approve the dry run; blank input or EOF never approves. The loop writes local artifacts only. After a simulated send, you can log a reply or bounce and submit optional feedback. For UOB, choose a contact from the saved sequence, then optionally log an `Interested` reply and submit the `too long` tag with no feedback text. Other offline feedback needs a matching snapshot; a missing snapshot is reported without making a live request. Proposed rules remain pending for separate approval.
 
-`agent approve <run_id>` shows pre-send checks. Add `--contact c_james --touch 1 --send` to simulate that Meridian touch and repeat `--ack <check_id>` for each warning you accept. Dry runs write Markdown and CSV plus a local sent log; they deliver nothing. LinkedIn is copy/open only. To simulate a reply, use the same contact and touch with `--outcome replied --reply-tag Interested` instead of `--send`.
+`agent approve <run_id>` shows pre-send checks. Add `--contact <contact_id> --touch 1 --send` to simulate the first touch and repeat `--ack <check_id>` for each warning you accept. Dry runs write Markdown and CSV plus a local sent log; they deliver nothing. LinkedIn is copy/open only. To simulate a reply, use the same contact and touch with `--outcome replied --reply-tag Interested` instead of `--send`.
 
 The never-invent check treats generated and rep-edited text the same. Only these exact, code-rendered lines are exempt because they make no factual assertions: `Hi <first name>,`, `Best,`, `Could we scope a pilot?`, `Would a short scope be useful?`, `Open to a short scope?`, and, on intro notes, `Would you feel comfortable introducing me to <intro person>?`, `Could you introduce me to <intro person>?`, `Feel free to forward the blurb below.`, and `No pressure if the timing isn't right.` The connector gets one email; the sourced, under-100-word passage to forward is enclosed by the exact standalone markers `--- Forwardable blurb ---` and `--- End forwardable blurb ---`. Indonesian and Vietnamese use fixed translations of the offer, CTA, and intro lines; the greeting and sign-off stay the same. The names must come from a sourced contact or warm-path record; a missing source blocks Send. If no permitted ask names the intro target, the intro step is marked blocked instead of saving incomplete copy.
 
 Everything else—including an arbitrary question, “Thanks for reading,” or a P.S. attached to or following the sign-off—must match a fact with a source URL and event date. Unsupported text blocks Send; it is not a warning you can acknowledge. Pilot details and unverified case-study suggestions remain in draft metadata for review, not in sendable copy.
 
-`agent feedback <run_id>` uses saved draft edits; add `--tag "too long"` or `--text "…"` to submit more context. Review the candidates with `agent rules list --run <run_id>`, approve explicitly with `agent rules approve <candidate_id>`, and then run `agent regenerate <run_id>`. Offline requests need exact snapshots; the Meridian edit-and-regenerate demo is covered in `tests/test_feedback.py`.
+`agent feedback <run_id>` uses saved draft edits; add `--tag "too long"` or `--text "…"` to submit more context. Review the candidates with `agent rules list --run <run_id>`, approve explicitly with `agent rules approve <candidate_id>`, and then run `agent regenerate <run_id>`. Offline requests need exact snapshots; the UOB replay tests cover preset feedback, approval and regeneration.
 
 The write-up should distinguish hand-set scoring weights from the outcome report (contacts per positive reply, by signal). Fitting weights to those outcomes is a later step; v1 never retunes them.

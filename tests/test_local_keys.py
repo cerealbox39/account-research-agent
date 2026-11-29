@@ -119,7 +119,7 @@ def test_offline_replay_never_reads_keys(local_file, monkeypatch, tmp_path, with
         monkeypatch.setenv("OPENAI_MODEL", "ignored-invalid-model")
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "request", lambda *args, **kwargs: pytest.fail("Offline made a network request"))
-    _, trace = core.start_run("Meridian Bank", offline=True)
+    _, trace = core.start_run("UOB", offline=True)
     assert trace["mode"] == "offline"
     assert trace["pipeline_status"]["drafts"] == "complete"
 

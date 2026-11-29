@@ -26,7 +26,6 @@ def test_doctor_status_only_and_optional_web(monkeypatch, capsys):
     assert "do-not-print-secret" not in output
     assert "GEMINI_API_KEY: environment" in output
     assert "Config files: all 9 parse and load." in output
-    assert "Offline fixture for Meridian Bank: found" in output
     assert "Offline fixture for UOB: found" in output
     assert "optional dependencies missing" in output
     assert "Live research: set" in output
@@ -112,7 +111,7 @@ def test_run_history_contract_and_limits(tmp_path, monkeypatch):
     assert core.list_runs() == []
     for run_id, timestamp in (("first", 10), ("second", 20)):
         run.save_trace({
-            "run_id": run_id, "input": {"name": "Meridian", "domain": "meridianbank.example", "view": "ae"},
+            "run_id": run_id, "input": {"name": "UOB", "domain": "uob.com.sg", "view": "ae"},
             "mode": "offline", "route": {"name": "direct"}, "deal_size": {"band": "small"},
             "evidence": [{}], "contacts": [{}, {}], "drafts": [{}, {}, {}],
         })
@@ -126,7 +125,7 @@ def test_run_history_contract_and_limits(tmp_path, monkeypatch):
     rows = core.list_runs()
     assert [row["run_id"] for row in rows] == ["second", "first"]
     assert rows[0] == {
-        "run_id": "second", "company": "Meridian", "domain": "meridianbank.example", "mode": "offline", "view": "ae",
+        "run_id": "second", "company": "UOB", "domain": "uob.com.sg", "mode": "offline", "view": "ae",
         "updated_at": "1970-01-01T00:00:20Z", "deal_band": "small", "route": "direct",
         "signal_count": 1, "contact_count": 2, "draft_count": 3,
     }

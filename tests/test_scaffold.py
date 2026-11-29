@@ -1,5 +1,4 @@
 """Chunk-01 tests: config parsing, trace write/reread with stable ordering."""
-import json
 
 from agent.config import load_run_config, load_routing_config, load_signals_config
 from agent.run import start_trace, load_trace
@@ -26,7 +25,7 @@ def test_signals_config_loads():
 
 def test_trace_write_reread_stable(tmp_path):
     trace = {
-        "run_id": "r_test", "input": {"raw": "Meridian Bank"}, "mode": "offline",
+        "run_id": "r_test", "input": {"raw": "UOB"}, "mode": "offline",
         "versions": {}, "sources": [], "facts": [], "deal_size": {},
         "contacts": [{"id": "c2", "x": 1}, {"id": "c1", "x": 2}],
         "evidence": [], "dropped_evidence": [], "paths": {}, "route": {},
@@ -49,14 +48,14 @@ def test_trace_write_reread_stable(tmp_path):
 
 
 def test_run_writes_full_shape_trace():
-    run_id, trace = start_trace("Meridian Bank", offline=True)
+    run_id, trace = start_trace("UOB", offline=True)
     for key in ("run_id", "input", "mode", "versions", "sources", "facts",
                 "deal_size", "contacts", "evidence", "dropped_evidence",
                 "paths", "route", "drafts", "checks", "approvals", "exports",
                 "outcomes", "feedback", "rule_candidates", "totals", "rules_hash"):
         assert key in trace, key
     assert trace["mode"] == "offline"
-    assert trace["input"]["raw"] == "Meridian Bank"
+    assert trace["input"]["raw"] == "UOB"
     loaded = load_trace(run_id)
     assert loaded["run_id"] == run_id
     assert loaded["rules_hash"].startswith("sha256:")

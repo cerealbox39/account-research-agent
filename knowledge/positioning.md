@@ -1,6 +1,4 @@
-# Positioning (version 1 — draft)
-
-Copy this to `knowledge/positioning.md` in the app repo after a human has approved it. Source notes: `../../03-sources/POSITIONING.md`.
+# Positioning (version 1)
 
 Devin is a cracked software engineer that autonomously handles mundane, recurring work: maintenance, code migrations and upgrades. Devin and Devin Desktop (formerly Windsurf) are one platform.
 

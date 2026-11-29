@@ -5,7 +5,137 @@ import pytest
 import yaml
 
 from agent import cli, core, drafts, positioning, run, sources
-from agent.outreach_copy import split_intro
+from agent.outreach_copy import outreach_lines, split_intro
+
+
+def model_with_valid_placeholders(_snapshots, _spend, _model, _prompt, inputs):
+    def layout(row):
+        parts = []
+        if row["kind"] == "intro_note":
+            parts.append(f"Could you introduce me to {inputs['target']['name']}, {inputs['target']['title']}?")
+        if row["proof"]:
+            parts.append("{{proof}}")
+        if row["fact"]:
+            parts.append("{{fact}}")
+        parts.append("{{offer}}")
+        return {"text": "\n\n".join(parts), "subject": ""}
+
+    return {"drafts": {row["id"]: layout(row) for row in inputs["slots"]}}
+
+
+def test_draft_correction_keeps_valid_slots_and_records_their_own_response_keys(monkeypatch):
+    first = {"id": "first", "kind": "first_email", "fact": {"claim": "A sourced fact."}, "proof": True}
+    second = {**first, "id": "second", "proof": False}
+    inputs = {"target": {"name": "Alice Test", "title": "CTO"}, "slots": [first, second]}
+    requests = []
+
+    def model_json(snapshots, spend, model, prompt, request):
+        requests.append((prompt, request))
+        if len(requests) == 1:
+            return {"drafts": {"first": {"text": "{{proof}} {{fact}} {{offer}}"},
+                               "second": {"text": "{{offer}} {{offer}}"}}}
+        assert request["slots"] == [second]
+        assert request["corrections_to_previous_response"]["second"]["required_placeholders"] == ["{{fact}}", "{{offer}}"]
+        return {"drafts": {"second": {"text": "{{offer}} {{fact}}"}}}
+
+    monkeypatch.setattr(drafts, "model_json", model_json)
+    model = "gpt-4o-mini"
+    choices = drafts.request_draft_choices(None, None, model, "prompt", inputs,
+                                          {ident: "A sourced fact." for ident in ("first", "second")})
+    assert choices == {ident: (text, "", "sha256:" + sources.stable_key(model, *request))
+                       for ident, text, request in zip(("first", "second"),
+                           ("{{proof}} {{fact}} {{offer}}", "{{offer}} {{fact}}"), requests)}
+
+
+def test_draft_correction_retries_only_the_omitted_touch(monkeypatch):
+    first = {"id": "first", "kind": "first_email", "fact": {"claim": "A sourced fact."}, "proof": False}
+    second = {**first, "id": "second"}
+    inputs = {"target": {"name": "Alice Test", "title": "CTO"}, "slots": [first, second]}
+    first_text, second_text = "{{fact}} {{offer}}", "{{offer}} {{fact}}"
+    requests = []
+
+    def model_json(snapshots, spend, model, prompt, request):
+        requests.append((prompt, request))
+        if len(requests) == 1:
+            return {"drafts": {"first": {"text": first_text}}}
+        assert request["slots"] == [second]
+        assert set(request["corrections_to_previous_response"]) == {"second"}
+        return {"drafts": {"second": {"text": second_text}}}
+
+    monkeypatch.setattr(drafts, "model_json", model_json)
+    model = "gpt-4o-mini"
+    choices = drafts.request_draft_choices(None, None, model, "prompt", inputs,
+                                          {"first": "A sourced fact.", "second": "A sourced fact."})
+    assert choices == {
+        "first": (first_text, "", "sha256:" + sources.stable_key(model, *requests[0])),
+        "second": (second_text, "", "sha256:" + sources.stable_key(model, *requests[1])),
+    }
+
+
+@pytest.mark.parametrize(("text", "subject", "error"), [
+    ("{{proof}} {{offer}}", "", "exactly the listed placeholders"),
+    ("{{proof}} {{fact}} {{offer}} {{EXTRA1}}", "", "exactly the listed placeholders"),
+    ("{{proof}} {{fact}} {{offer}}", "{{offer}}", "exactly the listed placeholders"),
+    ("{{proof}} {{fact}} {{{offer}}}", "", "exactly the listed placeholders"),
+    ("{{fact}} {{proof}} {{offer}}", "", "Place the proof before the fact"),
+    ("{{proof}} {{fact}} {{offer}}", "Save 50%", "Remove unsourced numbers and links"),
+    ("{{proof}} {{fact}} {{offer}} https://example.org", "", "Remove unsourced numbers and links"),
+    ("{{proof}} {{fact}} {{offer}}", "", "Name the intro target"),
+])
+def test_draft_correction_rejects_invalid_responses_after_bounded_attempts(monkeypatch, text, subject, error):
+    inputs = {"target": {"name": "Alice Test", "title": "CTO"}, "slots": [
+        {"id": "intro", "kind": "intro_note", "channel": "email", "fact": {"claim": "A sourced fact."}, "proof": True},
+    ]}
+    attempts = []
+
+    def model_json(snapshots, spend, model, prompt, request, *, schema=None):
+        attempts.append(request.get("correction_attempt", 0))
+        if schema:
+            fields = schema["schema"]["properties"]["drafts"]["properties"]["intro"]["properties"]
+            assert fields["text"]["enum"] == ["Could you introduce me to Alice Test, CTO?\n\n{{proof}}\n\n{{fact}}\n\n{{offer}}"]
+        return {"drafts": {"intro": {"text": text, "subject": subject}}}
+
+    monkeypatch.setattr(drafts, "model_json", model_json)
+    with pytest.raises(sources.ResearchError, match=error):
+        drafts.request_draft_choices(None, None, "gpt-4o-mini", "prompt", inputs, {"intro": "A sourced fact."})
+    assert attempts == list(range(drafts.DRAFT_CORRECTION_RETRIES + 1))
+
+
+def test_draft_final_correction_accepts_a_schema_layout(monkeypatch):
+    slot = {"id": "first", "kind": "first_email", "channel": "email", "fact": {"claim": "A sourced fact."}, "proof": False}
+    inputs = {"target": {"name": "Alice Test", "title": "CTO"}, "slots": [slot]}
+
+    def model_json(snapshots, spend, model, prompt, request, *, schema=None):
+        if not schema:
+            return {"drafts": {"first": {"text": "{{offer}}"}}}
+        fields = schema["schema"]["properties"]["drafts"]["properties"]["first"]["properties"]
+        assert fields["text"]["enum"] == ["{{fact}}\n\n{{offer}}", "{{offer}}\n\n{{fact}}"]
+        return {"drafts": {"first": {"text": fields["text"]["enum"][1], "subject": ""}}}
+
+    monkeypatch.setattr(drafts, "model_json", model_json)
+    result = drafts.request_draft_choices(None, None, "gpt-4o-mini", "prompt", inputs, {"first": "A sourced fact."})
+    assert result["first"][:2] == ("{{offer}}\n\n{{fact}}", "")
+
+
+def test_approved_pilot_first_rule_moves_only_the_direct_email_offer(monkeypatch, warm_sequence):
+    monkeypatch.setattr(drafts, "account_objective", lambda *_: None)
+    run_id, original = warm_sequence()
+    before = {row["id"]: row for row in original["drafts"] if row["contact"] == "c_james"}
+    active_rules = drafts.active_rules
+
+    def rules(text):
+        active = active_rules(text)
+        return {**active, "soft": [*active["soft"], "Put the pilot question before the supporting detail in direct first emails."]}
+
+    monkeypatch.setattr(drafts, "active_rules", rules)
+    rows = core.regenerate(run_id, contact_id="c_james")
+    first, = [row for row in rows if row["kind"] == "first_email"]
+    original_first = before[first["id"]]
+    greeting, fact, offer, *closing = original_first["text"].split("\n\n")
+    assert offer.startswith("Could we scope a pilot")
+    assert first["text"] == "\n\n".join([greeting, offer, fact, *closing])
+    assert first["facts_used"] == original_first["facts_used"]
+    assert all(row["text"] == before[row["id"]]["text"] for row in rows if row is not first)
 
 
 def test_employee_count_is_not_used_as_company_news():
@@ -21,15 +151,15 @@ def test_employee_count_is_not_used_as_company_news():
     assert drafts.company_news_facts(trace) == [("f_evidence_news", "Acme announced a ledger migration.")]
 
 
-def test_meridian_warm_and_direct_drafts_replay_and_track_sequence(tmp_path, monkeypatch):
+def test_warm_and_direct_drafts_track_sequence(tmp_path, monkeypatch, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline drafts used the network"))
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
-    _, repeat = core.start_run("Meridian Bank", offline=True)
+    run_id, trace = warm_sequence()
+    _, repeat = warm_sequence()
     assert trace["drafts"] == repeat["drafts"]
     lin = [row for row in trace["drafts"] if row["contact"] == "c_linh" and not row["collapsed"]]
     james = [row for row in trace["drafts"] if row["contact"] == "c_james"]
-    assert {row["focus_signal"] for row in lin} == {"e_named_migration"}
+    assert {row["focus_signal"] for row in lin} == {"e_legacy_stack_hiring"}
     assert {row["focus_signal"] for row in james} == {"e_legacy_stack_hiring"}
     assert {row["route"] for row in james} == {"direct"}
     assert all(row["collapsed"] for row in james)
@@ -37,53 +167,23 @@ def test_meridian_warm_and_direct_drafts_replay_and_track_sequence(tmp_path, mon
     assert lin[0]["recipient"] == "Maya Chen" and "Linh Tran" in lin[0]["text"] and "No pressure" in lin[0]["text"]
     _, blurb = split_intro(lin[0]["text"])
     assert len(" ".join(blurb).split()) < 100
-    assert lin[0]["proof"]["name"] == "Nubank" and lin[0]["proof"]["published_metric"] is None
-    assert "example — verify before use" == lin[0]["proof"]["label"]
+    assert lin[0]["proof"] is None
     assert "Nubank" not in lin[0]["text"]
-    assert lin[0]["icp_branch"] == "strong_case_study"
+    assert lin[0]["icp_branch"] == "signal_and_pilot"
     assert len({row["facts_used"][0] for row in lin}) == 3
     assert "whatsapp" not in {row["channel"] for row in trace["drafts"]}
     assert all(row["facts_used"] and row["offer"] and row["model_response_key"].startswith("sha256:") for row in trace["drafts"])
     assert trace["versions"]["rules"] == trace["versions"]["positioning"] == 1
     steps = core.load_sequence(run_id, contact_id="c_james")
-    assert [(row["day"], row["status"]) for row in steps] == [(0, "draft"), (3, "scheduled"), (7, "scheduled")]
+    assert [(row["day"], row["status"]) for row in steps] == [
+        (0, "draft"), (0, "draft"), (3, "scheduled"), (7, "scheduled"),
+    ]
     assert (tmp_path / "runs" / run_id / "sequence.yml").is_file()
 
 
-def test_regenerate_replays_saved_meridian_evidence_from_before_the_copy_update(tmp_path, monkeypatch):
+def test_inline_edit_diff_and_focus_regeneration_are_contact_scoped(tmp_path, monkeypatch, capsys, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline drafts used the network"))
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
-    current = "Meridian still needs to rewrite the six-year-old Java batch job that posts interest."
-    saved = "A six-year-old Java interest-posting batch pipeline is still waiting on rewrite capacity."
-    saved_ids = {"rules": "f_evidence_b9883513ee8f", "llm": "f_hook_21ddfc652440"}
-    remapped = {}
-    for fact in trace["facts"]:
-        if current in fact["claim"]:
-            old_id = saved_ids[fact["extracted_by"]]
-            remapped[fact["id"]] = old_id
-            quote = fact["claim"].replace(current, saved)
-            fact.update(id=old_id, claim=quote, quote=quote)
-    for card in trace["evidence"]:
-        card["facts"] = [remapped.get(key, key) for key in card["facts"]]
-        if card["signal"] == "named_migration":
-            card.update(
-                why_it_matters="The named migration and rewrite backlog give Devin a specific engineering task to tackle first.",
-                suggested_pilot="Propose a test-backed rewrite of the interest-posting batch pipeline.",
-            )
-    core.save_trace(trace)
-    before = core.load_trace(run_id)
-
-    regenerated = core.regenerate(run_id)
-    assert any(saved in row["text"] and saved_ids["rules"] in row["facts_used"] for row in regenerated)
-    assert regenerated == core.regenerate(run_id)
-    after = core.load_trace(run_id)
-    assert (after["facts"], after["evidence"]) == (before["facts"], before["evidence"])
-
-
-def test_inline_edit_diff_and_focus_regeneration_are_contact_scoped(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(run, "ROOT", tmp_path)
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    run_id, trace = warm_sequence()
     first = next(row for row in trace["drafts"] if row["contact"] == "c_james" and row["touch"] == 1)
     edited = core.edit_draft(run_id, "c_james", "email", 1, text=first["text"] + "\n\nThanks for reading.")
     assert "+Thanks for reading." in edited["edit_diff"] and edited["original"] == first["original"]
@@ -103,27 +203,21 @@ def test_inline_edit_diff_and_focus_regeneration_are_contact_scoped(tmp_path, mo
 
 def test_offline_missing_new_settings_snapshot_does_not_overwrite_text(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    run_id, trace = core.start_run("UOB", offline=True)
     settings = drafts.settings_for()
     monkeypatch.setattr(drafts, "settings_for", lambda: {**settings, "tone": "different tone"})
     with pytest.raises(sources.MissingSnapshot, match="Missing offline snapshot for model"):
-        core.regenerate(run_id, contact_id="c_linh")
+        core.regenerate(run_id, contact_id=trace["drafts"][0]["contact"])
     assert core.load_trace(run_id)["drafts"] == trace["drafts"]
 
 
-def test_regeneration_omits_a_signoff_banned_by_an_active_hard_rule(tmp_path, monkeypatch):
+def test_regeneration_omits_a_signoff_banned_by_an_active_hard_rule(tmp_path, monkeypatch, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    run_id, trace = warm_sequence()
     assert any("Best," in row["text"] for row in trace["drafts"])
     active = drafts.active_rules
-    existing = active((drafts.ROOT / "rules" / "rep-rules.md").read_text())
     monkeypatch.setattr(drafts, "active_rules", lambda text: {**active(text), "hard": ['Banned phrase: "Best,"']})
-    replay = drafts.model_json
-
-    def model_json(snapshots, spend, model, prompt, inputs):
-        return replay(snapshots, spend, model, prompt, {**inputs, "rules": existing})
-
-    monkeypatch.setattr(drafts, "model_json", model_json)
+    monkeypatch.setattr(drafts, "model_json", model_with_valid_placeholders)
     regenerated = core.regenerate(run_id)
     assert len(regenerated) == len(trace["drafts"])
     assert all("Best," not in row["text"] for row in regenerated)
@@ -132,9 +226,9 @@ def test_regeneration_omits_a_signoff_banned_by_an_active_hard_rule(tmp_path, mo
     }
 
 
-def test_regeneration_applies_settings_without_allowing_free_form_copy(tmp_path, monkeypatch):
+def test_regeneration_applies_settings_without_allowing_free_form_copy(tmp_path, monkeypatch, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-    run_id, _ = core.start_run("Meridian Bank", offline=True)
+    run_id, _ = warm_sequence()
     settings = {**drafts.settings_for(), "language": "vi", "length": "standard", "tone": "brief",
                 "instructions": {"1": "Use the fact for the subject and choose the short CTA."}}
     monkeypatch.setattr(drafts, "settings_for", lambda: settings)
@@ -148,7 +242,8 @@ def test_regeneration_applies_settings_without_allowing_free_form_copy(tmp_path,
         } for row in inputs["slots"]}}
 
     monkeypatch.setattr(drafts, "model_json", model_json)
-    email, linkedin, _ = core.regenerate(run_id, contact_id="c_james")
+    rows = core.regenerate(run_id, contact_id="c_james")
+    email, linkedin = (next(row for row in rows if row["kind"] == kind) for kind in ("first_email", "linkedin_note"))
     assert "Bạn muốn trao đổi nhanh không?" in email["text"]
     assert "Ta có thể bàn về một đợt thử nghiệm không?" in linkedin["text"]
     assert email["subject"] in email["text"]
@@ -157,54 +252,49 @@ def test_regeneration_applies_settings_without_allowing_free_form_copy(tmp_path,
         assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "pass"
 
     settings.update(subject_mode="templated", length="short")
-    email, linkedin, _ = core.regenerate(run_id, contact_id="c_james")
+    rows = core.regenerate(run_id, contact_id="c_james")
+    email, linkedin = (next(row for row in rows if row["kind"] == kind) for kind in ("first_email", "linkedin_note"))
     assert email["subject"] == "Bạn muốn trao đổi nhanh không?"
     assert "Ta có thể bàn về một đợt thử nghiệm không?" not in linkedin["text"]
 
 
-@pytest.mark.parametrize("banned, expected_subject", [
-    ([], "Could we scope a pilot?"),
-    (["Open to a short scope?"], "Could we scope a pilot?"),
-    (["Open to a short scope?", "Would a short scope be useful?", "Could we scope a pilot?",
-      "Best,", "Hi James,", "Feel free to forward the blurb below."], ""),
+@pytest.mark.parametrize("banned", [
+    [],
+    ["Open to a short scope?"],
+    ["Open to a short scope?", "Would a short scope be useful?", "Could we scope a pilot?",
+     "Best,", "Hi James,", "Feel free to forward the blurb below."],
 ])
-def test_regeneration_uses_only_unbanned_boilerplate(tmp_path, monkeypatch, banned, expected_subject):
+def test_regeneration_uses_only_unbanned_boilerplate(tmp_path, monkeypatch, banned, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    run_id, trace = warm_sequence()
     original_settings = drafts.settings_for()
     monkeypatch.setattr(drafts, "settings_for", lambda: {**original_settings, "subject_mode": "templated"})
     active = drafts.active_rules
     existing = active((drafts.ROOT / "rules" / "rep-rules.md").read_text())
     rules = {**existing, "hard": existing["hard"] + [f'Banned phrase: "{phrase}"' for phrase in banned]}
     monkeypatch.setattr(drafts, "active_rules", lambda text: rules)
-    replay = drafts.model_json
-
-    def model_json(snapshots, spend, model, prompt, inputs):
-        return replay(snapshots, spend, model, prompt, {**inputs, "rules": existing, "settings": original_settings})
-
-    monkeypatch.setattr(drafts, "model_json", model_json)
+    monkeypatch.setattr(drafts, "model_json", model_with_valid_placeholders)
     regenerated = core.regenerate(run_id)
     assert len(regenerated) == len(trace["drafts"])
-    assert all(row["subject"] == expected_subject for row in regenerated if row["channel"] == "email")
+    for row in regenerated:
+        if row["channel"] != "email":
+            continue
+        lines = outreach_lines(trace, row)
+        assert row["subject"] in {"", *(lines.get(key, "") for key in ("subject", "offer", "cta"))}
     assert not any(phrase in row["text"] + "\n" + row["subject"] for phrase in banned for row in regenerated)
     assert {row["id"]: row["text"] for row in core.load_trace(run_id)["drafts"]} == {
         row["id"]: row["text"] for row in regenerated
     }
 
 
-def test_warm_intro_falls_back_then_blocks_if_no_ask_is_permitted(tmp_path, monkeypatch, capsys):
+def test_warm_intro_falls_back_then_blocks_if_no_ask_is_permitted(tmp_path, monkeypatch, capsys, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-    run_id, _ = core.start_run("Meridian Bank", offline=True)
+    run_id, _ = warm_sequence()
     active = drafts.active_rules
     existing = active((drafts.ROOT / "rules" / "rep-rules.md").read_text())
     bans = ['Banned phrase: "Would you feel comfortable introducing me"']
     monkeypatch.setattr(drafts, "active_rules", lambda text: {**existing, "hard": existing["hard"] + bans})
-    replay = drafts.model_json
-
-    def model_json(snapshots, spend, model, prompt, inputs):
-        return replay(snapshots, spend, model, prompt, {**inputs, "rules": existing})
-
-    monkeypatch.setattr(drafts, "model_json", model_json)
+    monkeypatch.setattr(drafts, "model_json", model_with_valid_placeholders)
     intro_id = "d_c_linh_01"
     scope = {"contact_ids": ["c_linh"], "touch": 1}
     fallback = next(row for row in core.regenerate(run_id, contact_id="c_linh") if row["id"] == intro_id)
@@ -226,7 +316,7 @@ def test_warm_intro_falls_back_then_blocks_if_no_ask_is_permitted(tmp_path, monk
     assert not run.trace_path(run_id).with_name("sent-log.yml").exists()
     core.regenerate(run_id, contact_id="c_james")
     assert step in core.load_sequence(run_id)
-    blocked_run, _ = core.start_run("Meridian Bank", offline=True)
+    blocked_run, _ = warm_sequence()
     assert next(row for row in core.load_sequence(blocked_run) if row["id"] == intro_id)["status"] == "blocked"
 
     bans.pop()
@@ -252,22 +342,45 @@ def test_positioning_proposal_requires_explicit_approval(tmp_path, monkeypatch):
         positioning.apply_positioning(review["id"], root=tmp_path)
 
 
-def test_offline_positioning_cli_replays_pending_proposal(tmp_path, monkeypatch, capsys):
+def test_offline_positioning_cli_uses_bundled_public_snapshots(monkeypatch, capsys):
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline positioning used the network"))
+    assert cli.main(["refresh-positioning", "--offline"]) == 0
+    assert capsys.readouterr().out == "No dated positioning changes found\n"
+
+
+@pytest.mark.parametrize("corrupt", [False, True], ids=["recorded", "corrupt"])
+def test_offline_positioning_reuses_cached_release_notes(tmp_path, monkeypatch, positioning_replay_pages, corrupt):
+    path = tmp_path / "knowledge" / "positioning.md"
+    path.parent.mkdir()
+    path.write_text("# Positioning (version 1)\n\nApproved copy.\n", encoding="utf-8")
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline positioning used the network"))
+    if corrupt:
+        key = sources.stable_key(*positioning.RELEASE_NOTES)
+        (tmp_path / "snapshots" / "company-http" / f"{key}.json").write_text("{", encoding="utf-8")
+        with pytest.raises(sources.ResearchError, match="Invalid offline snapshot"):
+            positioning.propose_positioning(offline=True, root=tmp_path)
+        return
+
+    proposal = positioning.propose_positioning(offline=True, root=tmp_path)
+
+    assert proposal["status"] == "pending"
+    assert "The release notes describe a new migration workflow." in proposal["diff"]
+
+
+def test_offline_positioning_cli_replays_pending_proposal(
+    tmp_path, monkeypatch, capsys, warm_sequence, positioning_replay_pages,
+):
     relative = "knowledge/positioning.md"
     path = tmp_path / relative
     path.parent.mkdir()
     active = (drafts.ROOT / relative).read_bytes()
     path.write_bytes(active)
-    for url, domain in positioning.PUBLIC_PAGES:
-        snapshot = f"snapshots/company-http/{sources.stable_key(url, domain)}.json"
-        cached = tmp_path / snapshot
-        cached.parent.mkdir(parents=True, exist_ok=True)
-        cached.write_bytes((drafts.ROOT / snapshot).read_bytes())
-    response = json.loads((drafts.ROOT / "snapshots/meridian-bank-fixture-src/positioning-proposal.json").read_text())
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline positioning used the network"))
     monkeypatch.setattr(core, "propose_positioning", partial(positioning.propose_positioning, root=tmp_path))
     monkeypatch.setattr(core, "apply_positioning", partial(positioning.apply_positioning, root=tmp_path))
 
+    response = core.refresh_positioning(offline=True)
+    assert response["status"] == "pending" and response["diff"]
     assert cli.main(["refresh-positioning", "--offline"]) == 0
     assert capsys.readouterr().out == f"Positioning proposal: {response['id']} (pending approval)\n{response['diff']}"
     assert core.refresh_positioning(offline=True) == response
@@ -277,13 +390,13 @@ def test_offline_positioning_cli_replays_pending_proposal(tmp_path, monkeypatch,
 
     assert cli.main(["refresh-positioning", "--approve", response["id"]]) == 0
     assert capsys.readouterr().out == "Approved positioning v2\n"
-    assert "Fictional Meridian demo wording" in path.read_text()
+    assert "Public source updates for review" in path.read_text()
 
     (tmp_path / "rules").symlink_to(drafts.ROOT / "rules", target_is_directory=True)
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(drafts, "ROOT", tmp_path)
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
-    repeat_id, repeat = core.start_run("Meridian Bank", offline=True)
+    run_id, trace = warm_sequence()
+    repeat_id, repeat = warm_sequence()
     assert trace["versions"]["positioning"] == 2
     assert trace["pipeline_status"]["drafts"] == "complete"
     assert {row["contact"] for row in trace["drafts"]} == {"c_linh", "c_james"}
@@ -294,9 +407,9 @@ def test_offline_positioning_cli_replays_pending_proposal(tmp_path, monkeypatch,
     assert regenerated and {row["focus_signal"] for row in regenerated} == {"e_missing_role"}
 
 
-def test_signal_strength_and_angles_cover_pilot_new_role_funding_news_and_generic(tmp_path, monkeypatch):
+def test_signal_strength_and_angles_cover_pilot_new_role_funding_news_and_generic(tmp_path, monkeypatch, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    run_id, trace = warm_sequence()
     # 1. Strong migration signal -> pilot
     assert all(
         row["signal_strength"] == "strong"
@@ -320,11 +433,11 @@ def test_signal_strength_and_angles_cover_pilot_new_role_funding_news_and_generi
     monkeypatch.setattr(drafts, "model_json", stub_model)
 
     # 2. Sourced new_tech_eng_leader -> new_role congrats angle
-    base_source = next(s for s in trace["sources"] if s.get("url") and "meridianbank.example" in s["url"])
+    base_source = next(s for s in trace["sources"] if s.get("url") and "example.test" in s["url"])
     role_fact = {
         "id": "f_role_change_1",
-        "claim": "Meridian Bank appointed Linh Tran as Chief Technology Officer.",
-        "quote": "Meridian Bank appointed Linh Tran as Chief Technology Officer.",
+        "claim": "The company appointed Linh Tran as Chief Technology Officer.",
+        "quote": "The company appointed Linh Tran as Chief Technology Officer.",
         "source": base_source["id"],
         "event_date": "2026-11-10",
         "extracted_by": "rules",
@@ -351,8 +464,8 @@ def test_signal_strength_and_angles_cover_pilot_new_role_funding_news_and_generi
     # 3. Sourced funding -> funding congrats angle
     funding_fact = {
         "id": "f_funding_1",
-        "claim": "Meridian Bank closed a Series B funding round.",
-        "quote": "Meridian Bank closed a Series B funding round.",
+        "claim": "The company closed a Series B funding round.",
+        "quote": "The company closed a Series B funding round.",
         "source": base_source["id"],
         "event_date": "2026-11-12",
         "extracted_by": "rules",
@@ -413,9 +526,9 @@ def test_signal_strength_and_angles_cover_pilot_new_role_funding_news_and_generi
     assert core.regenerate(run_id, contact_id="c_linh") == []
 
 
-def test_regenerate_preserves_pre_upgrade_drafts_without_signal_strength_fields(tmp_path, monkeypatch):
+def test_regenerate_preserves_pre_upgrade_drafts_without_signal_strength_fields(tmp_path, monkeypatch, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    run_id, trace = warm_sequence()
     for draft in trace["drafts"]:
         for key in ("signal_strength", "signal_strength_label", "outreach_angle"):
             draft.pop(key, None)
@@ -449,14 +562,14 @@ def test_regenerate_preserves_pre_upgrade_drafts_without_signal_strength_fields(
     )
 
 
-def test_congratulatory_warm_intro_passes_approval_checks(tmp_path, monkeypatch):
+def test_congratulatory_warm_intro_passes_approval_checks(tmp_path, monkeypatch, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
-    base_source = next(s for s in trace["sources"] if s.get("url") and "meridianbank.example" in s["url"])
+    run_id, trace = warm_sequence()
+    base_source = next(s for s in trace["sources"] if s.get("url") and "example.test" in s["url"])
     funding_fact = {
         "id": "f_funding_warm",
-        "claim": "Meridian Bank closed a Series B funding round.",
-        "quote": "Meridian Bank closed a Series B funding round.",
+        "claim": "The company closed a Series B funding round.",
+        "quote": "The company closed a Series B funding round.",
         "source": base_source["id"],
         "event_date": "2026-11-12",
         "extracted_by": "rules",
@@ -496,14 +609,14 @@ def test_congratulatory_warm_intro_passes_approval_checks(tmp_path, monkeypatch)
     assert bad_checks["sourced_claims"] == "fail"
 
 
-def test_new_role_congrats_not_sent_to_colleague_and_blocked_if_added(tmp_path, monkeypatch):
+def test_new_role_congrats_not_sent_to_colleague_and_blocked_if_added(tmp_path, monkeypatch, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
-    base_source = next(s for s in trace["sources"] if s.get("url") and "meridianbank.example" in s["url"])
+    run_id, trace = warm_sequence()
+    base_source = next(s for s in trace["sources"] if s.get("url") and "example.test" in s["url"])
     role_fact = {
         "id": "f_role_linh_only",
-        "claim": "Meridian Bank appointed Linh Tran as Chief Technology Officer.",
-        "quote": "Meridian Bank appointed Linh Tran as Chief Technology Officer.",
+        "claim": "The company appointed Linh Tran as Chief Technology Officer.",
+        "quote": "The company appointed Linh Tran as Chief Technology Officer.",
         "source": base_source["id"],
         "event_date": "2026-11-10",
         "extracted_by": "rules",

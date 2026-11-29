@@ -270,6 +270,7 @@ def _fact_mentions_person(trace, fact_ids, name):
 
 
 def outreach_lines(trace, draft, *, language="en"):
+    from .crm import social_proof_line
     angle = draft.get("outreach_angle") or "pilot"
     templates = {**BOILERPLATE, **LOCALIZED_LINES.get(language, {})}
     if angle in ANGLE_BOILERPLATE:
@@ -298,6 +299,10 @@ def outreach_lines(trace, draft, *, language="en"):
                 templates["subject"] = concrete_subject
             else:
                 templates["offer"] = f"Could we scope a pilot for {PILOT_TASKS[focus_card['signal']]}?"
+    if language == "en" and draft.get("kind") == "first_email":
+        cards = [card for card in trace.get("evidence", ()) if card["id"] == draft.get("focus_signal")]
+        if social := social_proof_line(trace, cards):
+            templates["social_proof"] = social
     contacts = {row["id"]: row for row in trace["contacts"]}
     target = contacts.get(draft["contact"], {})
     recipient = draft["recipient"]
@@ -325,6 +330,8 @@ def outreach_lines(trace, draft, *, language="en"):
         recipient_sourced = any(row["name"] == recipient and row["status"] == "confirmed" and dated_path(row)
                                 for row in trace["paths"]["partners"])
     lines = {key: templates[key] for key in ("signoff", "offer", "cta", "short_cta")}
+    if "social_proof" in templates:
+        lines["social_proof"] = templates["social_proof"]
     if "subject" in templates:
         lines["subject"] = templates["subject"]
     if "congrats" in templates and draft.get("facts_used"):

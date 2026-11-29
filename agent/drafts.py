@@ -511,7 +511,8 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
                 if (slot["kind"] == "first_email" and not proof_claim and is_pilot
                         and text.index("{{offer}}") < text.index("{{fact}}")):
                     body = [offer, claim]
-            text = "\n\n".join(filter(None, [greeting, *body, cta, signoff]))
+            social = lines.get("social_proof") if not contains_banned_phrase(lines.get("social_proof", ""), limits[1]) else None
+            text = "\n\n".join(filter(None, [greeting, *body, social, "" if social else cta, signoff]))
             if templates is not None:
                 line_limit = min(email_word_limit(row), limits[0]) if slot["kind"] == "first_email" else email_word_limit(row)
                 for drop in (signoff, cta):

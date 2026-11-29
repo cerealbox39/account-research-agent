@@ -194,3 +194,54 @@ def champion_moved(claim, name):
         if re.search(rf"\b(?:joins?|joined|moves?|moved)\b[^.!?]{{0,100}}\bfrom\s+{previous}(?!\w)", claim, re.I):
             return True
     return False
+
+
+def ranked_customers(trace, cards):
+    """Verified customers ordered by relevance to the account, best first."""
+    fixture = _read_fixture("crm.yml")
+    customers = fixture.get("customers", ())
+    profile = _account(fixture, trace).get("profile", {})
+    if not public_url(profile.get("source")) or not iso_day(profile.get("event_date")):
+        profile = {}
+    sources = {row["id"]: row.get("url") for row in trace.get("sources", ())}
+    details = {}
+    for kind in ("industry", "hq"):
+        rows = (row for row in trace.get("facts", ()) if row.get("id", "").startswith(f"f_{kind}_")
+                and iso_day(row.get("event_date")) and public_url(sources.get(row.get("source")))
+                and scope(sources[row["source"]], _domain(trace))
+                and isinstance(row.get("value"), str))
+        latest = max(rows, key=lambda row: (row["event_date"], row["id"]), default={})
+        details[kind] = latest.get("value", "").casefold()
+    industry = next((key for key, pattern in SECTORS.items() if re.search(rf"\b(?:{pattern})\b", details["industry"])),
+                    None) if details["industry"] else profile.get("industry")
+    regions = {customer.get("region") for customer in customers} - {None}
+    region = next((key for key in sorted(regions) if re.search(rf"\b{re.escape(key)}\b", details["hq"])),
+                  None) if details["hq"] else profile.get("region")
+    work = {WORK[card["signal"]] for card in cards if card and card.get("signal") in WORK}
+    account = trace.get("input", {}).get("name") or ""
+
+    def name_key(name):
+        return " ".join(re.findall(r"\w+", name.casefold()))
+
+    scored = []
+    for customer in customers:
+        url = official_customer_url(customer.get("source"))
+        if not url or name_key(account) in {name_key(name) for name in [customer["name"], *customer.get("aliases", [])]}:
+            continue
+        same_industry = industry is not None and customer.get("industry") == industry
+        same_region = region is not None and customer.get("region") == region
+        same_work = customer.get("work") in work
+        rank = 4 if same_industry and same_work else 3 if same_industry and same_region else 2 if same_work else int(same_industry)
+        scored.append((rank, customer["name"]))
+    scored.sort(key=lambda row: (-row[0], row[1]))
+    return [name for _, name in scored]
+
+
+def social_proof_line(trace, cards):
+    """One plain sentence naming the two most relevant verified customers."""
+    names = ranked_customers(trace, cards)
+    if not names:
+        return None
+    if len(names) == 1:
+        return f"{names[0]} already uses Devin. Would you be open to joining them?"
+    return f"{names[0]} and {names[1]} already use Devin. Would you be open to joining them?"

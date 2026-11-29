@@ -13,10 +13,6 @@ Source of truth for outstanding requests. Rules:
 
 The rep uses [Open in Gmail](docs/gmail-setup.md) on an approved test email addressed to a real inbox they own, clicks **Send** in Gmail, and confirms it lands. No OAuth setup is needed.
 
-### 1b. In-app API key setup (web UI instead of terminal)
-
-Let users paste their Gemini or Exa API key in the webapp settings instead of editing config/local-keys.yml or setting env vars. Backend support partially exists: `_write_local_keys` in agent/_keys.py already writes the gitignored local keys file. Needs: a settings screen or panel in the UI, a write endpoint in web.py/web_core.py, validation with a test call before saving, and care never to echo key values back to the frontend (store-only, display as "configured"). Security note: keys must never be logged or committed.
-
 ### 5. More demo accounts (optional)
 
 Beyond UOB.

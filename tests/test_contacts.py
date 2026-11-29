@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from agent import cli, contact_research, run, sources
+from agent import contact_research, run, sources
 from agent.contacts import add_contact, contact_summary, set_included, verify_contact
 
 
@@ -38,41 +38,9 @@ def test_unrelated_page_date_does_not_confirm_role(monkeypatch, suffix):
     assert "event date not published" in rows[0]["reason"]
 
 
-def test_meridian_graph_replays_the_named_fixture(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(run, "ROOT", tmp_path)
-    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline contacted the network"))
-    assert cli.main(["run", "Meridian Bank", "--offline"]) == 0
-    output = capsys.readouterr().out
-    run_id = output.splitlines()[0].split(": ", 1)[1]
-    assert "fixture strength Likely (72)" in output
-    assert "Reports to: Priya Natarajan (predicted from title hierarchy)" in output
-    assert cli.main(["show", run_id, "--step", "contacts"]) == 0
-    rows = {row["id"]: row for row in json.loads(capsys.readouterr().out)}
-    assert {key: (row["role_status"], row["rank"], row["reports_to"], row["include_in_plan"])
-            for key, row in rows.items()} == {
-        "c_linh": ("confirmed", 1, "c_priya", True),
-        "c_maya": ("rep-confirmed", 2, "c_james", True),
-        "c_james": ("predicted", 3, "c_priya", False),
-        "c_priya": ("confirmed", 4, None, False),
-    }
-    summary = contact_summary(run.load_trace(run_id))
-    assert {row["id"] for row in summary["buying_centres"]["Connectors"]} == {"c_maya"}
-    assert set(summary["direct_reports"]["c_priya"]) == {"c_linh", "c_james"}
-    assert summary["missing_roles"] == [
-        "Developer-productivity / platform-enablement lead", "Security / risk lead",
-    ]
-
-
-def test_missing_meridian_contacts_fails_loudly(tmp_path):
-    trace = {"input": {"domain": "meridianbank.example"}, "mode": "offline"}
-    with pytest.raises(sources.MissingSnapshot, match="Missing offline snapshot for contacts"):
-        contact_research.research_contacts(trace, {"max_spend": 5}, root=tmp_path)
-
-
-def test_rep_can_include_verify_and_add_contacts_without_enrichment(tmp_path, monkeypatch):
-    monkeypatch.setattr(run, "ROOT", tmp_path)
-    run_id, trace = run.start_trace("Meridian Bank", domain="meridianbank.example", offline=True)
-    contact_research.research_contacts(trace, {"max_spend": 5})
+def test_rep_can_include_verify_and_add_contacts_without_enrichment(warm_sequence):
+    run_id, trace = warm_sequence()
+    set_included(trace, "c_james", False)
     assert set_included(trace, "c_james", True)["include_in_plan"]
     assert verify_contact(trace, "c_james")["role_status"] == "rep-confirmed"
     added = add_contact(trace, "Fictional Example", "Head of Developer Productivity")

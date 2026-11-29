@@ -92,6 +92,27 @@ def test_draft_final_correction_accepts_a_schema_layout(monkeypatch):
     assert result["first"][:2] == ("{{offer}}\n\n{{fact}}", "")
 
 
+def test_approved_pilot_first_rule_moves_only_the_direct_email_offer(monkeypatch, warm_sequence):
+    monkeypatch.setattr(drafts, "account_objective", lambda *_: None)
+    run_id, original = warm_sequence()
+    before = {row["id"]: row for row in original["drafts"] if row["contact"] == "c_james"}
+    active_rules = drafts.active_rules
+
+    def rules(text):
+        active = active_rules(text)
+        return {**active, "soft": [*active["soft"], "Put the pilot question before the supporting detail in direct first emails."]}
+
+    monkeypatch.setattr(drafts, "active_rules", rules)
+    rows = core.regenerate(run_id, contact_id="c_james")
+    first, = [row for row in rows if row["kind"] == "first_email"]
+    original_first = before[first["id"]]
+    greeting, fact, offer, *closing = original_first["text"].split("\n\n")
+    assert offer.startswith("Could we scope a pilot")
+    assert first["text"] == "\n\n".join([greeting, offer, fact, *closing])
+    assert first["facts_used"] == original_first["facts_used"]
+    assert all(row["text"] == before[row["id"]]["text"] for row in rows if row is not first)
+
+
 def test_employee_count_is_not_used_as_company_news():
     trace = {
         "research_date": "2026-11-29",
@@ -105,15 +126,15 @@ def test_employee_count_is_not_used_as_company_news():
     assert drafts.company_news_facts(trace) == [("f_evidence_news", "Acme announced a ledger migration.")]
 
 
-def test_meridian_warm_and_direct_drafts_replay_and_track_sequence(tmp_path, monkeypatch):
+def test_warm_and_direct_drafts_track_sequence(tmp_path, monkeypatch, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline drafts used the network"))
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
-    _, repeat = core.start_run("Meridian Bank", offline=True)
+    run_id, trace = warm_sequence()
+    _, repeat = warm_sequence()
     assert trace["drafts"] == repeat["drafts"]
     lin = [row for row in trace["drafts"] if row["contact"] == "c_linh" and not row["collapsed"]]
     james = [row for row in trace["drafts"] if row["contact"] == "c_james"]
-    assert {row["focus_signal"] for row in lin} == {"e_named_migration"}
+    assert {row["focus_signal"] for row in lin} == {"e_legacy_stack_hiring"}
     assert {row["focus_signal"] for row in james} == {"e_legacy_stack_hiring"}
     assert {row["route"] for row in james} == {"direct"}
     assert all(row["collapsed"] for row in james)
@@ -135,40 +156,9 @@ def test_meridian_warm_and_direct_drafts_replay_and_track_sequence(tmp_path, mon
     assert (tmp_path / "runs" / run_id / "sequence.yml").is_file()
 
 
-def test_regenerate_replays_saved_meridian_evidence_from_before_the_copy_update(tmp_path, monkeypatch):
+def test_inline_edit_diff_and_focus_regeneration_are_contact_scoped(tmp_path, monkeypatch, capsys, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline drafts used the network"))
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
-    current = "Meridian still needs to rewrite the six-year-old Java batch job that posts interest."
-    saved = "A six-year-old Java interest-posting batch pipeline is still waiting on rewrite capacity."
-    saved_ids = {"rules": "f_evidence_b9883513ee8f", "llm": "f_hook_21ddfc652440"}
-    remapped = {}
-    for fact in trace["facts"]:
-        if current in fact["claim"]:
-            old_id = saved_ids[fact["extracted_by"]]
-            remapped[fact["id"]] = old_id
-            quote = fact["claim"].replace(current, saved)
-            fact.update(id=old_id, claim=quote, quote=quote)
-    for card in trace["evidence"]:
-        card["facts"] = [remapped.get(key, key) for key in card["facts"]]
-        if card["signal"] == "named_migration":
-            card.update(
-                why_it_matters="The named migration and rewrite backlog give Devin a specific engineering task to tackle first.",
-                suggested_pilot="Propose a test-backed rewrite of the interest-posting batch pipeline.",
-            )
-    core.save_trace(trace)
-    before = core.load_trace(run_id)
-
-    regenerated = core.regenerate(run_id)
-    assert any(saved in row["text"] and saved_ids["rules"] in row["facts_used"] for row in regenerated)
-    assert regenerated == core.regenerate(run_id)
-    after = core.load_trace(run_id)
-    assert (after["facts"], after["evidence"]) == (before["facts"], before["evidence"])
-
-
-def test_inline_edit_diff_and_focus_regeneration_are_contact_scoped(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(run, "ROOT", tmp_path)
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    run_id, trace = warm_sequence()
     first = next(row for row in trace["drafts"] if row["contact"] == "c_james" and row["touch"] == 1)
     edited = core.edit_draft(run_id, "c_james", "email", 1, text=first["text"] + "\n\nThanks for reading.")
     assert "+Thanks for reading." in edited["edit_diff"] and edited["original"] == first["original"]
@@ -188,17 +178,17 @@ def test_inline_edit_diff_and_focus_regeneration_are_contact_scoped(tmp_path, mo
 
 def test_offline_missing_new_settings_snapshot_does_not_overwrite_text(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    run_id, trace = core.start_run("UOB", offline=True)
     settings = drafts.settings_for()
     monkeypatch.setattr(drafts, "settings_for", lambda: {**settings, "tone": "different tone"})
     with pytest.raises(sources.MissingSnapshot, match="Missing offline snapshot for model"):
-        core.regenerate(run_id, contact_id="c_linh")
+        core.regenerate(run_id, contact_id=trace["drafts"][0]["contact"])
     assert core.load_trace(run_id)["drafts"] == trace["drafts"]
 
 
-def test_regeneration_omits_a_signoff_banned_by_an_active_hard_rule(tmp_path, monkeypatch):
+def test_regeneration_omits_a_signoff_banned_by_an_active_hard_rule(tmp_path, monkeypatch, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    run_id, trace = warm_sequence()
     assert any("Best," in row["text"] for row in trace["drafts"])
     active = drafts.active_rules
     monkeypatch.setattr(drafts, "active_rules", lambda text: {**active(text), "hard": ['Banned phrase: "Best,"']})
@@ -211,9 +201,9 @@ def test_regeneration_omits_a_signoff_banned_by_an_active_hard_rule(tmp_path, mo
     }
 
 
-def test_regeneration_applies_settings_without_allowing_free_form_copy(tmp_path, monkeypatch):
+def test_regeneration_applies_settings_without_allowing_free_form_copy(tmp_path, monkeypatch, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-    run_id, _ = core.start_run("Meridian Bank", offline=True)
+    run_id, _ = warm_sequence()
     settings = {**drafts.settings_for(), "language": "vi", "length": "standard", "tone": "brief",
                 "instructions": {"1": "Use the fact for the subject and choose the short CTA."}}
     monkeypatch.setattr(drafts, "settings_for", lambda: settings)
@@ -249,9 +239,9 @@ def test_regeneration_applies_settings_without_allowing_free_form_copy(tmp_path,
     ["Open to a short scope?", "Would a short scope be useful?", "Could we scope a pilot?",
      "Best,", "Hi James,", "Feel free to forward the blurb below."],
 ])
-def test_regeneration_uses_only_unbanned_boilerplate(tmp_path, monkeypatch, banned):
+def test_regeneration_uses_only_unbanned_boilerplate(tmp_path, monkeypatch, banned, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    run_id, trace = warm_sequence()
     original_settings = drafts.settings_for()
     monkeypatch.setattr(drafts, "settings_for", lambda: {**original_settings, "subject_mode": "templated"})
     active = drafts.active_rules
@@ -272,9 +262,9 @@ def test_regeneration_uses_only_unbanned_boilerplate(tmp_path, monkeypatch, bann
     }
 
 
-def test_warm_intro_falls_back_then_blocks_if_no_ask_is_permitted(tmp_path, monkeypatch, capsys):
+def test_warm_intro_falls_back_then_blocks_if_no_ask_is_permitted(tmp_path, monkeypatch, capsys, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-    run_id, _ = core.start_run("Meridian Bank", offline=True)
+    run_id, _ = warm_sequence()
     active = drafts.active_rules
     existing = active((drafts.ROOT / "rules" / "rep-rules.md").read_text())
     bans = ['Banned phrase: "Would you feel comfortable introducing me"']
@@ -301,7 +291,7 @@ def test_warm_intro_falls_back_then_blocks_if_no_ask_is_permitted(tmp_path, monk
     assert not run.trace_path(run_id).with_name("sent-log.yml").exists()
     core.regenerate(run_id, contact_id="c_james")
     assert step in core.load_sequence(run_id)
-    blocked_run, _ = core.start_run("Meridian Bank", offline=True)
+    blocked_run, _ = warm_sequence()
     assert next(row for row in core.load_sequence(blocked_run) if row["id"] == intro_id)["status"] == "blocked"
 
     bans.pop()
@@ -327,7 +317,7 @@ def test_positioning_proposal_requires_explicit_approval(tmp_path, monkeypatch):
         positioning.apply_positioning(review["id"], root=tmp_path)
 
 
-def test_offline_positioning_cli_replays_pending_proposal(tmp_path, monkeypatch, capsys):
+def test_offline_positioning_cli_replays_pending_proposal(tmp_path, monkeypatch, capsys, warm_sequence):
     relative = "knowledge/positioning.md"
     path = tmp_path / relative
     path.parent.mkdir()
@@ -338,11 +328,12 @@ def test_offline_positioning_cli_replays_pending_proposal(tmp_path, monkeypatch,
         cached = tmp_path / snapshot
         cached.parent.mkdir(parents=True, exist_ok=True)
         cached.write_bytes((drafts.ROOT / snapshot).read_bytes())
-    response = json.loads((drafts.ROOT / "snapshots/meridian-bank-fixture-src/positioning-proposal.json").read_text())
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline positioning used the network"))
     monkeypatch.setattr(core, "propose_positioning", partial(positioning.propose_positioning, root=tmp_path))
     monkeypatch.setattr(core, "apply_positioning", partial(positioning.apply_positioning, root=tmp_path))
 
+    response = core.refresh_positioning(offline=True)
+    assert response["status"] == "pending" and response["diff"]
     assert cli.main(["refresh-positioning", "--offline"]) == 0
     assert capsys.readouterr().out == f"Positioning proposal: {response['id']} (pending approval)\n{response['diff']}"
     assert core.refresh_positioning(offline=True) == response
@@ -352,13 +343,13 @@ def test_offline_positioning_cli_replays_pending_proposal(tmp_path, monkeypatch,
 
     assert cli.main(["refresh-positioning", "--approve", response["id"]]) == 0
     assert capsys.readouterr().out == "Approved positioning v2\n"
-    assert "Fictional Meridian demo wording" in path.read_text()
+    assert "Public source updates for review" in path.read_text()
 
     (tmp_path / "rules").symlink_to(drafts.ROOT / "rules", target_is_directory=True)
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(drafts, "ROOT", tmp_path)
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
-    repeat_id, repeat = core.start_run("Meridian Bank", offline=True)
+    run_id, trace = warm_sequence()
+    repeat_id, repeat = warm_sequence()
     assert trace["versions"]["positioning"] == 2
     assert trace["pipeline_status"]["drafts"] == "complete"
     assert {row["contact"] for row in trace["drafts"]} == {"c_linh", "c_james"}
@@ -369,9 +360,9 @@ def test_offline_positioning_cli_replays_pending_proposal(tmp_path, monkeypatch,
     assert regenerated and {row["focus_signal"] for row in regenerated} == {"e_missing_role"}
 
 
-def test_signal_strength_and_angles_cover_pilot_new_role_funding_news_and_generic(tmp_path, monkeypatch):
+def test_signal_strength_and_angles_cover_pilot_new_role_funding_news_and_generic(tmp_path, monkeypatch, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    run_id, trace = warm_sequence()
     # 1. Strong migration signal -> pilot
     assert all(
         row["signal_strength"] == "strong"
@@ -395,11 +386,11 @@ def test_signal_strength_and_angles_cover_pilot_new_role_funding_news_and_generi
     monkeypatch.setattr(drafts, "model_json", stub_model)
 
     # 2. Sourced new_tech_eng_leader -> new_role congrats angle
-    base_source = next(s for s in trace["sources"] if s.get("url") and "meridianbank.example" in s["url"])
+    base_source = next(s for s in trace["sources"] if s.get("url") and "example.test" in s["url"])
     role_fact = {
         "id": "f_role_change_1",
-        "claim": "Meridian Bank appointed Linh Tran as Chief Technology Officer.",
-        "quote": "Meridian Bank appointed Linh Tran as Chief Technology Officer.",
+        "claim": "The company appointed Linh Tran as Chief Technology Officer.",
+        "quote": "The company appointed Linh Tran as Chief Technology Officer.",
         "source": base_source["id"],
         "event_date": "2026-11-10",
         "extracted_by": "rules",
@@ -426,8 +417,8 @@ def test_signal_strength_and_angles_cover_pilot_new_role_funding_news_and_generi
     # 3. Sourced funding -> funding congrats angle
     funding_fact = {
         "id": "f_funding_1",
-        "claim": "Meridian Bank closed a Series B funding round.",
-        "quote": "Meridian Bank closed a Series B funding round.",
+        "claim": "The company closed a Series B funding round.",
+        "quote": "The company closed a Series B funding round.",
         "source": base_source["id"],
         "event_date": "2026-11-12",
         "extracted_by": "rules",
@@ -488,9 +479,9 @@ def test_signal_strength_and_angles_cover_pilot_new_role_funding_news_and_generi
     assert core.regenerate(run_id, contact_id="c_linh") == []
 
 
-def test_regenerate_preserves_pre_upgrade_drafts_without_signal_strength_fields(tmp_path, monkeypatch):
+def test_regenerate_preserves_pre_upgrade_drafts_without_signal_strength_fields(tmp_path, monkeypatch, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    run_id, trace = warm_sequence()
     for draft in trace["drafts"]:
         for key in ("signal_strength", "signal_strength_label", "outreach_angle"):
             draft.pop(key, None)
@@ -524,14 +515,14 @@ def test_regenerate_preserves_pre_upgrade_drafts_without_signal_strength_fields(
     )
 
 
-def test_congratulatory_warm_intro_passes_approval_checks(tmp_path, monkeypatch):
+def test_congratulatory_warm_intro_passes_approval_checks(tmp_path, monkeypatch, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
-    base_source = next(s for s in trace["sources"] if s.get("url") and "meridianbank.example" in s["url"])
+    run_id, trace = warm_sequence()
+    base_source = next(s for s in trace["sources"] if s.get("url") and "example.test" in s["url"])
     funding_fact = {
         "id": "f_funding_warm",
-        "claim": "Meridian Bank closed a Series B funding round.",
-        "quote": "Meridian Bank closed a Series B funding round.",
+        "claim": "The company closed a Series B funding round.",
+        "quote": "The company closed a Series B funding round.",
         "source": base_source["id"],
         "event_date": "2026-11-12",
         "extracted_by": "rules",
@@ -571,14 +562,14 @@ def test_congratulatory_warm_intro_passes_approval_checks(tmp_path, monkeypatch)
     assert bad_checks["sourced_claims"] == "fail"
 
 
-def test_new_role_congrats_not_sent_to_colleague_and_blocked_if_added(tmp_path, monkeypatch):
+def test_new_role_congrats_not_sent_to_colleague_and_blocked_if_added(tmp_path, monkeypatch, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
-    base_source = next(s for s in trace["sources"] if s.get("url") and "meridianbank.example" in s["url"])
+    run_id, trace = warm_sequence()
+    base_source = next(s for s in trace["sources"] if s.get("url") and "example.test" in s["url"])
     role_fact = {
         "id": "f_role_linh_only",
-        "claim": "Meridian Bank appointed Linh Tran as Chief Technology Officer.",
-        "quote": "Meridian Bank appointed Linh Tran as Chief Technology Officer.",
+        "claim": "The company appointed Linh Tran as Chief Technology Officer.",
+        "quote": "The company appointed Linh Tran as Chief Technology Officer.",
         "source": base_source["id"],
         "event_date": "2026-11-10",
         "extracted_by": "rules",

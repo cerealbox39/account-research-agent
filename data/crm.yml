@@ -1,32 +1,5 @@
 # Local mock CRM. Use data/crm.local.yml for private notes; never commit them.
 accounts:
-  meridianbank.example:
-    proprietary_info: "Ask which team would own a small pilot."
-    relationships:
-      - name: Linh Tran
-        role: Core Modernisation Lead
-        status: past_champion
-        owner: Demo account lead
-        flags: [Pilot sponsor candidate]
-        event_attendance: [August modernisation meetup]
-        trials: [Reviewed an isolated batch-job trial]
-        rep_notes: [Demo platform rep suggests starting with test coverage.]
-      - name: Maya Chen
-        role: Staff Engineer
-        status: current_user
-        owner: Demo solutions engineer
-        flags: [Ask before making an introduction]
-        trials: [Completed a sandbox walkthrough]
-        product_usage: Uses the demo sandbox for test generation.
-      - name: Priya Natarajan
-        role: Chief Information Officer
-        status: replied
-        owner: Demo account lead
-        rep_notes: [Demo regional rep says to share a brief before requesting a meeting.]
-    prior_touches:
-      - {date: '2026-08-12', contact: Linh Tran, type: Event, owner: Demo account lead, what: Discussed batch-job test coverage., outcome: Follow-up sent.}
-      - {date: '2026-08-20', contact: Maya Chen, type: Workshop, owner: Demo solutions engineer, what: Walked through a test-generation sandbox., outcome: Sandbox enabled.}
-      - {date: '2026-09-01', contact: Priya Natarajan, type: Email, owner: Demo account lead, what: Shared a short pilot brief., outcome: Replied asking for scope.}
   uobgroup.com: &uob
     proprietary_info: "Ask which platform team owns the JBoss/WebSphere modernisation pilot."
     relationships:

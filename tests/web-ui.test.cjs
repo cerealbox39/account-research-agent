@@ -18,7 +18,6 @@ test('the landing screen offers UOB replay and saved history without a run', () 
   const run = browser();
   const html = run('renderStart()');
   assert.match(html, /Try UOB for an offline replay/);
-  assert.doesNotMatch(html, /Try Meridian/);
   assert.match(html, /data-action="navigate" data-screen="history">View history/);
 });
 
@@ -906,7 +905,7 @@ test('history loads through GET, keeps Core ordering and escapes saved metadata'
   const rows = [
     {run_id:'new"<',company:'UOB <script>',domain:'uobgroup.com',mode:'offline',view:'ae',
       updated_at:'2026-11-28T12:00:00Z',deal_band:'large',route:'brief_only',signal_count:0,contact_count:2,draft_count:4},
-    {run_id:'old',company:'Meridian',mode:'offline',updated_at:null},
+    {run_id:'old',company:'UOB (older run)',mode:'offline',updated_at:null},
   ];
   let finish;
   const run = browser({fetch:(path,options) => {
@@ -921,7 +920,7 @@ test('history loads through GET, keeps Core ordering and escapes saved metadata'
   await pending;
   const html = run('renderHistory()');
   assert.deepEqual(requests, [{path:'/api/runs',method:'GET'}]);
-  assert.ok(html.indexOf('UOB &lt;script&gt;') < html.indexOf('Meridian'));
+  assert.ok(html.indexOf('UOB &lt;script&gt;') < html.indexOf('UOB (older run)'));
   assert.match(html, /data-action="open-run" data-id="new&quot;&lt;"/);
   assert.match(html, /0 signals · 2 contacts · 4 drafts/);
   assert.match(html, /Large deal band · Brief only/);
@@ -1122,7 +1121,7 @@ test('the research report shows regulatory context with recency without ranking 
     state.view = {
       company: {sections: {}},
       trace: {
-        input: {name: 'Meridian Bank'},
+        input: {name: 'UOB'},
         facts: [{id:'f_regulation_fixture', source:'s1', claim:'MAS Notice FSM-N05 (supporting context only).', event_date:'2024-05-10'}],
         sources: [{id:'s1', url:'https://www.mas.gov.sg/regulation'}]
       },
@@ -1179,7 +1178,7 @@ test('context sources stay on a separate line with or without a matching fact', 
 function partnerContacts(partners) {
   const run = browser();
   run(`state.view = ${JSON.stringify({
-    trace: {input: {name: 'Meridian Bank'}, contacts: []},
+    trace: {input: {name: 'UOB'}, contacts: []},
     contacts: {partner_evidence: partners},
   })};`);
   return run('renderContacts()');
@@ -1223,7 +1222,7 @@ test('Contacts shows a compact empty state rather than inventing partner relatio
     {id:'example', partner:'Example Consulting', status:'none', source_url:null, event_date:null, summary:null},
   ]);
   assert.match(html, /Partner evidence/);
-  assert.match(html, /No public sources in this research confirm a partner working with Meridian Bank\./);
+  assert.match(html, /No public sources in this research confirm a partner working with UOB\./);
   assert.doesNotMatch(html, /Example Consulting|Confirmed with source|View source/);
   assert.ok(html.indexOf('Partner evidence') > html.indexOf('id="all-contacts"'));
 });
@@ -1919,7 +1918,7 @@ test('source-date selections retain quote offsets across rendered whitespace', (
 test('persistent header search renders only on loaded account screens and resets on run switch', () => {
   const run = browser({clearTimeout() {}});
   assert.equal(run('renderHeaderSearch()'), '');
-  run("state.view={trace:{run_id:'r1',input:{name:'Meridian Bank'}}}; state.screen='start'");
+  run("state.view={trace:{run_id:'r1',input:{name:'UOB'}}}; state.screen='start'");
   assert.equal(run('renderHeaderSearch()'), '');
   run("state.screen='research'");
   const resting = run('renderHeaderSearch()');
@@ -1985,7 +1984,7 @@ test('header search skips duplicate API requests when resubmitting an unchanged 
 test('Competitive intel omits contradictory Approach line when devin_position is present', () => {
   const run = browser();
   run(`state.view = {
-    trace: {input: {name: 'Meridian Bank'}, sources: []},
+    trace: {input: {name: 'UOB'}, sources: []},
     evidence: {ai_footprint: {angle: 'complement', devin_position: 'unknown', devin_position_basis: 'Sources mention AI coding tools without clear current assistant use.',
       tools: ['GitHub Copilot'], sources: [{claim: 'Engineers use GitHub Copilot.', url: 'https://example.test/copilot', event_date: '2026-05-01'}]}},
   }`);

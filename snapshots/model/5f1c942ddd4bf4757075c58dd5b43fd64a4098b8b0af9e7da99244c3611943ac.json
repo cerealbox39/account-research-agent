@@ -1,1 +1,0 @@
-{"cost_usd": 4.125e-05, "data": {"candidates": [{"kind": "hard", "origin": "typed", "text": "Do not use the phrase \"No pressure if you would rather check with them first.\""}]}, "fetched_at": "2026-11-29T15:24:24+00:00", "reason": "Structured model response", "status": "ok", "tokens_in": 147, "tokens_out": 32}

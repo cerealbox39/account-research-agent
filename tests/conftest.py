@@ -17,6 +17,119 @@ Never enabled by default; CI and normal runs are unaffected.
 
 import os
 
+import pytest
+
+
+@pytest.fixture
+def warm_sequence(tmp_path, monkeypatch):
+    """Start at the sequence stage with a known warm path and a cold backup."""
+    from agent import core, drafts, routing, run, sources
+
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Unit fixture attempted a network request"))
+
+    def company(trace, *_):
+        trace["input"].update(domain="example.test", domain_source="given", candidates=[
+            {"name": trace["input"]["name"], "domain": "example.test"},
+        ])
+
+    def contacts(trace, *_):
+        trace["contacts"] = [
+            {"id": ident, "name": name, "title": title, "centre": centre, "rank": rank,
+             "role_status": status, "include_in_plan": rank < 4, "reports_to": parent,
+             "profile_url": f"https://example.test/team/{ident}" if centre != "connector" else None,
+             "reason": "Test contact for outreach sequence."}
+            for rank, (ident, name, title, centre, status, parent) in enumerate((
+                ("c_linh", "Linh Tran", "Core Modernisation Lead", "modernisation_programme", "confirmed", "c_priya"),
+                ("c_maya", "Maya Chen", "Staff Engineer, Platform", "connector", "rep-confirmed", "c_james"),
+                ("c_james", "James Whitfield", "Head of Platform Engineering", "engineering_platform", "predicted", "c_priya"),
+                ("c_priya", "Priya Natarajan", "Chief Information Officer", "executive_sponsor", "confirmed", None),
+            ), 1)
+        ]
+
+    def evidence(trace, *_):
+        trace.update(research_date="2026-11-28", inactive_evidence=[])
+        for ident, claim in (
+            ("hiring", "The platform team is hiring for Java maintenance."),
+            ("project", "The team is planning a rewrite of the payments service."),
+            ("tests", "The team announced a payments migration with regression testing."),
+            ("ownership", "A platform engineering role is open."),
+        ):
+            url = f"https://example.test/updates/{ident}"
+            trace["sources"].append({"id": f"s_{ident}", "url": url, "type": "newsroom", "status": "ok",
+                                     "reason": "Test source"})
+            trace["facts"].append({"id": f"f_evidence_{ident}", "source": f"s_{ident}", "claim": claim,
+                                   "quote": claim, "event_date": "2026-11-09", "extracted_by": "rules"})
+        trace["evidence"] = [
+            {"id": f"e_{signal}", "signal": signal, "tier": tier, "score": score,
+             "facts": [f"f_evidence_{item}" for item in fact_ids], "contacts": targets,
+             "independent_sources": len(fact_ids), "why_it_matters": "A small test task has a clear owner.",
+             "suggested_pilot": "Start with regression tests for one service."}
+            for signal, tier, score, fact_ids, targets in (
+                ("legacy_stack_hiring", "top", 16, ["hiring", "tests"], ["c_james"]),
+                ("named_migration", "top", 15, ["project", "tests"], ["c_linh"]),
+                ("missing_role", "mid", 6, ["ownership"], ["c_james"]),
+            )
+        ]
+
+    def route(trace, *_):
+        sizing = {
+            "employees": {"value": 14000, "label": "confirmed"},
+            "engineers": {"value": 800, "label": "predicted"},
+            "regulated": {"value": True, "label": "confirmed"},
+            "revenue_usd": {"value": 2800000000, "label": "confirmed"},
+        }
+        trace["deal_size"] = routing.estimate({
+            key: {**row, "source": "s_hiring"} for key, row in sizing.items()
+        }, routing.load_routing_config())
+        trace["paths"].update(warm_path_checked="found", connectors=[
+            {"id": "c_maya", "target_id": "c_linh", "intro_gate": True, "score": 50,
+             "name": "Maya Chen", "title": "Staff Engineer, Platform", "level": "Likely",
+             "cooldown": False, "manual_review": False, "evidence": "Rep-confirmed relationship"},
+        ])
+        trace["route"].update(name="partner_or_warm_intro", reason="Known connector", cold_fallback=True,
+                              actions=["intro_note", "linkedin", "cold_backup_collapsed"])
+
+    def model_answer(_snapshots, _spend, _model, _prompt, inputs, *, schema=None):
+        target = inputs["target"]
+        return {"drafts": {
+            row["id"]: {"text": "\n\n".join(
+                ([f"Could you introduce me to {target['name']}, {target['title']}?"]
+                 if row["kind"] == "intro_note" else [])
+                + (["{{proof}}"] if row["proof"] else [])
+                + (["{{fact}}"] if row["fact"] else [])
+                + ["{{offer}}"]
+            ), "subject": ""}
+            for row in inputs["slots"]
+        }}
+
+    load_yaml = routing.load_yaml
+
+    def routing_config(path):
+        config = load_yaml(path)
+        if path == "config/connectors.yml":
+            return {**config, "connectors": [
+                {"name": "Maya Chen", "account_domain": "example.test", "title": "Staff Engineer, Platform",
+                 "path_type": "former_teammate", "relationship": "Rep-confirmed relationship"},
+            ]}
+        return config
+
+    monkeypatch.setattr(routing, "load_yaml", routing_config)
+    monkeypatch.setattr(routing, "connection_rows", lambda *_: ([], True))
+    monkeypatch.setattr(core, "research_company", company)
+    monkeypatch.setattr(core, "research_contacts", contacts)
+    monkeypatch.setattr(core, "research_evidence", evidence)
+    old_route = core.research_route
+    def route_stage(trace, *args, reuse=False, **kwargs):
+        if reuse:
+            return old_route(trace, *args, reuse=reuse, **kwargs)
+        return route(trace, *args)
+
+    monkeypatch.setattr(core, "research_route", route_stage)
+    monkeypatch.setattr(drafts, "model_json", model_answer)
+    return lambda **kwargs: core.start_run("Sequence test", domain="example.test", offline=True, **kwargs)
+
+
 if os.environ.get("RECORD_MODEL_SNAPSHOTS") == "1":
     import json as _json
     from contextvars import ContextVar

@@ -1,1 +1,0 @@
-{"cost_usd": 6.105e-05, "data": {"candidates": [{"kind": "hard", "origin": "tag", "text": "Keep the first email under 50 words."}, {"kind": "soft", "origin": "edit", "text": "Remove the 'Best,' sign-off to keep the email concise."}]}, "fetched_at": "2026-11-29T14:49:14+00:00", "reason": "Structured model response", "status": "ok", "tokens_in": 207, "tokens_out": 50}

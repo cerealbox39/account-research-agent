@@ -6,23 +6,16 @@ from agent import cli, core, routing, run, sources
 from agent.config import load_routing_config, load_yaml
 
 
-def test_meridian_routes_and_reuses_saved_research(tmp_path, monkeypatch, capsys):
+def test_warm_routing_reuses_saved_research(tmp_path, monkeypatch, capsys, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline routing used the network"))
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    run_id, trace = warm_sequence()
     assert (trace["deal_size"]["band"], trace["deal_size"]["total"], trace["deal_size"]["known_inputs"]) == ("large", 7, 4)
     assert trace["paths"]["warm_path_checked"] == "found"
     maya = trace["paths"]["connectors"][0]
     assert (maya["name"], maya["level"], maya["score"], maya["intro_gate"], maya["target_id"]) == (
-        "Maya Chen", "Likely", 72, True, "c_linh",
+        "Maya Chen", "Likely", 50, True, "c_linh",
     )
-    assert [row["name"] for row in trace["paths"]["partner_to_recruit"]] == ["Northstar Digital"]
-    mission_plus, = [row for row in trace["paths"]["partners"] if row["id"] == "mission-plus"]
-    assert mission_plus == {"id": "mission-plus", "name": "Mission+", "status": "possible, unconfirmed"}
-    assert core.contact_summary(trace)["partner_evidence"] == trace["partner_evidence"]
-    assert {row["id"]: row["status"] for row in trace["partner_evidence"]} == {
-        row["id"]: "none" for row in load_yaml("config/partners.yml")["partners"]
-    }
     assert trace["route"]["name"] == "partner_or_warm_intro"
     assert trace["route"]["cold_fallback"] and "cold_backup_collapsed" in trace["route"]["actions"]
     monkeypatch.setattr(routing, "digest_pages", lambda *a, **kw: pytest.fail("Reroute opened replaced source snapshots"))
@@ -35,7 +28,6 @@ def test_meridian_routes_and_reuses_saved_research(tmp_path, monkeypatch, capsys
     assert after["route"]["name"] == "direct"
     assert after["paths"]["partner_to_recruit"] == trace["paths"]["partner_to_recruit"]
     assert all(after[key] == trace[key] for key in ("sources", "facts", "evidence", "contacts", "drafts"))
-    assert after["partner_evidence"] == trace["partner_evidence"]
 
 
 def test_small_and_large_without_path_and_low_evidence():
@@ -74,10 +66,10 @@ def test_connection_only_cannot_pass_and_dated_ask_cooldown(tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize("confirmed", [False, True], ids=["unfamiliar", "confirmed"])
-def test_connector_familiarity_controls_large_account_routing(tmp_path, monkeypatch, confirmed):
+def test_connector_familiarity_controls_large_account_routing(tmp_path, monkeypatch, confirmed, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline routing used the network"))
-    run_id, trace = core.start_run("Meridian Bank", offline=True)
+    run_id, trace = warm_sequence()
     assert trace["deal_size"]["band"] == "large"
     monkeypatch.setattr(routing, "connection_rows", lambda *a: ([], True))
 
@@ -139,7 +131,7 @@ def test_seeded_partner_alias_is_not_a_recruit():
 def test_only_positive_licence_language_counts(wording, expected):
     trace = {"input": {"name": "Acme", "domain": "acme.example"}}
     claims = [({"url": "https://acme.example/about", "id": "s1", "type": "company_site"}, date(2026, 11, 20), wording)]
-    observed = routing.estimate_inputs(trace, sources.Snapshots(False), claims)
+    observed = routing.estimate_inputs(trace, claims)
     assert ("regulated" in observed) is expected
 
 
@@ -147,7 +139,7 @@ def test_financial_statement_employee_label_counts_as_confirmed_input():
     trace = {"input": {"name": "Acme", "domain": "acme.example"}}
     claims = [({"url": "https://acme.example/financials.pdf", "id": "s1", "type": "company_detail"},
                date(2025, 12, 31), "Employees (number) 31,224")]
-    observed = routing.estimate_inputs(trace, sources.Snapshots(False), claims)
+    observed = routing.estimate_inputs(trace, claims)
     assert observed["employees"] == {
         "source": "s1", "event_date": "2025-12-31", "label": "confirmed", "value": 31224,
     }

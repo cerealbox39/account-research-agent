@@ -682,9 +682,7 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
     if trace["input"]["view"] == "abm" or recency_unvalidated:
         trace["drafts"] = [row for row in trace["drafts"] if contact_id and row["contact"] != contact_id]
         return []
-    demo = trace["input"]["domain"] == "meridianbank.example" and trace["mode"] == "offline"
-    selected = sorted((row for row in known if (row["id"] == contact_id if contact_id else row["include_in_plan"] or
-                                                (demo and row["id"] == "c_james" and trace["route"]["cold_fallback"]))),
+    selected = sorted((row for row in known if (row["id"] == contact_id if contact_id else row["include_in_plan"])),
                       key=lambda row: (row["rank"], row["id"]))
     existing = {row["contact"]: row["focus_signal"] for row in trace["drafts"]}
     delivered = {row["id"] for row in previous_steps if row["status"] in DELIVERED_STATES}
@@ -699,13 +697,11 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
     try:
         for subject in selected:
             wanted = focus_signal or existing.get(subject["id"])
-            if demo and not wanted and cards:
-                wanted = "e_named_migration" if subject["id"] == "c_linh" else "e_legacy_stack_hiring"
             focus = next((row for row in cards if row["id"] == wanted), cards[0]) if cards else None
             all_facts = evidence_facts(trace)
             base_ordered = ordered_facts(cards, focus, all_facts) if focus else list(fallback_facts)
             ordered = list(base_ordered)
-            if focus and not demo and len(ordered) < len(settings["days"]) + 1:
+            if focus and len(ordered) < len(settings["days"]) + 1:
                 seen = {" ".join(re.findall(r"\w+", claim.casefold())) for _, claim in ordered}
                 for key, claim in company_news_facts(trace):
                     ident = " ".join(re.findall(r"\w+", claim.casefold()))

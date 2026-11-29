@@ -3,68 +3,8 @@ import shutil
 
 import pytest
 
-from agent import cli, company, config, model, sources
+from agent import cli, company, model, sources
 from agent.config import ROOT
-from agent.trace import RULES_SECTIONS
-
-
-def test_meridian_cli_replays_dated_research_without_network(monkeypatch, tmp_path, capsys):
-    from agent import run
-
-    monkeypatch.setattr(run, "ROOT", tmp_path)
-    monkeypatch.delenv("EXA_API_KEY", raising=False)
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-
-    def no_network(*args, **kwargs):
-        pytest.fail("Offline company research attempted a network request")
-
-    monkeypatch.setattr(sources, "request", no_network)
-    traces = []
-    for _ in range(2):
-        assert cli.main(["run", "Meridian Bank", "--offline"]) == 0
-        output = capsys.readouterr().out
-        assert output.index("Key account details:") < output.index("What they build:")
-        assert "- Industry: Banking [https://meridianbank.example/about · 2026-10-12]" in output
-        assert "- HQ location: Unknown" in output
-        assert "- Employee count: 14200 [https://meridianbank.example/about · 2026-10-12]" in output
-        assert "- Funding round/stage: Unknown" in output
-        assert "Non-obvious hook:" in output
-        assert "Meridian still needs to rewrite the six-year-old Java batch job that posts interest." in output
-        assert "What we don't know:" in output
-        assert "careers_site: blocked" in output
-        run_id = output.splitlines()[0].split(": ", 1)[1]
-        traces.append(run.load_trace(run_id))
-    first, second = traces
-    assert first["input"]["domain"] == "meridianbank.example"
-    assert first["rules_hash"] == second["rules_hash"]
-    assert {section: first[section] for section in RULES_SECTIONS} == {
-        section: second[section] for section in RULES_SECTIONS
-    }
-    assert first["facts"] == second["facts"] and first["sources"] == second["sources"]
-    assert cli.main(["show", first["run_id"], "--step", "company"]) == 0
-    summary = json.loads(capsys.readouterr().out)
-    about = {
-        "url": "https://meridianbank.example/about",
-        "event_date": "2026-10-12",
-    }
-    assert summary["account_details"] == {
-        "industry": {**about, "claim": "The company operates in the banking industry.", "value": "Banking"},
-        "hq_location": None,
-        "employee_count": {**about, "claim": "The company has 14,200 employees.", "value": 14200},
-        "funding_stage": None,
-    }
-    assert all(summary["sections"].values())
-    hook, = summary["sections"]["Non-obvious hook"]
-    assert hook == {
-        "claim": "Meridian still needs to rewrite the six-year-old Java batch job that posts interest.",
-        "url": "https://meridianbank.example/engineering/interest-batch",
-        "event_date": "2026-09-18",
-    }
-    source = next(row for row in first["sources"] if row.get("url") == hook["url"])
-    cached = sources.Snapshots(True).read_source(source["snapshot"])
-    assert f"{hook['event_date']} — {hook['claim']}" in cached["text"]
-    for facts in summary["sections"].values():
-        assert all(fact["url"].startswith("https://") and fact["event_date"] for fact in facts)
 
 
 @pytest.mark.parametrize("operation", ["company-http", "model"])
@@ -76,7 +16,7 @@ def test_missing_source_or_model_snapshot_is_an_error(monkeypatch, tmp_path, cap
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(company, "Snapshots", lambda offline: sources.Snapshots(offline, tmp_path))
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Unexpected network request"))
-    assert cli.main(["run", "meridianbank.example", "--offline"]) == 1
+    assert cli.main(["run", "uob.com.sg", "--offline"]) == 1
     assert f"Missing offline snapshot for {operation}:" in capsys.readouterr().err
 
 

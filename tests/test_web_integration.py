@@ -19,7 +19,16 @@ def workspace(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline UI accessed the network"))
     with TestClient(create_app(offline=True), base_url="http://localhost") as client:
-        result = client.post("/api/runs", json={"company": "Meridian Bank"})
+        result = client.post("/api/runs", json={"company": "UOB"})
+        assert result.status_code == 200, result.text
+        yield client, result.json(), tmp_path
+
+
+@pytest.fixture
+def sequence_workspace(tmp_path, warm_sequence):
+    run_id, _ = warm_sequence()
+    with TestClient(create_app(offline=True), base_url="http://localhost") as client:
+        result = client.get(f"/api/runs/{run_id}")
         assert result.status_code == 200, result.text
         yield client, result.json(), tmp_path
 
@@ -62,15 +71,14 @@ class ResearchText(HTMLParser):
                 self.sections[owner].append(data)
 
 
-@pytest.mark.parametrize("company", ["UOB", "Meridian Bank"])
-def test_offline_research_claims_have_one_home_and_contact_cards_are_compact(tmp_path, monkeypatch, company):
+def test_offline_research_claims_have_one_home_and_contact_cards_are_compact(tmp_path, monkeypatch):
     node = shutil.which("node")
     if not node:
         pytest.skip("Node is required to run the real UI renderer")
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline UI accessed the network"))
     with TestClient(create_app(offline=True), base_url="http://localhost") as client:
-        response = client.post("/api/runs", json={"company": company})
+        response = client.post("/api/runs", json={"company": "UOB"})
         assert response.status_code == 200, response.text
         view = client.get(f"/api/runs/{response.json()['trace']['run_id']}").json()
     rendered = subprocess.run([node, "-e", r"""
@@ -98,8 +106,7 @@ def test_offline_research_claims_have_one_home_and_contact_cards_are_compact(tmp
             if (partner.event_date) assert.ok(table.includes(partner.event_date));
         }
         if (partners.length) {
-            const expected = context.payload.trace.input.domain.endsWith('.example') ? 'Northstar Digital' : 'FPT';
-            assert.ok(partners.some(row=>row.name === expected),expected);
+            assert.ok(partners.some(row=>row.name === 'FPT'));
         } else assert.ok(table.includes('No sourced existing partners supplied'));
         for (const person of run('contacts()')) {
             context.contactID=person.id;
@@ -140,24 +147,17 @@ def test_offline_research_claims_have_one_home_and_contact_cards_are_compact(tmp
         sentence = re.sub(r"^\d{4}-\d{2}-\d{2}\s*[—–:]\s*", "", sentence)
         sentence = re.sub(r"\s+", " ", sentence).strip().casefold()
         homes = [key for key, text in sections.items() if sentence in text]
-        assert len(homes) <= 1, f"{company}: {sentence!r} repeats in {homes}"
+        assert len(homes) <= 1, f"UOB: {sentence!r} repeats in {homes}"
     assert "See Why now ↗" in result["research"]
 
 
-@pytest.mark.parametrize(("company", "display"), [
-    ("Meridian Bank", "S$1.84 billion"), ("UOB", "S$13,808 million"),
-])
-def test_offline_report_payload_runs_through_actual_ui(workspace, company, display):
+def test_offline_report_payload_runs_through_actual_ui(workspace):
     node = shutil.which("node")
     if not node:
         pytest.skip("Node is required to run the real UI renderer")
     client, view, _root = workspace
-    if company != "Meridian Bank":
-        response = client.post("/api/runs", json={"company": company})
-        assert response.status_code == 200, response.text
-        view = response.json()
     view = client.get(f"/api/runs/{view['trace']['run_id']}").json()
-    assert view["company"]["annual_revenue"]["display"] == display
+    assert view["company"]["annual_revenue"]["display"] == "S$13,808 million"
     assert view["company"]["why_now"]
     rendered = subprocess.run([node, "-e", r"""
         const assert = require('node:assert/strict');
@@ -173,33 +173,19 @@ def test_offline_report_payload_runs_through_actual_ui(workspace, company, displ
         assert.ok(research.includes('(SGD)'));
         assert.equal((research.match(/class="panel report-section"/g) || []).length,6);
         assert.ok(run('renderWhyNow().includes(escape(state.view.company.why_now[0].text))'));
-        const maya = run('person("c_maya")');
-        if (maya) {
-            run('state.contact="c_maya"');
-            const contacts = run('renderContacts()');
-            assert.ok(contacts.includes('Maya Chen'));
-            assert.ok(contacts.includes(run('`${selected().length} selected`')));
-            assert.equal(run('nextStep("c_maya").id'),maya.linked_intro.draft_id);
-            assert.equal(run('outreachTarget(person("c_maya")).id'),maya.linked_intro.target_contact_id);
-            assert.ok(run('renderOutreach().includes("Introduction for Linh Tran.")'));
-        }
-        process.stdout.write(JSON.stringify({approval:run('approvalContactIDs()')}));
     """, str(Path(__file__).resolve().parents[1] / "agent/static/app.js")],
         input=json.dumps(view), text=True, capture_output=True, check=False, timeout=15)
     assert rendered.returncode == 0, rendered.stderr
-    if company == "Meridian Bank":
-        ids = json.loads(rendered.stdout)["approval"]
-        assert "c_linh" in ids and "c_maya" in ids
-        checks = post(client, view, "checks", contact_ids=ids)
-        assert checks and not any(check["result"] == "fail" for check in checks)
 
 
 def test_saved_report_exposes_names_roles_and_reporting_lines(workspace):
     client, view, _root = workspace
     saved = client.get(f"/api/runs/{view['trace']['run_id']}").json()
     people = {row["id"]: row for row in saved["trace"]["contacts"]}
-    assert people["c_linh"]["reports_to"] == "c_priya"
-    assert set(saved["contacts"]["direct_reports"]["c_priya"]) == {"c_linh", "c_james"}
+    by_name = {row["name"]: row["id"] for row in people.values()}
+    lead, manager = by_name["Federico Burgoni"], by_name["Lawrence Goh"]
+    assert people[lead]["reports_to"] == manager
+    assert lead in saved["contacts"]["direct_reports"][manager]
     for rows in saved["contacts"]["buying_centres"].values():
         for row in rows:
             assert row["name"] == people[row["id"]]["name"]
@@ -208,69 +194,8 @@ def test_saved_report_exposes_names_roles_and_reporting_lines(workspace):
                 assert people[child]["name"] and people[child]["title"]
 
 
-def test_meridian_evidence_copy_names_the_batch_job(workspace):
-    _, view, _ = workspace
-    migration = next(card for card in view["evidence"]["cards"] if card["signal"] == "named_migration")
-    assert "batch job" in migration["why_it_matters"]
-
-
-def test_meridian_api_labels_mock_crm_and_ambiguous_tool_evidence(workspace):
-    _, view, _ = workspace
-    crm_view = view["company"]["crm"]
-    assert crm_view["label"] == "proprietary"
-    assert {row["status"] for row in crm_view["relationships"]} == {"past_champion", "current_user", "replied"}
-    assert all(row["owner"] for row in crm_view["relationships"])
-    footprint = view["evidence"]["ai_footprint"]
-    assert footprint["tools"] == ["AI coding assistant"]
-    assert footprint["devin_position"] == "unknown"
-    assert footprint["devin_position_basis"]
-
-
-def test_meridian_detailed_report_fields_through_get(workspace):
-    client, started, _ = workspace
-    view = client.get(f"/api/runs/{started['trace']['run_id']}").json()
-    report = view["company"]
-    stack = {row["name"]: row for row in report["tech_stack"]}
-    assert {"COBOL", "Java 8", "Core ledger migration"} <= stack.keys()
-    assert all(stack[name]["claim"] and stack[name]["url"].startswith("https://") and stack[name]["event_date"]
-               for name in ("COBOL", "Java 8", "Core ledger migration"))
-    assert stack["Java 8"]["lifecycle"]["url"] == "https://endoflife.date/oracle-jdk"
-    assert "Premier Support EOL" in stack["Java 8"]["lifecycle"]["claim"]
-    assert report["tech_stack"] == sorted(view["trace"]["tech_stack"], key=lambda row: row["name"].casefold())
-    assert view["evidence"]["tech_stack"][0]["url"] == "https://endoflife.date/oracle-jdk"
-    news = report["recent_news"]
-    assert news and news == sorted(news, key=lambda row: (-int(row["event_date"].replace("-", "")), row["fact_id"]))
-    rewrite, = (row for row in news if row["url"].endswith("/engineering/interest-batch"))
-    assert rewrite["event_date"] == "2026-09-18" and "rewrite" in rewrite["claim"]
-    facts = {row["id"]: row for row in view["trace"]["facts"]}
-    urls = {row["id"]: row["url"] for row in view["trace"]["sources"] if row.get("url")}
-    for row in news:
-        fact = facts[row["fact_id"]]
-        assert (row["claim"], row["url"], row["event_date"]) == (fact["claim"], urls[fact["source"]], fact["event_date"])
-    assert report["what_we_dont_know"]
-
-    case, = view["evidence"]["lookalike_rows"]
-    assert case == view["evidence"]["lookalike"]
-    assert (case["name"], case["mock_label"], case["label"], case["status"]) == (
-        "Nubank", "Mock fixture", "example — verify before use", "ongoing",
-    )
-    assert all(case[key] for key in ("why", "mock_why", "work_summary", "work_date", "impact", "deal_size"))
-    rows = {row["id"]: row for group in view["contacts"]["buying_centres"].values() for row in group}
-    lin = rows["c_linh"]
-    assert lin["reach_out_rank"] == lin["rank"] == 1
-    assert lin["buyer_role"] == "champion" and lin["likely_cares"]
-    assert lin["relationship"] == "past_champion" and lin["relationship_label"] == "Mock fixture"
-    assert lin["last_touch"]["date"] == "2026-08-12" and lin["last_touch"]["label"] == "Mock fixture"
-    assert lin["channel"] == "warm_intro"
-    assert rows["c_maya"]["buyer_role"] == "connector" and rows["c_maya"]["channel"] == "email"
-    assert rows["c_priya"]["buyer_role"] == "economic_buyer"
-    assert rows["c_james"]["relationship"] is rows["c_james"]["last_touch"] is None
-    assert "last_touch" not in view["trace"]["contacts"][0]
-    assert "Discussed batch-job test coverage" not in str(view["trace"])
-
-
-def test_contact_channel_follows_current_route_after_reroute(workspace):
-    client, view, _ = workspace
+def test_contact_channel_follows_current_route_after_reroute(sequence_workspace):
+    client, view, _ = sequence_workspace
 
     def channels(view):
         return {row["id"]: row["channel"] for group in view["contacts"]["buying_centres"].values() for row in group}
@@ -285,10 +210,7 @@ def test_contact_channel_follows_current_route_after_reroute(workspace):
 
 
 def test_saved_uob_history_and_private_context_through_http(workspace, monkeypatch):
-    client, _view, root = workspace
-    response = client.post('/api/runs', json={'company': 'UOB'})
-    assert response.status_code == 200, response.text
-    saved = response.json()
+    client, saved, root = workspace
     run_id = saved['trace']['run_id']
     public_customers = (crm.ROOT / 'data/crm.yml').read_text(encoding='utf-8')
     (root / 'data').mkdir()
@@ -378,7 +300,7 @@ def test_real_comments_and_bug_reports_survive_a_reload(workspace):
     fact = view["trace"]["facts"][0]
     note = post(client, view, "comment", quote=fact["claim"], section="evidence", author="Rep",
                 text="Use this when planning the outreach", fact_id=fact["id"])
-    account_note = post(client, view, "comment", quote="Meridian Bank", section="account", author="Rep",
+    account_note = post(client, view, "comment", quote="UOB", section="account", author="Rep",
                         text="Ask about the team’s priorities")
     bug = post(client, view, "bug-feedback", text="Please check the small-screen layout")
     run_id = view["trace"]["run_id"]
@@ -392,8 +314,8 @@ def test_real_comments_and_bug_reports_survive_a_reload(workspace):
     assert client.get(f"/api/runs/{run_id}/trace").json() == reloaded["trace"]
 
 
-def test_real_source_failure_blocks_send_even_when_every_warning_is_acknowledged(workspace):
-    client, view, root = workspace
+def test_real_source_failure_blocks_send_even_when_every_warning_is_acknowledged(sequence_workspace):
+    client, view, root = sequence_workspace
     draft = next(row for row in view["trace"]["drafts"] if row["id"] == "d_c_james_01")
     post(client, view, "edit-draft", contact_id="c_james", channel="email", touch=1,
          text=draft["text"] + "\nOur product eliminates all business risk.")
@@ -408,8 +330,8 @@ def test_real_source_failure_blocks_send_even_when_every_warning_is_acknowledged
     assert not (root / "runs" / view["trace"]["run_id"] / "sent-log.yml").exists()
 
 
-def test_real_dry_run_exports_then_reply_pauses_sequence(workspace):
-    client, view, _root = workspace
+def test_real_dry_run_exports_then_reply_pauses_sequence(sequence_workspace):
+    client, view, _root = sequence_workspace
     scope = {"contact_ids": ["c_james"], "touch": 1}
     checks = post(client, view, "checks", **scope)
     result = post(client, view, "send", **scope, approved=True,

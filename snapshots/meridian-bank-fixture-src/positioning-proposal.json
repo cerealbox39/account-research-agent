@@ -1,5 +1,0 @@
-{
-  "id": "9b33cbd572211afcd48f",
-  "diff": "--- before\n+++ after\n@@ -1,7 +1,11 @@\n-# Positioning (version 1)\n+# Positioning (version 2)\n \n Devin is a cracked software engineer that autonomously handles mundane, recurring work: maintenance, code migrations and upgrades. Devin and Devin Desktop (formerly Windsurf) are one platform.\n \n Lead with a named, bounded piece of work and a short pilot. Security and regulation support the pitch; they never headline a draft. Use only public customers and published metrics from official pages, and label metrics \"example — verify before use\" until verified at send time.\n \n Do not invent customers, quotes or numbers. Do not claim a Cognition–Accenture partnership. Do not claim Cognition FDEs are embedded at Infosys.\n+\n+## Public source updates for review\n+\n+- 2026-11-20 — 2026-11-20 — Fictional Meridian demo wording for review: put the proposed pilot scope in the first paragraph. (https://docs.devin.ai/release-notes)\n",
-  "status": "pending"
-}

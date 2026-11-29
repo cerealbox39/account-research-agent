@@ -767,10 +767,17 @@ test('Contacts sends to the buyer directly or prepares the separate connector in
   } : null}});
   await click('draft-and-send');
   assert.deepEqual(JSON.parse(JSON.stringify(calls)),[['review','a',4]]);
+  await assert.rejects(run("prepareContactSend('a','c')"), /No open introduction/);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(1))), []);
+  await run('trace().drafts=[]; state.view.sequence=[]');
   await click('message-connector','c');
   assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(1))), [
     ['regenerate',{contact_id:'a'}],['review','a',1],['checks',{c:'connector@example.test'}]]);
   assert.match(run('renderApprove()'), /data-recipient="c" value="connector@example\.test"/);
+  await run("intro.channel='whatsapp'; calls.length=0; action=async()=>{throw new Error('Existing draft must not regenerate');}");
+  await click('message-connector','c');
+  assert.equal(run('state.channel'), 'whatsapp');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['review','a',1]]);
 });
 
 test('reason for interest and notepad persist separately without crossing account boundaries', async () => {

@@ -1234,7 +1234,8 @@ function sendDraft(id, via) {
   const steps = sequenceFor(id);
   return draftsFor(id).find(draft => {
     const step = steps.find(row => row.id === draft.id);
-    if (draft.channel !== 'email' || (step && !['draft', 'scheduled'].includes(step.status))) return false;
+    if ((draft.channel !== 'email' && !(via && draft.channel === 'whatsapp')) ||
+        (step && !['draft', 'scheduled'].includes(step.status))) return false;
     return via ? path?.intro_gate && draft.kind === 'intro_note' && draft.route === 'warm_intro' &&
       draft.recipient === path.name && trace().route?.name === 'partner_or_warm_intro' :
       draft.kind !== 'intro_note' && draft.kind !== 'forwardable' && (!draft.route || draft.route === 'direct');
@@ -1246,12 +1247,12 @@ function connectorPath(id, via) {
 }
 
 async function openSendFlow(contactId, touch = 1, {via} = {}) {
-  const draft = draftsFor(contactId).find(row => Number(row.touch) === Number(touch));
-  if (!draft) throw new Error('No draft is available for this contact.');
+  const draft = sendDraft(contactId, via);
+  if (!draft || Number(draft.touch) !== Number(touch)) throw new Error('No draft is available for this contact.');
   state.contact = contactId;
   state.touch = draft.touch;
   state.channel = draft.channel;
-  const email = via && (person(via)?.email || connectorPath(contactId, via)?.email);
+  const email = via && draft.channel === 'email' && (person(via)?.email || connectorPath(contactId, via)?.email);
   await enterApproval(true);
   if (email && state.screen === 'approve' &&
       state.approval.touch === touch && state.approval.contact_ids?.[0] === contactId && !state.recipients[via]) {
@@ -1264,7 +1265,7 @@ async function openSendFlow(contactId, touch = 1, {via} = {}) {
 async function prepareContactSend(id, via) {
   if (via && !connectorPath(id, via)?.intro_gate) throw new Error('No cleared introduction is available for this connector.');
   let draft = sendDraft(id, via);
-  if (!draft && (!via || trace().route?.name === 'partner_or_warm_intro')) {
+  if (!draft && !draftsFor(id).length && (!via || trace().route?.name === 'partner_or_warm_intro')) {
     await action('regenerate', {contact_id: id});
     draft = sendDraft(id, via);
   }

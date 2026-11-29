@@ -109,9 +109,8 @@ const draftsFor = id => {
   const contact = person(id);
   if (contact?.centre !== 'connector') return [];
   const introId = linkedIntroId(id);
-  return (trace().drafts || []).filter(draft =>
-    (introId && draft.id === introId) || (draft.kind === 'intro_note' && draft.recipient === contact.name && !draft.collapsed)
-  ).sort((a, b) => a.touch - b.touch);
+  if (!introId) return [];
+  return (trace().drafts || []).filter(draft => draft.id === introId).sort((a, b) => a.touch - b.touch);
 };
 const sequenceFor = id => {
   const direct = (state.view?.sequence || []).filter(step => contactId(step) === id);
@@ -1934,7 +1933,7 @@ document.addEventListener('submit', async event => {
       case 'edit-draft-form': {
         const draft = activeDraft();
         await action('edit-draft', {
-          contact_id: state.contact,
+          contact_id: contactId(draft) || state.contact,
           channel: draft.channel,
           touch: draft.touch,
           text: data.get('text'),
@@ -1948,7 +1947,7 @@ document.addEventListener('submit', async event => {
       }
       case 'regenerate-form':
         await action('regenerate', {
-          contact_id: state.contact,
+          contact_id: contactId(activeDraft()) || person(state.contact)?.linked_intro?.target_contact_id || state.contact,
           focus_signal: data.get('focus_signal') || null,
           use_notes: data.has('use_notes')
         });
@@ -1957,7 +1956,7 @@ document.addEventListener('submit', async event => {
         break;
       case 'outcome-form':
         await action('outcome', {
-          contact_id: state.contact,
+          contact_id: contactId(activeDraft()) || state.contact,
           touch: activeDraft()?.touch || 1,
           status: data.get('status'),
           reply_tag: data.get('status') === 'replied' ? data.get('reply_tag') : null

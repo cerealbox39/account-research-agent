@@ -463,6 +463,12 @@ def test_live_candidate_rejects_prefixed_legal_name_in_title(title, tmp_path, mo
     assert rows[0]["display_name"] == "United Overseas Bank Limited (UOB)"
 
 
+@pytest.mark.parametrize("title", ["DBS (DBS Bank Ltd) | Home", "DBS Bank Ltd (DBS) | Home"])
+def test_result_title_accepts_explicit_abbreviation_matching_alias(title):
+    fields = company.sourced_legal_name(title, ("DBS", "dbs"), "https://dbs.com/", title=True)
+    assert fields["display_name"] == "DBS Bank Ltd (DBS)"
+
+
 def test_live_candidate_search_survives_a_non_ascii_page_url(tmp_path, monkeypatch):
     bad_url = "https://uob.com.sg/关于"
     good_url = "https://uobgroup.com/"

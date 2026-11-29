@@ -120,6 +120,7 @@ LEGAL_ENTITY = (
     rf"(?P<legal>{LEGAL_NAME})(?:\s*\((?P<short>{ABBREVIATION})\))?)"
 )
 LEGAL_PAIR = re.compile(LEGAL_ENTITY)
+TITLE_LEAD_IN = re.compile(r"^(?:(?:careers|jobs)\s+(?:at|with)|news\s+from|welcome\s+to)\s+", re.I)
 LEGAL_MENTION = re.compile(
     rf"(?:^|(?i:copyright\s*(?:©\s*)?|©\s*|legal name:\s*)|[.!?;]\s+)"
     rf"(?:(?:19|20)\d{{2}}(?:\s*[-–]\s*(?:19|20)\d{{2}})?\s+)?{LEGAL_ENTITY}"
@@ -146,14 +147,14 @@ def compact_name(value):
     return "".join(name_key(value).split())
 
 
-def legal_name_fields(legal_name, short, aliases, url, *, match_abbreviation=True):
+def legal_name_fields(legal_name, short, aliases, url):
     brand = brand_form(legal_name)
     words = [word for word in re.findall(r"\w+", brand) if word.casefold() not in {"and", "of", "the"}]
     initials = "".join(word[0] for word in words).casefold()
     brand_initials = "".join(word if word.isupper() else word[0] for word in words).casefold()
     keys = {compact_name(alias) for alias in aliases}
     matches = {compact_name(brand), compact_name(legal_name), initials, brand_initials}
-    if match_abbreviation and short:
+    if short:
         matches.add(compact_name(short))
     if DOMAIN.fullmatch(brand):
         matches.add(brand.split(".")[0].casefold())
@@ -178,7 +179,9 @@ def sourced_legal_name(text, aliases, url, *, title=False):
     for match in matches:
         groups = match.groupdict()
         legal = groups["legal"] or groups.get("expanded")
-        fields = legal_name_fields(legal, groups["short"] or groups.get("before"), aliases, url, match_abbreviation=not title)
+        if title and TITLE_LEAD_IN.match(legal):
+            continue
+        fields = legal_name_fields(legal, groups["short"] or groups.get("before"), aliases, url)
         if fields.get("abbreviation"):
             return fields
         best = best or fields

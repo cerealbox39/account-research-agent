@@ -317,17 +317,14 @@ def test_positioning_proposal_requires_explicit_approval(tmp_path, monkeypatch):
         positioning.apply_positioning(review["id"], root=tmp_path)
 
 
-def test_offline_positioning_cli_replays_pending_proposal(tmp_path, monkeypatch, capsys, warm_sequence):
+def test_offline_positioning_cli_replays_pending_proposal(
+    tmp_path, monkeypatch, capsys, warm_sequence, positioning_replay_pages,
+):
     relative = "knowledge/positioning.md"
     path = tmp_path / relative
     path.parent.mkdir()
     active = (drafts.ROOT / relative).read_bytes()
     path.write_bytes(active)
-    for url, domain in positioning.PUBLIC_PAGES:
-        snapshot = f"snapshots/company-http/{sources.stable_key(url, domain)}.json"
-        cached = tmp_path / snapshot
-        cached.parent.mkdir(parents=True, exist_ok=True)
-        cached.write_bytes((drafts.ROOT / snapshot).read_bytes())
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline positioning used the network"))
     monkeypatch.setattr(core, "propose_positioning", partial(positioning.propose_positioning, root=tmp_path))
     monkeypatch.setattr(core, "apply_positioning", partial(positioning.apply_positioning, root=tmp_path))

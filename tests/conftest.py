@@ -15,9 +15,29 @@ Set RECORD_MODEL_SNAPSHOTS=1 to run the suite in recording mode:
 Never enabled by default; CI and normal runs are unaffected.
 """
 
+import json
 import os
 
 import pytest
+
+
+@pytest.fixture
+def positioning_replay_pages(tmp_path):
+    from agent import positioning, sources
+
+    directory = tmp_path / "snapshots" / "company-http"
+    directory.mkdir(parents=True)
+    for url, domain in positioning.PUBLIC_PAGES:
+        filename = f"{sources.stable_key(url, domain)}.json"
+        path = directory / filename
+        if domain == "docs.devin.ai":
+            page = sources.source_result(
+                "ok", "Test release notes", url=url, links=[],
+                text="2026-11-14 — The release notes describe a new migration workflow.",
+            )
+            path.write_text(json.dumps(page), encoding="utf-8")
+        else:
+            path.write_bytes((positioning.ROOT / "snapshots" / "company-http" / filename).read_bytes())
 
 
 @pytest.fixture

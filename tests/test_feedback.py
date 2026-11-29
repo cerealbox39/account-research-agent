@@ -86,12 +86,13 @@ def test_shorter_edit_approval_and_regeneration(tmp_path, monkeypatch, capsys, w
     ("c_james", False),
     ("c_linh", False),
 ], ids=["james-shorter-edit", "james-tag-only", "linh-tag-only"])
-def test_too_long_after_positioning_approval(tmp_path, monkeypatch, contact_id, with_edit, warm_sequence, length_candidates):
+def test_too_long_after_positioning_approval(
+    tmp_path, monkeypatch, contact_id, with_edit, warm_sequence, length_candidates, positioning_replay_pages,
+):
     for relative in ("rules/rep-rules.md", "knowledge/positioning.md"):
         target = tmp_path / relative
         target.parent.mkdir()
         target.write_bytes((core.ROOT / relative).read_bytes())
-    (tmp_path / "snapshots").symlink_to(core.ROOT / "snapshots", target_is_directory=True)
     for module in (run, core, drafts):
         monkeypatch.setattr(module, "ROOT", tmp_path)
     monkeypatch.setattr(core, "propose_positioning", partial(positioning.propose_positioning, root=tmp_path))

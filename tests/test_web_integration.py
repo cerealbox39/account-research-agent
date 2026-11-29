@@ -57,6 +57,8 @@ def test_meridian_detailed_report_fields_through_get(workspace):
     assert view["evidence"]["tech_stack"][0]["url"] == "https://endoflife.date/oracle-jdk"
     news = report["recent_news"]
     assert news and news == sorted(news, key=lambda row: (-int(row["event_date"].replace("-", "")), row["fact_id"]))
+    rewrite, = (row for row in news if row["url"].endswith("/engineering/interest-batch"))
+    assert rewrite["event_date"] == "2026-09-18" and "rewrite" in rewrite["claim"]
     facts = {row["id"]: row for row in view["trace"]["facts"]}
     urls = {row["id"]: row["url"] for row in view["trace"]["sources"] if row.get("url")}
     for row in news:

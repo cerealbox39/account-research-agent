@@ -22,6 +22,7 @@ LIFECYCLE_URLS = {
     "AngularJS": "https://endoflife.date/angularjs",
 }
 ACTIVITY_CATEGORIES = {"pressure", "hook", "evidence", "funding"}
+ACTIVITY_DATE_PREFIX = re.compile(r"^\s*(\d{4}-\d{2}-\d{2})(?:T\d\d:\d\d)?\s*[—–:-]\s*")
 
 
 def fact_sources(trace):
@@ -68,6 +69,9 @@ def recent_news(trace):
         if category not in ACTIVITY_CATEGORIES or not day or (reference and day > reference):
             continue
         claim = fact["claim"]
-        key = (day.isoformat(), url, " ".join(claim.casefold().split()))
+        event_date = day.isoformat()
+        prefix = ACTIVITY_DATE_PREFIX.match(claim)
+        normalized = claim[prefix.end():] if prefix and prefix[1] == event_date else claim
+        key = (event_date, url, " ".join(normalized.casefold().split()))
         news.setdefault(key, {"fact_id": fact["id"], "event_date": key[0], "url": url, "claim": claim})
     return sorted(news.values(), key=lambda row: (-iso_day(row["event_date"]).toordinal(), row["fact_id"]))

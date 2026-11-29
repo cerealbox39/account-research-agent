@@ -10,16 +10,18 @@ from agent.config import load_yaml
 from agent.web_core import CoreBackend
 
 
-@pytest.mark.parametrize(("unrelated_date", "split_migration", "paragraph_break", "spec_content", "domain_only"), [
-    (False, False, False, False, False), (True, False, False, False, False), (True, True, False, False, False),
-    (True, True, True, False, False), pytest.param(False, False, False, True, False, id="live-spec-content"),
-    pytest.param(False, False, False, True, True, id="domain-only-third-party-copilot"),
+@pytest.mark.parametrize(("unrelated_date", "split_migration", "paragraph_break", "spec_content", "domain_homepage"), [
+    (False, False, False, False, None), (True, False, False, False, None), (True, True, False, False, None),
+    (True, True, True, False, None), pytest.param(False, False, False, True, None, id="live-spec-content"),
+    pytest.param(False, False, False, True, "/", id="domain-only-third-party-copilot"),
+    pytest.param(False, False, False, True, "/about", id="domain-only-shared-redirect"),
 ])
 def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
-    tmp_path, monkeypatch, capsys, unrelated_date, split_migration, paragraph_break, spec_content, domain_only,
+    tmp_path, monkeypatch, capsys, unrelated_date, split_migration, paragraph_break, spec_content, domain_homepage,
 ):
     domain = "acme.example"
     base = f"https://{domain}"
+    domain_only = domain_homepage is not None
     release, undated, stale = (f"{base}/newsroom/{slug}" for slug in ("billing", "rewrite", "ledger"))
     leader = f"{base}/leadership"
     recent_day = (date.today() - timedelta(days=7)).isoformat()
@@ -62,7 +64,9 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
         return 200, {}, json.dumps(data).encode()
 
     def request(url, *, headers=None, payload=None, public_only=False):
-        if domain_only and url == f"{base}/":
+        if domain_homepage == "/about" and url in {f"{base}/newsroom", f"{base}/"}:
+            return 301, {"Location": domain_homepage}, b""
+        if domain_only and url == f"{base}{domain_homepage}":
             html = '<meta property="og:site_name" content="Acme"><p>Welcome to Acme.</p>'
             return 200, {"Content-Type": "text/html"}, html.encode()
         if url == release and paragraph_break:

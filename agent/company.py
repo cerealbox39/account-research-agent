@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 from .crm import proprietary_context
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
+from .news import collect_recent_news
 from .model import configured_model, model_json, model_snapshot_identity
 from .report_facts import (
     account_partners, annual_revenue, extract_account_partners, extract_annual_revenue, extract_why_now,
@@ -592,6 +593,9 @@ def research_company(trace, config, max_spend=None, *, root=None):
             account_name=trace["input"]["name"], publication_dates=publication_dates, versions=trace["versions"],
         )
         trace["facts"].extend(fact for fact in detail_facts if not any(row["id"] == fact["id"] for row in trace["facts"]))
+        news_sources, news_facts = collect_recent_news(trace, domain, exa)
+        trace["sources"].extend(row for row in news_sources if not any(src["id"] == row["id"] for src in trace["sources"]))
+        trace["facts"].extend(fact for fact in news_facts if not any(row["id"] == fact["id"] for row in trace["facts"]))
         reference = recorded_research_date(trace)
         company_name = trace["input"]["name"]
         trace["annual_revenue"] = extract_annual_revenue(

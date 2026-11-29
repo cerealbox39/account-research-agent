@@ -1,0 +1,174 @@
+from agent.evidence_sources import recency_cutoff
+from datetime import date
+
+from agent.news import collect_recent_news, news_topic
+from agent.report_facts import _select_why_now_rows, recent_news
+from agent.sources import Exa, MissingSnapshot
+
+UOB_HITS = [
+    {
+        "url": "https://sbr.com.sg/videos/uob-pushes-tokenised-deposits-toward-commercial-treasury-use-0",
+        "title": "UOB pushes tokenised deposits toward commercial treasury use",
+        "publishedDate": "2026-11-20T02:00:00.000Z",
+        "text": "UOB is moving tokenised deposits toward commercial treasury use and expanding blockchain-based "
+                "settlement across ASEAN corridors on Swift's ledger. Watch the full interview.",
+    },
+    {
+        "url": "https://www.uob.com.sg/uobgroup/newsroom/news-releases/2026/multilingual-ai.page",
+        "title": "UOB to deploy A*STAR multilingual AI",
+        "publishedDate": "2026-11-18T00:00:00.000Z",
+        "text": "UOB announced plans to deploy A*STAR's multilingual AI solution to support customer engagement "
+                "across ASEAN.",
+    },
+    {
+        "url": "https://www.businesstimes.com.sg/companies-markets/uob-q3-2026-results",
+        "title": "UOB Q3 profit",
+        "publishedDate": "2026-11-04T09:00:00.000Z",
+        "text": "UOB reported Q3 net profit of S$1.25 billion, supported by record fee income from wealth, cards, "
+                "and loans, while trimming 2026 margin guidance amid higher funding costs.",
+    },
+    {
+        "url": "https://www.businesstimes.com.sg/companies-markets/uob-q1-2025-results",
+        "title": "UOB Q1 2025 profit",
+        "publishedDate": "2025-05-02T09:00:00.000Z",
+        "text": "UOB reported first-quarter net profit of S$1.49 billion on steady fee income.",
+    },
+    {
+        "url": "https://example.com/uob-undated",
+        "title": "UOB app",
+        "text": "UOB launched a new digital wallet product for small businesses in Singapore.",
+    },
+    {
+        "url": "https://example.com/uob-future",
+        "title": "UOB future card",
+        "publishedDate": "2027-03-01T00:00:00.000Z",
+        "text": "UOB will launch a new travel card product for regional customers.",
+    },
+    {
+        "url": "https://example.com/dbs-treasury",
+        "title": "DBS treasury launch",
+        "publishedDate": "2026-11-10T00:00:00.000Z",
+        "text": "DBS launched a tokenised treasury deposit platform for corporate clients across Asia.",
+    },
+]
+
+
+class FakeSnapshots:
+    def __init__(self, offline=False, reply=None):
+        self.offline = offline
+        self.reply = reply
+        self.calls = []
+
+    def call(self, operation, inputs, live, **_):
+        self.calls.append((operation, inputs[0]))
+        if self.reply is None:
+            raise MissingSnapshot(f"Missing offline snapshot for {operation}")
+        return {**self.reply, "snapshot": "snapshots/exa-search/news.json"}
+
+
+class FakeSpend:
+    def add(self, record):
+        pass
+
+
+def trace(research_date="2026-11-30"):
+    return {"input": {"name": "UOB", "domain": "uob.com.sg"}, "research_date": research_date,
+            "sources": [], "facts": []}
+
+
+def news_exa(hits, *, offline=False):
+    reply = {"status": "ok", "reason": "Results returned", "results": hits, "cost_usd": 0.017,
+             "fetched_at": "2026-11-30T01:00:00+00:00"}
+    return Exa(FakeSnapshots(offline=offline, reply=reply), FakeSpend())
+
+
+def test_news_search_is_one_date_bounded_exa_news_query():
+    exa = news_exa([])
+    collect_recent_news(trace(), "uob.com.sg", exa)
+    assert len(exa.snapshots.calls) == 1
+    operation, payload = exa.snapshots.calls[0]
+    assert operation == "exa-search"
+    assert payload["query"] == "UOB latest news"
+    assert payload["category"] == "news"
+    assert payload["startPublishedDate"] == "2025-11-30T00:00:00.000Z"
+    assert payload["contents"] == {"text": {"maxCharacters": 3000}}
+    assert "linkedin.com" in payload["excludeDomains"]
+
+
+def test_exa_search_without_dates_keeps_existing_payload():
+    exa = news_exa([])
+    exa.search("uob.com.sg company newsroom", category="company")
+    _, payload = exa.snapshots.calls[0]
+    assert "startPublishedDate" not in payload and "contents" not in payload
+
+
+def test_recency_cutoff_handles_leap_day():
+    assert recency_cutoff(date(2028, 2, 29)) == date(2027, 2, 28)
+
+
+def test_collect_recent_news_keeps_uob_announcements_and_results():
+    sources, facts = collect_recent_news(trace(), "uob.com.sg", news_exa(UOB_HITS))
+    by_topic = {fact["topic"]: fact for fact in facts}
+    assert set(by_topic) == {"product_launch", "ai_rollout", "quarterly_results"}
+    assert by_topic["product_launch"]["event_date"] == "2026-11-20"
+    assert "tokenised deposits toward commercial treasury use" in by_topic["product_launch"]["claim"]
+    assert by_topic["ai_rollout"]["event_date"] == "2026-11-18"
+    assert "A*STAR's multilingual AI" in by_topic["ai_rollout"]["claim"]
+    assert by_topic["quarterly_results"]["event_date"] == "2026-11-04"
+    assert "Q3 net profit of S$1.25 billion" in by_topic["quarterly_results"]["claim"]
+    for fact in facts:
+        assert fact["id"].startswith("f_news_") and fact["extracted_by"] == "rules"
+        assert fact["quote"] in next(h["text"] for h in UOB_HITS if fact["claim"].rstrip(".") in h["text"])
+    urls = {row["url"] for row in sources if row["type"] == "exa_news"}
+    assert not any(skip in url for url in urls for skip in ("q1-2025", "undated", "future", "dbs"))
+    assert sources[0]["type"] == "exa_news_search" and sources[0]["snapshot"]
+
+    report_trace = {**trace(), "sources": sources, "facts": facts}
+    news = recent_news(report_trace)
+    assert [row["event_date"] for row in news] == ["2026-11-20", "2026-11-18", "2026-11-04"]
+
+
+def test_missing_offline_news_snapshot_is_skipped_without_live_call():
+    exa = Exa(FakeSnapshots(offline=True), FakeSpend())
+    sources, facts = collect_recent_news(trace(), "uob.com.sg", exa)
+    assert facts == []
+    assert sources[0]["status"] == "skipped"
+
+
+def test_offline_news_reference_falls_back_to_recorded_fetch_date():
+    replay = {**trace(None), "sources": [{"id": "s_1", "type": "company_site", "fetched_at": "2026-06-15T03:00:00+00:00"}]}
+    exa = news_exa([])
+    collect_recent_news(replay, "uob.com.sg", exa)
+    assert exa.snapshots.calls[0][1]["startPublishedDate"] == "2025-06-15T00:00:00.000Z"
+
+
+def test_news_topics_cover_launches_ai_and_results():
+    assert news_topic("UOB reported third-quarter earnings ahead of estimates.") == "quarterly_results"
+    assert news_topic("UOB rolled out generative AI assistants to relationship managers.") == "ai_rollout"
+    assert news_topic("UOB launched a tokenised treasury deposit service.") == "product_launch"
+    assert news_topic("UOB sponsored a marathon in Singapore.") is None
+
+
+def test_recent_news_drops_activity_older_than_twelve_months():
+    report_trace = {
+        **trace(),
+        "sources": [{"id": "s_a", "url": "https://www.uob.com.sg/a"}, {"id": "s_b", "url": "https://www.uob.com.sg/b"}],
+        "facts": [
+            {"id": "f_hook_current", "claim": "UOB expanded cross-border income.", "source": "s_a", "event_date": "2026-01-10"},
+            {"id": "f_hook_stale", "claim": "UOB expanded regional connectivity.", "source": "s_b", "event_date": "2025-11-29"},
+            {"id": "f_news_boundary", "claim": "UOB launched a new card product.", "source": "s_b", "event_date": "2025-11-30"},
+        ],
+    }
+    assert [row["fact_id"] for row in recent_news(report_trace)] == ["f_hook_current", "f_news_boundary"]
+
+
+def test_why_now_drops_stale_triggers_instead_of_ranking_them_last():
+    rows = [
+        {"trigger": "ai_investment", "claim": "UOB announced a generative AI investment programme.",
+         "url": "https://www.uob.com.sg/ai", "event_date": "2026-11-18"},
+        {"trigger": "leadership_change", "claim": "UOB appointed a new Chief Technology Officer.",
+         "url": "https://www.uob.com.sg/cto", "event_date": "2024-03-01"},
+    ]
+    selected = _select_why_now_rows(rows, date(2026, 11, 30), company_name="UOB", domain="uob.com.sg")
+    assert [row["trigger"] for row in selected] == ["ai_investment"]
+    assert selected[0]["recency"] == "current"

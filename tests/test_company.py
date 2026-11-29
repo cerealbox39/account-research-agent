@@ -199,6 +199,7 @@ def test_live_research_uses_custom_endpoint_and_model(tmp_path, monkeypatch, bas
     monkeypatch.setattr(company, "collect_company_sources", lambda *args: (
         [], {"https://acme.example/about": ("s1", "Example company")}, {}, [],
     ))
+    monkeypatch.setattr(company, "collect_recent_news", lambda *args: ([], []))
 
     def request(url, *, headers, payload):
         assert url == endpoint

@@ -123,6 +123,9 @@ test('research links open a collapsed home and focus it without changing the run
     selector === 'a[data-research-fact]' ? {dataset:{researchFact:'research-claim-1'}} : null}});
   assert.equal(details.open,true);
   assert.deepEqual(calls,['prevent','scroll','focus']);
+  await handlers.click({ctrlKey:true,preventDefault:()=>calls.push('prevent'),target:{closest:()=>
+    ({dataset:{researchFact:'research-claim-1'}})}});
+  assert.deepEqual(calls,['prevent','scroll','focus'],'Modified clicks keep native open-in-new-tab behavior');
 });
 
 test('Detailed report shows named buying-centre contacts and predicted reports with roles', () => {
@@ -1383,6 +1386,19 @@ test('Why now preserves its original evidence identity without restoring display
   assert.match(html,/data-fact-id="original-uob-fact"/);
   assert.match(html,/<p>UOB announced/);
   assert.doesNotMatch(html,/2026-05-29 —/);
+});
+
+test('dated legacy quote ranges match the unchanged prose, not an unrelated date', () => {
+  const text='UOB announced its regional platform programme.';
+  const node={textContent:text,length:text.length};
+  const range={setStart(_node,offset){this.start=offset;},setEnd(_node,offset){this.end=offset;}};
+  const run=browser({NodeFilter:{SHOW_TEXT:4},document:{
+    createTreeWalker:()=>{let seen=false;return {nextNode:()=>seen ? null : (seen=true,node)};},
+    createRange:()=>range}});
+  assert.equal(run('quoteRange({},"2026-05-29 — UOB announced its regional platform programme.")'),range);
+  assert.equal(range.start,0);
+  assert.equal(range.end,text.length);
+  assert.equal(run('quoteRange({},"On 2026-05-29, a different programme was announced.")'),null);
 });
 
 test('opening a saved comment from Contacts adds Research to history for browser Back', () => {

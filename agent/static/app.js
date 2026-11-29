@@ -1715,6 +1715,7 @@ function renderPanelOrder() {
 document.addEventListener('click', async event => {
   const reference = event.target.closest('a[data-research-fact]');
   if (reference) {
+    if (event.button > 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     focusResearchFact(reference.dataset.researchFact);
     return;

@@ -87,6 +87,20 @@ def test_offline_research_claims_have_one_home_and_contact_cards_are_compact(tmp
         for (const [,id] of research.matchAll(/data-research-fact="([^"]+)"/g)) {
             assert.ok(research.includes(`id="${id}"`),`Missing anchor ${id}`);
         }
+        const table = run('renderExistingPartners()');
+        const partners = run('state.view.company.partners || []');
+        for (const partner of partners) {
+            context.partner=partner;
+            assert.ok(table.includes(run('escape(partner.name)')));
+            assert.ok(table.includes(run('escape(partner.role)')));
+            assert.ok(table.includes(run('safeURL(partner.url)')));
+            assert.ok(table.includes(`<td>${partner.on_devin_partner_list ? 'Yes' : 'No'}</td>`));
+            if (partner.event_date) assert.ok(table.includes(partner.event_date));
+        }
+        if (partners.length) {
+            const expected = context.payload.trace.input.domain.endsWith('.example') ? 'Northstar Digital' : 'FPT';
+            assert.ok(partners.some(row=>row.name === expected),expected);
+        } else assert.ok(table.includes('No sourced existing partners supplied'));
         for (const person of run('contacts()')) {
             context.contactID=person.id;
             const card = run('renderContactCard(person(contactID))');
@@ -105,7 +119,13 @@ def test_offline_research_claims_have_one_home_and_contact_cards_are_compact(tmp
             }
             if (person.channel) assert.ok(panel.includes(run('escape(label(person(contactID).channel))')));
         }
-        const sentences = run(`(trace().facts || []).flatMap(row=>
+        const sentences = run(`[
+            ...(trace().facts || []), ...Object.values(state.view.company.sections || {}).flat(),
+            ...(state.view.company.why_now || []).map(row=>({claim:row.text || row.claim})),
+            ...(state.view.company.partners || []), ...(state.view.company.recent_news || []),
+            ...(state.view.company.tech_stack || []).flatMap(row=>[row,row.lifecycle].filter(Boolean)),
+            ...(state.view.evidence.ai_footprint?.sources || [])
+        ].filter(row=>row.claim).flatMap(row=>
             [...researchSentences.segment(row.claim)].map(({segment})=>segment.trim()))`);
         process.stdout.write(JSON.stringify({research,sentences}));
     """, str(Path(__file__).resolve().parents[1] / "agent/static/app.js")],

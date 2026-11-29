@@ -99,7 +99,7 @@ def generic_sentences(draft, contact, quotes, fixed):
     normalized_quotes = {name_key(quote) for quote in quotes} - {""}
     text = draft["text"]
     for line in sorted(filter(None, boilerplate | specific_lines), key=lambda line: (-len(line), line)):
-        text = text.replace(line, "\n")
+        text = re.sub(r"(?<!\w)" + re.escape(line) + r"(?!\w)", "\n", text)
     generic = []
     for sentence in SENTENCE.split(text):
         sentence = sentence.strip()

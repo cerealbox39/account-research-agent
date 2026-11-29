@@ -126,8 +126,9 @@ def matching_domain(trace, facts, emails, recipient_ids, aliases):
 
 
 def warm_connectors(trace, contact_id):
+    deprioritised = {row["id"] for row in trace.get("contacts", []) if row.get("deprioritised_reason")}
     return [row for row in trace["paths"]["connectors"]
-            if row.get("intro_gate") and row["target_id"] == contact_id]
+            if row.get("intro_gate") and row["target_id"] == contact_id and row.get("id") not in deprioritised]
 
 
 def warm_intro_recipient_id(trace, draft):

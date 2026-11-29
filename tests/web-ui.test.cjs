@@ -761,6 +761,23 @@ test('Contacts opens and cancels the inline reason, then saves and restores the 
     ['restore-contact',{contact_id:'a'}]]);
 });
 
+test('a non-included contact can be added directly to the outreach plan', async () => {
+  const calls = [], handlers = {};
+  const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;}}});
+  const start = source.indexOf("document.addEventListener('click'");
+  run(source.slice(start,source.indexOf("document.addEventListener('submit'",start)));
+  run(`work=async (_name,callback)=>callback(); render=()=>{};
+    state.view={trace:{contacts:[{id:'a',name:'Added contact',include_in_plan:false}]}};
+    action=async (name,data)=>{calls.push([name,data]); trace().contacts[0].include_in_plan=data.included;};`);
+  assert.match(run("renderContactCard(person('a'))"), /data-action="include-contact"[^>]*>Add to plan/);
+  await handlers.click({target:{closest:selector=>selector === '[data-action]' ?
+    {dataset:{action:'include-contact',id:'a'}} : null}});
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['select-contact',{contact_id:'a',included:true}]]);
+  assert.doesNotMatch(run("renderContactCard(person('a'))"), /Add to plan/);
+  run("Object.assign(trace().contacts[0],{include_in_plan:false,deprioritised_reason:'Later'})");
+  assert.doesNotMatch(run("renderContactCard(person('a'))"), /Add to plan/);
+});
+
 test('Draft & send regenerates only a missing draft before opening the shared review flow', async () => {
   const calls = [], handlers = {};
   const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;}}});
@@ -807,10 +824,17 @@ test('Contacts sends to the buyer directly or prepares the separate connector in
   } : null}});
   await click('draft-and-send');
   assert.deepEqual(JSON.parse(JSON.stringify(calls)),[['review','a',4]]);
+  await assert.rejects(run("prepareContactSend('a','c')"), /No open introduction/);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(1))), []);
+  await run('trace().drafts=[]; state.view.sequence=[]');
   await click('message-connector','c');
   assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(1))), [
     ['regenerate',{contact_id:'a'}],['review','a',1],['checks',{c:'connector@example.test'}]]);
   assert.match(run('renderApprove()'), /data-recipient="c" value="connector@example\.test"/);
+  await run("intro.channel='whatsapp'; calls.length=0; action=async()=>{throw new Error('Existing draft must not regenerate');}");
+  await click('message-connector','c');
+  assert.equal(run('state.channel'), 'whatsapp');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['review','a',1]]);
 });
 
 test('reason for interest and notepad persist separately without crossing account boundaries', async () => {
@@ -995,6 +1019,12 @@ test('LinkedIn follow-ups open the actual recipient’s profile, never the under
     sequence:[{id:'followup',contact:'linh',touch:2,channel:'linkedin',status:'scheduled',day:3}],rules:{}};`);
   assert.ok(run('renderSequence()').includes('href="https://www.linkedin.com/in/maya"'));
   assert.ok(!run('renderSequence()').includes('href="https://www.linkedin.com/in/linh"'));
+  run('state.view.trace.contacts[1].profile_url="https://www.linkedin.com/company/example"');
+  assert.ok(!run('renderSequence()').includes('Open profile'));
+  assert.ok(!run('renderContactCard(person("maya"))').includes('href="https://www.linkedin.com/company/example"'));
+  run('state.view.trace.contacts[1].profile_url="https://www.uob.com.sg/about"');
+  assert.ok(!run('renderSequence()').includes('Open profile'));
+  assert.ok(run('renderContactCard(person("maya"))').includes('href="https://www.uob.com.sg/about"'));
   run('state.view.trace.contacts[1].profile_url="javascript:alert(1)"');
   assert.ok(run('renderSequence()').includes('Recipient profile not supplied.'));
   assert.ok(!run('renderSequence()').includes('Open profile'));

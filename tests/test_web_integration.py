@@ -11,7 +11,7 @@ import subprocess
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import core, crm, run, sources
+from agent import approval, core, crm, run, sources
 from agent.web import create_app
 
 
@@ -273,6 +273,23 @@ def test_manual_contact_rank_survives_reload_verify_and_add(workspace):
     post(client, view, "verify-contact", contact_id=manager["id"])
     added = post(client, view, "add-contact", name="New Test Rep", title="Chief Information Officer")
     assert [row["id"] for row in saved_order()] == [*expected, added["id"]]
+
+
+def test_deprioritised_connector_cannot_route_or_approve_intro(sequence_workspace):
+    client, view, _ = sequence_workspace
+    run_id = view["trace"]["run_id"]
+    intro = next(row for row in view["trace"]["drafts"] if row["kind"] == "intro_note")
+    assert approval.current_route(view["trace"], intro)
+
+    post(client, view, "deprioritise-contact", contact_id="c_maya", reason="Do not ask this connector")
+    assert not approval.current_route(core.load_trace(run_id), intro)
+    post(client, view, "reroute")
+    assert not any(row["id"] == "c_maya" and row["intro_gate"]
+                   for row in core.load_trace(run_id)["paths"]["connectors"])
+
+    post(client, view, "restore-contact", contact_id="c_maya")
+    post(client, view, "reroute")
+    assert approval.current_route(core.load_trace(run_id), intro)
 
 
 def test_saved_uob_history_and_private_context_through_http(workspace, monkeypatch):

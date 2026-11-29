@@ -1128,12 +1128,17 @@ function renderPartnerEvidence() {
   </article>`;
 }
 
-function contactBadges(contact) {
+function contactBadges(contact, {verifyRole = false} = {}) {
   const first = orderedContacts().find(row => row.centre !== 'connector');
   const roleNames = new Map([['economic_buyer','Economic buyer'],['champion','Champion'],['connector','Connector']]);
   const role = roleNames.get(contact.buyer_role) || (contact.centre === 'connector' ? 'Connector' : '');
   const relationship = contact.relationship !== undefined ? contact.relationship : crmRelationships(contact)[0]?.status;
-  return `${role ? tag(role) : ''}${tag(label(contact.role_status || 'Role status not supplied'),contact.role_status === 'predicted' ? 'amber' : '')}
+  const verification = verifyRole && (contact.role_status === 'predicted' ?
+    `<button class="contact-verify" type="button" data-action="verify-person" data-id="${escape(contact.id)}">I verified this role</button>` :
+    contact.role_status === 'rep-confirmed' ? tag('Role verified') : '');
+  const status = verifyRole && contact.role_status === 'rep-confirmed' ? '' :
+    tag(label(contact.role_status || 'Role status not supplied'),contact.role_status === 'predicted' ? 'amber' : '');
+  return `${verification || ''}${role ? tag(role) : ''}${status}
     ${contact.centre === 'connector' || relationship ? tag('Existing connection') : ''}
     ${first?.id === contact.id ? tag('Reach out first','green') : ''}`;
 }
@@ -1152,10 +1157,11 @@ function renderContactCard(contact, {id: group, name: centre, hidden} = {}) {
   const deprioritised = Boolean(contact.deprioritised_reason);
   const rank = contactRank(contact);
   return `<article class="contact-card contact-row"${group ? ` data-contact-group="${escape(group)}"` : ''}${hidden ? ' hidden' : ''}>
-    <header class="contact-card-head"><div>${centre ? `<div class="eyebrow">${escape(centre)}</div>` : ''}
+    ${centre ? `<div class="eyebrow">${escape(centre)}</div>` : ''}
+    <header class="contact-card-head"><div>
     <div class="contact-name"><h3>${escape(contact.name)}</h3>${Number.isFinite(rank) ?
       `<button class="contact-rank" data-action="rank-contact" data-id="${id}" aria-label="Change reach-out rank for ${escape(contact.name)}, currently ${escape(rank)}">${escape(rank)}</button>` : ''}</div>
-    <p>${escape(contact.title)}</p></div><div class="tags">${contactBadges(contact)}</div></header>
+    <p>${escape(contact.title)}</p></div><div class="tags">${contactBadges(contact, {verifyRole:true})}</div></header>
     <p class="small contact-reason">${escape(contact.reason || 'No selection reason supplied.')}</p>
     ${deprioritised ? `<p class="contact-deprioritised"><span class="tag">Deprioritised</span> ${escape(contact.deprioritised_reason)}</p>` : ''}
     <div class="actions contact-actions">
@@ -1163,7 +1169,6 @@ function renderContactCard(contact, {id: group, name: centre, hidden} = {}) {
       ${!deprioritised && contact.include_in_plan === false ? `<button data-action="include-contact" data-id="${id}">Add to plan</button>` : ''}
       ${deprioritised ? `<button data-action="restore-contact" data-id="${id}">Restore</button>` :
         `<button data-action="deprioritise-contact" data-id="${id}" aria-controls="deprioritise-contact-${id}">Deprioritise</button>`}
-      ${contact.role_status === 'predicted' ? `<button data-action="verify-person" data-id="${id}">I verified this role</button>` : ''}
     </div>
     ${deprioritised ? '' : `<form class="contact-deprioritise-form" id="deprioritise-contact-${id}" data-form="deprioritise-contact-form" data-id="${id}" hidden>
       <label class="field">Reason<input name="reason" required maxlength="1000"></label>

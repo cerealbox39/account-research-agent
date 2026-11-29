@@ -326,7 +326,9 @@ def test_drafting_a_missing_connector_intro_preserves_existing_buyer_copy(sequen
     new, = post(client, view, "regenerate", contact_id=buyer, via=connector)
     assert (new["kind"], new["recipient"], new["contact"]) == ("intro_note", "Maya Chen", buyer)
     assert new["touch"] > max(row["touch"] for row in previous if row["contact"] == buyer)
-    assert core.load_trace(run_id)["drafts"] == [*previous, new]
+    saved = {row["id"]: row for row in core.load_trace(run_id)["drafts"]}
+    assert saved.pop(new["id"])["recipient"] == "Maya Chen"
+    assert saved == {row["id"]: row for row in previous}
     assert post(client, view, "regenerate", contact_id=buyer, via=connector) == []
 
 

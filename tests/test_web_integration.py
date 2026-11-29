@@ -1,5 +1,8 @@
 """Exercise the real offline Core through the UI's HTTP boundary."""
 from pathlib import Path
+import json
+import shutil
+import subprocess
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,6 +26,56 @@ def post(client, view, action, **data):
     response = client.post(f"/api/runs/{run_id}/{action}", json={"data": data})
     assert response.status_code == 200, response.text
     return response.json()
+
+
+@pytest.mark.parametrize(("company", "display"), [
+    ("Meridian Bank", "S$1.84 billion"), ("UOB", "S$14.3 billion"),
+])
+def test_offline_report_payload_runs_through_actual_ui(workspace, company, display):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node is required to run the real UI renderer")
+    client, view, _root = workspace
+    if company != "Meridian Bank":
+        response = client.post("/api/runs", json={"company": company})
+        assert response.status_code == 200, response.text
+        view = response.json()
+    view = client.get(f"/api/runs/{view['trace']['run_id']}").json()
+    assert view["company"]["annual_revenue"]["display"] == display
+    assert view["company"]["why_now"]
+    rendered = subprocess.run([node, "-e", r"""
+        const assert = require('node:assert/strict');
+        const fs = require('node:fs');
+        const vm = require('node:vm');
+        const source = fs.readFileSync(process.argv[1], 'utf8');
+        const context = vm.createContext({URL, URLSearchParams, payload:JSON.parse(fs.readFileSync(0,'utf8'))});
+        const run = code => vm.runInContext(code, context);
+        run(source.slice(0, source.indexOf("document.addEventListener('click'")));
+        run('state.view=payload');
+        const research = run('renderResearch()');
+        assert.ok(research.includes(run('state.view.company.annual_revenue.display')));
+        assert.ok(research.includes('(SGD)'));
+        assert.equal((research.match(/class="panel report-section"/g) || []).length,6);
+        assert.ok(run('renderWhyNow().includes(escape(state.view.company.why_now[0].text))'));
+        const maya = run('person("c_maya")');
+        if (maya) {
+            run('state.contact="c_maya"');
+            const contacts = run('renderContacts()');
+            assert.ok(contacts.includes('Maya Chen'));
+            assert.ok(contacts.includes(run('`${selected().length} selected`')));
+            assert.equal(run('nextStep("c_maya").id'),maya.linked_intro.draft_id);
+            assert.equal(run('outreachTarget(person("c_maya")).id'),maya.linked_intro.target_contact_id);
+            assert.ok(run('renderOutreach().includes("Introduction for Linh Tran.")'));
+        }
+        process.stdout.write(JSON.stringify({approval:run('approvalContactIDs()')}));
+    """, str(Path(__file__).resolve().parents[1] / "agent/static/app.js")],
+        input=json.dumps(view), text=True, capture_output=True, check=False, timeout=15)
+    assert rendered.returncode == 0, rendered.stderr
+    if company == "Meridian Bank":
+        ids = json.loads(rendered.stdout)["approval"]
+        assert "c_linh" in ids and "c_maya" in ids
+        checks = post(client, view, "checks", contact_ids=ids)
+        assert checks and not any(check["result"] == "fail" for check in checks)
 
 
 def test_saved_report_exposes_names_roles_and_reporting_lines(workspace):

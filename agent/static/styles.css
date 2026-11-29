@@ -410,6 +410,10 @@ main {
   margin-bottom: 28px
 }
 
+.account-heading-actions {
+  justify-content: flex-end;
+}
+
 .subtitle {
   margin-top: 6px;
   font-size: 12px;
@@ -559,6 +563,36 @@ main {
 .compact {
   max-width: 850px;
   margin: 0 auto
+}
+
+.outreach-history > .heading {
+  margin: 18px 0 12px;
+}
+
+.history-filter {
+  max-width: 420px;
+}
+
+.history-person,
+.history-entry > *,
+.history-reply {
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+
+.history-entry {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 4px;
+}
+
+.history-entry summary,
+.history-message {
+  overflow-wrap: anywhere;
+}
+
+.history-message {
+  white-space: pre-wrap;
 }
 
 .narrow {

@@ -21,6 +21,60 @@ test('the landing screen offers UOB replay and saved history without a run', () 
   assert.match(html, /data-action="navigate" data-screen="history">View history/);
 });
 
+test('account outreach history groups recipients and distinguishes prepared and sent copy', () => {
+  const run = browser();
+  assert.match(run('renderOutreachHistory()'), /Nothing to review yet/);
+  run(`state.view={trace:{input:{name:'UOB'}}};
+    state.outreachHistory.entries=[
+      {id:'outbound-1',run_id:'current',recipient:'Alice <img>',to:'alice@example.test',channel:'email',touch:1,
+        status:'compose_prepared',subject:'Intro & pilot',body:'Hello <script>',prepared_copy:true,replies:[],can_confirm:true},
+      {id:'outbound-1',run_id:'previous',recipient:'Ben',channel:'email',touch:2,
+        status:'sent',subject:'Follow-up',body:'Hello!',replies:[{tag:'Not now',text:'<b>Next quarter</b>'}],can_reply:true}
+    ];`);
+  const html = run('renderOutreachHistory()');
+  assert.match(html, /Sent &amp; replies/);
+  assert.match(html, /All recipients/);
+  assert.match(html, /Alice &lt;img&gt;/);
+  assert.match(html, /Intro &amp; pilot/);
+  assert.match(html, /Hello &lt;script&gt;/);
+  assert.match(html, /Gmail compose prepared/);
+  assert.match(html, /data-action="confirm-history-sent" data-history-run="current"/);
+  assert.match(html, /data-action="log-history-reply" data-history-run="previous"/);
+  assert.match(html, /&lt;b&gt;Next quarter&lt;\/b&gt;/);
+  assert.doesNotMatch(html, /<script>|<img>|<b>Next quarter/);
+  run(`state.outreachHistoryRecipient='Ben'`);
+  const filtered = run('renderOutreachHistory()');
+  assert.match(filtered, /<h2>Ben<\/h2>/);
+  assert.doesNotMatch(filtered, /<h2>Alice/);
+});
+
+test('the Outreach heading has Sent & replies without a bulk review button', () => {
+  const run = browser();
+  run(`state.view={trace:{input:{name:'UOB'},contacts:[]}};`);
+  const html = run('renderOutreach()');
+  assert.match(html, /class="heading">[\s\S]*class="spacer"><\/div><div class="actions account-heading-actions"><button [^>]*data-screen="outreach-history"/);
+  assert.equal((html.match(/data-screen="outreach-history"/g) || []).length, 1);
+  assert.doesNotMatch(html, /approve-all|Review &amp; approve/);
+});
+
+test('filtering by recipient name includes addressless history without assuming its mailbox', () => {
+  const run = browser();
+  run(`const apiSend = {id:'one',run_id:'previous',recipient:'Avery',channel:'email',touch:1,status:'sent',
+    subject:'API message',replies:[]};
+    const compose = {...apiSend,id:'two',to:'avery@example.test',status:'compose_prepared',subject:'Compose message'};
+    state.outreachHistory.entries=[apiSend,compose,{...compose,to:'another@example.test',subject:'Other mailbox'},
+      {...apiSend,recipient:'Blair',subject:'Blair message'}];
+    state.outreachHistoryRecipient='Avery';`);
+  const grouped = run('renderOutreachHistory()');
+  assert.equal(grouped.match(/class="panel history-person"/g).length, 1);
+  assert.match(grouped, /API message/);
+  assert.match(grouped, /Recipient address not recorded/);
+  assert.match(grouped, /Compose message/);
+  assert.match(grouped, /To: avery@example.test/);
+  assert.match(grouped, /To: another@example.test/);
+  assert.doesNotMatch(grouped, /Blair message/);
+});
+
 test('both dropdowns and the research heading render the sourced company name', () => {
   const run = browser();
   run(`const candidate={name:'UOB',domain:'uob.com.sg',display_name:'United Overseas Bank Limited (UOB)'};
@@ -543,18 +597,18 @@ test('Brief description renders the sourced account overview with labeled citati
 test('Route header shows the plain-language route and never the unknown band', () => {
   const run = browser();
   run(`state.view={trace:{input:{name:'UOB'},deal_size:{band:'unknown'},route:{name:'direct'}},company:{route_display:{category:'crm_reengagement',label:'CRM re-engagement',detail:'Devon Lim · current user'}}};`);
-  const html = run(`accountHeading('','',true)`);
+  const html = run(`accountHeading({showRoute:true})`);
   assert.match(html,/Route:<\/strong> CRM re-engagement · Devon Lim · current user/);
   assert.doesNotMatch(html,/Unknown|Direct/);
 
   run(`state.view.company.route_display={category:'warm_intro',label:'Warm intro',detail:'via Cognizant'};`);
-  assert.match(run(`accountHeading('','',true)`),/Route:<\/strong> Warm intro · via Cognizant/);
+  assert.match(run(`accountHeading({showRoute:true})`),/Route:<\/strong> Warm intro · via Cognizant/);
 
   run(`state.view.company.route_display={category:'cold',label:'Cold outreach',detail:''};`);
-  assert.match(run(`accountHeading('','',true)`),/Route:<\/strong> Cold outreach/);
+  assert.match(run(`accountHeading({showRoute:true})`),/Route:<\/strong> Cold outreach/);
 
   run('delete state.view.company.route_display');
-  assert.match(run(`accountHeading('','',true)`),/Route:<\/strong> Cold outreach/);
+  assert.match(run(`accountHeading({showRoute:true})`),/Route:<\/strong> Cold outreach/);
 });
 
 test('Summary uses slim sizing cards and Detailed report keeps sizing inputs and sources', () => {

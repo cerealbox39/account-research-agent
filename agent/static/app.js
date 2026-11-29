@@ -43,6 +43,11 @@ const state = {
   view: null,
   settings: {},
   screen: 'start',
+  outreachHistory: {entries: [], reply_tags: []},
+  outreachHistoryRecipient: '',
+  outreachHistoryVersion: 0,
+  outreachHistoryLoading: false,
+  outreachHistoryError: '',
   report: 'summary',
   contact: null,
   contactGroup: 'all-contacts',
@@ -225,6 +230,8 @@ function resetHeaderSearch() {
   state.headerSearchError = '';
 }
 function resetRunState() {
+  state.outreachHistoryRecipient = '';
+  state.outreachHistoryVersion += 1;
   state.approval = {};
   state.checks = null;
   state.approved = false;
@@ -305,6 +312,7 @@ function navigate(screen, contact = state.contact, {feedbackExcerpt = null} = {}
   if (screen === 'sequence' && contact) params.set('contact', contact);
   lastHash = `#${params}`;
   history.pushState(null, '', lastHash);
+  if (screen === 'outreach-history') void loadOutreachHistory();
   render();
   if (screen === 'history') void loadRunHistory();
   window.scrollTo(0, 0);
@@ -313,13 +321,13 @@ function navigate(screen, contact = state.contact, {feedbackExcerpt = null} = {}
   });
 }
 
-function accountHeading(button = '', actionName = '', showRoute = false, displayName = '') {
+function accountHeading({showRoute = false, displayName = '', action = ''} = {}) {
   const account = trace().input || {};
   const fictional = account.domain?.endsWith('.example');
   const hq = state.view?.company?.account_details?.hq_location?.value;
   const route = state.view?.company?.route_display || {};
   const routeText = [route.label, route.detail].filter(Boolean).join(' · ') || 'Cold outreach';
-  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(displayName || account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(routeText)}</p><button class="primary" data-action="navigate" data-screen="outreach">Open drafts</button><button data-action="rerun-research">Re-run</button></div>` : button ? `<button class="primary" data-action="${escape(actionName)}">${escape(button)}</button>` : ''}</div>`;
+  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(displayName || account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(routeText)}</p><button class="primary" data-action="navigate" data-screen="outreach">Open drafts</button><button data-action="rerun-research">Re-run</button></div>` : action && `<div class="actions account-heading-actions">${action}</div>`}</div>`;
 }
 
 function accountDetailValue(key, fallback, prefix = '', suffix = '') {
@@ -449,7 +457,7 @@ async function startCandidateRun(candidate, accountView = 'ae') {
 }
 
 function renderChrome() {
-  const active = ['sequence', 'approve'].includes(state.screen) ? 'outreach' : state.screen;
+  const active = ['sequence', 'approve', 'outreach-history'].includes(state.screen) ? 'outreach' : state.screen;
   const showHeaderSearch = Boolean(state.view && !['start', 'history'].includes(state.screen));
   $('#header').innerHTML =
     `<button class="brand" data-action="new-search" aria-label="Account Cracker, new search"><img class="logo" src="/static/cracker.svg" alt="" width="29" height="29">Account Cracker <span class="local">LOCAL</span></button>${state.view ? `<nav class="nav" aria-label="Main navigation">${['research','contacts','outreach','history'].map(screen => `<button data-action="navigate" data-screen="${screen}" class="${active === screen ? 'active' : ''}" ${active === screen ? 'aria-current="page"' : ''}>${label(screen)[0].toUpperCase() + label(screen).slice(1)}</button>`).join('')}</nav>` : ''}<div class="spacer"></div>${renderHeaderSearch()}<div class="tools">${showHeaderSearch ? `<button type="button" class="mobile-search-toggle${state.headerSearchOpen ? ' active' : ''}" data-action="toggle-header-search" aria-label="Search another company" aria-expanded="${state.headerSearchOpen ? 'true' : 'false'}">${searchIcon}</button>` : ''}${state.view ? '<button data-action="navigate" data-screen="feedback">Feedback</button><button class="hide-mobile" data-action="navigate" data-screen="sources">Sources</button>' : ''}<button data-action="navigate" data-screen="settings">Settings</button></div>`;
@@ -468,6 +476,7 @@ function render() {
     research: renderResearch,
     contacts: renderContacts,
     outreach: renderOutreach,
+    'outreach-history': renderOutreachHistory,
     sequence: renderSequence,
     approve: renderApprove,
     feedback: renderFeedback,
@@ -1018,7 +1027,7 @@ function renderResearch() {
   const previous = researchClaims;
   researchClaims = new Map();
   try {
-    return `${accountHeading('','',true,state.view?.company?.display_name)}<div class="layout">${railHTML()}<section id="research-content">
+    return `${accountHeading({showRoute:true, displayName:state.view?.company?.display_name})}<div class="layout">${railHTML()}<section id="research-content">
     ${renderKeyInsight()}
     ${renderResearchMetrics()}
     ${renderSummarySection()}
@@ -1196,7 +1205,7 @@ function renderContacts() {
     ...Object.entries(groups).map(([name,rows],index) => [`group-${index}`,name,rows.length || 'None']),
     ['missing-roles','Missing roles',missing.length]];
   const activeGroup = navigation.some(([id]) => id === state.contactGroup) ? state.contactGroup : 'all-contacts';
-  return `${accountHeading('','',true)}<div class="contacts-layout">
+  return `${accountHeading({showRoute:true})}<div class="contacts-layout">
     <aside class="rail"><section class="rail-section"><h3>Buying centres</h3><nav class="rail-nav" aria-label="Buying centres">
       ${navigation.map(([id,name,count]) => `<button data-action="scroll-group" data-group="${id}"${id === activeGroup ? ' class="selected" aria-current="location"' : ''}>${escape(name)} <span>${escape(count)}</span></button>`).join('')}
     </nav><button data-action="add-contact">Add contact</button></section>
@@ -1235,12 +1244,98 @@ function signalStrengthTag(draft) {
 }
 
 function renderOutreach() {
-  return `${accountHeading('Review & approve','approve-all')}${routeBanner()}<section class="compact plan-list">${selected().length ? selected().map(contact => {
+  return `${accountHeading({action:outreachHistoryButton()})}${routeBanner()}<section class="compact plan-list">${selected().length ? selected().map(contact => {
     const step = nextStep(contact.id);
     const connector = contact.centre === 'connector';
     const drafts = connector ? draftsFor(outreachTarget(contact)?.id).filter(draft => draft.id === step?.id) : draftsFor(contact.id);
     return `<article class="panel"><div class="row"><span class="avatar">${escape(contact.name.split(' ').map(part=>part[0]).slice(0,2).join(''))}</span><div class="row-body"><h2>${escape(contact.name)}</h2><p>${escape(contact.title)}</p>${connector ? `<p class="small">${step ? `Introduction for ${escape(outreachTarget(contact)?.name || contact.linked_intro?.target_name || 'a contact')}.` : 'No open introduction is available for this connector.'}</p>` : ''}<div class="tags">${connector ? tag('Connector') : ''}${tag(label(drafts[0]?.route || trace().route?.name || 'Not routed'))}${tag(step?.status || (drafts.length ? 'Draft' : 'No draft'), step?.status === 'paused' ? 'amber' : '')}${signalStrengthTag(drafts.find(draft => draft.id === step?.id) || drafts[0] || step)}</div></div><div class="next-step">Next step<strong>${step ? `Day ${escape(step.day)} · ${escape(channelName(step.channel))}` : connector ? 'No linked intro ready' : drafts.length ? `${drafts.length} drafts ready` : 'Generate a draft'}</strong></div><button data-action="open-contact" data-id="${escape(contact.id)}" ${connector && !step ? 'disabled' : ''}>Open ↗</button></div></article>`;
   }).join('') : '<p class="empty">Select at least one contact to build a plan.</p>'}<div class="actions"><button data-action="regenerate-all">Generate / refresh drafts</button><button data-action="navigate" data-screen="contacts">Change contacts</button><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div><details><summary>Sequence settings · Proof · Rules · Talk tracks · Focus signal</summary><div class="detail-body"><p>Choose a contact to edit its draft, focus signal and use of notes.</p>${renderLookalike()}<p>Active rules version: ${escape(state.view.rules?.version || trace().versions?.rules || 'Unknown')}</p><p>Talk tracks are grounded in each contact’s saved evidence.</p><pre>${escape(JSON.stringify(state.view.sequence || [],null,2))}</pre></div></details></section>`;
+}
+
+function outreachHistoryButton() {
+  return '<button type="button" data-action="navigate" data-screen="outreach-history">Sent &amp; replies</button>';
+}
+
+async function loadOutreachHistory() {
+  const version = ++state.outreachHistoryVersion;
+  state.outreachHistoryLoading = true;
+  state.outreachHistoryError = '';
+  try {
+    const result = await api(`/api/runs/${encodeURIComponent(runID())}/outreach-history`);
+    if (version === state.outreachHistoryVersion) state.outreachHistory = result;
+  } catch (error) {
+    if (version === state.outreachHistoryVersion) state.outreachHistoryError = error.message;
+  } finally {
+    if (version === state.outreachHistoryVersion) {
+      state.outreachHistoryLoading = false;
+      if (state.screen === 'outreach-history') render();
+    }
+  }
+}
+
+async function updateOutreachHistory(run, id, data) {
+  await api(`/api/runs/${encodeURIComponent(run)}/outreach-history/${encodeURIComponent(id)}`, {
+    method: 'POST', data
+  });
+  if (run === runID() && data.operation === 'reply') await loadRun(run);
+  if (state.screen === 'outreach-history') await loadOutreachHistory();
+}
+
+function renderOutreachHistoryEntry(entry) {
+  const statuses = {
+    sent: ['Sent', 'green'], compose_prepared: ['Gmail compose prepared', 'amber'],
+    dry_run: ['Dry run · not sent', ''], bounced: ['Bounce recorded', 'amber'],
+    unverified: ['Delivery unverified', 'amber'], manual_sent: ['Manually marked sent', 'green'],
+  };
+  const actionData = `data-history-run="${escape(entry.run_id)}" data-history-id="${escape(entry.id)}"`;
+  const confirmation = entry.confirmed_at ? ` · Confirmed <time datetime="${escape(entry.confirmed_at)}">${escape(timestamp(entry.confirmed_at))}</time>` : '';
+  const replies = entry.replies.map(reply => `<div class="history-reply">
+    <strong>${reply.text ? 'Reply' : 'Reply outcome only'}</strong> ${reply.tag ? tag(reply.tag) : ''}
+    ${reply.recorded_at ? `<time class="small muted" datetime="${escape(reply.recorded_at)}">Logged ${escape(timestamp(reply.recorded_at))}</time>` : ''}
+    ${reply.text ? `<p class="history-message">${escape(reply.text)}</p>` : ''}
+  </div>`).join('');
+  return `<div class="history-entry">
+    <div class="panel-head"><h3>${escape(channelName(entry.channel))} · Step ${escape(entry.touch)}</h3>${tag(...(statuses[entry.status] || statuses.unverified))}</div>
+    ${entry.to ? `<p class="small muted">To: ${escape(entry.to)}</p>` :
+      entry.channel === 'email' ? '<p class="small muted">Recipient address not recorded.</p>' : ''}
+    ${confirmation ? `<p class="small muted">Marked sent by you${confirmation}</p>` : ''}
+    <details><summary>${entry.subject ? escape(entry.subject) : 'Message text'}</summary>
+      ${entry.prepared_copy ? '<p class="small muted">Original compose text. Edits made in Gmail aren’t captured.</p>' : ''}
+      <p class="detail-body history-message">${entry.body == null ? 'Message text was not saved.' : escape(entry.body)}</p>
+    </details>
+    ${replies || (entry.can_reply ? '<p class="small muted">No replies logged.</p>' : '')}
+    ${entry.can_confirm ? `<button type="button" data-action="confirm-history-sent" ${actionData}>Confirm sent in Gmail</button>` : ''}
+    ${entry.can_reply ? `<button type="button" data-action="log-history-reply" ${actionData}>Log a reply</button>` : ''}
+  </div>`;
+}
+
+function renderOutreachHistory() {
+  const account = trace().input || {};
+  const groups = new Map();
+  for (const entry of state.outreachHistory.entries) {
+    if (!groups.has(entry.recipient)) groups.set(entry.recipient, []);
+    groups.get(entry.recipient).push(entry);
+  }
+  const recipients = [...groups.keys()].sort((a, b) => a.localeCompare(b));
+  const recipient = groups.has(state.outreachHistoryRecipient) ? state.outreachHistoryRecipient : '';
+  const list = recipients.filter(name => !recipient || name === recipient).map(name => `
+    <article class="panel history-person">
+      <h2>${escape(name)}</h2>
+      ${groups.get(name).map(renderOutreachHistoryEntry).join('')}
+    </article>`).join('');
+  return `<section class="compact outreach-history">
+    <button type="button" data-action="navigate" data-screen="outreach">‹ Outreach plan</button>
+    <div class="heading"><div><div class="eyebrow">${escape(account.name || account.domain || 'Account')}</div>
+      <h1>Sent &amp; replies</h1><p class="subtitle">Review outreach and replies for this account.</p></div></div>
+    <p class="note-hint">There’s no inbox sync. Confirm messages after sending in Gmail, and log replies here when they arrive.</p>
+    ${state.outreachHistoryLoading ? '<p class="empty" role="status">Loading outreach history…</p>' :
+      state.outreachHistoryError ? `<p role="alert">${escape(state.outreachHistoryError)}</p><button data-action="refresh-outreach-history">Try again</button>` :
+      recipients.length ? `${recipients.length > 1 ? `<label class="field history-filter">Recipient
+        <select id="outreach-history-recipient"><option value="">All recipients</option>
+        ${recipients.map(name => `<option value="${escape(name)}" ${name === recipient ? 'selected' : ''}>${escape(name)}</option>`).join('')}
+        </select></label>` : ''}${list}` :
+      '<p class="empty">Nothing to review yet. Prepare an email from the Outreach plan to get started.</p>'}
+  </section>`;
 }
 
 function activeDraft() {
@@ -2062,6 +2157,25 @@ document.addEventListener('click', async event => {
       case 'refresh-history':
         await loadRunHistory();
         break;
+      case 'refresh-outreach-history':
+        await loadOutreachHistory();
+        break;
+      case 'confirm-history-sent':
+        await updateOutreachHistory(control.dataset.historyRun, control.dataset.historyId, {operation:'confirm'});
+        notice('Marked sent. No message was sent by the app.');
+        break;
+      case 'log-history-reply': {
+        const {historyRun, historyId} = control.dataset;
+        const entry = state.outreachHistory.entries.find(row => row.run_id === historyRun && row.id === historyId);
+        if (!entry?.can_reply) break;
+        openDialog(`Log a reply from ${entry.recipient}`, `<form id="history-reply-form" data-history-run="${escape(historyRun)}" data-history-id="${escape(historyId)}">
+          <label class="field">Reply type<select name="reply_tag" required><option value="">Choose a type</option>${state.outreachHistory.reply_tags.map(value => `<option>${escape(value)}</option>`).join('')}</select></label>
+          <label class="field">Reply<textarea name="text" required maxlength="10000" placeholder="Paste the reply or summarize it"></textarea></label>
+          <p class="note-hint">This is saved on this computer. It won’t send a message.</p>
+          <div class="form-actions"><button type="button" data-action="close-dialog">Cancel</button><button class="primary" type="submit">Save reply</button></div>
+        </form>`);
+        break;
+      }
       case 'open-run':
         await openSavedRun(control.dataset.id);
         break;
@@ -2446,6 +2560,13 @@ document.addEventListener('submit', async event => {
         render();
         notice('Outcome saved.');
         break;
+      case 'history-reply-form':
+        await updateOutreachHistory(form.dataset.historyRun, form.dataset.historyId, {
+          operation:'reply', reply_tag:data.get('reply_tag'), text:data.get('text')
+        });
+        closeDialog();
+        notice('Reply logged.');
+        break;
       case 'feedback-form': {
         const message = await submitFeedback(data);
         render();
@@ -2526,6 +2647,12 @@ document.addEventListener('input', event => {
     checksTimer = setTimeout(() => runChecks(version), 350);
     updateSendGate();
   }
+});
+document.addEventListener('change', event => {
+  if (event.target.id !== 'outreach-history-recipient') return;
+  state.outreachHistoryRecipient = event.target.value;
+  render();
+  $('#outreach-history-recipient')?.focus();
 });
 // Keep the chosen excerpt when pressing a selection action with a mouse.
 $('#selection-tools').addEventListener('mousedown', event => event.preventDefault());
@@ -2610,6 +2737,12 @@ async function readRoute() {
   }
   if (contact && person(contact)) state.contact = contact;
   if (!state.view && !['start', 'settings', 'history'].includes(state.screen)) state.screen = 'start';
+  if (state.screen === 'outreach-history') {
+    const loading = loadOutreachHistory();
+    render();
+    await loading;
+    return;
+  }
   render();
   if (state.screen === 'history') await loadRunHistory();
   if (state.screen === 'approve') await runChecks();

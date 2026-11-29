@@ -162,7 +162,7 @@ MODERN_TARGETS = (
 
 
 JOB_MODERNISATION_CUE = re.compile(
-    r"\b(?:moderni[sz](?:e|ation|ing)|migrat(?:e|ion|ing)|roadmap|upgrad(?:e|ing)|replac(?:e|ing)|transform(?:ation|ing)|re-?platform(?:ing)?)\b",
+    r"\b(?:moderni[sz](?:e|ation|ing)|migrat(?:e|ion|ing)|rewrit(?:e|ing)|decommission(?:ing)?|sunset(?:ting)?|roadmap|upgrad(?:e|ing)|replac(?:e|ing)|transform(?:ation|ing)|re-?platform(?:ing)?)\b",
     re.I,
 )
 

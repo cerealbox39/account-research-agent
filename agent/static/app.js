@@ -1615,8 +1615,6 @@ function renderProviderSettings() {
         ${providerField('OPENAI_BASE_URL', 'Provider endpoint', 'https://generativelanguage.googleapis.com/v1beta/openai/', 'url')}
         ${providerField('OPENAI_MODEL', 'Model', 'gemini-3.1-flash-lite', 'text')}
       </div></details>
-      <p class="note-hint">Leave a field blank to keep its current setting. API keys stay hidden. Environment keys take priority.</p>
-      <p class="note-hint">Saving a Gemini key also saves the shown endpoint and model if they haven’t been saved on this computer. Existing local values are kept.</p>
       <div class="form-actions"><button class="primary" type="submit">Save keys</button></div>
     </form></article>`;
 }
@@ -1630,11 +1628,6 @@ function renderSettings() {
   const settings = state.settings;
   const config = settings.run || {};
   const drafts = settings.drafts || {};
-  const connectorRows = (settings.connectors?.connectors || []).map(row => ({...row,
-    path_type: row.path_type === 'current_colleague' ? 'colleague' : row.path_type}));
-  const pathTypes = {former_teammate:'Former teammate', customer:'Customer', investor:'Investor',
-    partner:'Partner', colleague:'Current colleague', moved_champion:'Moved champion',
-    alumni:'Alumni', connection:'Connection'};
   return `<section class="compact">
     <div class="heading"><div><h1>Settings</h1><p class="subtitle">Local preferences. Routing and signal thresholds are placeholders.</p></div></div>
     ${renderProviderSettings()}
@@ -1655,30 +1648,6 @@ function renderSettings() {
         <p class="note-hint">Saved preferences apply when you regenerate drafts.</p>
         <div class="form-actions"><button class="primary" type="submit">Save preferences</button></div>
       </form>
-    </article>
-    <article class="panel"><h2>Your connectors</h2>
-      <form id="connectors-form" class="detail-body">
-        ${connectorRows.map((row,index)=>`<fieldset class="connector-fields"><legend>Connector ${index+1}</legend>
-          <div class="form-row">
-            <label class="field">Name<input name="name-${index}" required value="${escape(row.name)}"></label>
-            <label class="field">Role<input name="title-${index}" value="${escape(row.title)}"></label>
-          </div>
-          <div class="form-row">
-            <label class="field">Account domain<input name="account_domain-${index}" required value="${escape(row.account_domain)}"></label>
-            <label class="field">Connection<select name="path_type-${index}">${Object.entries({...pathTypes,...(!pathTypes[row.path_type] && row.path_type ? {[row.path_type]:label(row.path_type)} : {})}).map(([key,text])=>`<option value="${escape(key)}" ${row.path_type === key ? 'selected' : ''}>${escape(text)}</option>`).join('')}</select></label>
-          </div>
-          <label class="field">Relationship<input name="relationship-${index}" value="${escape(row.relationship)}"></label>
-          <div class="actions"><button class="danger" type="button" data-action="remove-connector" data-index="${index}">Remove connector</button></div>
-        </fieldset>`).join('') || '<p class="empty">No rep-supplied connectors.</p>'}
-        <p class="note-hint">Saving connectors refreshes this account’s route, not its drafts.</p>
-        <div class="form-actions"><button type="button" data-action="add-connector">Add connector</button><button class="primary" type="submit">Save connectors</button></div>
-      </form>
-    </article>
-    <article class="panel"><div class="panel-head"><h2>Research sidebar</h2><button data-action="panel-order">Arrange panels</button></div><p class="small muted">Shared with your CLI preferences.</p></article>
-    <article class="panel"><div class="panel-head"><h2>Positioning</h2>${tag(settings.versions?.positioning || 'Unknown')}</div><p class="small muted">Propose an update first. Active positioning changes only after approval.</p><div class="actions" style="margin-top:16px"><button data-action="refresh-positioning">Check for update</button></div></article>
-    <article class="panel"><h2>Configuration & trace</h2>
-      ${['run','routing','signals','partners','versions'].map(name=>`<details><summary>${escape(name === 'run' ? 'Research defaults' : label(name))} · Read only</summary><pre>${escape(JSON.stringify(settings[name] || {},null,2))}</pre></details>`).join('')}
-      ${state.view ? '<div class="actions" style="margin-top:20px"><button data-action="navigate" data-screen="trace">View trace</button><button data-action="navigate" data-screen="feedback">Rules & feedback</button></div>' : ''}
     </article>
   </section>`;
 }

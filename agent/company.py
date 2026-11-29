@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from .crm import proprietary_context
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .model import configured_model, model_json, model_snapshot_identity
+from .report_facts import recent_news, tech_stack
 from .run import normalize_company
 from .sources import (
     CompanySite, Edgar, Exa, MissingSnapshot, ResearchError, Snapshots, Spend, _required_live_keys, host, public_url, redact, scope,
@@ -452,9 +453,16 @@ def company_summary(trace):
     sections["Non-obvious hook"] = sections["Non-obvious hook"][:1]
     gaps = [f"No dated source found for: {title.lower()}." for title, facts in sections.items() if not facts]
     gaps += ["Which engineering team owns the backlog?", "What capacity or budget is available for a pilot?"]
+    stack = sorted(trace["tech_stack"], key=lambda row: row["name"].casefold()) if "tech_stack" in trace else tech_stack(trace)
+    news = recent_news(trace)
+    if not stack:
+        gaps.append("No technology mentions detected in the run sources.")
+    if not news:
+        gaps.append("No dated news or activity found in the run sources.")
     notes, crm = proprietary_context(trace)
     return {
         "account_details": details, "deal_band": trace["deal_size"]["band"], "sections": sections,
         "what_we_dont_know": gaps, "source_health": trace["sources"],
+        "tech_stack": stack, "recent_news": news,
         "proprietary_info": notes, "crm": crm,
     }

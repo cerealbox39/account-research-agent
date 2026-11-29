@@ -19,7 +19,7 @@ AXES = (
         "keywords": (
             r"\bcobol\b", r"\bmainframe\b", r"\bsas\b", r"\bpyspark\b",
             r"\bjava\s?(?:8|17|21)\b", r"\.net framework\b", r"\bangular(?:js)?\b",
-            r"\bpython 2\b", r"\bspring boot\b", r"\betl\b", r"\bstored procedures?\b",
+            r"\bpython 2\b", r"\bspring boot\b", r"\bjboss(?:\s+eap)?\b", r"\bwebsphere\b", r"\betl\b", r"\bstored procedures?\b",
             r"\bsoap\b", r"\bmonolith(?:ic)?\b", r"\bmigrations?\b", r"\bmoderniz(?:ation|ing)\b",
             r"\bend of support\b",
         ),

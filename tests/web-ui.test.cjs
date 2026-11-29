@@ -137,7 +137,8 @@ test('Detailed report shows named buying-centre contacts and predicted reports w
     'Modernisation programme':[{id:'report',name:'Linh Example',title:'Head of Modernisation',reports_to:'lead',role_status:'confirmed'}]},
     direct_reports:{lead:['report'],report:[]}}};`);
   const html = run('renderResearch()');
-  assert.match(html, /Buying-centre leads and reporting lines/);
+  assert.match(html, /Key contacts · Who to reach first/);
+  assert.doesNotMatch(html, /Buying-centre leads and reporting lines/);
   assert.match(html, /Executive sponsor/);
   assert.match(html, /Priya Example — Chief Technology Officer/);
   assert.match(html, /Direct reports \(predicted from title hierarchy\):/);
@@ -147,7 +148,7 @@ test('Detailed report shows named buying-centre contacts and predicted reports w
   assert.match(html, /Reach out first/);
   assert.match(html, /<span class="tag ">Confirmed<\/span>/);
   run("state.report='summary'");
-  assert.match(run('renderResearch()'), /Buying-centre leads and reporting lines/);
+  assert.match(run('renderResearch()'), /Key contacts · Who to reach first/);
 });
 
 test('reporting lines escape names and roles and never invent missing reports', () => {
@@ -182,13 +183,16 @@ test('Research keeps five complete numbered sections and independent source heal
     if (id !== 'sources') assert.ok(html.includes(`data-section="${id}"`), id);
     assert.ok(html.includes(`id="report-${id}"`), id);
   }
-  for (const title of ['Brief description','Why now','Top pain points and signals','Suggested play for Cognition',
+  for (const title of ['Brief description','Why now','Top pain points and signals',
     'Similarity to current clients','What we don’t know','Competitive intel — AI coding tools','Account information and market position',
     'Key contacts · Who to reach first','Missing roles',
     'Prior touches','Reason for interest','Notepad']) assert.ok(html.includes(title), title);
+  assert.match(html, /<section class="key-insight"[\s\S]*Key insight/);
+  assert.doesNotMatch(html, /Suggested play for Cognition/);
   assert.match(html, /No won-account records available/);
   assert.match(html, /No prior-touch records supplied/);
-  assert.match(html, /Technology<\/th>[\s\S]*Status<\/th>[\s\S]*How we know/);
+  assert.match(html, /Technology<\/th>[\s\S]*Status<\/th>[\s\S]*Details<\/th>/);
+  assert.doesNotMatch(html, /How we know/);
   assert.match(html, /Date<\/th>[\s\S]*Type<\/th>[\s\S]*Owner<\/th>[\s\S]*What<\/th>[\s\S]*Outcome/);
 });
 
@@ -200,22 +204,32 @@ test('report sections have distinct semantic boundaries and the opening angle us
   const boundaries = [...html.matchAll(/<section class="panel report-section" id="report-([^"]+)" aria-labelledby="heading-\1">/g)].map(match => match[1]);
   assert.deepEqual(boundaries,['summary','detail','news','tech','internal','sources']);
   assert.match(html, /id="heading-sources" tabindex="-1">Source health/);
-  assert.equal((html.match(/<h4>A less obvious angle<\/h4>/g) || []).length,1);
-  assert.match(html, /A sourced detail to help start the conversation/);
+  assert.equal((html.match(/<h3>A less obvious angle<\/h3>/g) || []).length,1);
+  assert.doesNotMatch(html, /A sourced detail to help start the conversation/);
   assert.match(html, /A batch job runs at &lt;night&gt;/);
   assert.match(html, /href="https:\/\/example.test\/engineering"/);
   assert.doesNotMatch(html, /Non-obvious hook|<night>/);
 });
 
-test('Research follows the approved stat-card, rail and report hierarchy', () => {
+test('Research follows the key-insight, stat-card, rail and report hierarchy', () => {
   const run = browser();
-  run(`state.view={trace:{},company:{},contacts:{},panel_order:['section_nav','my_notes','source_health']};`);
+  run(`state.view={trace:{},company:{},contacts:{},panel_order:['section_nav','my_notes','source_health'],
+    evidence:{cards:[{id:'play',signal:'eng_hiring',tier:'top',why_it_matters:'A hiring gap.',suggested_pilot:'Propose a <bounded> pilot.'}]}};`);
   const html = run('renderResearch()');
-  assert.ok(html.indexOf('class="metrics report-metrics"') < html.indexOf('id="report-summary"'));
-  const summary = html.slice(html.indexOf('id="report-summary"'),html.indexOf('id="report-detail"'));
-  const headings = ['Brief description','Why now','Top pain points and signals','Suggested play for Cognition',
+  const keyIndex = html.indexOf('class="key-insight"');
+  const metricsIndex = html.indexOf('class="metrics report-metrics"');
+  const summaryIndex = html.indexOf('id="report-summary"');
+  assert.ok(keyIndex > -1 && keyIndex < metricsIndex && metricsIndex < summaryIndex,'Key insight must lead the report before the slim cards and Summary');
+  const keyInsight = html.slice(keyIndex,metricsIndex);
+  assert.match(keyInsight, /Key insight/);
+  assert.match(keyInsight, /Propose a &lt;bounded&gt; pilot\./);
+  assert.doesNotMatch(keyInsight, /<bounded>|report-section|data-action="copy-report-section"/);
+  const summary = html.slice(summaryIndex,html.indexOf('id="report-detail"'));
+  const headings = ['Brief description','Why now','Top pain points and signals',
     'Similarity to current clients','What we don’t know','Competitive intel — AI coding tools'];
   for (let i=1;i<headings.length;i++) assert.ok(summary.indexOf(headings[i-1]) < summary.indexOf(headings[i]),headings[i]);
+  assert.doesNotMatch(summary, /Suggested play for Cognition|Propose a &lt;bounded&gt; pilot\./);
+  assert.match(summary, /See Key insight ↗/);
   assert.equal((html.match(/id="evidence"/g) || []).length,1);
   assert.equal((html.match(/data-action="copy-report-section"/g) || []).length,5);
   const rail = run('railHTML()');
@@ -346,7 +360,9 @@ test('annual revenue is sourced, escaped and explicit about estimates and missin
   const run = browser();
   run(`state.view={company:{annual_revenue:{value:1840000000,display:'S$1.84 billion',currency:'SGD',period:'FY2026',
     url:'https://example.test/results',event_date:'2026-10-12',recency:'current',estimated:false}}};`);
-  assert.match(run('renderResearchMetrics()'), /Annual revenue: S\$1.84 billion \(SGD\) for FY2026\./);
+  const metrics = run('renderResearchMetrics()');
+  assert.match(metrics, /<strong>Annual revenue:<\/strong> S\$1.84 billion \(SGD\) for FY2026/);
+  assert.doesNotMatch(metrics, /<a\s|href=|Engineers|deal band|inputs known/i);
   assert.match(run('renderAnnualRevenue()'), /href="https:\/\/example.test\/results"[\s\S]*2026-10-12 · Current/);
   assert.doesNotMatch(run('renderAnnualRevenue()'), /estimated|Undated/);
   run(`Object.assign(state.view.company.annual_revenue,{display:'<img>',currency:'S<script>',period:'FY<2026>',estimated:true,event_date:null})`);
@@ -393,21 +409,38 @@ test('Why now renders Core’s dated trigger sentences and does not fall back ov
   assert.match(run('renderWhyNow()'), /Legacy pressure/);
 });
 
-test('Summary uses saved sizing, ranked signals, sourced claims and research gaps', () => {
+test('Summary uses slim sizing cards and Detailed report keeps sizing inputs and sources', () => {
   const run = browser();
   run(`state.view={trace:{deal_size:{band:'large',total:8,known_inputs:2,inputs:[
-      {name:'employees',value:12000},{name:'engineers',value:3000,label:'estimated'}]},
+      {name:'employees',value:12000,pts:2,url:'https://example.test/employees',event_date:'2026-05-28'},
+      {name:'engineers',value:3000,label:'estimated',pts:3,source:'s1',event_date:'2026-05-29'}]},
     facts:[{id:'f1',claim:'They build <payments>.',source:'s1',event_date:'2026-05-29'}],
     sources:[{id:'s1',url:'https://example.test/news'}]},
-    company:{what_we_dont_know:['Who owns <pilot>?'],sections:{'What they build':[
+    company:{annual_revenue:{value:500000000,display:'US$500 million',currency:'USD',period:'FY2026',
+      url:'https://example.test/revenue',event_date:'2026-05-21'},
+      account_details:{employee_count:{value:12000,url:'https://example.test/employees',event_date:'2026-05-28'},
+      funding_stage:{value:'Series <C>',url:'https://example.test/stage',event_date:'2026-05-20'}},
+      what_we_dont_know:['Who owns <pilot>?'],sections:{'What they build':[
       {claim:'They build <payments>.',url:'https://example.test/news',event_date:'2026-05-29'}]}},
     evidence:{icp_strength:'strong',lookalike:{why:'Comparable <bank>.'},cards:[
       {id:'one',signal:'eng_hiring',tier:'top',facts:['f1'],why_it_matters:'A named <capacity> gap.',suggested_pilot:'Try a <pilot>.'},
       {id:'two',signal:'funding',tier:'mid',facts:[]}]}};`);
-  const html = run('renderResearchMetrics() + renderSummarySection()');
-  for (const text of ['Employees: 12,000','Engineers: 3,000 (Estimated)','8 points · 2 inputs known',
-    '1 top · 1 mid','Comparable &lt;bank&gt;.','They build &lt;payments&gt;.',
-    'A named &lt;capacity&gt; gap.','Try a &lt;pilot&gt;.','Who owns &lt;pilot&gt;?']) assert.ok(html.includes(text), text);
+  const metrics = run('renderResearchMetrics()');
+  assert.match(metrics, /<div class="metric"><div class="eyebrow">Company size<\/div><div class="metric-facts"><p><strong>Employee(?:s| count)?:<\/strong> 12,000<\/p><p><strong>Annual revenue:<\/strong> US\$500 million \(USD\) for FY2026<\/p><\/div><\/div>/);
+  for (const text of ['1 top · 1 mid','Comparable &lt;bank&gt;.']) assert.ok(metrics.includes(text), text);
+  assert.doesNotMatch(metrics, /<a\s|href=|Engineers|Series|Large deal band|8 points|inputs known/i);
+  const detail = run('renderDetailedReport()');
+  for (const text of ['Account information and market position','Series &lt;C&gt;','Annual revenue: US$500 million (USD) for FY2026.',
+    'Deal band inputs','Large deal band.','8 points · 2 inputs known','Employees','12,000','Engineers','3,000','Estimated']) assert.ok(detail.includes(text), text);
+  assert.match(detail, /href="https:\/\/example.test\/employees"/);
+  assert.match(detail, /href="https:\/\/example.test\/stage"/);
+  assert.match(detail, /href="https:\/\/example.test\/revenue"/);
+  assert.match(detail, /href="https:\/\/example.test\/news"[\s\S]*2026-05-29/);
+  assert.doesNotMatch(detail, /Series <C>/);
+  const html = run('renderSummarySection()');
+  for (const text of ['They build &lt;payments&gt;.','A named &lt;capacity&gt; gap.','Try a &lt;pilot&gt;.','Who owns &lt;pilot&gt;?']) {
+    assert.ok(html.includes(text), text);
+  }
   assert.match(html, /href="https:\/\/example.test\/news"[^>]*[\s\S]*2026-05-29/);
   assert.match(html, /data-fact-id="f1"/);
   assert.doesNotMatch(html, /<payments>|<pilot>|<capacity>|<bank>/);
@@ -544,9 +577,10 @@ test('CRM relationships stay private, contact matches are exact and positioning 
     evidence:{ai_footprint:{angle:'complement',tools:['Copilot <test>'],devin_position:'replaces',
       devin_position_basis:'No tools detected; not proof of absence.',sources:[]}}};`);
   const html = run('renderInternalInfo()');
-  for (const text of ['proprietary CRM context','Linh &lt;Tran&gt;','Head &amp; Lead','Past champion','Account &lt;owner&gt;']) {
+  for (const text of ['Linh &lt;Tran&gt;','Head &amp; Lead','Past champion','Account &lt;owner&gt;']) {
     assert.ok(html.includes(text), text);
   }
+  assert.doesNotMatch(html, /proprietary CRM context|Internal — from CRM/);
   const matched = run(`renderContactCard({id:'linh',name:'Linh <Tran>',title:'Lead'})`);
   assert.match(matched, /Existing connection/);
   assert.match(matched, /Relationship: Past champion/);
@@ -559,7 +593,7 @@ test('CRM relationships stay private, contact matches are exact and positioning 
   assert.doesNotMatch(html+matched+competitive, /<owner>|<test>|<Tran>/);
 });
 
-test('lookalikes use six sourced columns and label every fictional detail without making a relationship claim', () => {
+test('lookalikes use six sourced columns and compact fixture labels without prose explainers', () => {
   const run = browser();
   run(`state.view={trace:{},evidence:{lookalike_rows:[{name:'Example <bank>',url:'https://example.test/customer',
     why:'Shared industry; not evidence of a relationship.',mock_why:'Similar <size>.',
@@ -570,8 +604,10 @@ test('lookalikes use six sourced columns and label every fictional detail withou
   assert.equal((html.match(/<th scope="col">/g)||[]).length, 6);
   for (const title of ['Client name','Why lookalike','What we did + when','Client impact','Deal size','Status',
     'Example &lt;bank&gt;','Similar &lt;size&gt;.','Scoped a &lt;pilot&gt;.','Faster &lt;reviews&gt;.',
-    'US$10k–25k','Paused','Mock fixture','example — verify before use','not evidence of a relationship',
-    'fictional and are not supported by the public customer source']) assert.ok(html.includes(title), title);
+    'US$10k–25k','Paused','example — verify before use','not evidence of a relationship']) assert.ok(html.includes(title), title);
+  assert.match(html, /<span class="tag amber">Similarity heuristic<\/span>/);
+  assert.match(html, /<span class="tag amber">Mock fixture<\/span>/);
+  assert.doesNotMatch(html, /fictional and are not supported by the public customer source|Similarity heuristic only|Public customer source\./);
   assert.match(html, /href="https:\/\/example.test\/customer" target="_blank" rel="noopener noreferrer"/);
   assert.match(html, /<time datetime="2026-05-12">/);
   assert.match(run('renderSimilarAccounts()'), /Try a &lt;test&gt;\./);
@@ -583,19 +619,41 @@ test('lookalikes use six sourced columns and label every fictional detail withou
   assert.match(run('renderLookalikeTable()'), /No similar customer supplied/);
 });
 
-test('structured technology and lifecycle sources remain distinct and never imply current use or support terms', () => {
+test('research report removes sentence-length explainers but keeps compact Mock fixture labels', () => {
+  const run = browser();
+  run(`state.view={trace:{contacts:[]},company:{sections:{},crm:{relationships:[],prior_touches:[
+    {date:'2026-08-12',type:'Event',owner:'Owner',what:'Discussed a pilot.',outcome:'Follow-up sent.',label:'Mock fixture'}]}},
+    contacts:{},evidence:{cards:[],lookalike_rows:[{name:'Example bank',url:'https://example.test/customer',
+      mock_label:'Mock fixture',why:'Similar industry.',work_summary:'Scoped a pilot.'}]}};`);
+  const html = run('renderResearch()');
+  for (const text of [
+    'Buying-centre leads and reporting lines. Reporting lines are predicted from title hierarchy, not confirmed.',
+    'A sourced detail to help start the conversation.',
+    'Internal / sample comparison, not verified won-deal records.',
+    'Mock fixture work is fictional; the public source confirms only the customer reference.',
+    'Similarity heuristic only, not evidence of a relationship with this account.',
+    'Public customer source.',
+    'Internal — from CRM. Local context only. Not included in outreach or exports.',
+    'Internal — proprietary CRM context, not public research.',
+    'Public mentions do not confirm current usage. Lifecycle references describe published support dates, not the account’s support agreement.'
+  ]) assert.ok(!html.includes(text),`removed explainer must not render: ${text}`);
+  assert.match(html, /<span class="tag amber">Mock fixture<\/span>/);
+  assert.match(html, /<span class="tag amber">Similarity heuristic<\/span>/);
+});
+
+test('technology rows use compact Details links for public and lifecycle sources', () => {
   const run = browser();
   run(`state.view={trace:{},company:{tech_stack:[{name:'Java <8>',claim:'A page mentions Java <8>.',
     url:'https://example.test/engineering',event_date:'2026-05-12',lifecycle:{claim:'Premier support ended.',
     url:'https://endoflife.date/oracle-jdk',event_date:'2022-03-01'}},{name:'COBOL',claim:'An undated mention.',
     url:'javascript:alert(1)',event_date:null,lifecycle:null}]}};`);
   const html = run('renderTechStack()');
-  for (const text of ['Java &lt;8&gt;','A page mentions Java &lt;8&gt;.','Dated public mention','Undated public mention',
-    'Public mentions do not confirm current usage','not the account’s support agreement','Public lifecycle reference',
-    'Premier support ended.','2026-05-12','2022-03-01']) assert.ok(html.includes(text), text);
-  assert.match(html, /href="https:\/\/example.test\/engineering"/);
-  assert.match(html, /href="https:\/\/endoflife.date\/oracle-jdk"/);
-  assert.doesNotMatch(html, /javascript:|<8>/);
+  assert.match(html, /Technology<\/th><th scope="col">Status<\/th><th scope="col">Details<\/th>/);
+  for (const text of ['Java &lt;8&gt;','Dated public mention','Undated public mention','Lifecycle reference available',
+    'Public mention, 2026-05-12','Lifecycle reference, 2022-03-01','No source link supplied.']) assert.ok(html.includes(text), text);
+  assert.match(html, /href="https:\/\/example.test\/engineering"[^>]*>Public mention, 2026-05-12<\/a>/);
+  assert.match(html, /href="https:\/\/endoflife.date\/oracle-jdk"[^>]*>Lifecycle reference, 2022-03-01<\/a>/);
+  assert.doesNotMatch(html, /How we know|A page mentions Java|Premier support ended|Public mentions do not confirm current usage|support agreement|javascript:|<8>/);
 });
 
 test('rich CRM renders prior touches as internal data and never the per-contact detail fields', () => {
@@ -612,7 +670,8 @@ test('rich CRM renders prior touches as internal data and never the per-contact 
   for (const removed of ['Owner and flags','Event attendance','Trials or product usage','Notes other reps have entered',
     'Sponsor &lt;candidate&gt;','Engineering roundtable','Sandbox walkthrough','No production usage.','Ask about &lt;scope&gt;.'])
     assert.ok(!html.includes(removed), `removed section must not render: ${removed}`);
-  assert.match(html, /Internal — from CRM/);
+  assert.match(html, /<span class="tag amber">Mock fixture<\/span>/);
+  assert.doesNotMatch(html, /Internal — from CRM|Local context only|Not included in outreach or exports/);
   assert.doesNotMatch(html, /<one>|<candidate>|<scope>|<tests>/);
   assert.doesNotMatch(run('renderOutreach()'), /Reply pending\./);
   assert.equal(run('trace().crm'), undefined);
@@ -633,8 +692,8 @@ test('contact annotations are consumed from the API view without mutating the sa
   const html = run('renderContacts()');
   for (const text of ['Champion','Existing connection','Past champion','Mock fixture','Warm intro (recommended)',
     '2026-08-12','Migration &lt;milestones&gt;','Saved &lt;opener&gt;.','Connector &lt;one&gt; → Linh',
-    'Private touch detail.','Follow-up sent.','planning suggestions']) assert.ok(html.includes(text), text);
-  assert.doesNotMatch(html, /Connector-only email\.|<opener>|<milestones>|<one>/);
+    'Private touch detail.','Follow-up sent.']) assert.ok(html.includes(text), text);
+  assert.doesNotMatch(html, /Connector-only email\.|planning suggestions|From the current saved draft|<opener>|<milestones>|<one>/);
   assert.doesNotMatch(run('renderOutreach()'), /Private touch detail\./);
 });
 
@@ -827,7 +886,7 @@ test('research shows private CRM context separately from drafts and public facts
   const html = run('renderResearch()');
   assert.match(html, /Private CRM notes/);
   assert.match(html, /Private &lt;note&gt; &amp; context/);
-  assert.match(html, /Not included in outreach or exports/);
+  assert.doesNotMatch(html, /Not included in outreach or exports|Internal — from CRM/);
   assert.match(html, /<p class="crm-notes">/);
   assert.doesNotMatch(html, /<note>/);
   assert.doesNotMatch(run('renderOutreach()'), /Private &lt;note&gt;/);
@@ -841,12 +900,13 @@ test('research shows private CRM context separately from drafts and public facts
   assert.doesNotMatch(run('renderInternalInfo()'), /class="crm-notes"/);
 });
 
-test('customer similarity is sourced and never presented as an account relationship', () => {
+test('customer similarity is sourced and uses a compact heuristic label', () => {
   const run = browser();
   run(`state.view={evidence:{lookalike:{name:'OCBC <bank>',url:'https://cognition.com/blog/singapore',
     why:'Shared industry & region',label:'Verified Devin customer',strength:'strong'}}};`);
   for (const html of [run('renderLookalikeTable()'),run('renderOutreach()')]) {
-    assert.match(html, /Similarity heuristic only, not evidence of a relationship with this account/);
+    assert.match(html, /<span class="tag amber">Similarity heuristic<\/span>/);
+    assert.doesNotMatch(html, /Similarity heuristic only|not evidence of a relationship with this account/);
     assert.match(html, /href="https:\/\/cognition.com\/blog\/singapore"/);
     assert.match(html, /OCBC &lt;bank&gt;/);
     assert.match(html, /Shared industry &amp; region/);
@@ -1343,21 +1403,24 @@ test('account header uses sourced Core values and never guesses missing details'
   assert.equal((run('accountDetailsHTML()').match(/Unknown/g) || []).length, 4);
 });
 
-test('UOB metadata keeps citations and saved comment sections in its single home', () => {
+test('UOB metadata keeps citations in Detailed report and out of the slim cards', () => {
   const run=browser();
   run(`state.view={trace:{input:{name:'UOB'}},contacts:{},company:{account_details:{
     industry:{value:'Banking',url:'https://www.uob.com.sg/industry',event_date:'2026-05-29'},
     employee_count:{value:30000,url:'https://www.uob.com.sg/employees',event_date:'2026-05-29'},
     hq_location:{value:'Singapore',url:'https://www.uob.com.sg/hq',event_date:'2026-05-29'}}}};`);
   const html=run('renderResearch()');
-  for (const [key,path] of [['industry','industry'],['employee_count','employees'],['hq_location','hq']]) {
-    assert.equal(html.split(`data-section="account-details:${key}"`).length - 1,1,key);
-    assert.match(html,new RegExp(`href="https://www.uob.com.sg/${path}"`));
-  }
-  assert.match(html,/Industry: Banking/);
-  assert.match(html,/Employees: 30,000/);
+  const metrics=html.slice(html.indexOf('class="metrics report-metrics"'),html.indexOf('id="report-summary"'));
+  assert.match(metrics,/<strong>Employee(?:s| count)?:<\/strong> 30,000<\/p><p><strong>Annual revenue:<\/strong> Unknown<\/p>/);
+  assert.doesNotMatch(metrics,/<a\s|href=|Banking|Singapore|Industry|Funding|Engineers/);
   const detail=html.split('id="report-detail"')[1].split('id="report-news"')[0];
-  assert.doesNotMatch(detail,/Industry: Banking|Employees: 30,000|Singapore/);
+  for (const [key,path,value] of [['industry','industry','Banking'],['employee_count','employees','30,000'],['hq_location','hq','Singapore']]) {
+    assert.equal(html.split(`data-section="account-details:${key}"`).length - 1,1,key);
+    assert.equal(detail.split(`href="https://www.uob.com.sg/${path}"`).length - 1,1,path);
+    assert.ok(detail.includes(value),value);
+  }
+  assert.match(detail,/<dt>Industry<\/dt><dd data-commentable data-section="account-details:industry"><span class="detail-value">Banking<\/span>/);
+  assert.match(detail,/<dt>Employees<\/dt><dd data-commentable data-section="account-details:employee_count"><span class="detail-value">30,000<\/span>/);
 });
 
 test('notepad renders an unsaved draft across comments without leaking it to another run', () => {
@@ -1568,54 +1631,60 @@ function withFit(run, rows) {
     evidence:{cards:[],use_case_fit:${JSON.stringify(rows)}}};`);
 }
 
-test('use-case fit radar renders all six axes in fixed order with expandable evidence', () => {
+test('top Devin use cases render the three highest scores without an SVG radar', () => {
   const run = browser();
   withFit(run, [
-    {axis:'test_coverage_qa',label:'Test coverage and QA',score:1,evidence_ids:[],evidence:[]},
-    {axis:'legacy_modernization',label:'Legacy code modernization',score:3,evidence_ids:['f1','f2'],
+    {axis:'pr_review',label:'First-pass PR review',score:4,evidence_ids:[],evidence:[]},
+    {axis:'backlog_features',label:'Backlog tickets and features',score:4,evidence_ids:['f4'],
+     evidence:[{id:'f4',claim:'Jira backlog is growing.',url:'https://acme.example/eng',event_date:'2026-10-01'}]},
+    {axis:'test_coverage_qa',label:'Test coverage and QA',score:5,evidence_ids:['f5'],
+     evidence:[{id:'f5',claim:'Regression test coverage is falling behind.',url:'https://acme.example/tests',event_date:'2026-10-11'}]},
+    {axis:'codebase_documentation',label:'Codebase documentation',score:1,evidence_ids:[],evidence:[]},
+    {axis:'vulnerability_tech_debt',label:'Vulnerability and tech-debt fixes',score:3,evidence_ids:[],evidence:[]},
+    {axis:'legacy_modernization',label:'Legacy code modernization',score:5,evidence_ids:['f1','f2','f3'],
      evidence:[{id:'f2',claim:'Hiring COBOL developers for the ledger migration.',url:'https://acme.example/jobs',event_date:'2026-11-08'},
-               {id:'f1',claim:'Core migration is a multi-year programme.',url:'https://acme.example/annual',event_date:'2026-09-03'}]},
-    {axis:'backlog_features',label:'Backlog tickets and features',score:2,evidence_ids:['f3'],
-     evidence:[{id:'f3',claim:'Jira backlog is growing.',url:'https://acme.example/eng',event_date:'2026-10-01'}]},
+               {id:'f1',claim:'Core migration is a multi-year programme.',url:'https://acme.example/annual',event_date:'2026-09-03'},
+               {id:'f3',claim:'A third migration detail stays folded out of the compact list.',url:'https://acme.example/third',event_date:'2026-08-01'}]},
   ]);
   const html = run('renderSummarySection()');
-  assert.match(html, /Use-case fit/);
-  assert.match(html, /aria-label="Use-case fit radar chart"/);
-  for (const label of ['Legacy code modernization','Vulnerability and tech-debt fixes','Test coverage and QA',
-                       'Codebase documentation','Backlog tickets and features','First-pass PR review']) {
-    assert.ok(html.includes(label), label);
+  assert.match(html, /Top Devin use cases/);
+  assert.doesNotMatch(html, /<svg|fit-chart|Use-case fit radar chart|Use-case fit/);
+  assert.equal((html.match(/<details class="fit-row">/g) || []).length,3);
+  assert.doesNotMatch(html, /<details class="fit-row" open/);
+  const expected = ['Legacy code modernization','Test coverage and QA','Backlog tickets and features'];
+  const order = expected.map(labelText => html.indexOf(`<span>${labelText}</span>`));
+  assert.deepEqual(order, [...order].sort((a,b) => a-b),'ties keep the canonical axis order after score ordering');
+  for (const labelText of expected) assert.ok(html.includes(labelText),labelText);
+  for (const excluded of ['First-pass PR review','Vulnerability and tech-debt fixes','Codebase documentation']) {
+    assert.ok(!html.includes(excluded),`only the top three render: ${excluded}`);
   }
-  const order = ['legacy_modernization','vulnerability','test_coverage','codebase','backlog','pr_review']
-    .map(key => ({legacy_modernization:'Legacy code modernization',vulnerability:'Vulnerability and tech-debt fixes',
-      test_coverage:'Test coverage and QA',codebase:'Codebase documentation',backlog:'Backlog tickets and features',
-      pr_review:'First-pass PR review'}[key]))
-    .map(label => html.indexOf(label + ' —'));
-  assert.deepEqual(order, [...order].sort((a,b) => a-b), 'rows must render in fixed axis order, not input order');
-  assert.match(html, /Legacy code modernization — 3 of 5/);
+  assert.match(html, /<span>Legacy code modernization<\/span><span>5 of 5<\/span>/);
   assert.match(html, /Hiring COBOL developers for the ledger migration\./);
+  assert.match(html, /Core migration is a multi-year programme\./);
+  assert.doesNotMatch(html, /A third migration detail stays folded out of the compact list/);
+  const legacyRow = html.split('<span>Legacy code modernization</span>')[1].split('</details>')[0];
+  assert.equal((legacyRow.match(/<li>/g) || []).length,2,'compact evidence shows at most two claims per use case');
   assert.match(html, /href="https:\/\/acme\.example\/jobs"/);
   assert.match(html, /Source, 2026-11-08/);
-  assert.match(html, /Test coverage and QA — 1 of 5/);
-  assert.match(html, /No matching evidence in this run/);
+  assert.match(html, /<span>Test coverage and QA<\/span><span>5 of 5<\/span>/);
+  assert.match(html, /Regression test coverage is falling behind\./);
 });
 
-test('use-case fit polygon carries no numeric labels and claims stay escaped', () => {
+test('top Devin use cases escape labels and evidence and reject unsafe links', () => {
   const run = browser();
   withFit(run, [
-    {axis:'legacy_modernization',label:'Legacy code modernization',score:5,evidence_ids:['f1'],
-     evidence:[{id:'f1',claim:'Migration with <script>alert(1)</script> inside.',url:'https://acme.example/x',event_date:'2026-01-01'}]},
+    {axis:'custom_axis',label:'Custom <use>',score:5,evidence_ids:['f1'],
+     evidence:[{id:'f1',claim:'Migration with <script>alert(1)</script> inside.',url:'javascript:alert(1)',event_date:'2026-01-01'}]},
   ]);
   const html = run('renderSummarySection()');
-  const svg = html.split('fit-chart')[1].split('</svg>')[0];
-  for (const [,content] of svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)) {
-    assert.doesNotMatch(content, /\d/, 'no numbers inside the chart');
-  }
-  assert.doesNotMatch(html, /<script>alert/);
-  assert.match(html, /&lt;script&gt;alert/);
+  assert.doesNotMatch(html, /<svg|fit-chart|<script>alert|href="javascript:|Custom <use>/);
+  assert.match(html, /Custom &lt;use&gt;/);
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.match(html, /<span class="">Source, 2026-01-01<\/span>/);
 });
 
 test('use-case fit stays empty when the run has no fit rows', () => {
   const run = browser();
   run(`state.view={trace:{run_id:'no-fit',facts:[],contacts:[]},company:{sections:{}},evidence:{cards:[]},contacts:{}};`);
-  assert.doesNotMatch(run('renderSummarySection()'), /Use-case fit/);
+  assert.doesNotMatch(run('renderSummarySection()'), /use-case-fit|Top Devin use cases/);
 });

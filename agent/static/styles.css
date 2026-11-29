@@ -1049,6 +1049,43 @@ details[open]>summary::before {
   font-size: 24px
 }
 
+.report-metrics .metric-facts {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px
+}
+
+.report-metrics .metric-facts p {
+  margin: 0
+}
+
+.report-metrics .metric-facts strong {
+  font-size: inherit;
+  line-height: inherit;
+  letter-spacing: inherit
+}
+
+.key-insight {
+  margin: 0 0 24px;
+  padding: clamp(18px, 3vw, 26px);
+  border-radius: 18px;
+  background: var(--tint);
+  box-shadow: var(--shadow)
+}
+
+.key-insight .eyebrow {
+  color: var(--blue)
+}
+
+.key-insight p {
+  max-width: 850px;
+  margin: 8px 0 0;
+  font-size: clamp(19px, 2.4vw, 25px);
+  font-weight: 550;
+  line-height: 1.45;
+  letter-spacing: -.035em
+}
+
 .missing-roles {
   margin-bottom: 23px;
   padding-bottom: 14px;
@@ -2627,28 +2664,44 @@ dialog .intro {
   line-height: 1.8;
 }
 
-.fit-chart svg {
-  width: 100%;
-  height: auto;
-  display: block
-}
-
-.fit-rows {
+.fit-top-list {
+  display: grid;
+  gap: 8px;
   margin-top: 8px
 }
 
-.fit-rows details {
+.fit-top-list details {
   margin-top: 0;
   padding-top: 8px;
-  border-top: none
+  border-top: 1px solid var(--line)
+}
+
+.fit-row summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  color: var(--ink)
+}
+
+.fit-row summary::before {
+  flex: 0 0 auto
+}
+
+.fit-row summary span:first-child {
+  flex: 1 1 auto
+}
+
+.fit-row summary span:last-child {
+  color: var(--muted);
+  white-space: nowrap
 }
 
 .fit-row p {
-  margin: 4px 0
+  margin: 8px 0 0
 }
 
 .fit-evidence {
-  margin: 6px 0 10px;
+  margin: 8px 0 2px;
   padding-left: 18px;
   font-size: 12px
 }

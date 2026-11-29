@@ -32,7 +32,7 @@ test('UOB claims have one home, safe references, and no duplicate-only detail bl
         why_now:[{...row,text:claim}],recent_news:[row],tech_stack:[{...row,name:'Regional platforms'}]},
       evidence:{cards:[{id:'uob-investment',signal:'funding',why_it_matters:claim,facts:[],suggested_pilot:'Start with a bounded platform pilot.'}]},contacts:{}};`);
   const html = run('renderResearch()');
-  assert.equal(html.split('UOB announced an investment in its regional banking platforms.').length - 1,1);
+  assert.equal(html.split('UOB announced an investment in its regional banking platforms.').length - 1,2,'news always shows the full claim alongside its first home');
   assert.equal(html.split('UOB provides banking services across its key markets.').length - 1,1);
   assert.match(html,/See Why now ↗/);
   assert.match(html,/href="#run=uob-offline&amp;screen=research&amp;fact=research-claim-\d+"/);
@@ -436,7 +436,7 @@ test('Recent news validates dates and safe sources, deduplicates and sorts newes
   assert.doesNotMatch(html, /<update>|No date\.|Not a real day|Unsafe\.|Private URL|password|javascript:/);
 });
 
-test('news categories are explicit and every missing category has a truthful empty row', () => {
+test('news categories are explicit, claims lead each row, and no filler rows render', () => {
   const run = browser();
   run(`state.view={trace:{facts:[
     {id:'f_funding_1',claim:'Raised funding.',url:'https://example.test/press',event_date:'2026-04-01'},
@@ -446,12 +446,17 @@ test('news categories are explicit and every missing category has a truthful emp
     {id:'leader',claim:'Appointed a CTO.',url:'https://example.test/leadership/update',event_date:'2026-04-05'},
     {id:'hiring',claim:'Open positions.',url:'https://example.test/careers/open',event_date:'2026-04-06'},
     {id:'programme',claim:'A modernisation programme.',url:'https://example.test/press',event_date:'2026-04-07'}]}};`);
+  const html = run('renderNews()');
   for (const category of ['Fundraising','Competitive landscape','Partnership','Article / engineering blog','Leadership','Hiring','Programme']) {
-    assert.ok(run('renderNews()').includes(category), category);
+    assert.ok(html.includes(category), category);
   }
-  assert.doesNotMatch(run('renderNews()'), /No public items found/);
+  for (const claim of ['Raised funding.','Announced a partnership.','A modernisation programme.']) {
+    assert.ok(html.includes(claim), `claim must lead its row: ${claim}`);
+  }
+  assert.doesNotMatch(html, /No public items found|See Why now/);
   run('state.view.trace.facts=[]');
-  assert.equal((run('renderNews()').match(/No public items found/g) || []).length, 7);
+  assert.match(run('renderNews()'), /No dated, sourced news items found/);
+  assert.doesNotMatch(run('renderNews()'), /No public items found/);
 });
 
 test('report hierarchy survives malformed cycles and labels connectors without inventing relationships', () => {

@@ -188,8 +188,8 @@ test('Contacts includes centre counts, safe sourced cards, full detail panel and
 test('reason for interest and notepad persist separately without crossing account boundaries', async () => {
   const sent = [];
   const run = browser({sent});
-  run(`state.view={trace:{input:{name:'Account'}},notes:[]};
-    action=async (name,payload)=>{sent.push({name,...payload});state.view.notes.push(payload)};
+  run(`state.view={trace:{run_id:'r1',input:{name:'Account'}},notes:[]};
+    api=async (url,options)=>{if(options){const payload=options.data.data;sent.push(payload);state.view.notes.push(payload)}else return state.view};
     state.notesDraft='Unsaved <note>';state.interestDraft='Inbound interest';`);
   assert.match(run('notepadHTML()'), /value="Inbound interest" selected/);
   assert.match(run('notepadHTML(true)'), /Unsaved &lt;note&gt;/);
@@ -204,6 +204,25 @@ test('reason for interest and notepad persist separately without crossing accoun
   run('state.interestDraft="Other"; resetRunState(); state.view={trace:{},notes:[]}');
   assert.equal(run('state.interestDraft'), null);
   assert.doesNotMatch(run('notepadHTML()'), /value="Other" selected|Unsaved &lt;note&gt;/);
+});
+
+test('a notepad save stays on its starting account when navigation finishes between writes', async () => {
+  const requests=[];
+  let finishInterest;
+  const pending=new Promise(resolve=>{finishInterest=resolve});
+  const run=browser({requests,pending});
+  run(`state.view={trace:{run_id:'old',input:{name:'Old account'}},notes:[]};
+    api=async (url,options)=>{requests.push({url,options});if(requests.length===1)await pending;};`);
+  const saved=run('saveAccountNotes("Old private note","Inbound interest")');
+  run(`resetRunState();state.view={trace:{run_id:'new',input:{name:'New account'}},notes:[]};
+    state.notesDraft='New unsaved note';state.interestDraft='Other';`);
+  finishInterest();
+  assert.equal(await saved,false);
+  assert.deepEqual(requests.map(row=>row.url),['/api/runs/old/comment','/api/runs/old/comment']);
+  assert.equal(requests[1].options.data.data.quote,'Old account');
+  assert.equal(run('state.notesDraft'),'New unsaved note');
+  assert.equal(run('state.interestDraft'),'Other');
+  assert.equal(run('runID()'),'new');
 });
 
 test('CRM relationships stay private, contact matches are exact and positioning keeps its caveat', () => {

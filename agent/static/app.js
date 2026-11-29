@@ -1269,16 +1269,23 @@ function notepadHTML(mobile = false) {
 }
 
 async function saveAccountNotes(text, interest) {
-  const latestInterest = [...(state.view?.notes || [])].reverse().find(note => note.section === 'interest')?.text || 'Not specified';
-  if (interest && interest !== latestInterest) await action('comment', {
-    quote: trace().input?.name || trace().input?.domain, section:'interest', author:'Rep', text:interest
+  const id = runID();
+  const quote = trace().input?.name || trace().input?.domain;
+  const notes = [...(state.view?.notes || [])].reverse();
+  const latestInterest = notes.find(note => note.section === 'interest')?.text || 'Not specified';
+  const latestNote = notes.find(note => ['account','my_notes'].includes(note.section))?.text || '';
+  const save = (section, value) => api(`/api/runs/${encodeURIComponent(id)}/comment`, {
+    method:'POST', data:{data:{quote,section,author:'Rep',text:value}}
   });
-  const latestNote = [...(state.view?.notes || [])].reverse().find(note => ['account','my_notes'].includes(note.section))?.text || '';
-  if (text.trim() && text !== latestNote) await action('comment', {
-    quote: trace().input?.name || trace().input?.domain, section:'account', author:'Rep', text
-  });
-  state.notesDraft = null;
-  state.interestDraft = null;
+  if (interest && interest !== latestInterest) await save('interest',interest);
+  if (text.trim() && text !== latestNote) await save('account',text);
+  if (runID() !== id) return false;
+  const view = await api(`/api/runs/${encodeURIComponent(id)}`);
+  if (runID() !== id) return false;
+  state.view = view;
+  if (state.notesDraft === text) state.notesDraft = null;
+  if (state.interestDraft === interest) state.interestDraft = null;
+  return true;
 }
 
 function showReportSection(id) {
@@ -1858,7 +1865,7 @@ document.addEventListener('submit', async event => {
         break;
       case 'notes-form':
       case 'mobile-notes-form':
-        await saveAccountNotes(data.get('text'), data.get('interest'));
+        if (!await saveAccountNotes(data.get('text'), data.get('interest'))) break;
         render();
         if (form.id === 'mobile-notes-form') mobileNotesDialog();
         notice('Note saved in this run.');

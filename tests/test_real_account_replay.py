@@ -251,7 +251,8 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
     source_urls = {src["id"]: src.get("url") for src in first["sources"]}
     assert any("uob.com.sg" in (url or "") for url in source_urls.values())
     for trace in (bare, first):
-        details = core.company_summary(trace)["account_details"]
+        summary = core.company_summary(trace)
+        details = summary["account_details"]
         for key, expected in (("industry", "banking"), ("hq_location", "Singapore")):
             assert details[key]["value"] == expected
             assert details[key]["event_date"] is None
@@ -262,6 +263,25 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
             "url": "https://www.uob.com.sg/investor-relations/assets/pdfs/investor/financial/2025/condensed-financial-statements-4q-2025.pdf",
             "event_date": "2025-12-31",
         }
+        assert summary["account_overview"] == {
+            "text": "United Overseas Bank (UOB) was founded in 1935 and offers banking products and services, including "
+                    "deposits, insurance, card, wealth management, investment, and loan products. It has 31,224 employees "
+                    "and annual revenue of S$13,808 million for FY2025.",
+            "founded_year": 1935,
+            "services": "deposits, insurance, card, wealth management, investment, and loan products",
+            "employees": 31224,
+            "annual_revenue": "S$13,808 million",
+            "period": "FY2025",
+            "sources": [
+                {"label": "Founded", "url": "https://www.uobgroup.com/AR2025/index.html", "event_date": None},
+                {"label": "Services · Employees",
+                 "url": "https://www.uob.com.sg/investor-relations/assets/pdfs/investor/financial/2025/condensed-financial-statements-4q-2025.pdf",
+                 "event_date": "2025-12-31"},
+                {"label": "Annual revenue",
+                 "url": "https://www.uobgroup.com/investor-relations/assets/pdfs/investor/financial/2026/corp-factsheet-3q-2026.pdf",
+                 "event_date": None},
+            ],
+        }
         assert any(row["name"] == "employees" and row["value"] == 31224 and row["label"] == "confirmed"
                    for row in trace["deal_size"]["inputs"])
         urls = {src["id"]: src.get("url") for src in trace["sources"]}
@@ -270,7 +290,7 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
                    for fact in trace["facts"])
     for fact in first["facts"]:
         assert source_urls.get(fact["source"])
-        assert fact.get("event_date") or fact["id"].startswith(("f_industry_", "f_hq_"))
+        assert fact.get("event_date") or fact["id"].startswith(("f_industry_", "f_hq_", "f_founded_"))
         assert fact["claim"] == sources.redact(fact["claim"])
 
     _, by_domain = core.start_run("uob.com.sg", offline=True)

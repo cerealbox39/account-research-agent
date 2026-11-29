@@ -14,6 +14,7 @@ def test_employee_count_is_not_used_as_company_news():
         "sources": [{"id": "s1", "url": "https://acme.example/financials.pdf"}],
         "facts": [
             {"id": "f_employees_detail", "claim": "Employees (number) 31,224", "source": "s1", "event_date": "2025-12-31"},
+            {"id": "f_services_detail", "claim": "Customers have access to deposits.", "source": "s1", "event_date": "2025-12-31"},
             {"id": "f_evidence_news", "claim": "Acme announced a ledger migration.", "source": "s1", "event_date": "2026-11-20"},
         ],
     }

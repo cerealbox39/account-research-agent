@@ -435,6 +435,27 @@ test('Why now renders Core’s dated trigger sentences and does not fall back ov
   assert.match(run('renderWhyNow()'), /Legacy pressure/);
 });
 
+test('Brief description renders the sourced account overview with labeled citations', () => {
+  const run = browser();
+  run(`state.view={trace:{},company:{account_overview:{
+    text:'United Overseas Bank (UOB) was founded in 1935 and offers banking products and services, including deposits, insurance, card, wealth management, investment, and loan products. It has 31,224 employees and annual revenue of S$13,808 million for FY2025.',
+    sources:[
+      {label:'Founded',url:'https://example.test/annual-report'},
+      {label:'Services · Employees',url:'https://example.test/financials.pdf',event_date:'2025-12-31'},
+      {label:'Annual revenue',url:'https://example.test/factsheet.pdf'},
+      {label:'Unsafe',url:'javascript:alert(1)'}
+    ]},sections:{}}};`);
+  const html = run('renderAccountOverview()');
+  assert.match(html,/United Overseas Bank \(UOB\) was founded in 1935/);
+  assert.match(html,/It has 31,224 employees and annual revenue of S\$13,808 million for FY2025\./);
+  assert.match(html,/Founded<\/a>/);
+  assert.match(html,/Services · Employees, 2025-12-31<\/a>/);
+  assert.match(html,/Annual revenue<\/a>/);
+  assert.doesNotMatch(html,/javascript:|Unsafe<\/a>/);
+  run('delete state.view.company.account_overview');
+  assert.equal(run('renderAccountOverview()'),'');
+});
+
 test('Summary uses slim sizing cards and Detailed report keeps sizing inputs and sources', () => {
   const run = browser();
   run(`state.view={trace:{deal_size:{band:'large',total:8,known_inputs:2,inputs:[

@@ -897,10 +897,20 @@ function renderKeyInsight() {
   return `<section class="key-insight" aria-labelledby="key-insight-heading"><h2 class="eyebrow" id="key-insight-heading">Key insight</h2><p data-commentable data-section="suggested-play">${play}</p></section>`;
 }
 
+function renderAccountOverview() {
+  const overview = state.view?.company?.account_overview;
+  if (!overview?.text) return '';
+  const citations = (overview.sources || []).map(row => {
+    const text = `${row.label || 'Source'}${datedDay(row.event_date) ? `, ${row.event_date}` : ''}`;
+    return link(row.url, text, 'source');
+  }).join('');
+  return `<div class="claim account-overview" data-commentable data-section="brief-description"><p>${researchText(overview.text,'brief-description')}</p><div>${citations}</div></div>`;
+}
+
 function renderSummarySection() {
   const sections = state.view?.company?.sections || {};
   const claims = (name, section) => (sections[name] || []).slice(0,1).map(row => summaryClaimHTML(row, section)).join('') || '<p class="muted">No dated source found.</p>';
-  const brief = claims('What they build','brief-description');
+  const brief = renderAccountOverview() || claims('What they build','brief-description');
   const whyNow = renderWhyNow();
   const signals = renderEvidence(true);
   const beforeHook = researchClaims?.size;

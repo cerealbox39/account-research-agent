@@ -457,6 +457,45 @@ def test_financial_statement_headcount_rejects_undated_or_subset_counts(text):
     assert company.financial_statement_headcount(text) is None
 
 
+def test_financial_statement_business_extracts_services_and_legal_name():
+    text = ("United Overseas Bank Limited Head Office\n"
+            "Condensed Financial Statements For the Financial Year ended 31 December 2025\n"
+            "Customers have access to a diverse range of products and services, including deposits, insurance, card, "
+            "wealth management, investment and loan products which are available across the Group’s global branch network. "
+            "In 2025, profit before tax declined.")
+    assert company.financial_statement_business(text) == {
+        "services": "deposits, insurance, card, wealth management, investment and loan products",
+        "quote": "Customers have access to a diverse range of products and services, including deposits, insurance, card, "
+                 "wealth management, investment and loan products which are available across the Group’s global branch network.",
+        "company_name": "United Overseas Bank",
+        "event_date": "2025-12-31",
+    }
+
+
+def test_account_overview_requires_complete_sourced_components():
+    trace = {
+        "input": {"name": "UOB"},
+        "facts": [
+            {"id": "f_founded_a", "value": 1935, "source": "s_ar"},
+            {"id": "f_services_b", "value": "deposits and loan products", "source": "s_pdf", "company_name": "United Overseas Bank"},
+        ],
+        "sources": [
+            {"id": "s_ar", "url": "https://bank.example/annual-report"},
+            {"id": "s_pdf", "url": "https://bank.example/financial-statements.pdf"},
+        ],
+    }
+    details = {"employee_count": {"value": 31224, "url": "https://bank.example/financial-statements.pdf", "event_date": "2025-12-31"}}
+    revenue = {"display": "S$13,808 million", "period": "FY2025", "url": "https://bank.example/factsheet.pdf", "event_date": None}
+    overview = company.account_overview(trace, details, revenue)
+    assert overview["text"] == (
+        "United Overseas Bank (UOB) was founded in 1935 and offers banking products and services, including "
+        "deposits and loan products. It has 31,224 employees and annual revenue of S$13,808 million for FY2025."
+    )
+    assert overview["sources"][0]["label"] == "Founded"
+    assert company.account_overview(trace, {**details, "employee_count": None}, revenue) is None
+    assert company.account_overview(trace, details, None) is None
+
+
 def test_detail_document_links_prefers_latest_condensed_statement():
     base = "https://company.example/investor-relations/assets/pdfs/investor/financial"
     links = [

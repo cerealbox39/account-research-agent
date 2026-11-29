@@ -25,10 +25,10 @@ def warnings(checks):
 def legacy_meridian(tmp_path, monkeypatch):
     replay = drafts.model_json
 
-    def legacy_only(snapshots, spend, model, prompt, inputs):
+    def legacy_only(snapshots, spend, model, prompt, inputs, *, schema=None):
         if any("template_id" in slot for slot in inputs["slots"]):
             raise sources.MissingSnapshot("Use the legacy snapshots to build this historical run")
-        return replay(snapshots, spend, model, prompt, inputs)
+        return replay(snapshots, spend, model, prompt, inputs, schema=schema)
 
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(drafts, "model_json", legacy_only)

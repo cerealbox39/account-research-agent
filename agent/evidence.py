@@ -27,10 +27,22 @@ APPOINTMENT = re.compile(r"\b(?:appoint\w*|nam(?:es|ed)|joins|joined|promoted)\b
 LEADER = re.compile(r"\b(?:CIO|CTO|CISO|chief (?:technology|information(?: security)?) officer|(?:head|vp|vice president) of (?:software |platform )?engineering)\b", re.I)
 ASSISTANT_TOOLS = ("GitHub Copilot", "Windsurf", "Cursor", "Claude Code")
 TOOL_NAMES = {name.casefold(): name for name in (*ASSISTANT_TOOLS, "Devin", "OpenCode", "AI coding assistant")}
-TOOLS = re.compile(rf"\b(?:{'|'.join(TOOL_NAMES)})\b", re.I)
-ADOPTION = re.compile(r"\b(?:us(?:e|es|ed|ing)|familiarity|experience|adopt\w*|deploy\w*|roll(?:ed|ing)? out|replac\w*|retir\w*|evaluat\w*|standardiz\w*|no pilot)\b", re.I)
-TOOL_USE = re.compile(r"\b(?:uses?|using|adopted|deployed|rolled out|standardized on)\b", re.I)
-UNCERTAIN_TOOL_USE = re.compile(r"\b(?:no|not|never|might|may|could|consider\w*|evaluat\w*|familiarity|experience)\b|n['’]t\b", re.I)
+TOOL_NAME_PATTERN = rf"\b(?:{'|'.join(TOOL_NAMES)})\b"
+TOOLS = re.compile(TOOL_NAME_PATTERN, re.I)
+ADOPTION = re.compile(r"\b(?:us(?:e|es|ed|ing)|familiarity|experience|adopt\w*|deploy\w*|roll(?:s|ed|ing)? out|replac\w*|retir\w*|evaluat\w*|standardiz\w*|no pilot)\b", re.I)
+TOOL_LIST = rf"{TOOL_NAME_PATTERN}(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+){TOOL_NAME_PATTERN})*"
+TOOL_USE = re.compile(
+    rf"\b(?:uses?|using|adopt(?:s|ed|ing)?|deploy(?:s|ed|ing)?|roll(?:s|ed|ing)? out|standardiz(?:es|ed|ing) on)"
+    rf"\s+(?P<active>{TOOL_LIST})|"
+    rf"(?P<passive>{TOOL_LIST})\s+(?:(?:has|have) been|is|are|was|were)\s+(?:used|adopted|deployed|rolled out)\b",
+    re.I,
+)
+UNCERTAIN_TOOL_USE = re.compile(
+    r"\b(?:no|not|never|will|would|shall|should|might|may|could|can|plan(?:s|ned|ning)?|"
+    r"intend\w*|expect\w*|consider\w*|evaluat\w*|familiarity|experience|"
+    r"next (?:week|month|quarter|year)|in the future|upcoming)\b|(?:n['’]t|['’]ll)\b", re.I,
+)
+TOOL_CLAUSE = re.compile(r"(?<=[.!?;])\s+|\n+|\s*,?\s+\b(?:but|whereas|while)\s+", re.I)
 WORDING_PROMPT = """Write concise Devin evidence-card wording from the supplied dated quotations only. Return JSON with cards keyed by signal, each containing why_it_matters and suggested_pilot. Use one or two complete, plain, professional sentences per field, understandable on the first read. No fragments, stacked jargon, or headline shorthand. Explain why migration, upgrade, or recurring maintenance is relevant. Pilot language must be an explicitly proposed action, not a claim. Do not introduce named systems, tools, people, figures, prior outcomes, or promises not in the quotations. Do not write a regulation-led pitch."""
 KINDS = {
     "legacy_stack_hiring": ("legacy_stack_hiring", r"platform|moderni[sz]ation|core"),
@@ -459,7 +471,16 @@ def public_lookalike(cards):
     return None
 
 
-def devin_position(tools, inactive, angle):
+def current_assistant_use(claim):
+    for clause in TOOL_CLAUSE.split(claim):
+        if not UNCERTAIN_TOOL_USE.search(clause) and any(
+                mentioned_tools(match["active"] or match["passive"]).intersection(ASSISTANT_TOOLS)
+                for match in TOOL_USE.finditer(clause)):
+            return True
+    return False
+
+
+def devin_position(tools, inactive):
     inactive_tools = [row for row in inactive if row["signal"] == "ai_footprint"]
     detected = set()
     for row in [*tools, *inactive_tools]:
@@ -467,9 +488,7 @@ def devin_position(tools, inactive, angle):
     named_tools = sorted(detected, key=str.casefold)
     if not detected:
         return named_tools, "replaces", "No AI coding tools detected in sources; not proof of absence."
-    if angle == "complement" and any(
-            row["recency"] == "current" and TOOL_USE.search(row["claim"]) and not UNCERTAIN_TOOL_USE.search(row["claim"])
-            and mentioned_tools(row["claim"]).intersection(ASSISTANT_TOOLS) for row in tools):
+    if any(row["recency"] == "current" and current_assistant_use(row["claim"]) for row in tools):
         return named_tools, "complements", "A current source reports use of a named coding assistant."
     return named_tools, "unknown", "Sources mention AI coding tools without clear current assistant use."
 
@@ -504,7 +523,7 @@ def evidence_summary(trace):
             angle = "displace"
         else:
             angle = "complement"
-    named_tools, position, basis = devin_position(tools, inactive, angle)
+    named_tools, position, basis = devin_position(tools, inactive)
     score = max((card["score"] for card in cards if card["signal"] != "missing_role"), default=0)
     cutoff = load_signals_config()["outreach_cutoff"]
     if not recency_validated and trace["evidence"]:

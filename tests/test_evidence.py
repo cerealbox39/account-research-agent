@@ -122,6 +122,22 @@ def test_tool_inventory_outside_dated_passages_is_reported_without_adoption(monk
     assert "without clear current assistant use" in footprint["devin_position_basis"]
 
 
+@pytest.mark.parametrize(("claim", "tools", "position"), [
+    ("Acme will roll out GitHub Copilot.", ["GitHub Copilot"], "unknown"),
+    ("Acme plans to use GitHub Copilot.", ["GitHub Copilot"], "unknown"),
+    ("Acme will pilot GitHub Copilot next year.", ["GitHub Copilot"], "unknown"),
+    ("Acme uses GitHub Copilot.", ["GitHub Copilot"], "complements"),
+    ("GitHub Copilot is used by Acme.", ["GitHub Copilot"], "complements"),
+    ("Acme uses GitHub Actions alongside GitHub Copilot in the inventory.", ["GitHub Copilot"], "unknown"),
+    ("Acme uses OpenCode. Tool inventory also lists GitHub Copilot.", ["GitHub Copilot", "OpenCode"], "unknown"),
+])
+def test_devin_position_requires_current_use_of_the_mentioned_assistant(monkeypatch, claim, tools, position):
+    footprint = tool_footprint(monkeypatch, f"2026-11-01 — {claim}")
+    assert footprint["tools"] == tools
+    assert footprint["devin_position"] == position
+    assert ("without clear current assistant use" if position == "unknown" else "reports use") in footprint["devin_position_basis"]
+
+
 def test_expired_evidence_does_not_corroborate_current_signal():
     current = ("https://example.test/jobs/cobol", "jobs", date(2026, 11, 15), "Hiring COBOL engineers.", {"id": "current"})
     expired = ("https://example.test/report", "filing", date(2020, 1, 1), "COBOL in the report.", {"id": "expired"})

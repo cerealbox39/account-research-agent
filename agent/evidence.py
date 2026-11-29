@@ -16,6 +16,7 @@ from .evidence_sources import (
     ats_jobs, github_versions, iso_day, lifecycle, linked_boards_and_repos, recorded_research_date, signal_recency,
 )
 from .model import model_json
+from .run import normalize_company
 from .sources import CompanySite, Exa, MissingSnapshot, ResearchError, Snapshots, Spend, host, public_url, redact, scope, stable_key
 
 LEGACY = re.compile(r"\b(?:cobol|mainframe|as/400|java\s*8|\.net framework|angularjs|oracle forms)\b", re.I)
@@ -141,7 +142,7 @@ def publication_contexts(text, published):
 
 def collect_documents(trace, snapshots, spend):
     domain = trace["input"]["domain"]
-    account = local_name(trace["input"]["name"] or domain)
+    name = trace["input"]["name"]
     fixture = snapshots.offline and domain == "meridianbank.example"
     if not fixture:
         site = CompanySite(snapshots)
@@ -160,10 +161,19 @@ def collect_documents(trace, snapshots, spend):
                 add_source(trace, "evidence_page", result.get("url", url), result)
             else:
                 add_source(trace, "exa_contents", url, exa.contents(url))
+    pages = digest_pages(trace["sources"], snapshots, include_site_name=True, preserve_paragraphs=True)
+    account_names = {local_name(name or domain)}
+    _, input_domain = normalize_company(name or domain)
+    if input_domain and input_domain.removeprefix("www.") == domain:
+        site_names = {local_name(site_name) for url, (source, _) in pages.items()
+                      if host(url).removeprefix("www.") == domain and (site_name := source.get("homepage_site_name"))}
+        if len(site_names) == 1:
+            account_names.update(site_names - {""})
+    account_pattern = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, sorted(account_names))) + r")(?!\w)")
     docs, tool_sources = [], {}
-    for url, (source, raw_text) in digest_pages(trace["sources"], snapshots, preserve_paragraphs=True).items():
+    for url, (source, raw_text) in pages.items():
         text = " ".join(raw_text.split())
-        if not scope(url, domain) and not re.search(rf"(?<!\w){re.escape(account)}(?!\w)", local_name(text)):
+        if not scope(url, domain) and not account_pattern.search(local_name(text)):
             continue
         kind = document_kind(url, source)
         for tool in mentioned_tools(text):

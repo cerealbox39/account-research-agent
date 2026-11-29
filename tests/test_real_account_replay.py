@@ -10,12 +10,13 @@ from agent.config import load_yaml
 from agent.web_core import CoreBackend
 
 
-@pytest.mark.parametrize(("unrelated_date", "split_migration", "paragraph_break", "spec_content"), [
-    (False, False, False, False), (True, False, False, False), (True, True, False, False),
-    (True, True, True, False), pytest.param(False, False, False, True, id="live-spec-content"),
+@pytest.mark.parametrize(("unrelated_date", "split_migration", "paragraph_break", "spec_content", "domain_only"), [
+    (False, False, False, False, False), (True, False, False, False, False), (True, True, False, False, False),
+    (True, True, True, False, False), pytest.param(False, False, False, True, False, id="live-spec-content"),
+    pytest.param(False, False, False, True, True, id="domain-only-third-party-copilot"),
 ])
 def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
-    tmp_path, monkeypatch, capsys, unrelated_date, split_migration, paragraph_break, spec_content,
+    tmp_path, monkeypatch, capsys, unrelated_date, split_migration, paragraph_break, spec_content, domain_only,
 ):
     domain = "acme.example"
     base = f"https://{domain}"
@@ -32,7 +33,9 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
         stale: "Acme announced a migration of its ledger platform.",
         leader: f"{recent_day} — Alice Test, Chief Technology Officer.",
     }
-    funding, tool = f"{base}/newsroom/funding", f"{base}/newsroom/developer-tools"
+    funding = f"{base}/newsroom/funding"
+    tool = "https://news.example/engineering" if domain_only else f"{base}/newsroom/developer-tools"
+    account_args = [domain] if domain_only else ["Acme", "--domain", domain]
     relationship = {"name": "Alice Test", "role": "Chief Technology Officer", "status": "replied", "owner": "Demo AE"}
     if spec_content:
         documents[leader] = f"{recent_day} — Acme appointed Alice Test as Chief Technology Officer."
@@ -59,6 +62,9 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
         return 200, {}, json.dumps(data).encode()
 
     def request(url, *, headers=None, payload=None, public_only=False):
+        if domain_only and url == f"{base}/":
+            html = '<meta property="og:site_name" content="Acme"><p>Welcome to Acme.</p>'
+            return 200, {"Content-Type": "text/html"}, html.encode()
         if url == release and paragraph_break:
             html = f"<p>Acme opened its first office on {stale_day}.</p><p>{release_context}</p>"
             return 200, {"Content-Type": "text/html"}, html.encode()
@@ -72,8 +78,14 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
                     {"url": release, "publishedDate": recent_day + "T00:00:00.000Z"},
                     {"url": undated},
                     {"url": stale, "publishedDate": stale_day},
-                ] + ([{"url": url} for url in (funding, tool)] if spec_content else [])})
+                ] + ([{"url": funding}] if spec_content else [])
+                  + ([{"url": tool}] if spec_content and not domain_only else [])})
+            if domain_only and "engineering conference talk" in payload["query"]:
+                return reply({"results": [{"url": tool}]})
             return reply({"results": []})
+        if domain_only and url == "https://api.exa.ai/contents":
+            assert payload["urls"] == [tool]
+            return reply({"results": [{"url": tool, "text": documents[tool]}]})
         assert url == f"{endpoint}/chat/completions"
         assert payload["model"] == gemini and payload["temperature"] == 0
         inputs = json.loads(payload["messages"][1]["content"])
@@ -110,7 +122,7 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
 
     monkeypatch.setattr(sources, "request", request)
     if spec_content:
-        assert cli.main(["run", "Acme", "--domain", domain]) == 0
+        assert cli.main(["run", *account_args]) == 0
         output = capsys.readouterr().out
         for snippet in ("new_tech_eng_leader", "funding —", "Funding round/stage: Series A",
                         "Alice Test — Chief Technology Officer; replied; owner: Demo AE",
@@ -152,7 +164,7 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
     for var in ("EXA_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr(sources, "request", lambda *args, **kwargs: pytest.fail("Offline replay used the network"))
-    _, replay = core.start_run("Acme", domain=domain, offline=True)
+    _, replay = core.start_run(domain if domain_only else "Acme", domain=None if domain_only else domain, offline=True)
     assert replay["mode"] == "offline"
     for field in ("versions", "facts", "evidence", "drafts", "rules_hash"):
         assert replay[field] == live[field]

@@ -12,7 +12,8 @@ from .evidence import evidence_facts
 from .evidence_sources import iso_day
 from .exports import markdown, spreadsheet_cell
 from .outreach_copy import (
-    BLURB_WORD_LIMIT, LOCALIZED_LINES, ROLE_LED_FIRST_EMAIL, email_word_limit, outreach_lines, plain_fact_opener, split_intro,
+    BLURB_WORD_LIMIT, LOCALIZED_LINES, MIGRATION_FOLLOW_UP, ROLE_LED_FIRST_EMAIL, email_word_limit, outreach_lines,
+    plain_fact_opener, split_intro,
 )
 from .rep_rules import banned_phrases, word_limit
 from .sources import public_url, redact, scope, stable_key
@@ -181,8 +182,9 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
         translated = [outreach_lines(trace, row, language=language) for language in LOCALIZED_LINES]
         body = [line for line in text.replace("\r\n", "\n").split("\n") if line.strip()]
         role_led = row.get("cold_template") == ROLE_LED_FIRST_EMAIL
-        role_openers = {"cold_opener", "cold_account_opener"} if role_led else set()
-        body_exclusions = {"subject", "cold_subject", "cold_signature"} | role_openers
+        sourced_openers = ({"cold_opener", "cold_account_opener"}
+                           if role_led else {"cold_opener"} if row.get("cold_template") == MIGRATION_FOLLOW_UP else set())
+        body_exclusions = {"subject", "cold_subject", "cold_signature"} | sourced_openers
         allowed = {value for variant in [fixed, *translated] for key, value in variant.items() if key not in body_exclusions}
         fixed_subjects = {variant[key] for variant in [fixed, *translated]
                           for key in ("subject", "offer", "cta", "short_cta", "cold_subject") if key in variant}
@@ -209,7 +211,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
         signoff_at = None
         unsupported = False
         has_intro_ask = False
-        mapped_openers = {fixed.get(key) for key in role_openers}
+        mapped_openers = {fixed.get(key) for key in sourced_openers}
         mapped = [line in mapped_openers or mapped_line(line, quotes) for line in body]
         for i, (line, sourced) in enumerate(zip(body, mapped)):
             if signoff_at is None and line in allowed and (line != greeting or i == 0):

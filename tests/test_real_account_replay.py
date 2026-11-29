@@ -135,7 +135,10 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
         live_id = core.list_runs()[0]["run_id"]
         view = CoreBackend().get(live_id)
         live = view["trace"]
-        assert view["company"]["crm"] == {"label": "proprietary", "relationships": [relationship]}
+        assert view["company"]["crm"] == {"label": "proprietary", "relationships": [
+            {**relationship, "flags": [], "event_attendance": [], "trials": [], "product_usage": None,
+             "rep_notes": [], "label": "Local CRM"},
+        ], "prior_touches": []}
         assert view["company"]["account_details"]["funding_stage"]["value"] == "Series A"
         assert {card["signal"] for card in view["evidence"]["cards"]} == {"funding", "new_tech_eng_leader"}
         footprint = view["evidence"]["ai_footprint"]

@@ -9,8 +9,9 @@ from .approval import (
 )
 from .company import company_summary, normalize_domain, research_company, search_company_candidates
 from .config import ROOT, load_run_config, load_yaml, positioning_version, rules_version
+from .contact_report import contact_summary
 from .contact_research import research_contacts
-from .contacts import add_contact, contact_summary, set_included, verify_contact
+from .contacts import add_contact, set_included, verify_contact
 from .drafts import (
     DELIVERED_STATES, LEGACY_DRAFT_DEFAULTS, copy_contents, edit_saved_draft, read_sequence, research_drafts,
     settings_for, use_whatsapp_copy, write_draft_settings, write_sequence,

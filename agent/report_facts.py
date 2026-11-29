@@ -952,7 +952,7 @@ def _clause_belongs_to_account(clause, company_aliases, *, first_party):
     return any(re.search(rf"\b{re.escape(alias)}\b", low) for alias in company_cf if len(alias) >= 2)
 
 
-def _extract_partner_mentions(sentence, company_aliases, *, first_party=False):
+def _extract_partner_mentions(sentence, company_aliases, *, first_party=False, patterns=PARTNER_ROLE_PATTERNS):
     cleaned = _clean_plain_sentence(sentence)
     if not cleaned:
         return []
@@ -964,7 +964,7 @@ def _extract_partner_mentions(sentence, company_aliases, *, first_party=False):
             continue
         if not _clause_belongs_to_account(clause, company_aliases, first_party=first_party):
             continue
-        for pattern, fallback_role in PARTNER_ROLE_PATTERNS:
+        for pattern, fallback_role in patterns:
             for match in pattern.finditer(clause):
                 raw_name = match.group("name").strip(" .,;:\"'()[]")
                 name = PARTNER_SUFFIX_STRIP.sub("", raw_name).strip()
@@ -981,13 +981,22 @@ def _extract_partner_mentions(sentence, company_aliases, *, first_party=False):
     return found
 
 
+_PARTNERSHIP_PARTIES = r"\b(?:[Mm][Oo][Uu]|memorandum of understanding|partnership|collaboration)(?:\s+between|,?\s+signed\s+by)\s+"
+_PARTNERSHIP_REFERENCE_PATTERNS = PARTNER_ROLE_PATTERNS + (
+    (re.compile(rf"{_PARTNERSHIP_PARTIES}(?P<name>{PARTNER_ENTITY}?)\s+and\s+{PARTNER_ENTITY}\b"), "strategic partner"),
+    (re.compile(rf"{_PARTNERSHIP_PARTIES}{PARTNER_ENTITY}?\s+and\s+(?P<name>{PARTNER_ENTITY})\b"), "strategic partner"),
+)
+
+
 def unresolved_partnership_reference(claim, *, company_name=None, domain=None):
     text = _clean_plain_sentence(claim)
     return bool(re.match(
         r"^(?:(?:under|through|as part of)\s+)?(?:the|this|that|its|our|their)\s+"
         r"(?:(?:strategic|technology)\s+)?(?:partnership|collaboration|MoU|memorandum of understanding)\b",
         text, re.I,
-    )) and not _extract_partner_mentions(text, _company_aliases(company_name, domain), first_party=True)
+    )) and not _extract_partner_mentions(
+        text, _company_aliases(company_name, domain), first_party=True, patterns=_PARTNERSHIP_REFERENCE_PATTERNS,
+    )
 
 
 def extract_account_partners(pages, sources, *, publication_dates=None, reference=None, company_name=None, domain=None):

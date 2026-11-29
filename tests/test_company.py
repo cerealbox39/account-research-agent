@@ -494,6 +494,24 @@ def test_company_summary_drops_partnership_hooks_without_a_named_partner(event_d
     assert [row["claim"] for row in summary["recent_news"]] == [named]
 
 
+@pytest.mark.parametrize("claim", [
+    "The MoU, signed by UOB and FPT, will modernise banking.",
+    "The MoU, signed by FPT and UOB, will modernise banking.",
+    "The partnership between UOB and FPT will modernise banking.",
+    "The partnership between FPT and UOB will modernise banking.",
+])
+def test_company_summary_keeps_hooks_that_name_the_parties(claim):
+    url = "https://bank.example/news"
+    trace = {
+        "input": {"name": "UOB", "domain": "bank.example"},
+        "research_date": "2026-11-29",
+        "deal_size": {"band": "small"},
+        "sources": [{"id": "s_news", "url": url}],
+        "facts": [{"id": "f_hook_a", "source": "s_news", "event_date": "2026-05-29", "claim": claim}],
+    }
+    assert [row["claim"] for row in company.company_summary(trace)["sections"]["Non-obvious hook"]] == [claim]
+
+
 def test_route_display_is_always_warm_partner_crm_or_cold():
     assert company.route_display({"paths": {}}, {}) == {"category": "cold", "label": "Cold outreach", "detail": ""}
 

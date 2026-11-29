@@ -12,6 +12,8 @@ TECHNOLOGIES = {
     ".NET Framework": r"(?<!\w)\.net framework\b",
     "AngularJS": r"\bangularjs\b",
     "Oracle Forms": r"\boracle forms\b",
+    "IBM WebSphere": r"\bibm websphere\b",
+    "Ansible Automation Platform": r"\bansible automation platform\b",
     "Core ledger migration": r"\bcore[- ]ledger migration\b",
 }
 TECH_PATTERNS = {name: re.compile(pattern, re.I) for name, pattern in TECHNOLOGIES.items()}

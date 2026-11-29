@@ -129,6 +129,12 @@ def test_saved_uob_history_and_private_context_through_http(workspace, monkeypat
     assert [row["date"] for row in touches] == ["2026-08-18", "2026-08-06"]
     assert all(row["type"] and row["owner"] and row["what"] and row["outcome"] for row in touches)
     assert reopened["company"]["recent_news"]
+    stack = {row["name"]: row for row in reopened["company"]["tech_stack"]}
+    for name in ("IBM WebSphere", "Ansible Automation Platform"):
+        row = stack[name]
+        assert name in row["claim"]
+        assert row["url"].endswith("JR100732")
+        assert row["event_date"] == "2026-11-16"
     assert reopened['evidence']['ai_footprint']['devin_position'] == 'replaces'
     assert 'not proof of absence' in reopened['evidence']['ai_footprint']['devin_position_basis']
     assert 'not evidence of a relationship' in reopened['evidence']['lookalike']['why']

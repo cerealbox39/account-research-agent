@@ -1,6 +1,9 @@
 """Exercise the real offline Core through the UI's HTTP boundary."""
 from pathlib import Path
+from collections import defaultdict
+from html.parser import HTMLParser
 import json
+import re
 import shutil
 import subprocess
 
@@ -26,6 +29,119 @@ def post(client, view, action, **data):
     response = client.post(f"/api/runs/{run_id}/{action}", json={"data": data})
     assert response.status_code == 200, response.text
     return response.json()
+
+
+class ResearchText(HTMLParser):
+    """Visible report prose only: ignore source chips, reference links and dates."""
+
+    def __init__(self):
+        super().__init__()
+        self.stack = []
+        self.sections = defaultdict(list)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        owner, ignored = self.stack[-1][1:] if self.stack else (None, False)
+        if attrs.get("id") == "research-content":
+            owner = "metrics"
+        if "report-section" in attrs.get("class", "").split():
+            owner = attrs["id"]
+        if tag not in {"input", "br", "hr", "img", "meta", "link"}:
+            self.stack.append((tag, owner, ignored or tag in {"a", "time"}))
+
+    def handle_endtag(self, tag):
+        for index in range(len(self.stack) - 1, -1, -1):
+            if self.stack[index][0] == tag:
+                del self.stack[index:]
+                break
+
+    def handle_data(self, data):
+        if self.stack:
+            _, owner, ignored = self.stack[-1]
+            if owner and not ignored:
+                self.sections[owner].append(data)
+
+
+@pytest.mark.parametrize("company", ["UOB", "Meridian Bank"])
+def test_offline_research_claims_have_one_home_and_contact_cards_are_compact(tmp_path, monkeypatch, company):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node is required to run the real UI renderer")
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline UI accessed the network"))
+    with TestClient(create_app(offline=True), base_url="http://localhost") as client:
+        response = client.post("/api/runs", json={"company": company})
+        assert response.status_code == 200, response.text
+        view = client.get(f"/api/runs/{response.json()['trace']['run_id']}").json()
+    rendered = subprocess.run([node, "-e", r"""
+        const assert = require('node:assert/strict');
+        const fs = require('node:fs');
+        const vm = require('node:vm');
+        const source = fs.readFileSync(process.argv[1],'utf8');
+        const context = vm.createContext({URL,URLSearchParams,payload:JSON.parse(fs.readFileSync(0,'utf8'))});
+        const run = code => vm.runInContext(code,context);
+        run(source.slice(0,source.indexOf("document.addEventListener('click'")));
+        run('state.view=payload');
+        const research = run('renderResearch()');
+        assert.equal(research,run('renderResearch()'));
+        for (const [,id] of research.matchAll(/data-research-fact="([^"]+)"/g)) {
+            assert.ok(research.includes(`id="${id}"`),`Missing anchor ${id}`);
+        }
+        const table = run('renderExistingPartners()');
+        const partners = run('state.view.company.partners || []');
+        for (const partner of partners) {
+            context.partner=partner;
+            assert.ok(table.includes(run('escape(partner.name)')));
+            assert.ok(table.includes(run('escape(partner.role)')));
+            assert.ok(table.includes(run('safeURL(partner.url)')));
+            assert.ok(table.includes(`<td>${partner.on_devin_partner_list ? 'Yes' : 'No'}</td>`));
+            if (partner.event_date) assert.ok(table.includes(partner.event_date));
+        }
+        if (partners.length) {
+            const expected = context.payload.trace.input.domain.endsWith('.example') ? 'Northstar Digital' : 'FPT';
+            assert.ok(partners.some(row=>row.name === expected),expected);
+        } else assert.ok(table.includes('No sourced existing partners supplied'));
+        for (const person of run('contacts()')) {
+            context.contactID=person.id;
+            const card = run('renderContactCard(person(contactID))');
+            const [glance,detail] = card.split('<details class="contact-card-details">');
+            assert.ok(glance.includes(run('escape(person(contactID).name)')));
+            assert.ok(glance.includes('Reach-out rank:'));
+            assert.ok(detail.startsWith('<summary>Details</summary>'));
+            assert.ok(detail.includes('Predicted direct reports:'));
+            for (const label of ['Relationship:','Channel:','Last touch:','Email: not enriched']) {
+                assert.ok(detail.includes(label),label);
+                assert.ok(!glance.includes(label),label);
+            }
+            const panel = run('renderSelectedContact(person(contactID))');
+            for (const label of ['Relationship','Recommended channel','Last touch','Predicted direct reports','Email: not enriched']) {
+                assert.ok(panel.includes(label),label);
+            }
+            if (person.channel) assert.ok(panel.includes(run('escape(label(person(contactID).channel))')));
+        }
+        const sentences = run(`[
+            ...(trace().facts || []), ...Object.values(state.view.company.sections || {}).flat(),
+            ...(state.view.company.why_now || []).map(row=>({claim:row.text || row.claim})),
+            ...(state.view.company.partners || []), ...(state.view.company.recent_news || []),
+            ...(state.view.company.tech_stack || []).flatMap(row=>[row,row.lifecycle].filter(Boolean)),
+            ...(state.view.evidence.ai_footprint?.sources || [])
+        ].filter(row=>row.claim).flatMap(row=>
+            [...researchSentences.segment(row.claim)].map(({segment})=>segment.trim()))`);
+        process.stdout.write(JSON.stringify({research,sentences}));
+    """, str(Path(__file__).resolve().parents[1] / "agent/static/app.js")],
+        input=json.dumps(view), text=True, capture_output=True, check=False, timeout=15)
+    assert rendered.returncode == 0, rendered.stderr
+    result = json.loads(rendered.stdout)
+    parser = ResearchText()
+    parser.feed(result["research"])
+    sections = {key: re.sub(r"\s+", " ", " ".join(parts)).casefold()
+                for key, parts in parser.sections.items()}
+    for sentence in set(result["sentences"]):
+        sentence = re.sub(r"^\d{4}-\d{2}-\d{2}\s*[—–:]\s*", "", sentence)
+        sentence = re.sub(r"\s+", " ", sentence).strip().casefold()
+        homes = [key for key, text in sections.items() if sentence in text]
+        assert len(homes) <= 1, f"{company}: {sentence!r} repeats in {homes}"
+    assert "See Why now ↗" in result["research"]
 
 
 @pytest.mark.parametrize(("company", "display"), [

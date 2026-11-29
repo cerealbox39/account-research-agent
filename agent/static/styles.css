@@ -1320,6 +1320,28 @@ form .field+.field {
   line-height: 1.8
 }
 
+.contact-card .contact-reason {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap
+}
+
+.contact-card-details {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding-top: 8px
+}
+
+.report-reference {
+  font-size: 12px;
+  white-space: normal
+}
+
+[id^="research-claim-"],
+#research-revenue {
+  scroll-margin-top: 120px
+}
+
 .contact-row input {
   position: relative;
   z-index: 1

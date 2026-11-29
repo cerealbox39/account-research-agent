@@ -11,6 +11,7 @@
   --bg: #eef1f3;
   --surface: #ffffffcf;
   --ink: #20252a;
+  --on-background: #0b141b;
   --muted: #606972;
   --line: #dfe3e6;
   --soft: #e5eaed;
@@ -36,7 +37,7 @@ body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
-  background: linear-gradient(#ffffffcc, #ffffffde) fixed,
+  background: linear-gradient(#ffffff3f, #ffffff3f) fixed,
     var(--bg) url('./cracker-background.jpg') center / cover no-repeat fixed;
   color: var(--ink);
   font: 14px/1.55 Inter, system-ui, sans-serif;
@@ -408,6 +409,7 @@ main {
   display: flex;
   gap: 15px;
   align-items: center;
+  color: var(--on-background);
   margin-bottom: 28px
 }
 
@@ -418,7 +420,7 @@ main {
 .subtitle {
   margin-top: 6px;
   font-size: 12px;
-  color: var(--muted)
+  color: var(--on-background)
 }
 
 .account-route {
@@ -641,7 +643,7 @@ main {
 }
 
 .rail-section {
-  background: #ffffff61;
+  background: var(--surface);
   border-radius: 18px;
   padding: 19px 17px
 }
@@ -1010,7 +1012,7 @@ details[open]>summary::before {
   display: flex;
   justify-content: space-between;
   gap: 20px;
-  color: var(--muted);
+  color: var(--on-background);
   font-size: 10px;
   margin: 8px 0 25px
 }
@@ -1312,6 +1314,10 @@ form .field+.field {
   margin: 108px auto 0
 }
 
+.start > :is(.eyebrow, h1, .intro, .search-hint) {
+  color: var(--on-background)
+}
+
 .start .eyebrow {
   margin-bottom: 15px
 }
@@ -1324,7 +1330,6 @@ form .field+.field {
 }
 
 .start .intro {
-  color: var(--muted);
   font-size: 14px;
   margin-bottom: 30px
 }
@@ -1360,7 +1365,7 @@ form .field+.field {
 .candidate {
   width: 100%;
   border-radius: 14px;
-  background: #ffffffb8;
+  background: var(--surface);
   text-align: left;
   display: flex;
   align-items: center;
@@ -1394,8 +1399,7 @@ form .field+.field {
 
 .search-hint {
   margin-top: 16px;
-  font-size: 11px;
-  color: var(--muted)
+  font-size: 11px
 }
 
 .contacts-layout {
@@ -1871,7 +1875,7 @@ footer {
   justify-content: space-between;
   gap: 20px;
   font-size: 10px;
-  color: var(--muted)
+  color: var(--on-background)
 }
 
 #notice {

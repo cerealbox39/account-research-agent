@@ -1130,6 +1130,16 @@ test('customer similarity is sourced and uses a compact heuristic label', () => 
   assert.match(run('renderLookalike()'), /No similar customer supplied/);
 });
 
+test('the app background tint leaves the artwork visible', () => {
+  const css = readFileSync(join(__dirname,'../agent/static/styles.css'),'utf8');
+  const background = css.match(/^body\s*\{[^}]*\bbackground:\s*([^;]+);/m)?.[1];
+  assert.ok(background);
+  const tint = background.match(/^linear-gradient\(#ffffff([\da-f]{2}),\s*#ffffff([\da-f]{2})\) fixed,/i);
+  assert.ok(tint);
+  assert.ok(tint.slice(1).every(alpha => parseInt(alpha, 16) / 255 <= 0.25));
+  assert.match(background, /url\('\.\/cracker-background\.jpg'\) center \/ cover no-repeat fixed/);
+});
+
 test('card headers cannot inherit the app navigation’s fixed mobile positioning', () => {
   const css = readFileSync(join(__dirname,'../agent/static/styles.css'),'utf8');
   assert.doesNotMatch(css,/^\s*header\b/m);

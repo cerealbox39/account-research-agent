@@ -274,8 +274,9 @@ def _modernisation_email_lines(trace, draft, target):
             topic = "Legacy application modernisation"
             break
         if transition := MIGRATION_FROM_TO.search(claim):
-            origin = next((label for label, pattern in OPENER_LEGACY_SYSTEMS if pattern.search(transition[1])), None)
-            destination = next((label for label, pattern in MODERN_TARGETS if pattern.search(transition[2])), None)
+            origin = next((label for label, pattern in OPENER_LEGACY_SYSTEMS if pattern.fullmatch(transition[1].strip())), None)
+            destination_text = re.sub(r"^Red Hat\s+", "", transition[2].strip(), flags=re.I)
+            destination = next((label for label, pattern in MODERN_TARGETS if pattern.match(destination_text)), None)
             if origin and destination:
                 topic = f"Migration from {origin} to {destination}"
                 roadmap = f"the migration from {origin} to {destination}"

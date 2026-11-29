@@ -93,6 +93,8 @@ def test_role_led_format_adapts_to_cited_work_at_another_account(monkeypatch, tm
          "Legacy application modernisation", "WebLogic modernisation"),
         ("Example Co announced a migration from JBoss to OpenShift.", "Migration from JBoss to OpenShift",
          "the migration from JBoss to OpenShift"),
+        ("Example Co announced a migration from JBoss to Kubernetes with support from the OpenShift team.",
+         "Migration from JBoss to Kubernetes", "the migration from JBoss to Kubernetes"),
     ):
         fact["claim"] = claim
         lines = outreach_lines(trace, draft)
@@ -101,6 +103,7 @@ def test_role_led_format_adapts_to_cited_work_at_another_account(monkeypatch, tm
         assert lines["cold_cta"] == f"If {roadmap} is on your roadmap, would you be open to a 15-minute intro?"
         assert "cold_opener" not in outreach_lines(trace, {**draft, "facts_used": []})
     for claim in ("Example Co has not announced a payments migration.", "Example Co announced a migration.",
+                  "Example Co announced a migration from JBoss to a private cloud that also runs Kubernetes.",
                   "Application Platform Strategy & Roadmap: Maintain JBoss and WebSphere instances."):
         fact["claim"] = claim
         assert "cold_opener" not in outreach_lines(trace, draft)

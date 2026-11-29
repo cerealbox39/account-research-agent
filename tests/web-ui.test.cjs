@@ -456,6 +456,23 @@ test('Brief description renders the sourced account overview with labeled citati
   assert.equal(run('renderAccountOverview()'),'');
 });
 
+test('Route header shows the plain-language route and never the unknown band', () => {
+  const run = browser();
+  run(`state.view={trace:{input:{name:'UOB'},deal_size:{band:'unknown'},route:{name:'direct'}},company:{route_display:{category:'crm_reengagement',label:'CRM re-engagement',detail:'Devon Lim · current user'}}};`);
+  const html = run(`accountHeading('','',true)`);
+  assert.match(html,/Route:<\/strong> CRM re-engagement · Devon Lim · current user/);
+  assert.doesNotMatch(html,/Unknown|Direct/);
+
+  run(`state.view.company.route_display={category:'warm_intro',label:'Warm intro',detail:'via Cognizant'};`);
+  assert.match(run(`accountHeading('','',true)`),/Route:<\/strong> Warm intro · via Cognizant/);
+
+  run(`state.view.company.route_display={category:'cold',label:'Cold outreach',detail:''};`);
+  assert.match(run(`accountHeading('','',true)`),/Route:<\/strong> Cold outreach/);
+
+  run('delete state.view.company.route_display');
+  assert.match(run(`accountHeading('','',true)`),/Route:<\/strong> Cold outreach/);
+});
+
 test('Summary uses slim sizing cards and Detailed report keeps sizing inputs and sources', () => {
   const run = browser();
   run(`state.view={trace:{deal_size:{band:'large',total:8,known_inputs:2,inputs:[

@@ -465,6 +465,34 @@ def test_account_overview_requires_complete_sourced_components():
     assert company.account_overview(trace, details, None) is None
 
 
+def test_route_display_is_always_warm_partner_crm_or_cold():
+    assert company.route_display({"paths": {}}, {}) == {"category": "cold", "label": "Cold outreach", "detail": ""}
+
+    connector = {"paths": {"connectors": [{"name": "Devon Lim", "intro_gate": True}]}}
+    assert company.route_display(connector, {}) == {
+        "category": "warm_intro", "label": "Warm intro", "detail": "via Devon Lim",
+    }
+
+    partner = {"paths": {"partners": [{"name": "Cognizant", "status": "confirmed"},
+                                      {"name": "Infosys", "status": "possible, unconfirmed"}]}}
+    assert company.route_display(partner, {})["detail"] == "via Cognizant"
+
+    gated_beats_crm = company.route_display(connector, {"relationships": [{"name": "Devon Lim", "status": "current_user"}]})
+    assert gated_beats_crm["category"] == "warm_intro"
+
+    relationships = {"relationships": [{"name": "Devon Lim", "status": "current_user"},
+                                       {"name": "Fictional contact", "status": "replied"}]}
+    assert company.route_display({"paths": {}}, relationships) == {
+        "category": "crm_reengagement", "label": "CRM re-engagement", "detail": "Devon Lim · current user",
+    }
+
+    touches = {"prior_touches": [{"type": "Event"}, {"type": "Workshop"}]}
+    assert company.route_display({"paths": {}}, touches)["detail"] == "2 prior touchpoints in CRM"
+
+    ungated_connector = {"paths": {"connectors": [{"name": "Devon Lim", "intro_gate": False}]}}
+    assert company.route_display(ungated_connector, {})["category"] == "cold"
+
+
 def test_detail_document_links_prefers_latest_condensed_statement():
     base = "https://company.example/investor-relations/assets/pdfs/investor/financial"
     links = [

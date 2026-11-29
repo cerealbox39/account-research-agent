@@ -682,6 +682,33 @@ def account_overview(trace, details, revenue):
     }
 
 
+RELATIONSHIP_LABELS = {"current_user": "current user", "past_champion": "past champion", "replied": "previously replied"}
+
+
+def route_display(trace, crm):
+    """Plain-language outreach route: warm partner intro, CRM re-engagement, or cold outreach."""
+    paths = trace.get("paths") or {}
+    connector = next((row for row in paths.get("connectors", []) if row.get("intro_gate") and row.get("name")), None)
+    partner = next((row for row in paths.get("partners", []) if row.get("status") == "confirmed"), None)
+    if connector or partner:
+        via = connector["name"] if connector else partner["name"]
+        return {"category": "warm_intro", "label": "Warm intro", "detail": f"via {via}"}
+    relationships = [row for row in (crm.get("relationships") or []) if row.get("name")]
+    touches = crm.get("prior_touches") or []
+    if relationships:
+        strongest = min(relationships, key=lambda row: (list(RELATIONSHIP_LABELS).index(row.get("status"))
+                                                        if row.get("status") in RELATIONSHIP_LABELS else len(RELATIONSHIP_LABELS),
+                                                        row["name"].casefold()))
+        status = RELATIONSHIP_LABELS.get(strongest.get("status"))
+        detail = f"{strongest['name']} · {status}" if status else strongest["name"]
+        return {"category": "crm_reengagement", "label": "CRM re-engagement", "detail": detail}
+    if touches:
+        count = len(touches)
+        return {"category": "crm_reengagement", "label": "CRM re-engagement",
+                "detail": f"{count} prior touchpoint{'s' if count != 1 else ''} in CRM"}
+    return {"category": "cold", "label": "Cold outreach", "detail": ""}
+
+
 def company_summary(trace):
     sources = {source["id"]: source for source in trace["sources"]}
     sections = {title: [] for title in SECTIONS.values()}
@@ -729,5 +756,5 @@ def company_summary(trace):
         "deal_band": trace["deal_size"]["band"], "sections": sections,
         "what_we_dont_know": gaps, "source_health": trace["sources"],
         "tech_stack": stack, "recent_news": news, "partners": account_partners(trace),
-        "proprietary_info": notes, "crm": crm,
+        "proprietary_info": notes, "crm": crm, "route_display": route_display(trace, crm),
     }

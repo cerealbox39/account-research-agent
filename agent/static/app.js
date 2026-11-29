@@ -312,7 +312,9 @@ function accountHeading(button = '', actionName = '', showRoute = false) {
   const account = trace().input || {};
   const fictional = account.domain?.endsWith('.example');
   const hq = state.view?.company?.account_details?.hq_location?.value;
-  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(label(trace().deal_size?.band || 'Unknown'))} · ${escape(label(trace().route?.name || 'Not routed'))}</p><button class="primary" data-action="navigate" data-screen="outreach">Open drafts</button><button data-action="rerun-research">Re-run</button></div>` : button ? `<button class="primary" data-action="${escape(actionName)}">${escape(button)}</button>` : ''}</div>`;
+  const route = state.view?.company?.route_display || {};
+  const routeText = [route.label, route.detail].filter(Boolean).join(' · ') || 'Cold outreach';
+  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(routeText)}</p><button class="primary" data-action="navigate" data-screen="outreach">Open drafts</button><button data-action="rerun-research">Re-run</button></div>` : button ? `<button class="primary" data-action="${escape(actionName)}">${escape(button)}</button>` : ''}</div>`;
 }
 
 function accountDetailValue(key, fallback, prefix = '', suffix = '') {
@@ -1182,7 +1184,9 @@ function renderContacts() {
 
 function routeBanner() {
   const route = trace().route || {};
-  return `<div class="route"><strong>${escape(label(route.name || 'Not routed'))}</strong><span>${escape(route.reason || '')}</span><span class="muted">Placeholder thresholds</span></div>`;
+  const display = state.view?.company?.route_display || {};
+  const displayText = [display.label, display.detail].filter(Boolean).join(' · ') || 'Cold outreach';
+  return `<div class="route"><strong>${escape(displayText)}</strong><span>${escape(route.reason || '')}</span><span class="muted">Placeholder thresholds</span></div>`;
 }
 
 function outreachTarget(contact) {

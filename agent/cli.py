@@ -49,7 +49,7 @@ def start_and_print_run(args, *, send_mode=None):
     print("\nKey account details:")
     for key, label in ACCOUNT_DETAILS.values():
         if detail := summary["account_details"][key]:
-            print(f"- {label}: {detail['value']} [{detail['url']} · {detail['event_date']}]")
+            print(f"- {label}: {detail['value']} [{detail['url']} · {detail['event_date'] or 'undated'}]")
         else:
             print(f"- {label}: Unknown")
     print(f"Expected deal band: {summary['deal_band']} — {BANNER}")

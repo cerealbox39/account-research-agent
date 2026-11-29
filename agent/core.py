@@ -23,7 +23,7 @@ from .partner_evidence import PartnerEvidence
 from .positioning import apply_positioning, propose_positioning
 from .rep_rules import apply_candidate, clean_rule_text, enforceable, read_rulebook, update_rule
 from .routing import research_route, write_connectors
-from .run import list_runs, load_trace, normalize_company, save_trace, start_trace, trace_path
+from .run import list_runs, load_trace, normalize_company, offline_company_name, save_trace, start_trace, trace_path
 from .sources import Exa, ResearchError, Snapshots, Spend
 
 Record = dict[str, Any]
@@ -65,6 +65,8 @@ def search_accounts(query: str, *, offline: bool = False, max_spend: float | Non
     config = load_run_config()
     snapshots = Snapshots(offline or config["mode"] == "offline")
     spend = Spend(config["max_spend"] if max_spend is None else max_spend)
+    if snapshots.offline:
+        name = offline_company_name(name)
     candidates, _ = search_company_candidates(name, Exa(snapshots, spend))
     return candidates
 

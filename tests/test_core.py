@@ -22,6 +22,21 @@ def test_public_search_and_start_run_reuse_the_offline_company_and_contact_core(
     assert len(core.contact_summary(trace)["missing_roles"]) == 2
 
 
+@pytest.mark.parametrize(("query", "name", "domain"), [
+    ("meridian bank", "Meridian Bank", "meridianbank.example"),
+    ("  Meridian   bank  ", "Meridian Bank", "meridianbank.example"),
+    ("meridian", "Meridian Bank", "meridianbank.example"),
+    ("uob", "UOB", "uobgroup.com"),
+])
+def test_offline_names_use_canonical_fixture_snapshots(tmp_path, monkeypatch, query, name, domain):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline contacted the network"))
+    assert core.search_accounts(query, offline=True)[0]["domain"] == domain
+    _, trace = core.start_run(query, offline=True)
+    assert (trace["input"]["raw"], trace["input"]["name"], trace["input"]["domain"]) == (query, name, domain)
+    assert trace["facts"] and trace["drafts"]
+
+
 def test_cli_run_uses_shared_entry_point(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     calls = []

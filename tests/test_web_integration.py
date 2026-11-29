@@ -25,6 +25,12 @@ def post(client, view, action, **data):
     return response.json()
 
 
+def test_meridian_evidence_copy_names_the_batch_job(workspace):
+    _, view, _ = workspace
+    migration = next(card for card in view["evidence"]["cards"] if card["signal"] == "named_migration")
+    assert "batch job" in migration["why_it_matters"]
+
+
 def test_saved_uob_history_and_private_context_through_http(workspace, monkeypatch):
     client, _view, root = workspace
     response = client.post('/api/runs', json={'company': 'UOB'})

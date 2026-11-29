@@ -185,9 +185,18 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
     }
     source_urls = {src["id"]: src.get("url") for src in first["sources"]}
     assert any("uob.com.sg" in (url or "") for url in source_urls.values())
+    for trace in (bare, first):
+        details = core.company_summary(trace)["account_details"]
+        for key, expected in (("industry", "banking"), ("hq_location", "Singapore")):
+            assert details[key]["value"] == expected
+            assert details[key]["event_date"] is None
+            assert details[key]["url"] == "https://www.uobgroup.com/AR2025/index.html"
+    assert any(fact["event_date"] == "2026-05-29"
+               and source_urls[fact["source"]].endswith("/uob-fpt-mou.page")
+               for fact in first["facts"])
     for fact in first["facts"]:
         assert source_urls.get(fact["source"])
-        assert fact.get("event_date")
+        assert fact.get("event_date") or fact["id"].startswith(("f_industry_", "f_hq_"))
         assert fact["claim"] == sources.redact(fact["claim"])
 
     _, by_domain = core.start_run("uob.com.sg", offline=True)

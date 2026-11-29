@@ -2803,3 +2803,27 @@ dialog .intro {
 body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   bottom: max(76px, calc(env(safe-area-inset-bottom) + 56px));
 }
+
+.key-instructions {
+  margin: 4px 0 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--line, #e2e2e2);
+  border-radius: 8px;
+  background: var(--paper, #fafafa);
+}
+.key-instructions h3 {
+  margin: 8px 0 4px;
+  font-size: 13px;
+}
+.key-instructions h3:first-child {
+  margin-top: 0;
+}
+.key-instructions ol {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+.key-instructions li {
+  margin: 2px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}

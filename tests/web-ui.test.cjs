@@ -310,7 +310,7 @@ test('contact annotations are consumed from the API view without mutating the sa
     state.contact='a';state.view={trace:{contacts:[base],paths:{connectors:[{id:'c',name:'Connector <one>',target_id:'a',
       intro_gate:true,evidence:'Known overlap.',level:'Confirmed',source:'https://example.test/connection'}]},drafts:[
       {contact:'a',kind:'intro_note',recipient:'Connector <one>',text:'Connector-only email.',touch:1},
-      {contact:'a',kind:'linkedin_note',text:'Saved <opener>.',touch:2}]},contacts:{buying_centres:{Programme:[
+      {contact:'a',kind:'linkedin_note',recipient:'Linh',text:'Saved <opener>.',touch:2}]},contacts:{buying_centres:{Programme:[
       {...base,reach_out_rank:1,buyer_role:'champion',relationship:'past_champion',relationship_label:'Mock fixture',
        channel:'warm_intro',likely_cares:['Migration <milestones>'],last_touch:{date:'2026-08-12',type:'Event',
        owner:'Owner',what:'Private touch detail.',outcome:'Follow-up sent.',label:'Mock fixture'}}]},direct_reports:{a:[]}}};`);
@@ -322,6 +322,17 @@ test('contact annotations are consumed from the API view without mutating the sa
     'Private touch detail.','Follow-up sent.','planning suggestions']) assert.ok(html.includes(text), text);
   assert.doesNotMatch(html, /Connector-only email\.|<opener>|<milestones>|<one>/);
   assert.doesNotMatch(run('renderOutreach()'), /Private touch detail\./);
+});
+
+test('warm connector follow-ups cannot be mistaken for an opener to the target', () => {
+  const run=browser();
+  run(`state.view={trace:{contacts:[{id:'target',name:'Target',title:'CTO'},{id:'via',name:'Connector',title:'Advisor',centre:'connector'}],drafts:[
+    {contact:'target',recipient:'Connector',kind:'intro_note',text:'Dear connector, intro please.',touch:1},
+    {contact:'target',recipient:'Connector',kind:'linkedin_note',text:'Connector-only follow-up.',touch:2}]}};`);
+  const target=run('renderSelectedContact(person("target"))');
+  assert.match(target,/No saved opener supplied/);
+  assert.doesNotMatch(target,/Connector-only follow-up|Dear connector/);
+  assert.match(run('renderSelectedContact(person("via"))'),/Dear connector, intro please/);
 });
 
 test('an authoritative empty news list never resurrects unrelated lifecycle or future facts', () => {

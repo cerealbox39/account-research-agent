@@ -834,7 +834,7 @@ function renderConnectorPath(contact) {
 function renderSelectedContact(current) {
   if (!current) return '<p class="empty">Select a contact.</p>';
   const related = evidence().filter(card => card.contacts?.includes(current.id));
-  const draft = draftsFor(current.id).find(row => row.text && !row.collapsed && row.kind !== 'intro_note') ||
+  const draft = draftsFor(current.id).find(row => row.text && !row.collapsed && row.recipient === current.name) ||
     (current.centre === 'connector' ? (trace().drafts || []).find(row =>
       row.kind === 'intro_note' && !row.collapsed && row.recipient === current.name) : null);
   return `<div class="eyebrow">Selected contact</div><h2>${escape(current.name)}</h2><p>${escape(current.title)}</p>

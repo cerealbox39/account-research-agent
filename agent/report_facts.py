@@ -161,7 +161,7 @@ REVENUE_SIGNAL = re.compile(
     r"|total\s+annual\s+(?:revenue|income)|annual\s+total\s+income|yearly\s+revenue"
     r"|fiscal[- ]year\s+(?:total\s+)?revenue|FY\s*(?:20)?\d{2}\s+(?:total\s+)?(?:revenue|income)"
     r"|(?:total\s+)?revenue(?:\s+for\s+(?:FY\s*(?:20)?\d{2}|fiscal\s+year|full[- ]year|20\d{2}))"
-    r"|(?:total\s+)?revenue\s+(?:of|was|reached|stood\s+at|grew\s+to|rose\s+to|surpassed|exceeded|hit|at)\b"
+    r"|(?:total\s+)?revenue\s+(?:of|was|reached|stood\s+at|grew\s+to|rose\s+to|surpassed|exceeded|hit|at|to)\b"
     r"|annual\s+recurring\s+revenue|\bARR\b)\b",
     re.I,
 )
@@ -377,9 +377,11 @@ def _parse_revenue_sentence(sentence):
         bad_before = [m.end() for m in NON_REVENUE_ONLY.finditer(before)]
         sub_before = [m.end() for m in SUB_ANNUAL_MARKER.finditer(before)]
         ann_before = [m.end() for m in ANNUAL_PERIOD_MARKER.finditer(before)]
+        after_clause = re.split(r"[,;.]", after, maxsplit=1)[0]
+        ann_after = ANNUAL_PERIOD_MARKER.search(after_clause[:40])
         if bad_before and (not rev_before or bad_before[-1] > rev_before[-1]):
             continue
-        if sub_before and (not ann_before or sub_before[-1] > ann_before[-1]):
+        if sub_before and not ann_after and (not ann_before or sub_before[-1] > ann_before[-1]):
             continue
         if not rev_before and not REVENUE_SIGNAL.search(after[:60]):
             continue

@@ -91,6 +91,12 @@ def test_extract_annual_revenue_picks_annual_revenue_over_earlier_profit_or_quar
     rev2 = extract_annual_revenue(quarterly_first, _sources(url), reference=ref)
     assert rev2 is not None and rev2["value"] == 120_000_000 and rev2["display"] == "$120 million"
 
+    trailing_fy = {
+        url: ("s_1", "2026-02-15 — Q4 momentum lifted total revenue to $120 million for FY25."),
+    }
+    rev3 = extract_annual_revenue(trailing_fy, _sources(url), reference=ref)
+    assert rev3 is not None and rev3["value"] == 120_000_000 and rev3["period"] == "FY25"
+
 
 def test_annual_revenue_older_trace_fallback_and_missing_returns_none():
     empty_trace = {"research_date": "2026-11-28", "sources": [], "facts": []}

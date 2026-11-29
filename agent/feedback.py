@@ -5,6 +5,7 @@ import yaml
 
 from .config import ROOT
 from .model import model_json
+from .outreach_copy import PHOTO_POSITION_NOTE
 from .rep_rules import clean_rule_text, enforceable
 from .sources import CompanySite, ResearchError, Snapshots, Spend, public_url, redact, scope, stable_key
 
@@ -87,7 +88,8 @@ def highlight(trace, section, quote, fact_id):
         raise ValueError("Supply a research section")
     if fact_id is not None:
         fact = next((row for row in trace["facts"] if row["id"] == fact_id), None)
-        if fact is None or quote and not any(quote in fact[key] for key in ("claim", "quote")):
+        if fact is None or quote and not any(quote in text for key in ("claim", "quote")
+                                             for text in (fact[key], PHOTO_POSITION_NOTE.sub("", fact[key]))):
             raise ValueError("Highlight must refer to a known fact and excerpt")
         quote = quote or fact["quote"]
     return {"section": redact(section), "quote": redact(quote), **({"fact_id": fact_id} if fact_id is not None else {})}

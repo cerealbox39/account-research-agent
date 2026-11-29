@@ -12,7 +12,7 @@ TRACE_VERSION = "2026-11-28"
 
 TRACE_KEYS = [
     "run_id", "input", "mode", "research_date", "versions", "sources", "facts", "deal_size",
-    "contacts", "evidence", "dropped_evidence", "inactive_evidence", "paths", "route", "drafts",
+    "contacts", "evidence", "dropped_evidence", "inactive_evidence", "use_case_fit", "paths", "route", "drafts",
     "checks", "approvals", "exports", "outcomes", "feedback",
     "rule_candidates", "totals", "rules_hash",
 ]

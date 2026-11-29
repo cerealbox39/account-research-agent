@@ -2627,6 +2627,32 @@ dialog .intro {
   line-height: 1.8;
 }
 
+.fit-chart svg {
+  width: 100%;
+  height: auto;
+  display: block
+}
+
+.fit-rows {
+  margin-top: 8px
+}
+
+.fit-rows details {
+  margin-top: 0;
+  padding-top: 8px;
+  border-top: none
+}
+
+.fit-row p {
+  margin: 4px 0
+}
+
+.fit-evidence {
+  margin: 6px 0 10px;
+  padding-left: 18px;
+  font-size: 12px
+}
+
 /* While the ui-editor dev overlay is active, lift the notes button above its feedback pill. */
 body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   bottom: max(76px, calc(env(safe-area-inset-bottom) + 56px));

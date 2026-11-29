@@ -11,6 +11,7 @@ from .company import evidence_date, source_date_clauses
 from .config import load_signals_config, load_yaml
 from .contact_research import DATES, add_source, digest_pages, event_date
 from .contacts import contact_summary
+from .use_case_fit import score_use_case_fit
 from .crm import lookalike_summary, match_customer
 from .evidence_sources import (
     ats_jobs, github_versions, iso_day, lifecycle, linked_boards_and_repos, recorded_research_date, signal_recency,
@@ -517,6 +518,7 @@ def research_evidence(trace, config, max_spend=None, *, root=None):
                         raise ResearchError(f"Missing valid evidence wording for {card['signal']}: {field}")
                     card[field] = value.strip()
         trace["evidence"] = cards
+        trace["use_case_fit"] = score_use_case_fit(trace)
         trace["tech_stack"] = detected_tech_stack(trace, docs)
         all_pages = {
             url: (source["id"], text)
@@ -666,10 +668,19 @@ def evidence_summary(trace, *, preserve_batch_job=True):
         verdict = "Evidence supports outreach."
     else:
         verdict = "Not enough evidence to justify outreach now. A dated, specific migration or maintenance need would help."
+    fit = trace.get("use_case_fit") or []
+    use_case_fit_rows = []
+    for row in fit:
+        ids = [fact_id for fact_id in row.get("evidence_ids", ()) if fact_id in facts]
+        use_case_fit_rows.append({
+            "axis": row["axis"], "label": row["label"], "score": row["score"], "evidence_ids": ids,
+            "evidence": [{"id": fact_id, **facts[fact_id]} for fact_id in ids],
+        })
     match = match_customer(trace, cards)
     lookalike = lookalike_summary(match)
     return {
         "cards": cards, "dropped": trace["dropped_evidence"], "inactive_evidence": inactive, "signal_score": score,
+        "use_case_fit": use_case_fit_rows,
         "drafts_enabled_by_default": score >= cutoff,
         "verdict": verdict,
         "lookalike": lookalike, "lookalike_rows": [lookalike] if lookalike else [],

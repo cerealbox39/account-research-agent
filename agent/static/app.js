@@ -790,6 +790,77 @@ function renderCompetitiveIntel() {
     ${(footprint.sources || []).map(row => summaryClaimHTML(row, 'competitive-intel')).join('') || '<p class="muted">No dated, sourced AI coding-tool evidence supplied. This does not establish that no tools are in use.</p>'}</div>`;
 }
 
+
+const FIT_AXES = [
+  ['legacy_modernization', 'Legacy code modernization', ['Legacy code', 'modernization']],
+  ['vulnerability_tech_debt', 'Vulnerability and tech-debt fixes', ['Vulnerability and', 'tech-debt fixes']],
+  ['test_coverage_qa', 'Test coverage and QA', ['Test coverage', 'and QA']],
+  ['codebase_documentation', 'Codebase documentation', ['Codebase', 'documentation']],
+  ['backlog_features', 'Backlog tickets and features', ['Backlog tickets', 'and features']],
+  ['pr_review', 'First-pass PR review', ['First-pass', 'PR review']],
+];
+
+function fitRadarSvg(rows) {
+  const width = 390, height = 280;
+  const cx = width / 2, cy = height / 2, radius = height / 2 - 46;
+  const n = rows.length;
+  const point = (i, frac) => {
+    const angle = -Math.PI / 2 + (2 * Math.PI * i) / n;
+    return [cx + radius * frac * Math.cos(angle), cy + radius * frac * Math.sin(angle)];
+  };
+  const poly = frac => rows.map((row, i) => point(i, frac).map(v => v.toFixed(1)).join(',')).join(' ');
+  let svg = '';
+  for (const frac of [0.25, 0.5, 0.75, 1]) {
+    svg += `<polygon points="${poly(frac)}" fill="none" stroke="#e5e2dc" stroke-width="1"/>`;
+  }
+  rows.forEach((row, i) => {
+    const [x, y] = point(i, 1);
+    svg += `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#e5e2dc" stroke-width="1"/>`;
+  });
+  svg += `<polygon points="${rows.map((row, i) => point(i, (row.score - 1) / 4).map(v => v.toFixed(1)).join(',')).join(' ')}" fill="rgba(37,99,235,0.15)" stroke="#2563eb" stroke-width="1.5"/>`;
+  rows.forEach((row, i) => {
+    const [x, y] = point(i, (row.score - 1) / 4);
+    svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3" fill="#2563eb"/>`;
+  });
+  rows.forEach((row, i) => {
+    const angle = -Math.PI / 2 + (2 * Math.PI * i) / n;
+    const lx = cx + (radius + 14) * Math.cos(angle);
+    const ly = cy + (radius + 14) * Math.sin(angle);
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    const anchor = Math.abs(cos) < 0.3 ? 'middle' : cos > 0 ? 'start' : 'end';
+    const dy0 = Math.abs(sin) > 0.8 ? (sin > 0 ? 4 : -((row.lines.length - 1) * 12) - 2) : -((row.lines.length - 1) * 6) + 4;
+    row.lines.forEach((line, k) => {
+      svg += `<text x="${lx.toFixed(1)}" y="${(ly + dy0 + k * 12).toFixed(1)}" text-anchor="${anchor}" font-size="10" fill="#55524c">${line}</text>`;
+    });
+  });
+  return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Use-case fit radar chart">${svg}</svg>`;
+}
+
+function renderUseCaseFit() {
+  const rows = state.view?.evidence?.use_case_fit;
+  if (!rows || !rows.length) return '';
+  const byAxis = new Map(rows.map(row => [row.axis, row]));
+  const ordered = FIT_AXES.map(([axis, label, lines]) => {
+    const row = byAxis.get(axis) || {};
+    return {axis, label, lines, score: row.score || 1, evidence: row.evidence || []};
+  });
+  const fitRows = ordered.map(row => {
+    const heading = `${escape(row.label)} — ${row.score} of 5`;
+    if (!row.evidence.length) {
+      return `<div class="fit-row fit-row-empty"><p>${heading}</p><p class="small muted">No matching evidence in this run.</p></div>`;
+    }
+    const items = row.evidence.map(fact => {
+      const when = datedDay(fact.event_date) ? `Source, ${fact.event_date}` : 'Source';
+      return `<li>${escape(fact.claim)} ${fact.url ? link(fact.url, when) : ''}</li>`;
+    }).join('');
+    return `<details class="fit-row"><summary>${heading}</summary><ul class="fit-evidence">${items}</ul></details>`;
+  }).join('');
+  return `<div class="report-subsection use-case-fit"><h3>Use-case fit</h3>
+    <p class="small muted">Scores come from keyword matches in this run's evidence. A score of 1 means no matching evidence was found. Open a row to see the evidence behind it.</p>
+    <div class="fit-chart">${fitRadarSvg(ordered)}</div>
+    <div class="fit-rows">${fitRows}</div></div>`;
+}
+
 function renderSummarySection() {
   const sections = state.view?.company?.sections || {};
   const claims = (name, section) => (sections[name] || []).slice(0,1).map(row => summaryClaimHTML(row, section)).join('') || '<p class="muted">No dated source found.</p>';
@@ -804,6 +875,7 @@ function renderSummarySection() {
   return reportPanel('summary', '1. Summary', `
     <div class="report-subsection"><h3>Brief description</h3>${brief}</div>
     <div class="report-subsection"><h3>Why now</h3>${whyNow}</div>
+    ${renderUseCaseFit()}
     ${signals}
     <div class="report-subsection"><h3>Suggested play for Cognition</h3><p data-commentable data-section="suggested-play">${play}</p><p class="small muted">${escape(trace().route?.reason || '')}</p>${hookHTML}</div>
     <div class="report-subsection"><h3>Similarity to current clients</h3>${renderSimilarAccounts()}</div>

@@ -141,8 +141,10 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
         {**bare_repeat, "run_id": "X"}, sort_keys=True,
     )
     assert bare["mode"] == "offline"
+    assert bare["input"]["domain"] == "uob.com.sg"
     assert bare["facts"]
     assert bare["contacts"]
+    assert len(bare["contacts"]) == 3
     assert bare["route"]["name"] == "brief_only"
     assert bare["drafts"]
     for draft in bare["drafts"]:
@@ -191,9 +193,10 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
             assert details[key]["value"] == expected
             assert details[key]["event_date"] is None
             assert details[key]["url"] == "https://www.uobgroup.com/AR2025/index.html"
-    assert any(fact["event_date"] == "2026-05-29"
-               and source_urls[fact["source"]].endswith("/uob-fpt-mou.page")
-               for fact in first["facts"])
+        urls = {src["id"]: src.get("url") for src in trace["sources"]}
+        assert any(fact["event_date"] == "2026-05-29"
+                   and urls[fact["source"]].endswith("/uob-fpt-mou.page")
+                   for fact in trace["facts"])
     for fact in first["facts"]:
         assert source_urls.get(fact["source"])
         assert fact.get("event_date") or fact["id"].startswith(("f_industry_", "f_hq_"))
@@ -208,3 +211,7 @@ def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):
     assert by_domain["contacts"]
     assert by_domain["drafts"]
     assert by_domain["partner_evidence"] == first["partner_evidence"]
+
+    _, group = core.start_run("UOB", domain="uobgroup.com", offline=True)
+    assert group["input"]["domain"] == "uobgroup.com"
+    assert len(group["contacts"]) == 1

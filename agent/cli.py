@@ -390,7 +390,7 @@ def cmd_doctor(_args):
 
     snapshots = Snapshots(offline=True, root=ROOT)
     offline_ready = python_ok
-    for company, domain in (("Meridian Bank", "meridianbank.example"), ("UOB", "uobgroup.com")):
+    for company, domain in (("Meridian Bank", "meridianbank.example"), ("UOB", "uob.com.sg")):
         try:
             candidates, _ = search_company_candidates(company, Exa(snapshots, Spend(0)))
             found = any(row["domain"] == domain for row in candidates)

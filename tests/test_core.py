@@ -26,7 +26,7 @@ def test_public_search_and_start_run_reuse_the_offline_company_and_contact_core(
     ("meridian bank", "Meridian Bank", "meridianbank.example"),
     ("  Meridian   bank  ", "Meridian Bank", "meridianbank.example"),
     ("meridian", "Meridian Bank", "meridianbank.example"),
-    ("uob", "UOB", "uobgroup.com"),
+    ("uob", "UOB", "uob.com.sg"),
 ])
 def test_offline_names_use_canonical_fixture_snapshots(tmp_path, monkeypatch, query, name, domain):
     monkeypatch.setattr(run, "ROOT", tmp_path)

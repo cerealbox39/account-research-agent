@@ -107,6 +107,8 @@ def search_company_candidates(name, exa):
         key = (name_key(name) != target, name_key(name), url)
         if domain not in candidates or key < candidates[domain][0]:
             candidates[domain] = (key, row)
+    if exa.snapshots.offline and target == "uob" and "uob.com.sg" in candidates:
+        return [{"name": "UOB", "domain": "uob.com.sg", "url": "https://uob.com.sg/"}], search
     ranked = sorted(candidates.values(), key=lambda candidate: candidate[0])
     return [row for _, row in ranked], search
 

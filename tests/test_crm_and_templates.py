@@ -20,7 +20,7 @@ def test_private_notes_and_uob_lookalike(tmp_path, monkeypatch):
 
     (tmp_path / "data").mkdir()
     (tmp_path / "data/crm.local.yml").write_text(
-        "accounts:\n  uobgroup.com:\n    proprietary_info: demo-private-note\n", encoding="utf-8",
+        "accounts:\n  uob.com.sg:\n    proprietary_info: demo-private-note\n", encoding="utf-8",
     )
     monkeypatch.setattr(crm, "ROOT", tmp_path)
     assert core.company_summary(trace)["proprietary_info"] == "demo-private-note"

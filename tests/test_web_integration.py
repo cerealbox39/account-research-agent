@@ -41,7 +41,7 @@ def test_saved_uob_history_and_private_context_through_http(workspace, monkeypat
     (root / 'data').mkdir()
     (root / 'data/crm.yml').write_text(public_customers, encoding='utf-8')
     (root / 'data/crm.local.yml').write_text(
-        'accounts:\n  uobgroup.com:\n    proprietary_info: Private CRM test note\n', encoding='utf-8',
+        'accounts:\n  uob.com.sg:\n    proprietary_info: Private CRM test note\n', encoding='utf-8',
     )
     monkeypatch.setattr(crm, 'ROOT', root)
     rows = client.get('/api/runs').json()

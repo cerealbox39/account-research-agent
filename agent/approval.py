@@ -281,9 +281,9 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
                 or row["channel"] == "linkedin" and len(text) > 300):
             long.append(row["id"])
     available = bool(drafts) and all(by_id.get(row["id"], {}).get("status") in OPEN for row in drafts)
-    if contact_ids is not None and not emails:
-        covered = {row["contact"] for row in drafts}
-        intro_recipients = {name_key(row.get("recipient", "")) for row in drafts if row["kind"] == "intro_note"}
+    if contact_ids is not None:
+        covered = {row["contact"] for row in selected}
+        intro_recipients = {name_key(row.get("recipient", "")) for row in selected if row["kind"] == "intro_note"}
         for cid in contact_ids:
             if cid in contacts and contacts[cid]["centre"] == "connector":
                 if name_key(contacts[cid]["name"]) in intro_recipients:

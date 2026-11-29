@@ -1082,6 +1082,33 @@ def test_web_checks_and_compose_scope_same_day_selection_to_email(compose_run, w
     assert next(row for row in core.load_sequence(compose_run) if row["id"] == "d_mei_02")["status"] == "draft"
 
 
+@pytest.mark.parametrize("other_contact", ["draftless", "linkedin"])
+def test_web_email_approval_requires_draft_coverage_for_all_selected_contacts(
+    compose_run, without_gmail_api, other_contact,
+):
+    trace = core.load_trace(compose_run)
+    if other_contact == "draftless":
+        trace["drafts"] = [row for row in trace["drafts"] if row["contact"] != "c_jon"]
+        core.save_trace(trace)
+        drafts.write_sequence(run.trace_path(compose_run).with_name("sequence.yml"), trace, "dry_run")
+
+    backend = CoreBackend(offline=True)
+    scope = {"contact_ids": ["c_mei", "c_jon"], "prefer_email": True,
+             "recipient_emails": {"c_mei": "mei@uob.example"}}
+    checks = backend.action(compose_run, "checks", scope)
+    sequence = next(row for row in checks if row["id"] == "sequence")
+    result = backend.action(compose_run, "send", dict(scope, send_mode="gmail_compose", approved=True))
+    assert result["checks"] == checks
+    if other_contact == "draftless":
+        assert sequence["result"] == "fail"
+        assert not result.get("compose") and not result["outcomes"] and not result["exports"]
+        assert not core.load_trace(compose_run)["outcomes"]
+    else:
+        assert sequence["result"] == "pass"
+        assert [row["id"] for row in result["compose"]] == ["d_c_mei"]
+        assert [row["channel"] for row in result["outcomes"]] == ["email"]
+
+
 def test_gmail_compose_blocks_draft_above_hard_word_limit(compose_run, without_gmail_api):
     trace = core.load_trace(compose_run)
     next(row for row in trace["drafts"] if row["contact"] == "c_mei")["text"] = "word " * 100

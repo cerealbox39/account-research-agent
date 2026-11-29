@@ -276,6 +276,21 @@ def test_uob_offline_ourcrowd_partner_claim_is_a_plain_sentence(tmp_path, monkey
     assert not any(mark in ourcrowd["claim"] for mark in "\u2022\u25aa")
 
 
+def test_existing_partners_keep_older_systems_integrator_mentions():
+    url = "https://www.uobgroup.com/news/partners"
+    trace = {
+        "input": {"name": "UOB", "domain": "uobgroup.com"},
+        "research_date": "2026-11-29",
+        "sources": [{"id": "s_news", "type": "newsroom", "url": url}],
+        "facts": [{
+            "id": "f_hook_1", "claim": "UOB partnered with Acme as its systems integrator on 2022-05-01.",
+            "event_date": "2022-05-01", "source": "s_news",
+        }],
+    }
+    partner, = report_facts.account_partners(trace)
+    assert (partner["name"], partner["role"]) == ("Acme", "SI")
+
+
 def test_existing_partners_keep_older_tech_evidence_across_source_merges():
     url = "https://www.uobgroup.com/news/partners"
     trace = {

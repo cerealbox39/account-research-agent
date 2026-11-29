@@ -922,7 +922,7 @@ def _infer_partner_role(sentence, default_role):
         return "cloud"
     if re.search(r"\b(?:delivery|implementation)\b", low):
         return "delivery partner"
-    if re.search(r"\b(?:systems?\s+integrat|\bsi\b)\b", low):
+    if re.search(r"\b(?:systems?\s+integrat(?:ors?|ion)|si)\b", low):
         return "SI"
     if re.search(r"\b(?:ai|technology|digital|modernis|moderniz|automation|software)\b", low):
         return "technology partner"

@@ -402,7 +402,7 @@ def check_config_files():
         try:
             if not isinstance(yaml.safe_load(path.read_text(encoding="utf-8")), dict):
                 problems.append(f"{relpath} is not a YAML mapping")
-        except (OSError, UnicodeError, yaml.YAMLError):
+        except (OSError, UnicodeError, ValueError, yaml.YAMLError):
             problems.append(f"{relpath} is not readable YAML")
     if problems:
         print("Config files: " + "; ".join(problems) + ".")

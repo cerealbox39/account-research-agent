@@ -77,6 +77,18 @@ def test_doctor_negative_max_spend_fails(tmp_path, monkeypatch, capsys):
     assert "max_spend" in output
 
 
+def test_doctor_impossible_yaml_date_names_file(tmp_path, monkeypatch, capsys):
+    target = tmp_path / "config"
+    shutil.copytree(ROOT / "config", target)
+    partners = (target / "partners.yml").read_text(encoding="utf-8")
+    (target / "partners.yml").write_text(partners + "\nimpossible: 2026-02-30\n", encoding="utf-8")
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    monkeypatch.setattr(agent.config, "ROOT", tmp_path)
+    assert cli.main(["doctor"]) == 1
+    output = capsys.readouterr().out
+    assert "Config files: config/partners.yml is not readable YAML." in output
+
+
 def test_load_run_config_spend_cap_validation(monkeypatch):
     valid = {"mode": "live", "send_mode": "dry_run", "max_spend": 5.0}
 

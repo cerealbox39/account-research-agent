@@ -43,26 +43,28 @@ test('account outreach history groups recipients and distinguishes prepared and 
   assert.match(html, /data-action="log-history-reply" data-history-run="previous"/);
   assert.match(html, /&lt;b&gt;Next quarter&lt;\/b&gt;/);
   assert.doesNotMatch(html, /<script>|<img>|<b>Next quarter/);
-  run(`state.outreachHistoryRecipient=JSON.stringify(['Ben',''])`);
+  run(`state.outreachHistoryRecipient='Ben'`);
   const filtered = run('renderOutreachHistory()');
   assert.match(filtered, /<h2>Ben<\/h2>/);
   assert.doesNotMatch(filtered, /<h2>Alice/);
 });
 
-test('addressless Gmail API history appears with a unique matching recipient', () => {
+test('filtering by recipient name includes addressless history without assuming its mailbox', () => {
   const run = browser();
   run(`const apiSend = {id:'one',run_id:'previous',recipient:'Avery',channel:'email',touch:1,status:'sent',
     subject:'API message',replies:[]};
     const compose = {...apiSend,id:'two',to:'avery@example.test',status:'compose_prepared',subject:'Compose message'};
-    state.outreachHistory.entries=[apiSend,compose];
-    state.outreachHistoryRecipient=JSON.stringify(['Avery','avery@example.test']);`);
+    state.outreachHistory.entries=[apiSend,compose,{...compose,to:'another@example.test',subject:'Other mailbox'},
+      {...apiSend,recipient:'Blair',subject:'Blair message'}];
+    state.outreachHistoryRecipient='Avery';`);
   const grouped = run('renderOutreachHistory()');
   assert.equal(grouped.match(/class="panel history-person"/g).length, 1);
   assert.match(grouped, /API message/);
   assert.match(grouped, /Recipient address not recorded/);
   assert.match(grouped, /Compose message/);
-  run(`state.outreachHistory.entries.push({...compose,to:'another@example.test'});`);
-  assert.doesNotMatch(run('renderOutreachHistory()'), /API message/, 'ambiguous names must not be assigned an address');
+  assert.match(grouped, /To: avery@example.test/);
+  assert.match(grouped, /To: another@example.test/);
+  assert.doesNotMatch(grouped, /Blair message/);
 });
 
 test('both dropdowns and the research heading render the sourced company name', () => {

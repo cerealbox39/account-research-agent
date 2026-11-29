@@ -1585,8 +1585,12 @@ function attachCommentPins() {
     pin.dataset.id = note.id;
     pin.setAttribute('aria-label', `View comment: ${note.text}`);
     pin.innerHTML = icon;
-    range.collapse(false);
-    range.insertNode(pin);
+    const citation = range.endContainer?.parentElement?.closest('a[href]');
+    if (citation) citation.after(pin);
+    else {
+      range.collapse(false);
+      range.insertNode(pin);
+    }
   }
 }
 

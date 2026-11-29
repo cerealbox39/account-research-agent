@@ -1413,6 +1413,21 @@ test('dated legacy quote ranges match the unchanged prose, not an unrelated date
   assert.equal(run('quoteRange({},"On 2026-05-29, a different programme was announced.")'),null);
 });
 
+test('citation comment pins sit outside links so their clicks open the comment', () => {
+  const target={dataset:{section:'account-details:industry'}};
+  let placed;
+  const citation={after:pin=>{placed=pin;}};
+  const pin={dataset:{},setAttribute(){}};
+  const range={endContainer:{parentElement:{closest:()=>citation}},
+    collapse(){throw Error('Citation pins must not be inserted inside the link');},insertNode(){throw Error('Nested interactive content');}};
+  const run=browser({document:{querySelectorAll:()=>[target],createElement:()=>pin},citationRange:range});
+  run(`state.view={notes:[{id:'citation-note',section:'account-details:industry',quote:'2026-05-29',text:'Check date'}]};
+    quoteRange=()=>citationRange;attachCommentPins();`);
+  assert.equal(placed,pin);
+  assert.equal(pin.dataset.action,'open-comment');
+  assert.equal(pin.dataset.id,'citation-note');
+});
+
 test('opening a saved comment from Contacts adds Research to history for browser Back', () => {
   const historyEntries=['#screen=contacts&run=r1'];
   const node={open:false,parentElement:null,hidden:false,focus(){},scrollIntoView(){},

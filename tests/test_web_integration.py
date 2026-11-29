@@ -11,7 +11,7 @@ import subprocess
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import core, crm, run, sources
+from agent import approval, core, crm, run, sources
 from agent.web import create_app
 
 
@@ -242,6 +242,23 @@ def test_contact_channel_follows_current_route_after_reroute(sequence_workspace)
     rerouted = client.get(f"/api/runs/{run_id}").json()
     assert channels(rerouted)["c_linh"] == "email"
     assert channels(rerouted)["c_maya"] is None
+
+
+def test_deprioritised_connector_cannot_route_or_approve_intro(sequence_workspace):
+    client, view, _ = sequence_workspace
+    run_id = view["trace"]["run_id"]
+    intro = next(row for row in view["trace"]["drafts"] if row["kind"] == "intro_note")
+    assert approval.current_route(view["trace"], intro)
+
+    post(client, view, "deprioritise-contact", contact_id="c_maya", reason="Do not ask this connector")
+    assert not approval.current_route(core.load_trace(run_id), intro)
+    post(client, view, "reroute")
+    assert not any(row["id"] == "c_maya" and row["intro_gate"]
+                   for row in core.load_trace(run_id)["paths"]["connectors"])
+
+    post(client, view, "restore-contact", contact_id="c_maya")
+    post(client, view, "reroute")
+    assert approval.current_route(core.load_trace(run_id), intro)
 
 
 def test_saved_uob_history_and_private_context_through_http(workspace, monkeypatch):

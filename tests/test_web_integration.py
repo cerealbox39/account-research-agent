@@ -25,6 +25,24 @@ def post(client, view, action, **data):
     return response.json()
 
 
+def test_meridian_evidence_copy_names_the_batch_job(workspace):
+    _, view, _ = workspace
+    migration = next(card for card in view["evidence"]["cards"] if card["signal"] == "named_migration")
+    assert "batch job" in migration["why_it_matters"]
+
+
+def test_meridian_api_labels_mock_crm_and_ambiguous_tool_evidence(workspace):
+    _, view, _ = workspace
+    crm_view = view["company"]["crm"]
+    assert crm_view["label"] == "proprietary"
+    assert {row["status"] for row in crm_view["relationships"]} == {"past_champion", "current_user", "replied"}
+    assert all(row["owner"] for row in crm_view["relationships"])
+    footprint = view["evidence"]["ai_footprint"]
+    assert footprint["tools"] == ["AI coding assistant"]
+    assert footprint["devin_position"] == "unknown"
+    assert footprint["devin_position_basis"]
+
+
 def test_saved_uob_history_and_private_context_through_http(workspace, monkeypatch):
     client, _view, root = workspace
     response = client.post('/api/runs', json={'company': 'UOB'})
@@ -35,7 +53,7 @@ def test_saved_uob_history_and_private_context_through_http(workspace, monkeypat
     (root / 'data').mkdir()
     (root / 'data/crm.yml').write_text(public_customers, encoding='utf-8')
     (root / 'data/crm.local.yml').write_text(
-        'accounts:\n  uobgroup.com:\n    proprietary_info: Private CRM test note\n', encoding='utf-8',
+        'accounts:\n  uob.com.sg:\n    proprietary_info: Private CRM test note\n', encoding='utf-8',
     )
     monkeypatch.setattr(crm, 'ROOT', root)
     rows = client.get('/api/runs').json()
@@ -46,6 +64,8 @@ def test_saved_uob_history_and_private_context_through_http(workspace, monkeypat
     assert reopened['company']['proprietary_info'] == 'Private CRM test note'
     assert reopened['evidence']['icp_strength'] == 'strong'
     assert reopened['evidence']['lookalike']['name'] == 'OCBC'
+    assert reopened['evidence']['ai_footprint']['devin_position'] == 'replaces'
+    assert 'not proof of absence' in reopened['evidence']['ai_footprint']['devin_position_basis']
     assert 'not evidence of a relationship' in reopened['evidence']['lookalike']['why']
     assert all(draft['signal_strength_label'] in {'Strong signal', 'Light-touch opener'}
                for draft in reopened['trace']['drafts'])

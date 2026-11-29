@@ -16,6 +16,7 @@ from .evidence_sources import (
     ats_jobs, github_versions, iso_day, lifecycle, linked_boards_and_repos, recorded_research_date, signal_recency,
 )
 from .model import model_json
+from .run import normalize_company
 from .sources import CompanySite, Exa, MissingSnapshot, ResearchError, Snapshots, Spend, host, public_url, redact, scope, stable_key
 
 LEGACY = re.compile(r"\b(?:cobol|mainframe|as/400|java\s*8|\.net framework|angularjs|oracle forms)\b", re.I)
@@ -25,8 +26,25 @@ HIRING = re.compile(r"\b(?:hir(?:e|ing)|jobs?|roles?|vacanc\w*|open|apply)\b", r
 FUNDING = re.compile(r"\b(?:raised|secured|closed|announced)\b.{0,100}\b(?:funding|series [a-e]|seed round)\b", re.I)
 APPOINTMENT = re.compile(r"\b(?:appoint\w*|nam(?:es|ed)|joins|joined|promoted)\b", re.I)
 LEADER = re.compile(r"\b(?:CIO|CTO|CISO|chief (?:technology|information(?: security)?) officer|(?:head|vp|vice president) of (?:software |platform )?engineering)\b", re.I)
-TOOLS = re.compile(r"\b(?:GitHub Copilot|Windsurf|Cursor|Claude Code|Devin|OpenCode|AI coding assistant)\b", re.I)
-ADOPTION = re.compile(r"\b(?:us(?:e|es|ed|ing)|familiarity|experience|adopt\w*|deploy\w*|roll(?:ed|ing)? out|replac\w*|retir\w*|evaluat\w*|standardiz\w*|no pilot)\b", re.I)
+ASSISTANT_TOOLS = ("GitHub Copilot", "Windsurf", "Cursor", "Claude Code")
+TOOL_NAMES = (*ASSISTANT_TOOLS, "Devin", "OpenCode", "AI coding assistant")
+TOOL_ALTERNATIVES = tuple(re.escape(name) for name in TOOL_NAMES)
+TOOL_NAME_PATTERN = rf"\b(?:{'|'.join(TOOL_ALTERNATIVES)})\b"
+TOOLS = re.compile(r"\b(?:" + "|".join(f"({pattern})" for pattern in TOOL_ALTERNATIVES) + r")\b", re.I)
+ADOPTION = re.compile(r"\b(?:us(?:e|es|ed|ing)|familiarity|experience|adopt\w*|deploy\w*|roll(?:s|ed|ing)? out|replac\w*|retir\w*|evaluat\w*|standardiz\w*|no pilot)\b", re.I)
+TOOL_LIST = rf"{TOOL_NAME_PATTERN}(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+){TOOL_NAME_PATTERN})*"
+TOOL_USE = re.compile(
+    rf"\b(?:uses?|using|adopt(?:s|ed|ing)?|deploy(?:s|ed|ing)?|roll(?:s|ed|ing)? out|standardiz(?:es|ed|ing) on)"
+    rf"\s+(?P<active>{TOOL_LIST})|"
+    rf"(?P<passive>{TOOL_LIST})\s+(?:(?:has|have) been|is|are|was|were)\s+(?:used|adopted|deployed|rolled out)\b",
+    re.I,
+)
+UNCERTAIN_TOOL_USE = re.compile(
+    r"\b(?:no|not|never|will|would|shall|should|might|may|could|can|plan(?:s|ned|ning)?|"
+    r"intend\w*|expect\w*|consider\w*|evaluat\w*|familiarity|experience|"
+    r"next (?:week|month|quarter|year)|in the future|upcoming)\b|(?:n['’]t|['’]ll)\b", re.I,
+)
+TOOL_CLAUSE = re.compile(r"(?<=[.!?;])\s+|\n+|\s*,?\s+\b(?:but|whereas|while)\s+", re.I)
 WORDING_PROMPT = """Write concise Devin evidence-card wording from the supplied dated quotations only. Return JSON with cards keyed by signal, each containing why_it_matters and suggested_pilot. Use one or two complete, plain, professional sentences per field, understandable on the first read. No fragments, stacked jargon, or headline shorthand. Explain why migration, upgrade, or recurring maintenance is relevant. Pilot language must be an explicitly proposed action, not a claim. Do not introduce named systems, tools, people, figures, prior outcomes, or promises not in the quotations. Do not write a regulation-led pitch."""
 KINDS = {
     "legacy_stack_hiring": ("legacy_stack_hiring", r"platform|moderni[sz]ation|core"),
@@ -63,6 +81,10 @@ def register_fact(trace, source, day, text, category="evidence", *, anchor=None)
 
 def local_name(value):
     return " ".join(re.findall(r"\w+", value.casefold()))
+
+
+def mentioned_tools(text):
+    return {TOOL_NAMES[match.lastindex - 1] for match in TOOLS.finditer(text)}
 
 
 def document_kind(url, source):
@@ -120,7 +142,7 @@ def publication_contexts(text, published):
 
 def collect_documents(trace, snapshots, spend):
     domain = trace["input"]["domain"]
-    account = local_name(trace["input"]["name"] or domain)
+    name = trace["input"]["name"]
     fixture = snapshots.offline and domain == "meridianbank.example"
     if not fixture:
         site = CompanySite(snapshots)
@@ -139,12 +161,23 @@ def collect_documents(trace, snapshots, spend):
                 add_source(trace, "evidence_page", result.get("url", url), result)
             else:
                 add_source(trace, "exa_contents", url, exa.contents(url))
-    docs = []
-    for url, (source, raw_text) in digest_pages(trace["sources"], snapshots, preserve_paragraphs=True).items():
+    pages = digest_pages(trace["sources"], snapshots, include_site_name=True, preserve_paragraphs=True)
+    account_names = {local_name(name or domain)}
+    _, input_domain = normalize_company(name or domain)
+    if input_domain and input_domain.removeprefix("www.") == domain:
+        site_names = {local_name(site_name) for url, (source, _) in pages.items()
+                      if host(url).removeprefix("www.") == domain and (site_name := source.get("homepage_site_name"))}
+        if len(site_names) == 1:
+            account_names.update(site_names - {""})
+    account_pattern = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, sorted(account_names))) + r")(?!\w)")
+    docs, tool_sources = [], {}
+    for url, (source, raw_text) in pages.items():
         text = " ".join(raw_text.split())
-        if not scope(url, domain) and not re.search(rf"(?<!\w){re.escape(account)}(?!\w)", local_name(text)):
+        if not scope(url, domain) and not account_pattern.search(local_name(text)):
             continue
         kind = document_kind(url, source)
+        for tool in mentioned_tools(text):
+            tool_sources.setdefault(tool, (url, kind, None, tool, source))
         dated = [f for f in trace["facts"] if f["source"] == source["id"] and iso_day(f["event_date"])]
         published = [f for f in dated if f["quote"] in text and not evidence_date(f["event_date"], text)]
         contexts = list(publication_contexts(raw_text, published) if published else dated_contexts(text))
@@ -170,6 +203,11 @@ def collect_documents(trace, snapshots, spend):
         parser.feed(content)
         source = add_source(trace, "ats_job", url, {"status": "ok", "reason": "Dated public ATS record"})
         docs.append((url, "jobs", day, f"{title}: {' '.join(parser.parts)}", source))
+    for url, kind, _, text, source in docs:
+        for tool in mentioned_tools(text):
+            tool_sources.setdefault(tool, (url, kind, None, tool, source))
+    if tool_sources:
+        docs.extend(row for _, row in sorted(tool_sources.items()))
     return docs, links
 
 
@@ -238,10 +276,10 @@ def classify(trace, docs, reference):
             groups["funding"].append(row)
         if APPOINTMENT.search(text) and LEADER.search(text):
             groups["new_tech_eng_leader"].append(row)
-        if TOOLS.search(text) and ADOPTION.search(text):
-            if signal_recency(day, reference) == "current":
+        if TOOLS.search(text):
+            if signal_recency(day, reference) == "current" and ADOPTION.search(text):
                 register_fact(trace, source, day, text, "aitool", anchor=TOOLS)
-            else:
+            elif signal_recency(day, reference) != "current":
                 groups["ai_footprint"].append(row)
     groups["named_migration"] += modern
     # A filing about the same core stack can corroborate hiring. A generic
@@ -444,6 +482,28 @@ def public_lookalike(cards):
     return None
 
 
+def current_assistant_use(claim):
+    for clause in TOOL_CLAUSE.split(claim):
+        if not UNCERTAIN_TOOL_USE.search(clause) and any(
+                mentioned_tools(match["active"] or match["passive"]).intersection(ASSISTANT_TOOLS)
+                for match in TOOL_USE.finditer(clause)):
+            return True
+    return False
+
+
+def devin_position(tools, inactive):
+    inactive_tools = [row for row in inactive if row["signal"] == "ai_footprint"]
+    detected = set()
+    for row in [*tools, *inactive_tools]:
+        detected.update(mentioned_tools(row["claim"]))
+    named_tools = sorted(detected, key=str.casefold)
+    if not detected:
+        return named_tools, "replaces", "No AI coding tools detected in sources; not proof of absence."
+    if any(row["recency"] == "current" and current_assistant_use(row["claim"]) for row in tools):
+        return named_tools, "complements", "A current source reports use of a named coding assistant."
+    return named_tools, "unknown", "Sources mention AI coding tools without clear current assistant use."
+
+
 def evidence_summary(trace):
     facts = evidence_facts(trace)
     reference = recorded_research_date(trace)
@@ -474,6 +534,7 @@ def evidence_summary(trace):
             angle = "displace"
         else:
             angle = "complement"
+    named_tools, position, basis = devin_position(tools, inactive)
     score = max((card["score"] for card in cards if card["signal"] != "missing_role"), default=0)
     cutoff = load_signals_config()["outreach_cutoff"]
     if not recency_validated and trace["evidence"]:
@@ -489,5 +550,6 @@ def evidence_summary(trace):
         "verdict": verdict,
         "lookalike": lookalike_summary(match), "icp_strength": match["strength"] if match else "weak",
         "tech_stack": tech_stack, "regulatory_context": regulation,
-        "ai_footprint": {"angle": angle, "sources": tools}, "source_health": trace["sources"],
+        "ai_footprint": {"angle": angle, "sources": tools, "tools": named_tools,
+                         "devin_position": position, "devin_position_basis": basis}, "source_health": trace["sources"],
     }

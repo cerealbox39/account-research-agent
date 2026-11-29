@@ -99,6 +99,59 @@ def test_signals_on_one_page_use_their_nearby_dates(monkeypatch):
                      "2026-11-08 — Hiring a Staff Platform Engineer.": "2026-11-08"}
 
 
+def tool_footprint(monkeypatch, text, *, url="https://acme.test/engineering"):
+    monkeypatch.setattr(evidence, "digest_pages", lambda rows, *a, **kw: {
+        url: (source, text) for source in rows if source["url"] == url and source["status"] == "ok"
+    })
+    monkeypatch.setattr(evidence.Exa, "search", lambda *a: {"status": "ok", "results": [{"url": url}]})
+    monkeypatch.setattr(evidence.Exa, "contents", lambda *a: {"status": "ok"})
+    monkeypatch.setattr(evidence.CompanySite, "fetch", lambda _, page, domain: {
+        "status": "ok" if page == url else "empty",
+    })
+    trace = {
+        "input": {"domain": "acme.test", "name": "Acme"}, "sources": [], "facts": [], "contacts": [],
+        "research_date": "2026-11-28", "mode": "live", "versions": {}, "totals": {},
+    }
+    evidence.research_evidence(trace, {"max_spend": 1})
+    return core.evidence_summary(trace)["ai_footprint"]
+
+
+def test_tool_inventory_outside_dated_passages_is_reported_without_adoption(monkeypatch):
+    footprint = tool_footprint(
+        monkeypatch, "2026-11-01 — Opened an office. 2026-11-02 — Held a meetup. Tool inventory: GitHub Copilot.",
+    )
+    assert footprint["tools"] == ["GitHub Copilot"]
+    assert footprint["devin_position"] == "unknown"
+    assert "without clear current assistant use" in footprint["devin_position_basis"]
+
+
+@pytest.mark.parametrize(("text", "tools", "position"), [
+    ("2026-11-01 — OtherCo uses GitHub Copilot.", [], "replaces"),
+    ("2026-11-01 — Acme uses GitHub Copilot.", ["GitHub Copilot"], "complements"),
+])
+def test_tool_mentions_from_third_party_search_results_must_relate_to_account(monkeypatch, text, tools, position):
+    footprint = tool_footprint(monkeypatch, text, url="https://news.example/articles/engineering")
+    assert footprint["tools"] == tools
+    assert footprint["devin_position"] == position
+
+
+@pytest.mark.parametrize(("claim", "tools", "position"), [
+    ("Acme will roll out GitHub Copilot.", ["GitHub Copilot"], "unknown"),
+    ("Acme plans to use GitHub Copilot.", ["GitHub Copilot"], "unknown"),
+    ("Acme will pilot GitHub Copilot next year.", ["GitHub Copilot"], "unknown"),
+    ("Acme uses GitHub Copilot.", ["GitHub Copilot"], "complements"),
+    ("Acme uses GİTHUB COPİLOT.", ["GitHub Copilot"], "complements"),
+    ("GitHub Copilot is used by Acme.", ["GitHub Copilot"], "complements"),
+    ("Acme uses GitHub Actions alongside GitHub Copilot in the inventory.", ["GitHub Copilot"], "unknown"),
+    ("Acme uses OpenCode. Tool inventory also lists GitHub Copilot.", ["GitHub Copilot", "OpenCode"], "unknown"),
+])
+def test_devin_position_requires_current_use_of_the_mentioned_assistant(monkeypatch, claim, tools, position):
+    footprint = tool_footprint(monkeypatch, f"2026-11-01 — {claim}")
+    assert footprint["tools"] == tools
+    assert footprint["devin_position"] == position
+    assert ("without clear current assistant use" if position == "unknown" else "reports use") in footprint["devin_position_basis"]
+
+
 def test_expired_evidence_does_not_corroborate_current_signal():
     current = ("https://example.test/jobs/cobol", "jobs", date(2026, 11, 15), "Hiring COBOL engineers.", {"id": "current"})
     expired = ("https://example.test/report", "filing", date(2020, 1, 1), "COBOL in the report.", {"id": "expired"})

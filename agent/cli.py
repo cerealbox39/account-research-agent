@@ -49,10 +49,14 @@ def start_and_print_run(args, *, send_mode=None):
     print("\nKey account details:")
     for key, label in ACCOUNT_DETAILS.values():
         if detail := summary["account_details"][key]:
-            print(f"- {label}: {detail['value']} [{detail['url']} · {detail['event_date']}]")
+            print(f"- {label}: {detail['value']} [{detail['url']} · {detail['event_date'] or 'undated'}]")
         else:
             print(f"- {label}: Unknown")
     print(f"Expected deal band: {summary['deal_band']} — {BANNER}")
+    if relationships := summary["crm"]["relationships"]:
+        print("\nCRM relationships (proprietary):")
+        for row in relationships:
+            print(f"- {row['name']} — {row['role']}; {row['status']}; owner: {row['owner']}")
     for title, facts in summary["sections"].items():
         print(f"\n{title}:")
         for fact in facts:
@@ -94,8 +98,12 @@ def start_and_print_run(args, *, send_mode=None):
     for heading, rows in (("Public lifecycle", evidence["tech_stack"]), ("Supporting regulation", evidence["regulatory_context"])):
         for fact in rows:
             print_claim(fact, prefix=f"{heading}: ")
-    print(f"AI-tool footprint: {evidence['ai_footprint']['angle']}")
-    for fact in evidence["ai_footprint"]["sources"]:
+    footprint = evidence["ai_footprint"]
+    print(f"AI-tool footprint: {footprint['angle']}")
+    print(f"Devin position: {footprint['devin_position']} — {footprint['devin_position_basis']}")
+    if footprint["tools"]:
+        print("AI coding tools detected: " + ", ".join(footprint["tools"]))
+    for fact in footprint["sources"]:
         print_claim(fact, prefix="  ")
     if evidence["inactive_evidence"]:
         print("Inactive evidence (context only):")
@@ -390,7 +398,7 @@ def cmd_doctor(_args):
 
     snapshots = Snapshots(offline=True, root=ROOT)
     offline_ready = python_ok
-    for company, domain in (("Meridian Bank", "meridianbank.example"), ("UOB", "uobgroup.com")):
+    for company, domain in (("Meridian Bank", "meridianbank.example"), ("UOB", "uob.com.sg")):
         try:
             candidates, _ = search_company_candidates(company, Exa(snapshots, Spend(0)))
             found = any(row["domain"] == domain for row in candidates)

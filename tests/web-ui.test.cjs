@@ -1630,6 +1630,25 @@ test('saved evidence notes follow unchanged UOB prose to a derived trigger home'
   assert.equal(run('anchorFor({section:"evidence:old",fact_id:"original-fact",quote:"UOB announced its regional platform programme."})'),undefined);
 });
 
+test('partner news keeps a commentable claim home and saved news pins follow it', () => {
+  const claim='UOB and FPT signed a technology partnership.';
+  const targets=[];
+  const home={dataset:{section:'partners'},querySelectorAll:()=>[{textContent:claim}]};
+  const news={dataset:{section:'recent-news',factId:'uob-partner'},querySelectorAll:()=>[]};
+  const run=browser({document:{querySelectorAll:()=>targets},home});
+  run(`const partner={name:'FPT',role:'Technology partner',claim:${JSON.stringify(claim)},
+      url:'https://uob.com.sg/fpt',event_date:'2026-05-29'};
+    state.view={trace:{run_id:'uob-notes',research_date:'2026-11-29',contacts:[],facts:[{...partner,id:'uob-partner'}]},
+      company:{partners:[partner],recent_news:[{...partner,fact_id:'uob-partner'}]},contacts:{},evidence:{}};`);
+  const html=run('renderResearch()');
+  assert.match(html,/<p data-commentable data-section="partners"><span id="research-claim-\d+" tabindex="-1">UOB and FPT signed a technology partnership\.<\/span><\/p>/);
+  assert.equal(html.split(claim).length-1,1);
+  assert.match(html,/See Existing partners ↗/);
+  targets.push(news,home);
+  run('quoteRange=(target,quote)=>target===home && quote===partner.claim ? {} : null');
+  assert.equal(run('anchorFor({section:"recent-news",fact_id:"uob-partner",quote:partner.claim})'),home);
+});
+
 test('Why now preserves its original evidence identity without restoring display-date prefixes', () => {
   const run=browser();
   run(`const row={claim:'UOB announced its regional platform programme.',url:'https://www.uob.com.sg/newsroom',event_date:'2026-05-29'};

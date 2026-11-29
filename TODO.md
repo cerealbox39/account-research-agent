@@ -24,7 +24,10 @@ Replace the first and second cold outreach emails for UOB and all other accounts
 - First email: "Hi `first name` - I saw that you are the `title` and are likely focused on `objective` so I wanted to send you a quick note about Devin. Devin helps companies `USP` which leads to `benefit`. Would you be open to a quick intro call on Friday?"
 - Second email: "Hey `first name` - I'm not sure if you've ever looked into `cool thing` but I thought you might find our `feature` interesting. We worked with `relevant client` to `do the cool thing` and they saw `impressive result`. Just wanted to send you a message and see if `company` might be interested in checking this out. If so, let me know and we can set up a quick call!"
 
-Constraints confirmed with user: TBD — USP/benefit/feature/cool-thing wording (derive from knowledge/positioning.md or user-supplied), whether "Friday" stays literal. Sourcing discipline still applies: the objective comes from dated account evidence; client names and results only from the verified customer fixture (no invented metrics). This supersedes the social-proof-line closer — implement templates FIRST, then re-record offline snapshots once (re-recording before this lands would be wasted work).
+Constraints CONFIRMED by user:
+- First email line: "Devin helps companies migrate legacy systems with autonomous engineering, which leads to modernisation without growing headcount."
+- Second email opener: "I'm not sure if you've ever looked into autonomous AI engineering workflows but I thought you might find Devin, our AI software engineer, interesting." (user's text had a stray duplicated "engineering" — use the corrected reading above)
+- DROP the day: close with "Would you be open to a quick intro call?" (no "on Friday") Sourcing discipline still applies: the objective comes from dated account evidence; client names and results only from the verified customer fixture (no invented metrics). This supersedes the social-proof-line closer — implement templates FIRST, then re-record offline snapshots once (re-recording before this lands would be wasted work).
 
 ### 2. CRM-driven outreach routing — Option B (user approved)
 

@@ -56,6 +56,10 @@ if os.environ.get("RECORD_MODEL_SNAPSHOTS") == "1":
                 # executed against the provider and written through the normal
                 # recording path, keyed exactly as offline replay expects.
                 self.offline = False
+                log = os.environ.get("RECORD_MODEL_SNAPSHOTS_LOG")
+                if log:
+                    with open(log, "a", encoding="utf-8") as stream:
+                        stream.write(f"{os.environ.get('PYTEST_CURRENT_TEST', '')}\t{path.name}\n")
         return _orig_call(self, operation, inputs, live, reuse=reuse)
 
     sources.Snapshots.call = _recording_call

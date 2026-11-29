@@ -38,6 +38,32 @@ ANGLE_OFFER_SUMMARY = {
 }
 NUMBERS = re.compile(r"\d[\d.,%]*")
 SLOTS = re.compile(r"\{\{([a-z_]+)\}\}")
+DRAFT_CORRECTION_RETRIES = 2
+
+
+def draft_slot_errors(result, slots, specs, *, is_generic, subject):
+    """Describe placeholder-contract violations so the model can correct its own response."""
+    if not isinstance(result, dict) or set(result) != {row["id"] for row in slots}:
+        return {"response": "Return a drafts object keyed by exactly these slot ids: "
+                            + ", ".join(row["id"] for row in slots) + "."}
+    errors = {}
+    for slot, spec in zip(slots, specs):
+        choice = result[slot["id"]]
+        text = choice.get("text") if isinstance(choice, dict) else None
+        required = (["offer"] if is_generic else ["fact", "offer"]) + (["proof"] if spec["proof"] else [])
+        placeholders = ", ".join("{{%s}}" % name for name in required)
+        if not isinstance(text, str) or not isinstance(choice.get("subject", ""), str):
+            errors[slot["id"]] = "Return text and subject as strings."
+        elif sorted(SLOTS.findall(text)) != sorted(required):
+            errors[slot["id"]] = f"Use exactly these placeholders, each exactly once and no others: {placeholders}."
+        elif NUMBERS.search(SLOTS.sub("", text)) or re.search(r"https?://", text, re.I):
+            errors[slot["id"]] = "Remove every number and link outside the placeholders."
+        elif spec["proof"] and text.index("{{proof}}") > text.index("{{fact}}"):
+            errors[slot["id"]] = "Put {{proof}} before {{fact}}."
+        elif slot["kind"] == "intro_note" and (subject["name"].casefold() not in text.casefold()
+                                               or subject["title"].casefold() not in text.casefold()):
+            errors[slot["id"]] = f"Name the intro target exactly as {subject['name']}, {subject['title']}."
+    return errors
 SECURITY_LEAD = re.compile(r"(?im)^(?:[\w ]*[:,]\s*)?(?:security|regulat(?:ion|ory)|compliance|audit)\b")
 DEFAULT_BANNED = ("just bumping", "replace your engineering team", "replace your harness")
 DELIVERED_STATES = {"sent", "opened", "replied", "bounced"}
@@ -445,6 +471,12 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
             if spec["proof"]:
                 spec["case_study"] = facts[proof["fact_id"]]
     result = model_json(snapshots, spend, model, prompt, inputs).get("drafts")
+    for _ in range(DRAFT_CORRECTION_RETRIES):
+        errors = draft_slot_errors(result, slots, inputs["slots"], is_generic=is_generic, subject=subject)
+        if not errors:
+            break
+        inputs = {**inputs, "corrections_to_previous_response": errors}
+        result = model_json(snapshots, spend, model, prompt, inputs).get("drafts")
     if not isinstance(result, dict) or set(result) != {row["id"] for row in slots}:
         raise ResearchError("Draft model did not return exactly the requested touch slots")
     if blocked_steps is not None:

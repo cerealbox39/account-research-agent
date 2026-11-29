@@ -104,6 +104,25 @@ def test_role_led_format_adapts_to_cited_work_at_another_account(monkeypatch, tm
         assert "cold_opener" not in outreach_lines(trace, draft)
 
 
+def test_role_led_email_falls_back_if_the_topic_would_lead_with_regulation(monkeypatch, tmp_path):
+    _isolate(monkeypatch, tmp_path)
+    _, trace = core.start_run("UOB", offline=True)
+    draft = next(row for row in trace["drafts"] if row.get("cold_template") == ROLE_LED_FIRST_EMAIL)
+    fact_id = draft["facts_used"][0]
+    fact = next(row for row in trace["facts"] if row["id"] == fact_id)
+    fact["claim"] = "UOB announced a regulatory reporting migration."
+    slot = {key: draft[key] for key in drafts.SEQUENCE_FIELDS if key in draft}
+    slot["fact"] = (fact_id, fact["claim"])
+    contact = next(row for row in trace["contacts"] if row["id"] == draft["contact"])
+    monkeypatch.setattr(drafts, "request_draft_choices", lambda *_: {slot["id"]: ("{{fact}}\n\n{{offer}}", "", "cached")})
+    row, = drafts.generated_drafts(
+        trace, contact, [slot], None, drafts.evidence_facts(trace), None, "", {"hard": [], "soft": []},
+        drafts.settings_for(), None, None,
+    )
+    assert row.get("cold_template") != ROLE_LED_FIRST_EMAIL
+    assert not drafts.SECURITY_LEAD.search(row["subject"])
+
+
 @pytest.mark.parametrize(("change", "failed_check"), [
     (lambda text: text.replace("15-minute", "20-minute"), "verified_numbers"),
     (lambda text: text.replace("legacy migration work", "15 legacy migrations"), "verified_numbers"),

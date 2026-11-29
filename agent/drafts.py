@@ -589,9 +589,13 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
             if "cold_opener" in role_led:
                 candidate = "\n\n".join([role_led["greeting"], role_led["cold_opener"], role_led["cold_offer"],
                                           role_led["cold_cta"], role_led["signoff"] + "\n" + role_led["cold_signature"]])
-                if len(candidate.split()) <= limits[0] and not contains_banned_phrase(
-                    candidate + "\n" + role_led["cold_subject"], limits[1],
-                ):
+                candidate_subject = role_led["cold_subject"]
+                try:
+                    validate_copy(candidate, candidate_subject, row, limits, allowed_number_text=claim,
+                                  meeting_ask=role_led["cold_cta"])
+                except ValueError:
+                    pass
+                else:
                     row["cold_template"] = ROLE_LED_FIRST_EMAIL
                     role_led_text, meeting_ask = candidate, role_led["cold_cta"]
                     lines = role_led

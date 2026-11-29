@@ -163,6 +163,20 @@ test('connectors appear under Engineering and count as selected without changing
   assert.match(run('renderContacts()'), /1 selected<\/strong> — Engineer/);
 });
 
+test('a newly added connector explains why Open sequence is unavailable until an intro exists', () => {
+  const run = browser();
+  run(`const maya={id:'maya',name:'Maya',centre:'connector'};
+    state.view={trace:{contacts:[maya]},contacts:{buying_centres:{Connectors:[maya]}},rules:{}};`);
+  let html = run('renderSelectedContact(person("maya"))');
+  assert.ok(/data-action="open-contact" data-id="maya" disabled/.test(html));
+  assert.ok(html.includes('No open introduction is available for this connector.'));
+  run(`state.view.trace.contacts.push({id:'linh',name:'Linh'});
+    state.view.trace.drafts=[{id:'intro',contact:'linh',touch:1,channel:'email'}];
+    state.view.next_steps={maya:'intro'};state.view.sequence=[{id:'intro',contact:'linh',touch:1,channel:'email'}];`);
+  html = run('renderSelectedContact(person("maya"))');
+  assert.ok(!/data-action="open-contact" data-id="maya" disabled/.test(html));
+});
+
 test('connector plan rows use the existing intro and keep connector IDs for Core approval', async () => {
   const calls=[];
   const run = browser({calls});

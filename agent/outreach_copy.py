@@ -36,6 +36,13 @@ LOCALIZED_LINES = {
         "easy_out": "Nếu chưa tiện thì không sao.",
     },
 }
+FIRST_EMAIL_OFFER = "Devin's an AI engineer that takes legacy migration work off your team's plate."
+FIRST_EMAIL_CTA = "Would you be open to a quick intro call?"
+FOLLOW_UP_OPENER = ("Hey {first_name} - I'm not sure if you've ever looked into autonomous AI engineering workflows "
+                    "but I thought you might find Devin, our AI software engineer, interesting.")
+FOLLOW_UP_CALL = "If so, let me know and we can set up a quick call!"
+
+
 ANGLE_BOILERPLATE = {
     "new_role": {
         "congrats": "Congratulations on the new role.",
@@ -191,6 +198,44 @@ def plain_fact_opener(fact, company_name=""):
             return claim[:sentence_end + 1].strip()
         return claim.rstrip(",;: ") + "."
     return claim
+
+
+MIGRATION_NOUN = re.compile(
+    r"\b(?:names?|announced?|approved?|started?|launched?|began|underway(?:\s+with)?|committed to)\s+(?:a\s+|an\s+|its\s+|the\s+)?(?:multi-year\s+)?([\w][\w-]*(?:\s+[\w][\w-]*){0,3}?)\s+migration\b",
+    re.I,
+)
+
+
+def objective_phrase(fact):
+    """An objective phrase drawn from migration evidence, for the first-email template.
+
+    Returns None when the claim yields nothing, so callers fall back rather than
+    inventing an objective."""
+    claim = (fact or {}).get("claim", "")
+    if JOB_HEADING_DUTY.match(claim) and JOB_MODERNISATION_CUE.search(claim):
+        systems = [label for label, pat in OPENER_LEGACY_SYSTEMS if pat.search(claim)]
+        if systems:
+            systems_label = (
+                systems[0] if len(systems) == 1
+                else f"{systems[0]} and {systems[1]}" if len(systems) == 2
+                else f"{', '.join(systems[:-1])} and {systems[-1]}"
+            )
+            return f"modernising your {systems_label} application platforms"
+    match = MIGRATION_NOUN.search(claim)
+    if match and match.group(1).strip().casefold() not in {"", "a", "the", "its"}:
+        return f"the {match.group(1).strip()} migration"
+    return None
+
+
+def account_objective(facts, ordered_ids):
+    """The first objective any of the account's ordered evidence yields, or None."""
+    for fact_id in ordered_ids:
+        if fact_id in facts and (phrase := objective_phrase(facts[fact_id])):
+            return phrase
+    for row in facts.values():
+        if phrase := objective_phrase(row):
+            return phrase
+    return None
 
 
 def _concrete_migration_pilot(trace, cited_ids):
@@ -349,4 +394,24 @@ def outreach_lines(trace, draft, *, language="en"):
         lines["intro_ask_short"] = templates["intro_ask_short"].format(intro_person=target_name)
         lines["forward_ask"] = templates["forward_ask"]
         lines["easy_out"] = templates["easy_out"]
+    cold = draft.get("cold_template")
+    if cold and language == "en" and recipient.split():
+        first = recipient.split()[0]
+        fact_rows = {row["id"]: row for row in trace.get("facts", ())}
+        objective = account_objective(fact_rows, list(draft.get("facts_used", ())))
+        title = (target.get("title") or "").strip()
+        if cold == "first_email" and title and objective:
+            lines["cold_opener"] = (f"Hi {first} - I saw that you are the {title} and are likely focused on "
+                                    f"{objective} so I wanted to send you a quick note about Devin.")
+            lines["cold_offer"] = FIRST_EMAIL_OFFER
+            lines["cold_cta"] = FIRST_EMAIL_CTA
+        elif cold == "follow_up":
+            from .crm import customer_case_line
+            company = trace["input"]["name"] or trace["input"]["domain"]
+            lines["cold2_opener"] = FOLLOW_UP_OPENER.format(first_name=first)
+            if case := customer_case_line(trace, trace.get("evidence", ())):
+                lines["cold2_case"] = case
+            lines["cold2_interest"] = (
+                f"Just wanted to send you a message and see if {company} might be interested in checking this out.")
+            lines["cold2_call"] = FOLLOW_UP_CALL
     return lines

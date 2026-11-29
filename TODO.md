@@ -37,6 +37,13 @@ Includes (same user request): outreach emails should carry a customer social-pro
 
 **Social-proof line status:** implemented on branch `feature/social-proof-line` (not merged). The line replaces the generic CTA in first emails and names the two most relevant verified customers. Blocker: 11 offline-replay tests fail because any copy change alters edit diffs, which changes feedback-model input hashes — the recorded model snapshots no longer match and re-recording requires the user's live OpenAI/Gemini key. Also needs: semantic updates to the banned-phrase and small-account copy-assertion tests once snapshots are re-recorded.
 
+### 2c. Research-report UI copy fixes (from preview feedback)
+
+- The word "including" is wrongly capitalized mid-sentence in the brief-description claim ("...products and services, Including deposits...").
+- Rename the evidence headline "A source names a system involved in a migration or upgrade." to "Upcoming or ongoing migration effort".
+- The "See Key insight ↗" cross-reference link should name what the pilot is instead.
+- The hook claim "The partnership aims to modernise how banking services are designed..." is meaningless without naming the partner — fix extraction or drop the claim.
+
 ### 3. QA leftovers from the earlier audit — verify, then fix what still reproduces
 
 - Free-text feedback offline crashes the loop at the final step

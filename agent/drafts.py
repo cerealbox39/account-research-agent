@@ -13,7 +13,7 @@ from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .model import model_json, model_snapshot_identity
 from .outreach_copy import (
     BLURB_END, BLURB_START, BLURB_WORD_LIMIT, BOILERPLATE, NEW_THREAD_TEMPLATES, email_word_limit,
-    outreach_lines, pick_template, plain_fact_opener, split_intro,
+    account_objective, outreach_lines, pick_template, plain_fact_opener, split_intro,
 )
 from .positioning import diff
 from .rep_rules import banned_phrases, parse_rules, word_limit
@@ -49,6 +49,25 @@ LEGACY_DRAFT_DEFAULTS = {
     "signal_strength_label": "Strong signal",
     "outreach_angle": "pilot",
 }
+def recipient_first_name(recipient):
+    parts = (recipient or "").split()
+    return parts[0] if parts else ""
+
+
+def cold_template_kind(slot, first_followup_email, *, settings, is_pilot, objective, title):
+    """Whether the rep's fixed cold-outreach templates cover this touch.
+
+    The first email needs a sourced objective and a verified title; without either,
+    the touch falls back to the evidence-led structure rather than inventing one."""
+    if settings["language"] != "en" or not is_pilot or slot["route"] != "direct":
+        return None
+    if not recipient_first_name(slot.get("recipient")):
+        return None
+    if slot["kind"] == "first_email" and objective and (title or "").strip():
+        return "first_email"
+    if slot["kind"] == "follow_up" and slot["id"] == first_followup_email:
+        return "follow_up"
+    return None
 
 
 def settings_for(drafts=None):
@@ -433,6 +452,10 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
     _, response_key = model_snapshot_identity(snapshots, model, prompt, inputs)
     key = "sha256:" + response_key
     limits = hard_limits(rules)
+    first_followup_email = next(
+        (row["id"] for row in slots if row["kind"] == "follow_up" and row["channel"] == "email" and row["route"] == "direct"),
+        None)
+    objective = account_objective(facts, [])
     output = []
     for slot, spec in zip(slots, inputs["slots"]):
         choice = result[slot["id"]]
@@ -463,6 +486,11 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
         row.update(metadata, facts_used=facts_used)
         if templates is not None:
             row.update(template_id=spec["template_id"], new_thread=spec["template_id"] in NEW_THREAD_TEMPLATES)
+        cold = cold_template_kind(
+            slot, first_followup_email, settings=settings, is_pilot=is_pilot,
+            objective=objective, title=subject.get("title"))
+        if cold:
+            row["cold_template"] = cold
         lines = outreach_lines(trace, row, language=settings["language"])
         prefers_short = text.rstrip().endswith((lines["short_cta"], BOILERPLATE["short_cta"]))
         lines.setdefault("greeting", BOILERPLATE["greeting"])
@@ -502,17 +530,26 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
                                             allowed.get("forward_ask"), allowed.get("easy_out"), signoff,
                                             BLURB_START, blurb, BLURB_END]))
         else:
-            if is_generic:
-                body = [offer]
-            elif congrats:
-                body = [congrats, claim, offer]
+            if cold == "first_email" and "cold_opener" in lines:
+                text = "\n\n".join(filter(None, [
+                    lines["cold_opener"], lines["cold_offer"], lines["cold_cta"], signoff,
+                ]))
+            elif cold == "follow_up" and "cold2_opener" in lines:
+                text = "\n\n".join(filter(None, [
+                    lines["cold2_opener"], lines.get("cold2_case"), lines["cold2_interest"], lines["cold2_call"], signoff,
+                ]))
             else:
-                body = [proof_claim, claim, offer]
-                if (slot["kind"] == "first_email" and not proof_claim and is_pilot
-                        and text.index("{{offer}}") < text.index("{{fact}}")):
-                    body = [offer, claim]
-            social = lines.get("social_proof") if not contains_banned_phrase(lines.get("social_proof", ""), limits[1]) else None
-            text = "\n\n".join(filter(None, [greeting, *body, social, "" if social else cta, signoff]))
+                if is_generic:
+                    body = [offer]
+                elif congrats:
+                    body = [congrats, claim, offer]
+                else:
+                    body = [proof_claim, claim, offer]
+                    if (slot["kind"] == "first_email" and not proof_claim and is_pilot
+                            and text.index("{{offer}}") < text.index("{{fact}}")):
+                        body = [offer, claim]
+                social = lines.get("social_proof") if not contains_banned_phrase(lines.get("social_proof", ""), limits[1]) else None
+                text = "\n\n".join(filter(None, [greeting, *body, social, "" if social else cta, signoff]))
             if templates is not None:
                 line_limit = min(email_word_limit(row), limits[0]) if slot["kind"] == "first_email" else email_word_limit(row)
                 for drop in (signoff, cta):
@@ -745,7 +782,7 @@ def write_sequence(path, trace, send_mode, *, blocked_steps=(), changed_copy_ids
     for draft in sorted([*trace["drafts"], *blocked_steps], key=lambda row: (row["contact"], row["day"], row["touch"])):
         row = {field: draft.get(field, LEGACY_DRAFT_DEFAULTS[field]) if field in LEGACY_DRAFT_DEFAULTS else draft[field]
                for field in SEQUENCE_FIELDS}
-        row.update({field: draft[field] for field in ("template_id", "new_thread") if field in draft})
+        row.update({field: draft[field] for field in ("template_id", "new_thread", "cold_template") if field in draft})
         previous = existing.get(row["id"], {})
         status = previous.get("status")
         if status in DELIVERED_STATES:

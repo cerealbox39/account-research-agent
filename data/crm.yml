@@ -72,6 +72,8 @@ customers:
     work_summary: Scoped a pilot for migrating a small group of data jobs.
     work_date: '2024-10-15'
     impact: The team could hand off repeatable migration steps and focus its review on exceptions.
+    outreach_do: scope a pilot for migrating a small group of data jobs
+    outreach_result: the team could hand off repeatable migration steps and focus its review on exceptions
     deal_size: US$25k–50k
     status: ongoing
   - {name: Ramp, industry: finance, source: https://devin.ai/customers/ramp, work: tech_debt, event_date: '2025-03-25'}
@@ -123,6 +125,8 @@ customers:
     work_summary: Trialled regression-test scaffolding in an isolated repository.
     work_date: '2026-05-12'
     impact: The team reviewed reusable test scaffolding without touching production systems.
+    outreach_do: trial regression-test scaffolding in an isolated repository
+    outreach_result: the team reviewed reusable test scaffolding without touching production systems
     deal_size: US$10k–25k
     status: paused
   - {name: Odyssey Logistics, industry: logistics, source: 'https://news.cognizant.com/2026-09-23-Cognizant-and-Cognition-put-autonomous-AI-engineering-into-production-at-Odyssey-Logistics,-with-a-37-percent-net-cost-saving', work: bounded_migration}

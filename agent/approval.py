@@ -201,7 +201,10 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
             elif not sourced:
                 unsupported = True
         is_generic = row.get("outreach_angle") == "generic_opener" and not row["facts_used"]
-        has_required_claims = True if is_generic else (blurb_sourced if is_intro else any(mapped))
+        # Fixed cold-outreach templates carry no account claims beyond their pre-approved
+        # lines, so they satisfy the required-claim check the way generic openers do.
+        has_required_claims = (True if is_generic or row.get("cold_template") and not is_intro
+                               else (blurb_sourced if is_intro else any(mapped)))
         if ("greeting" not in fixed or is_intro and not has_intro_ask
                 or any(key not in facts for key in row["facts_used"]) or not has_required_claims
                 or redact(text) != text or redact(subject) != subject

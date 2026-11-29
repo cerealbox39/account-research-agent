@@ -196,8 +196,8 @@ def champion_moved(claim, name):
     return False
 
 
-def ranked_customers(trace, cards):
-    """Verified customers ordered by relevance to the account, best first."""
+def ranked_customer_rows(trace, cards):
+    """Verified customers ordered by relevance to the account, best first, with ranks."""
     fixture = _read_fixture("crm.yml")
     customers = fixture.get("customers", ())
     profile = _account(fixture, trace).get("profile", {})
@@ -233,9 +233,13 @@ def ranked_customers(trace, cards):
         same_work = customer.get("work") in work
         rank = (5 if same_industry and same_region and same_work else 4 if same_industry and same_region
                 else 3 if same_industry and same_work else 2 if same_work else int(same_industry))
-        scored.append((rank, customer["name"]))
-    scored.sort(key=lambda row: (-row[0], row[1]))
-    return [name for _, name in scored]
+        scored.append((rank, customer))
+    scored.sort(key=lambda row: (-row[0], row[1]["name"]))
+    return scored
+
+
+def ranked_customers(trace, cards):
+    return [customer["name"] for _, customer in ranked_customer_rows(trace, cards)]
 
 
 def social_proof_line(trace, cards):
@@ -246,3 +250,22 @@ def social_proof_line(trace, cards):
     if len(names) == 1:
         return f"{names[0]} already uses Devin. Would you be open to joining them?"
     return f"{names[0]} and {names[1]} already use Devin. Would you be open to joining them?"
+
+
+def customer_case_line(trace, cards):
+    """The second-email customer paragraph: a verified client, the work, and the result.
+
+    Only fixture detail that itself comes from verified customer entries is used;
+    without detail, relevant customers are named without inventing a result."""
+    relevant = [customer for rank, customer in ranked_customer_rows(trace, cards) if rank >= 2]
+    if not relevant:
+        return None
+    detailed = next((row for row in relevant
+                     if text_value(row.get("outreach_do")) and text_value(row.get("outreach_result"))), None)
+    if detailed:
+        return (f"We worked with {detailed['name']} to {detailed['outreach_do'].strip()}, "
+                f"and {detailed['outreach_result'].strip()}.")
+    names = [row["name"] for row in relevant[:2]]
+    if len(names) == 1:
+        return f"Teams at {names[0]} already use Devin."
+    return f"Teams at {names[0]} and {names[1]} already use Devin."

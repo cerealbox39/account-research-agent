@@ -467,6 +467,53 @@ def test_account_overview_requires_complete_sourced_components():
     assert company.account_overview(trace, details, None) is None
 
 
+@pytest.mark.parametrize("event_date", ["2026-05-29", "2025-05-29"])
+def test_company_summary_drops_partnership_hooks_without_a_named_partner(event_date):
+    orphan = (
+        "The partnership aims to modernise how banking services are designed, delivered, and scaled across UOB’s key "
+        "markets, leveraging AI, data analytics, intelligent automation, cloud, APIs and modern architecture."
+    )
+    named = "The partnership with FPT will help UOB modernise its banking platforms."
+    source = {"id": "s_news", "url": "https://bank.example/news"}
+    trace = {
+        "input": {"name": "UOB", "domain": "bank.example"},
+        "research_date": "2026-11-29",
+        "deal_size": {"band": "small"},
+        "sources": [source],
+        "facts": [{"id": "f_hook_a", "source": source["id"], "event_date": event_date, "claim": orphan}],
+    }
+    empty = company.company_summary(trace)
+    assert not empty["sections"]["Non-obvious hook"]
+    assert not empty["sections"].get("Historical context")
+    assert not empty["recent_news"]
+    assert trace["facts"][0]["claim"] == orphan
+
+    trace["facts"].append({
+        "id": "f_hook_b", "source": source["id"], "event_date": "2026-05-29", "claim": named,
+    })
+    summary = company.company_summary(trace)
+    assert [row["claim"] for row in summary["sections"]["Non-obvious hook"]] == [named]
+    assert [row["claim"] for row in summary["recent_news"]] == [named]
+
+
+@pytest.mark.parametrize("claim", [
+    "The MoU, signed by UOB and FPT, will modernise banking.",
+    "The MoU, signed by FPT and UOB, will modernise banking.",
+    "The partnership between UOB and FPT will modernise banking.",
+    "The partnership between FPT and UOB will modernise banking.",
+])
+def test_company_summary_keeps_hooks_that_name_the_parties(claim):
+    url = "https://bank.example/news"
+    trace = {
+        "input": {"name": "UOB", "domain": "bank.example"},
+        "research_date": "2026-11-29",
+        "deal_size": {"band": "small"},
+        "sources": [{"id": "s_news", "url": url}],
+        "facts": [{"id": "f_hook_a", "source": "s_news", "event_date": "2026-05-29", "claim": claim}],
+    }
+    assert [row["claim"] for row in company.company_summary(trace)["sections"]["Non-obvious hook"]] == [claim]
+
+
 def test_route_display_is_always_warm_partner_crm_or_cold():
     assert company.route_display({"paths": {}}, {}) == {"category": "cold", "label": "Cold outreach", "detail": ""}
 

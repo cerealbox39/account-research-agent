@@ -3,7 +3,9 @@ import re
 from datetime import date
 
 from .evidence_sources import iso_day, recency_cutoff, recorded_research_date, signal_recency
-from .report_facts import AI_TERM, _belongs_to_company, _clean_plain_sentence, _extract_days, _split_sentences
+from .report_facts import (
+    AI_TERM, _belongs_to_company, _clean_plain_sentence, _company_aliases, _extract_days, _split_sentences,
+)
 from .sources import MissingSnapshot, public_url, redact, scope, stable_key
 
 NEWS_RESULTS = 10
@@ -33,15 +35,30 @@ PRODUCT = re.compile(
     r"app|platform|cards?|accounts?|wallets?|products?|services?|solutions?|corridors?)\b",
     re.I,
 )
+YEAR = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
 TOPICS = (
-    ("quarterly_results", lambda s: PERIOD.search(s) and RESULT.search(s)),
-    ("ai_rollout", lambda s: AI_ROLLOUT_TERM.search(s) and ROLLOUT.search(s)),
-    ("product_launch", lambda s: LAUNCH.search(s) and PRODUCT.search(s)),
+    ("quarterly_results", (PERIOD, RESULT)),
+    ("ai_rollout", (AI_ROLLOUT_TERM, ROLLOUT)),
+    ("product_launch", (LAUNCH, PRODUCT)),
 )
 
 
+def _topic_match(sentence):
+    for topic, patterns in TOPICS:
+        matches = [pattern.search(sentence) for pattern in patterns]
+        if all(matches):
+            return topic, min(match.start() for match in matches)
+    return None, None
+
+
 def news_topic(sentence):
-    return next((topic for topic, matches in TOPICS if matches(sentence)), None)
+    return _topic_match(sentence)[0]
+
+
+def _account_leads(sentence, aliases, topic_start):
+    starts = [m.start() for alias in aliases
+              if (m := re.search(rf"(?<![A-Za-z0-9]){re.escape(alias)}(?![A-Za-z0-9])", sentence, re.I))]
+    return not starts or min(starts) < topic_start
 
 
 def news_reference(trace):
@@ -60,6 +77,8 @@ def _article_facts(hit, *, url, source_id, reference, company_name, domain):
     title = hit.get("title") if isinstance(hit.get("title"), str) else ""
     text = hit.get("text") if isinstance(hit.get("text"), str) else ""
     first_party = bool(domain and scope(url, domain))
+    aliases = _company_aliases(company_name, domain)
+    oldest_year = recency_cutoff(reference).year
     facts = []
     for raw in [*_split_sentences(text)[:NEWS_SENTENCES], title]:
         raw = " ".join(raw.split())
@@ -68,7 +87,10 @@ def _article_facts(hit, *, url, source_id, reference, company_name, domain):
             continue
         if not _belongs_to_company(raw, company_name=company_name, domain=domain, url=url, first_party=first_party):
             continue
-        if not (topic := news_topic(raw)):
+        topic, topic_start = _topic_match(raw)
+        if not topic or not _account_leads(raw, aliases, topic_start):
+            continue
+        if any(int(year) < oldest_year for year in YEAR.findall(raw)):
             continue
         days = _extract_days(raw)
         if len(days) > 1:

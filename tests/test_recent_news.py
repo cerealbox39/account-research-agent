@@ -172,3 +172,25 @@ def test_why_now_drops_stale_triggers_instead_of_ranking_them_last():
     selected = _select_why_now_rows(rows, date(2026, 11, 30), company_name="UOB", domain="uob.com.sg")
     assert [row["trigger"] for row in selected] == ["ai_investment"]
     assert selected[0]["recency"] == "current"
+
+
+def test_news_skips_old_launches_and_competitor_results():
+    hits = [
+        {"url": "https://example.com/uob-tmrw", "title": "UOB digital bank",
+         "publishedDate": "2026-11-12T00:00:00.000Z",
+         "text": "UOB first launched its TMRW digital bank app in 2019 across ASEAN markets."},
+        {"url": "https://example.com/sg-banks", "title": "Singapore banks",
+         "publishedDate": "2026-11-06T00:00:00.000Z",
+         "text": "DBS reported Q3 net profit of S$3.0 billion, ahead of rivals OCBC and UOB."},
+    ]
+    assert collect_recent_news(trace(), "uob.com.sg", news_exa(hits))[1] == []
+
+
+def test_news_article_text_stays_readable_by_later_stages():
+    from agent.contact_research import digest_pages
+
+    exa = news_exa(UOB_HITS)
+    sources, _ = collect_recent_news(trace(), "uob.com.sg", exa)
+    exa.snapshots.read_source = lambda relative: exa.snapshots.reply
+    pages = digest_pages(sources, exa.snapshots)
+    assert "https://www.businesstimes.com.sg/companies-markets/uob-q3-2026-results" in pages

@@ -210,7 +210,7 @@ test('annual revenue is sourced, escaped and explicit about estimates and missin
 test('Why now renders Core’s dated trigger sentences and does not fall back over an explicit empty list', () => {
   const run = browser();
   run(`state.view={trace:{research_date:'2026-11-29'},company:{why_now:[
-    {text:'The company announced <AI> investment.',claim:'A longer original sentence.',url:'https://example.test/news',event_date:'2026-11-20',recency:'current'},
+    {text:'The company announced <AI> investment.',claim:'A longer original sentence.',trigger:'ai_investment',label:'AI <investment>',url:'https://example.test/news',event_date:'2026-11-20',recency:'current'},
     {claim:'The company faced an outage.',url:'https://example.test/outage',event_date:'2026-09-01',recency:'current'},
     {text:'Undated claim',url:'https://example.test/old',event_date:null},
     {text:'Invalid date',url:'https://example.test/old',event_date:'2026-02-30'},
@@ -220,6 +220,7 @@ test('Why now renders Core’s dated trigger sentences and does not fall back ov
   const html = run('renderWhyNow()');
   assert.match(html, /^<ul class="plain-list"><li>/);
   assert.match(html, /The company announced &lt;AI&gt; investment\./);
+  assert.match(html, /AI &lt;investment&gt;/);
   assert.match(html, /The company faced an outage\./);
   assert.match(html, /href="https:\/\/example.test\/news"[\s\S]*2026-11-20 · Current/);
   assert.doesNotMatch(html, /<AI>|longer original|Undated claim|Invalid date|Unsafe source|Future claim|Legacy pressure/);

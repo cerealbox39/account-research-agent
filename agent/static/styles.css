@@ -416,6 +416,20 @@ main {
   color: var(--muted)
 }
 
+.account-route {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  font-size: 12px;
+  max-width: 55%
+}
+
+.account-route p {
+  overflow-wrap: anywhere
+}
+
 .fictional {
   font-size: 10px;
   display: inline-block;
@@ -562,15 +576,17 @@ main {
 
 .rail {
   align-self: start;
+  padding: 0
+}
+
+.rail-section {
   background: #ffffff61;
   border-radius: 18px;
   padding: 19px 17px
 }
 
 .rail-section+.rail-section {
-  border-top: 1px solid var(--line);
-  margin-top: 24px;
-  padding-top: 22px
+  margin-top: 18px
 }
 
 .rail-head {
@@ -783,12 +799,77 @@ main {
   border-bottom-color: transparent
 }
 
-.evidence-row p {
+.evidence-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  margin-top: 12px;
+  overflow-wrap: anywhere
+}
+
+.evidence-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px
+}
+
+.evidence-card-head h3,
+.evidence-card-head h4 {
+  margin: 0;
+  font-size: 13px
+}
+
+.evidence-card p {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.8;
   max-width: 750px
 }
 
-.evidence-row .source {
+.evidence-claim {
+  margin-top: 8px
+}
+
+.evidence-card .source {
   margin-top: 6px
+}
+
+.evidence-details {
+  margin: 12px 0 0;
+  font-size: 12px
+}
+
+.evidence-details>div {
+  display: grid;
+  grid-template-columns: 115px minmax(0, 1fr);
+  gap: 6px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line)
+}
+
+.evidence-details>div:last-child {
+  padding-bottom: 0
+}
+
+.evidence-details dt {
+  font-weight: 550
+}
+
+.evidence-details dd {
+  min-width: 0;
+  margin: 0
+}
+
+.evidence-details .claim+.claim {
+  margin-top: 10px
+}
+
+@media(max-width:760px) {
+  .evidence-details>div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px
+  }
 }
 
 details {
@@ -851,7 +932,23 @@ details[open]>summary::before {
 }
 
 .report-section {
-  scroll-margin-top: 110px
+  scroll-margin-top: 110px;
+  position: relative;
+  margin-bottom: 36px
+}
+
+.report-section+.report-section::before {
+  content: '';
+  position: absolute;
+  top: -19px;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--line)
+}
+
+.report-section>.panel-head {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line)
 }
 
 .report-subsection {
@@ -926,12 +1023,21 @@ details[open]>summary::before {
 }
 
 .report-metrics {
-  align-items: start
+  align-items: stretch;
+  gap: 14px;
+  padding: 0;
+  border: 0;
+  margin-bottom: 24px
 }
 
 .report-metrics .metric {
   min-width: 0;
-  overflow-wrap: anywhere
+  overflow-wrap: anywhere;
+  padding: 18px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow)
 }
 
 .report-metrics .metric p {
@@ -947,6 +1053,10 @@ details[open]>summary::before {
   margin-bottom: 23px;
   padding-bottom: 14px;
   border-bottom: 1px solid var(--line)
+}
+
+.annual-revenue {
+  margin-top: 12px
 }
 
 .build-bar {
@@ -975,7 +1085,7 @@ details[open]>summary::before {
   }
   .report-metrics .metric {
     border-right: 0;
-    padding: 0 0 16px
+    padding: 18px
   }
   .build-bar {
     flex-direction: column;
@@ -1155,7 +1265,7 @@ form .field+.field {
 }
 
 .contacts-layout .rail {
-  padding: 17px 12px
+  padding: 0
 }
 
 .contact-group {
@@ -1177,7 +1287,37 @@ form .field+.field {
 
 .contact-row {
   cursor: pointer;
-  padding: 18px 0
+  padding: 18px
+}
+
+.contact-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow-wrap: anywhere
+}
+
+.contact-card+.contact-card {
+  margin-top: 12px
+}
+
+.contact-card-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px
+}
+
+.contact-card-head .tags {
+  margin: 0;
+  align-content: start;
+  justify-content: flex-end
+}
+
+.contact-card p {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 6px;
+  line-height: 1.8
 }
 
 .contact-row input {
@@ -1271,7 +1411,10 @@ form .field+.field {
 }
 
 .contact-detail {
-  padding-top: 7px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
   align-self: start
 }
 
@@ -2207,8 +2350,20 @@ dialog .intro {
   }
 
   .contact-detail {
-    padding: 19px 0;
-    border-top: 1px solid var(--line)
+    padding: 19px
+  }
+
+  .account-route {
+    max-width: 100%;
+    justify-content: flex-start
+  }
+
+  .contact-card-head {
+    flex-wrap: wrap
+  }
+
+  .contact-card-head .tags {
+    justify-content: flex-start
   }
 
   .metrics {

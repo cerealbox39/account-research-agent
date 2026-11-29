@@ -70,20 +70,164 @@ test('Research keeps five complete numbered sections and independent source heal
   const html = run('renderResearch()');
   const titles = ['1. Summary','2. Detailed report','3. Recent news and activity','4. Tech stack','5. Internal proprietary info'];
   for (const title of titles) assert.ok(html.includes(title), title);
-  assert.equal((html.match(/class="panel report-section"/g) || []).length, 5);
+  assert.equal((html.match(/class="panel report-section"/g) || []).length, 6);
   assert.match(html, /id="report-sources"[\s\S]*Source health/);
   for (const id of ['summary','detail','contacts','news','tech','internal','sources']) {
-    assert.ok(html.includes(`data-section="${id}"`), id);
+    if (id !== 'sources') assert.ok(html.includes(`data-section="${id}"`), id);
     assert.ok(html.includes(`id="report-${id}"`), id);
   }
   for (const title of ['Brief description','Why now','Top pain points and signals','Suggested play for Cognition',
-    'Similar won accounts','What we don’t know','Competitive intel — AI coding tools','Account information and market position',
+    'Similarity to current clients','What we don’t know','Competitive intel — AI coding tools','Account information and market position',
     'Key contacts · Who to reach first','Missing roles','Owner and flags','Event attendance','Trials or product usage',
     'Notes other reps have entered','Prior touches','Reason for interest','Notepad']) assert.ok(html.includes(title), title);
   assert.match(html, /No won-account records available/);
   assert.match(html, /No prior-touch records supplied/);
   assert.match(html, /Technology<\/th>[\s\S]*Status<\/th>[\s\S]*How we know/);
   assert.match(html, /Date<\/th>[\s\S]*Type<\/th>[\s\S]*Owner<\/th>[\s\S]*What<\/th>[\s\S]*Outcome/);
+});
+
+test('report sections have distinct semantic boundaries and the opening angle uses plain language', () => {
+  const run = browser();
+  run(`state.view={company:{sections:{'Non-obvious hook':[
+    {claim:'A batch job runs at <night>.',url:'https://example.test/engineering',event_date:'2026-05-01'}]}},trace:{}};`);
+  const html = run('renderResearch()');
+  const boundaries = [...html.matchAll(/<section class="panel report-section" id="report-([^"]+)" aria-labelledby="heading-\1">/g)].map(match => match[1]);
+  assert.deepEqual(boundaries,['summary','detail','news','tech','internal','sources']);
+  assert.match(html, /id="heading-sources" tabindex="-1">Source health/);
+  assert.equal((html.match(/<h4>A less obvious angle<\/h4>/g) || []).length,2);
+  assert.match(html, /A sourced detail to help start the conversation/);
+  assert.match(html, /A batch job runs at &lt;night&gt;/);
+  assert.match(html, /href="https:\/\/example.test\/engineering"/);
+  assert.doesNotMatch(html, /Non-obvious hook|<night>/);
+});
+
+test('Research follows the approved stat-card, rail and report hierarchy', () => {
+  const run = browser();
+  run(`state.view={trace:{},company:{},contacts:{},panel_order:['section_nav','my_notes','source_health']};`);
+  const html = run('renderResearch()');
+  assert.ok(html.indexOf('class="metrics report-metrics"') < html.indexOf('id="report-summary"'));
+  const summary = html.slice(html.indexOf('id="report-summary"'),html.indexOf('id="report-detail"'));
+  const headings = ['Brief description','Why now','Top pain points and signals','Suggested play for Cognition',
+    'Similarity to current clients','What we don’t know','Competitive intel — AI coding tools'];
+  for (let i=1;i<headings.length;i++) assert.ok(summary.indexOf(headings[i-1]) < summary.indexOf(headings[i]),headings[i]);
+  assert.equal((html.match(/id="evidence"/g) || []).length,1);
+  assert.equal((html.match(/data-action="copy-report-section"/g) || []).length,5);
+  const rail = run('railHTML()');
+  assert.match(rail, /In this report[\s\S]*My notes[\s\S]*Reason for interest[\s\S]*Notepad/);
+  assert.doesNotMatch(rail, /Source health/);
+  const internal = run('renderInternalInfo()');
+  const crmHeadings = ['Owner and flags','Event attendance','Trials or product usage','Notes other reps have entered','Prior touches'];
+  for (let i=1;i<crmHeadings.length;i++) assert.ok(internal.indexOf(crmHeadings[i-1]) < internal.indexOf(crmHeadings[i]),crmHeadings[i]);
+});
+
+test('report Copy uses the chosen section text without copying its button label', async () => {
+  let copied;
+  const header = {classList:{contains:()=>true},querySelector:()=>({innerText:'3. Recent news and activity'})};
+  const body = {classList:{contains:()=>false},innerText:'2026-05-01\nA sourced announcement.\nexample.test'};
+  const run = browser({document:{querySelector:selector=>selector === '#report-news' ? {children:[header,body]} : null},
+    copyResult:text=>{copied=text}});
+  run('copyText=async text=>copyResult(text)');
+  await run('copyReportSection("news")');
+  assert.equal(copied,'3. Recent news and activity\n\n2026-05-01\nA sourced announcement.\nexample.test');
+  copied=null;
+  await run('copyReportSection("missing")');
+  assert.equal(copied,null);
+});
+
+test('connectors appear under Engineering and count as selected without changing Core grouping', () => {
+  const run = browser();
+  run(`const engineer={id:'engineer',name:'Engineer',centre:'engineering_platform',include_in_plan:true};
+    const connector={id:'maya',name:'Maya <Chen>',title:'Staff engineer',centre:'connector',include_in_plan:true};
+    state.contact='maya';state.view={trace:{contacts:[engineer,connector]},contacts:{buying_centres:{
+      'Engineering / platform':[engineer],Connectors:[connector]},direct_reports:{}},rules:{}};`);
+  const html = run('renderContacts()');
+  assert.match(html, /Engineering \/ platform <span>2/);
+  assert.doesNotMatch(html, />Connectors <span>|Connectors are considered by routing/);
+  assert.match(html, /2 selected<\/strong> — Engineer, Maya &lt;Chen&gt;/);
+  assert.match(html, /<label class="check-label"><input type="checkbox" data-action="include-contact" data-id="maya" checked>Include in outreach plan/);
+  assert.match(html, /<span class="tag ">Connector<\/span>/);
+  assert.equal(run('state.view.contacts.buying_centres.Connectors.length'),1);
+  assert.equal(run('state.view.contacts.buying_centres["Engineering / platform"].length'),1);
+  run('state.view.trace.contacts[1].include_in_plan=false; state.view.contacts.buying_centres.Connectors[0].include_in_plan=false');
+  assert.match(run('renderContacts()'), /1 selected<\/strong> — Engineer/);
+});
+
+test('connector plan rows use the existing intro and approval deduplicates its target', async () => {
+  const calls=[];
+  const run = browser({calls});
+  run(`const target={id:'linh',name:'Linh',include_in_plan:true};
+    const connector={id:'maya',name:'Maya',title:'Staff engineer',centre:'connector',include_in_plan:true,
+      linked_intro:{draft_id:'intro',target_contact_id:'linh',target_name:'Linh',channel:'email',status:'draft',day:1,touch:1}};
+    state.view={trace:{contacts:[target,connector],drafts:[{id:'intro',contact:'linh',touch:1,channel:'email',route:'warm_intro'}]},
+      contacts:{buying_centres:{Connectors:[connector]}},next_steps:{maya:'intro'},
+      sequence:[{id:'intro',contact:'linh',touch:1,day:1,channel:'email',status:'draft'}],rules:{}};
+    navigate=()=>{};runChecks=async()=>calls.push(JSON.stringify(state.approval));`);
+  assert.equal(run('outreachTarget(person("maya")).id'),'linh');
+  assert.equal(run('nextStep("maya").id'),'intro');
+  assert.match(run('renderOutreach()'), /Introduction for Linh\.[\s\S]*Day 1 · Email[\s\S]*data-action="open-contact" data-id="maya" >Open/);
+  await run('enterApproval()');
+  assert.deepEqual(JSON.parse(calls[0]),{contact_ids:['linh']});
+  run('state.view.trace.contacts[0].include_in_plan=false');
+  await run('enterApproval()');
+  assert.deepEqual(JSON.parse(calls[1]),{contact_ids:['linh']});
+  run('state.view.next_steps={};');
+  assert.equal(run('nextStep("maya")'),null);
+  assert.equal(run('approvalContactIDs().length'),0);
+  run('state.view.contacts.buying_centres.Connectors[0].linked_intro=null;');
+  const html = run('renderOutreach()');
+  assert.match(html, /No open introduction is available for this connector/);
+  assert.match(html, /No linked intro ready[\s\S]*data-id="maya" disabled/);
+  assert.equal(run('approvalContactIDs().length'),0);
+});
+
+test('annual revenue is sourced, escaped and explicit about estimates and missing dates', () => {
+  const run = browser();
+  run(`state.view={company:{annual_revenue:{value:1840000000,display:'S$1.84 billion',currency:'SGD',period:'FY2026',
+    url:'https://example.test/results',event_date:'2026-10-12',recency:'current',estimated:false}}};`);
+  assert.match(run('renderResearchMetrics()'), /Annual revenue: S\$1.84 billion \(SGD\) for FY2026\./);
+  assert.match(run('renderAnnualRevenue()'), /href="https:\/\/example.test\/results"[\s\S]*2026-10-12 · Current/);
+  assert.doesNotMatch(run('renderAnnualRevenue()'), /estimated|Undated/);
+  run(`Object.assign(state.view.company.annual_revenue,{display:'<img>',currency:'S<script>',period:'FY<2026>',estimated:true,event_date:null})`);
+  const estimated = run('renderAnnualRevenue()');
+  for (const value of ['&lt;img&gt;','S&lt;script&gt;','FY&lt;2026&gt;','(estimated)','Undated']) assert.ok(estimated.includes(value),value);
+  assert.doesNotMatch(estimated, /<img>|<script>|2026-10-12/);
+  run('state.view.company.annual_revenue.event_date="2026-02-30"');
+  assert.match(run('renderAnnualRevenue()'), /Undated/);
+  run('state.view.company.annual_revenue.display=""');
+  assert.match(run('renderAnnualRevenue()'), /1,840,000,000/);
+  for (const url of ['javascript:alert(1)','//example.test/results','https://user:pass@example.test/results','not a URL']) {
+    run(`state.view.company.annual_revenue.url=${JSON.stringify(url)}`);
+    assert.match(run('renderAnnualRevenue()'), /Annual revenue was not found/);
+    assert.doesNotMatch(run('renderAnnualRevenue()'), /href=|1,840,000,000/);
+  }
+  for (const revenue of [null,{}, {value:-1,currency:'SGD',period:'FY2026',url:'https://example.test'}]) {
+    run(`state.view.company.annual_revenue=${JSON.stringify(revenue)}`);
+    assert.match(run('renderAnnualRevenue()'), /Annual revenue was not found/);
+  }
+  assert.doesNotMatch(run('renderResearchMetrics()'), /undefined|null|NaN/);
+});
+
+test('Why now renders Core’s dated trigger sentences and does not fall back over an explicit empty list', () => {
+  const run = browser();
+  run(`state.view={trace:{research_date:'2026-11-29'},company:{why_now:[
+    {text:'The company announced <AI> investment.',claim:'A longer original sentence.',url:'https://example.test/news',event_date:'2026-11-20',recency:'current'},
+    {claim:'The company faced an outage.',url:'https://example.test/outage',event_date:'2026-09-01',recency:'current'},
+    {text:'Undated claim',url:'https://example.test/old',event_date:null},
+    {text:'Invalid date',url:'https://example.test/old',event_date:'2026-02-30'},
+    {text:'Unsafe source',url:'javascript:alert(1)',event_date:'2026-11-01'},
+    {text:'Future claim',url:'https://example.test/future',event_date:'2027-01-01'}],
+    sections:{'Current pressure':[{claim:'Legacy pressure.',url:'https://example.test/legacy',event_date:'2026-01-01'}]}}};`);
+  const html = run('renderWhyNow()');
+  assert.match(html, /^<ul class="plain-list"><li>/);
+  assert.match(html, /The company announced &lt;AI&gt; investment\./);
+  assert.match(html, /The company faced an outage\./);
+  assert.match(html, /href="https:\/\/example.test\/news"[\s\S]*2026-11-20 · Current/);
+  assert.doesNotMatch(html, /<AI>|longer original|Undated claim|Invalid date|Unsafe source|Future claim|Legacy pressure/);
+  run('state.view.company.why_now=[]');
+  assert.match(run('renderWhyNow()'), /No dated trigger events/);
+  assert.doesNotMatch(run('renderWhyNow()'), /Legacy pressure/);
+  run('delete state.view.company.why_now');
+  assert.match(run('renderWhyNow()'), /Legacy pressure/);
 });
 
 test('Summary uses saved sizing, ranked signals, sourced claims and research gaps', () => {
@@ -97,7 +241,7 @@ test('Summary uses saved sizing, ranked signals, sourced claims and research gap
     evidence:{icp_strength:'strong',lookalike:{why:'Comparable <bank>.'},cards:[
       {id:'one',signal:'eng_hiring',tier:'top',facts:['f1'],why_it_matters:'A named <capacity> gap.',suggested_pilot:'Try a <pilot>.'},
       {id:'two',signal:'funding',tier:'mid',facts:[]}]}};`);
-  const html = run('renderSummarySection()');
+  const html = run('renderResearchMetrics() + renderSummarySection()');
   for (const text of ['Employees: 12,000','Engineers: 3,000 (Estimated)','8 points · 2 inputs known',
     '1 top · 1 mid','Comparable &lt;bank&gt;.','They build &lt;payments&gt;.',
     'A named &lt;capacity&gt; gap.','Try a &lt;pilot&gt;.','Who owns &lt;pilot&gt;?']) assert.ok(html.includes(text), text);
@@ -528,6 +672,41 @@ test('customer similarity is sourced and never presented as an account relations
   assert.match(run('renderLookalike()'), /No similar customer supplied/);
 });
 
+test('each buying signal keeps its title, strength, sources and visible details together', () => {
+  const run = browser();
+  run(`state.view={trace:{contacts:[{id:'person',name:'Priya Example'}],
+    facts:[{id:'fact',claim:'The bank is hiring platform engineers.',url:'https://example.test/careers',event_date:'2026-05-01'}]},
+    evidence:{cards:[{id:'hiring',signal:'eng_hiring',tier:'top',independent_sources:2,
+      why_it_matters:'A named capacity gap.',suggested_pilot:'Test a platform workflow.',contacts:['person'],facts:['fact']},
+      {id:'funding',signal:'funding',tier:'mid',why_it_matters:'A recent funding round.',suggested_pilot:'Review a funding workflow.'}]}};`);
+  const html = run('renderEvidence(true)');
+  const cards = html.match(/<article class="evidence-card">[\s\S]*?<\/article>/g);
+  assert.equal(cards.length, 2);
+  assert.match(cards[0], /<header[^>]*><h4>[^<]+<\/h4><span class="tag green">Top · 2 sources<\/span><\/header>/);
+  for (const text of ['A named capacity gap.','Test a platform workflow.','Priya Example',
+    'The bank is hiring platform engineers.','Suggested pilot','People','Supporting claims']) assert.ok(cards[0].includes(text), text);
+  assert.match(cards[0], /href="https:\/\/example.test\/careers"/);
+  assert.match(cards[0], /data-fact-id="fact" data-section="evidence:hiring"/);
+  assert.doesNotMatch(cards[0], /<details|class="num"|funding workflow/);
+  assert.match(cards[1], /Mid/);
+  assert.doesNotMatch(cards[1], /Priya Example|platform workflow|data-fact-id="fact"/);
+  const context = html.slice(html.lastIndexOf('</article>'));
+  assert.match(context, /<details><summary>Inactive evidence[\s\S]*<details><summary>Regulatory context[\s\S]*<details><summary>Dropped evidence/);
+  assert.doesNotMatch(context, /<details[^>]*\bopen\b/);
+});
+
+test('signal cards keep untrusted content escaped and missing details truthful', () => {
+  const run = browser();
+  run(`state.view={trace:{contacts:[{id:'p',name:'Person <img>'}],facts:[
+    {id:'f',claim:'Claim <script>',url:'javascript:alert(1)'}]},evidence:{cards:[
+    {id:'x',signal:'custom <img>',tier:'top',why_it_matters:'Reason <script>',suggested_pilot:'Pilot <img>',contacts:['p'],facts:['f']},
+    {id:'empty',signal:'funding',tier:'mid',facts:['missing']}]}};`);
+  const html = run('renderEvidence()');
+  for (const text of ['This item describes another possible buying signal.','Reason &lt;script&gt;','Pilot &lt;img&gt;','Person &lt;img&gt;','Claim &lt;script&gt;',
+    'No suggested pilot supplied.','No linked people supplied.','No supporting claims supplied.']) assert.ok(html.includes(text), text);
+  assert.doesNotMatch(html, /<img>|<script>|href="javascript:|undefined|null/);
+});
+
 test('inactive evidence is labeled and kept out of ranked evidence', () => {
   const run = browser();
   run(`state.view = {evidence: {cards: [], inactive_evidence: [
@@ -539,7 +718,7 @@ test('inactive evidence is labeled and kept out of ranked evidence', () => {
   assert.match(html, /Inactive evidence \(context only\)/);
   assert.match(html, /2025-01-01 · Stale/);
   assert.match(html, /example\.test · Undated/);
-  assert.doesNotMatch(html, /evidence-row/);
+  assert.doesNotMatch(html, /evidence-card/);
 });
 
 test('the research report shows regulatory context with recency without ranking it', () => {

@@ -29,7 +29,8 @@ def scene(shot, demo, url):
     expect(shot.button("Send feedback")).to_be_visible()
     shot.hold(2.3)
     shot.click(shot.button("Send feedback"))
-    expect(page.get_by_role("heading", name="Research feedback")).to_be_visible()
+    expect(page.get_by_role("heading", name="Feedback & rules")).to_be_visible()
+    expect(page.get_by_role("combobox", name="Feedback type")).to_have_value("research")
     shot.hold(2.1)
     mobile_url = escape(f"{url}/#screen=research&run={run_id}")
     document = f"""<!doctype html><style>

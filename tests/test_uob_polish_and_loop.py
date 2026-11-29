@@ -203,10 +203,18 @@ def test_migration_drafts_do_not_invent_examples_when_no_case_is_available(monke
             assert not any(key.startswith("f_proof_") for key in draft["facts_used"])
 
 
-def test_migration_follow_up_uses_delivered_first_email_topic(monkeypatch, tmp_path):
+@pytest.mark.parametrize("edited_case", [False, True])
+def test_migration_follow_up_uses_delivered_first_email_topic(monkeypatch, tmp_path, edited_case):
     _isolate(monkeypatch, tmp_path)
     run_id, trace = core.start_run("UOB", offline=True)
     first = next(row for row in trace["drafts"] if row["kind"] == "first_email")
+    if edited_case:
+        facts = drafts.evidence_facts(trace)
+        follow_up = next(row for row in trace["drafts"] if row["day"] == 7 and row["contact"] == first["contact"])
+        first_case, edited_case_id = first["proof"]["fact_id"], follow_up["proof"]["fact_id"]
+        first["text"] = first["text"].replace(facts[first_case]["claim"], facts[edited_case_id]["claim"])
+        first["facts_used"] = [first["facts_used"][0], edited_case_id]
+        core.save_trace(trace)
     core.record_outcome(run_id, first["contact"], first["touch"], status="sent")
 
     def choices(_snapshots, _spend, _model, _prompt, inputs, *_args):
@@ -216,7 +224,7 @@ def test_migration_follow_up_uses_delivered_first_email_topic(monkeypatch, tmp_p
     rows = core.regenerate(run_id, contact_id=first["contact"])
     follow_up = next(row for row in rows if row["day"] == 7 and row["channel"] == "email")
     assert follow_up["facts_used"][0] == first["facts_used"][0]
-    assert follow_up["proof"]["name"] == "Nubank"
+    assert follow_up["proof"]["name"] == ("Itaú Unibanco" if edited_case else "Nubank")
     assert "JBoss or WebSphere modernisation" in follow_up["text"]
 
 

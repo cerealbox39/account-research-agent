@@ -485,12 +485,12 @@ def request_draft_choices(snapshots, spend, model, prompt, inputs, claims):
     raise ResearchError("; ".join(f"Draft {ident}: {error['issue']}" for ident, error in errors.items()))
 
 
-def migration_email(trace, row, template, account_fact, limits, *, prior_case_url=None):
+def migration_email(trace, row, template, account_fact, limits, *, prior_case_urls=()):
     candidate_row = {**row, "cold_template": template, "facts_used": [account_fact]}
     lines = outreach_lines(trace, candidate_row)
     if "cold_opener" not in lines:
         return None
-    cases = sorted(migration_cases(trace), key=lambda case: case["source"] == prior_case_url)
+    cases = sorted(migration_cases(trace), key=lambda case: case["source"] in prior_case_urls)
     account_claim = evidence_facts(trace)[account_fact]["claim"]
     meeting_ask = lines["cold_cta"] if template == ROLE_LED_FIRST_EMAIL else None
     for case in [*cases, None]:
@@ -520,7 +520,7 @@ def migration_email(trace, row, template, account_fact, limits, *, prior_case_ur
 
 def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, rules, settings, snapshots, spend, notes=(),
                      *, blocked_steps=None, signal_strength="strong", signal_strength_label="Strong signal",
-                     outreach_angle="pilot", crm_strength=None, templates=None):
+                     outreach_angle="pilot", crm_strength=None, templates=None, delivered_ids=()):
     is_pilot = outreach_angle == "pilot"
     is_generic = outreach_angle == "generic_opener"
     if not is_pilot:
@@ -596,11 +596,12 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
         None)
     objective = account_objective(facts, [])
     first_slot = next((row for row in slots if row["kind"] == "first_email" and row["route"] == "direct" and row["fact"]), None)
-    previous_first = next((row for row in trace.get("drafts", ()) if row["contact"] == subject["id"]
-                           and row["kind"] == "first_email" and row["route"] == "direct"
-                           and row.get("focus_signal") == metadata["focus_signal"]), {})
+    sent_firsts = [row for row in trace.get("drafts", ()) if row["id"] in delivered_ids
+                   and row["contact"] == subject["id"] and row["kind"] == "first_email" and row["route"] == "direct"]
+    previous_first = next((row for row in sent_firsts if row.get("focus_signal") == metadata["focus_signal"]), {})
     migration_fact = first_slot["fact"][0] if first_slot else next(iter(previous_first.get("facts_used", ())), None)
-    prior_case_url = None if first_slot else (previous_first.get("proof") or {}).get("url")
+    prior_case_urls = {facts[key]["url"] for row in sent_firsts for key in row["facts_used"]
+                       if key.startswith("f_proof_") and key in facts and facts[key]["claim"] in row["text"]}
     output = []
     for slot, spec in zip(slots, inputs["slots"]):
         text, subject_text, key = choices[slot["id"]]
@@ -632,7 +633,7 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
                 migration_template = MIGRATION_FOLLOW_UP
             if migration_template and migration_fact:
                 migration_copy = migration_email(trace, row, migration_template, migration_fact, limits,
-                                                 prior_case_url=prior_case_url)
+                                                 prior_case_urls=prior_case_urls if migration_template == MIGRATION_FOLLOW_UP else ())
         prefers_short = text.rstrip().endswith((lines["short_cta"], BOILERPLATE["short_cta"]))
         lines.setdefault("greeting", BOILERPLATE["greeting"])
         allowed = {key: value for key, value in lines.items() if not contains_banned_phrase(value, limits[1])}
@@ -645,7 +646,7 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
             text, subject_text, facts_used, draft_proof, number_text, meeting_ask = migration_copy
             row["cold_template"] = migration_template
             if migration_template == ROLE_LED_FIRST_EMAIL and draft_proof:
-                prior_case_url = draft_proof["url"]
+                prior_case_urls.add(draft_proof["url"])
         elif slot["channel"] == "linkedin":
             text = linkedin_copy(greeting, claim, cta, offer if settings["length"] == "standard" else "", congrats=congrats)
             if text is None:
@@ -800,6 +801,7 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
                     trace, subject, plan, focus, facts, proof, positioning, rules,
                     settings, snapshots, spend, notes, blocked_steps=blocked_steps, crm_strength=icp, templates=templates,
                     signal_strength=strength, signal_strength_label=strength_label, outreach_angle=angle,
+                    delivered_ids=delivered,
                 )
 
             prior = [row for row in (*trace["drafts"], *previous_steps) if row["contact"] == subject["id"]]

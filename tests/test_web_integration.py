@@ -84,6 +84,21 @@ def test_meridian_detailed_report_fields_through_get(workspace):
     assert "Discussed batch-job test coverage" not in str(view["trace"])
 
 
+def test_contact_channel_follows_current_route_after_reroute(workspace):
+    client, view, _ = workspace
+
+    def channels(view):
+        return {row["id"]: row["channel"] for group in view["contacts"]["buying_centres"].values() for row in group}
+
+    assert channels(view)["c_linh"] == "warm_intro"
+    assert channels(view)["c_maya"] == "email"
+    assert post(client, view, "reroute", band="small", reason="Review direct outreach")["name"] == "direct"
+    run_id = view["trace"]["run_id"]
+    rerouted = client.get(f"/api/runs/{run_id}").json()
+    assert channels(rerouted)["c_linh"] == "email"
+    assert channels(rerouted)["c_maya"] is None
+
+
 def test_saved_uob_history_and_private_context_through_http(workspace, monkeypatch):
     client, _view, root = workspace
     response = client.post('/api/runs', json={'company': 'UOB'})

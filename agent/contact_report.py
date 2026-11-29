@@ -1,4 +1,5 @@
 """Read-only contact planning fields; CRM context stays out of the trace."""
+from .approval import current_route
 from .contacts import contact_summary as buying_centre_summary, name_key
 from .crm import proprietary_context
 
@@ -16,8 +17,9 @@ LIKELY_CARES = {
 }
 
 
-def contact_channels(drafts):
+def contact_channels(trace):
     channels = {}
+    drafts = (row for row in trace.get("drafts", ()) if current_route(trace, row))
     for draft in sorted(drafts, key=lambda row: (row.get("collapsed", False), row["touch"], row["id"])):
         channel = draft["channel"]
         if draft.get("kind") == "intro_note" and draft.get("route") in {"warm_intro", "partner"}:
@@ -35,7 +37,7 @@ def contact_summary(trace):
     for touch in crm["prior_touches"]:
         if touch["contact"]:
             last_touches.setdefault(name_key(touch["contact"]), touch)
-    channels = contact_channels(trace.get("drafts", ()))
+    channels = contact_channels(trace)
 
     def enrich(row):
         key, centre = name_key(row["name"]), row["centre"]

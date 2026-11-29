@@ -7,7 +7,7 @@ import yaml
 
 from .contacts import clean_text, contact_record, hierarchy, rank_contacts, title_role
 from .model import model_json
-from .sources import CompanySite, Edgar, Exa, MissingSnapshot, ResearchError, Snapshots, Spend, public_url, scope, stable_key
+from .sources import CompanySite, Exa, MissingSnapshot, ResearchError, Snapshots, Spend, public_url, scope, stable_key
 
 PROMPT = (
     "Extract names and verbatim job titles of staff at the supplied account from these pages. "
@@ -79,7 +79,7 @@ def add_source(trace, kind, url, result):
 def collect_sources(trace, snapshots, spend):
     domain = trace["input"]["domain"]
     exa = Exa(snapshots, spend)
-    site, edgar = CompanySite(snapshots), Edgar(snapshots)
+    site = CompanySite(snapshots)
     existing = {source.get("url") for source in trace["sources"]}
     leadership = f"https://{domain}/leadership"
     if leadership not in existing:
@@ -96,7 +96,7 @@ def collect_sources(trace, snapshots, spend):
             result = site.fetch(url, domain)
             kind = "careers_site" if CAREERS.search(url) else "leadership"
         elif scope(url, "sec.gov") and "/archives/" in urlsplit(url).path.lower():
-            result, kind = edgar.filing(url), "edgar"
+            result, kind = exa.contents(url), "edgar"
         elif not scope(url, "sec.gov"):
             result, kind = exa.contents(url), "exa_contents"
         else:

@@ -31,7 +31,7 @@ LIFECYCLE_URLS = {
     "Java 8": "https://endoflife.date/oracle-jdk",
     "AngularJS": "https://endoflife.date/angularjs",
 }
-ACTIVITY_CATEGORIES = {"pressure", "hook", "evidence", "funding"}
+ACTIVITY_CATEGORIES = {"pressure", "hook", "evidence", "funding", "news"}
 ACTIVITY_DATE_PREFIX = re.compile(r"^\s*(\d{4}-\d{2}-\d{2})(?:T\d\d:\d\d)?\s*[—–:-]\s*")
 MONTH_NAMES = (
     ("January", "Jan"), ("February", "Feb"), ("March", "Mar"), ("April", "Apr"),
@@ -344,7 +344,7 @@ def recent_news(trace):
     news = {}
     for category, fact, url in sorted(fact_sources(trace), key=lambda row: row[1]["id"]):
         day = iso_day(fact.get("event_date"))
-        if category not in ACTIVITY_CATEGORIES or not day or (reference and day > reference):
+        if category not in ACTIVITY_CATEGORIES or signal_recency(day, reference) not in {"current", "unknown"}:
             continue
         claim = fact["claim"]
         event_date = day.isoformat()
@@ -722,14 +722,14 @@ def _select_why_now_rows(candidates, reference, limit=5, *, company_name=None, d
         claim = row.get("claim", "")
         if not url or not day or trigger not in WHY_NOW_LABELS or not isinstance(claim, str) or not claim.strip():
             continue
-        if reference and day > reference:
+        recency = signal_recency(day, reference)
+        if recency not in {"current", "unknown"}:
             continue
         text = _clean_plain_sentence(row.get("text") or claim)
         if len(text.split()) < 4 or len(text) > 320 or text != redact(text):
             continue
         if unresolved_partnership_reference(text, company_name=company_name, domain=domain):
             continue
-        recency = signal_recency(day, reference)
         event_date = day.isoformat()
         norm = " ".join(re.findall(r"\w+", text.casefold()))
         key = (norm, url, event_date)
@@ -791,7 +791,7 @@ def extract_why_now(pages, sources, *, publication_dates=None, reference=None, c
                 continue
             sentence_days = _extract_days(raw_sentence)
             day = sentence_days[0] if len(sentence_days) == 1 else default_day
-            if not day or (reference and day > reference):
+            if signal_recency(day, reference) not in {"current", "unknown"}:
                 continue
             candidates.append({
                 "trigger": trigger,

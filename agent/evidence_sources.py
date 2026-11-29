@@ -36,6 +36,11 @@ def recorded_research_date(trace):
     )
 
 
+def recency_cutoff(reference):
+    year = reference.year - 1
+    return date(year, reference.month, min(reference.day, monthrange(year, reference.month)[1]))
+
+
 def signal_recency(day, reference):
     if day is None:
         return "undated"
@@ -43,9 +48,7 @@ def signal_recency(day, reference):
         return "unknown"
     if day > reference:
         return "future"
-    year = reference.year - 1
-    cutoff = date(year, reference.month, min(reference.day, monthrange(year, reference.month)[1]))
-    return "stale" if day < cutoff else "current"
+    return "stale" if day < recency_cutoff(reference) else "current"
 
 
 def read_api(trace, snapshots, kind, url):

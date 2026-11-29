@@ -542,11 +542,17 @@ class Exa:
         self.spend.add(record)
         return record
 
-    def search(self, query, *, category=None, count=8):
+    def search(self, query, *, category=None, count=8, start_published_date=None, text_chars=None):
         payload = {"query": query, "type": "auto", "numResults": count, "excludeDomains": ["linkedin.com", "lnkd.in"]}
         if category:
             payload["category"] = category
-        return self._run("search", payload, 0.007)
+        if start_published_date:
+            payload["startPublishedDate"] = f"{start_published_date}T00:00:00.000Z"
+        estimate = 0.007
+        if text_chars:
+            payload["contents"] = {"text": {"maxCharacters": text_chars}}
+            estimate += 0.001 * count
+        return self._run("search", payload, estimate)
 
     def contents(self, url):
         if not public_url(url):

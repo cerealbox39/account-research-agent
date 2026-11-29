@@ -260,6 +260,6 @@ def model_json(snapshots, spend, model, prompt, inputs, *, schema=None):
         return source_result("ok", "Structured model response", data=result, **usage)
 
     record = snapshots.call("model", (model, prompt, inputs), live, reuse=True)
-    if not record["cached"]:
+    if not snapshots.offline and not record["cached"]:
         spend.add(record)
     return record["data"]

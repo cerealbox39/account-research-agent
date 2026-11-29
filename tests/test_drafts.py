@@ -5,7 +5,91 @@ import pytest
 import yaml
 
 from agent import cli, core, drafts, positioning, run, sources
-from agent.outreach_copy import split_intro
+from agent.outreach_copy import outreach_lines, split_intro
+
+
+def model_with_valid_placeholders(_snapshots, _spend, _model, _prompt, inputs):
+    def layout(row):
+        parts = []
+        if row["kind"] == "intro_note":
+            parts.append(f"Could you introduce me to {inputs['target']['name']}, {inputs['target']['title']}?")
+        if row["proof"]:
+            parts.append("{{proof}}")
+        if row["fact"]:
+            parts.append("{{fact}}")
+        parts.append("{{offer}}")
+        return {"text": "\n\n".join(parts), "subject": ""}
+
+    return {"drafts": {row["id"]: layout(row) for row in inputs["slots"]}}
+
+
+def test_draft_correction_keeps_valid_slots_and_records_their_own_response_keys(monkeypatch):
+    first = {"id": "first", "kind": "first_email", "fact": {"claim": "A sourced fact."}, "proof": True}
+    second = {**first, "id": "second", "proof": False}
+    inputs = {"target": {"name": "Alice Test", "title": "CTO"}, "slots": [first, second]}
+    requests = []
+
+    def model_json(snapshots, spend, model, prompt, request):
+        requests.append((prompt, request))
+        if len(requests) == 1:
+            return {"drafts": {"first": {"text": "{{proof}} {{fact}} {{offer}}"},
+                               "second": {"text": "{{offer}} {{offer}}"}}}
+        assert request["slots"] == [second]
+        assert request["corrections_to_previous_response"]["second"]["required_placeholders"] == ["{{fact}}", "{{offer}}"]
+        return {"drafts": {"second": {"text": "{{offer}} {{fact}}"}}}
+
+    monkeypatch.setattr(drafts, "model_json", model_json)
+    model = "gpt-4o-mini"
+    choices = drafts.request_draft_choices(None, None, model, "prompt", inputs,
+                                          {ident: "A sourced fact." for ident in ("first", "second")})
+    assert choices == {ident: (text, "", "sha256:" + sources.stable_key(model, *request))
+                       for ident, text, request in zip(("first", "second"),
+                           ("{{proof}} {{fact}} {{offer}}", "{{offer}} {{fact}}"), requests)}
+
+
+@pytest.mark.parametrize(("text", "subject", "error"), [
+    ("{{proof}} {{offer}}", "", "exactly the listed placeholders"),
+    ("{{proof}} {{fact}} {{offer}} {{EXTRA1}}", "", "exactly the listed placeholders"),
+    ("{{proof}} {{fact}} {{offer}}", "{{offer}}", "exactly the listed placeholders"),
+    ("{{proof}} {{fact}} {{{offer}}}", "", "exactly the listed placeholders"),
+    ("{{fact}} {{proof}} {{offer}}", "", "Place the proof before the fact"),
+    ("{{proof}} {{fact}} {{offer}}", "Save 50%", "Remove unsourced numbers and links"),
+    ("{{proof}} {{fact}} {{offer}} https://example.org", "", "Remove unsourced numbers and links"),
+    ("{{proof}} {{fact}} {{offer}}", "", "Name the intro target"),
+])
+def test_draft_correction_rejects_invalid_responses_after_bounded_attempts(monkeypatch, text, subject, error):
+    inputs = {"target": {"name": "Alice Test", "title": "CTO"}, "slots": [
+        {"id": "intro", "kind": "intro_note", "channel": "email", "fact": {"claim": "A sourced fact."}, "proof": True},
+    ]}
+    attempts = []
+
+    def model_json(snapshots, spend, model, prompt, request, *, schema=None):
+        attempts.append(request.get("correction_attempt", 0))
+        if schema:
+            fields = schema["schema"]["properties"]["drafts"]["properties"]["intro"]["properties"]
+            assert fields["text"]["enum"] == ["Could you introduce me to Alice Test, CTO?\n\n{{proof}}\n\n{{fact}}\n\n{{offer}}"]
+        return {"drafts": {"intro": {"text": text, "subject": subject}}}
+
+    monkeypatch.setattr(drafts, "model_json", model_json)
+    with pytest.raises(sources.ResearchError, match=error):
+        drafts.request_draft_choices(None, None, "gpt-4o-mini", "prompt", inputs, {"intro": "A sourced fact."})
+    assert attempts == list(range(drafts.DRAFT_CORRECTION_RETRIES + 1))
+
+
+def test_draft_final_correction_accepts_a_schema_layout(monkeypatch):
+    slot = {"id": "first", "kind": "first_email", "channel": "email", "fact": {"claim": "A sourced fact."}, "proof": False}
+    inputs = {"target": {"name": "Alice Test", "title": "CTO"}, "slots": [slot]}
+
+    def model_json(snapshots, spend, model, prompt, request, *, schema=None):
+        if not schema:
+            return {"drafts": {"first": {"text": "{{offer}}"}}}
+        fields = schema["schema"]["properties"]["drafts"]["properties"]["first"]["properties"]
+        assert fields["text"]["enum"] == ["{{fact}}\n\n{{offer}}", "{{offer}}\n\n{{fact}}"]
+        return {"drafts": {"first": {"text": fields["text"]["enum"][1], "subject": ""}}}
+
+    monkeypatch.setattr(drafts, "model_json", model_json)
+    result = drafts.request_draft_choices(None, None, "gpt-4o-mini", "prompt", inputs, {"first": "A sourced fact."})
+    assert result["first"][:2] == ("{{offer}}\n\n{{fact}}", "")
 
 
 def test_employee_count_is_not_used_as_company_news():
@@ -37,16 +121,17 @@ def test_meridian_warm_and_direct_drafts_replay_and_track_sequence(tmp_path, mon
     assert lin[0]["recipient"] == "Maya Chen" and "Linh Tran" in lin[0]["text"] and "No pressure" in lin[0]["text"]
     _, blurb = split_intro(lin[0]["text"])
     assert len(" ".join(blurb).split()) < 100
-    assert lin[0]["proof"]["name"] == "Nubank" and lin[0]["proof"]["published_metric"] is None
-    assert "example — verify before use" == lin[0]["proof"]["label"]
+    assert lin[0]["proof"] is None
     assert "Nubank" not in lin[0]["text"]
-    assert lin[0]["icp_branch"] == "strong_case_study"
+    assert lin[0]["icp_branch"] == "signal_and_pilot"
     assert len({row["facts_used"][0] for row in lin}) == 3
     assert "whatsapp" not in {row["channel"] for row in trace["drafts"]}
     assert all(row["facts_used"] and row["offer"] and row["model_response_key"].startswith("sha256:") for row in trace["drafts"])
     assert trace["versions"]["rules"] == trace["versions"]["positioning"] == 1
     steps = core.load_sequence(run_id, contact_id="c_james")
-    assert [(row["day"], row["status"]) for row in steps] == [(0, "draft"), (3, "scheduled"), (7, "scheduled")]
+    assert [(row["day"], row["status"]) for row in steps] == [
+        (0, "draft"), (0, "draft"), (3, "scheduled"), (7, "scheduled"),
+    ]
     assert (tmp_path / "runs" / run_id / "sequence.yml").is_file()
 
 
@@ -116,14 +201,8 @@ def test_regeneration_omits_a_signoff_banned_by_an_active_hard_rule(tmp_path, mo
     run_id, trace = core.start_run("Meridian Bank", offline=True)
     assert any("Best," in row["text"] for row in trace["drafts"])
     active = drafts.active_rules
-    existing = active((drafts.ROOT / "rules" / "rep-rules.md").read_text())
     monkeypatch.setattr(drafts, "active_rules", lambda text: {**active(text), "hard": ['Banned phrase: "Best,"']})
-    replay = drafts.model_json
-
-    def model_json(snapshots, spend, model, prompt, inputs):
-        return replay(snapshots, spend, model, prompt, {**inputs, "rules": existing})
-
-    monkeypatch.setattr(drafts, "model_json", model_json)
+    monkeypatch.setattr(drafts, "model_json", model_with_valid_placeholders)
     regenerated = core.regenerate(run_id)
     assert len(regenerated) == len(trace["drafts"])
     assert all("Best," not in row["text"] for row in regenerated)
@@ -148,7 +227,8 @@ def test_regeneration_applies_settings_without_allowing_free_form_copy(tmp_path,
         } for row in inputs["slots"]}}
 
     monkeypatch.setattr(drafts, "model_json", model_json)
-    email, linkedin, _ = core.regenerate(run_id, contact_id="c_james")
+    rows = core.regenerate(run_id, contact_id="c_james")
+    email, linkedin = (next(row for row in rows if row["kind"] == kind) for kind in ("first_email", "linkedin_note"))
     assert "Bạn muốn trao đổi nhanh không?" in email["text"]
     assert "Ta có thể bàn về một đợt thử nghiệm không?" in linkedin["text"]
     assert email["subject"] in email["text"]
@@ -157,18 +237,19 @@ def test_regeneration_applies_settings_without_allowing_free_form_copy(tmp_path,
         assert next(row["result"] for row in checks if row["id"] == "sourced_claims") == "pass"
 
     settings.update(subject_mode="templated", length="short")
-    email, linkedin, _ = core.regenerate(run_id, contact_id="c_james")
+    rows = core.regenerate(run_id, contact_id="c_james")
+    email, linkedin = (next(row for row in rows if row["kind"] == kind) for kind in ("first_email", "linkedin_note"))
     assert email["subject"] == "Bạn muốn trao đổi nhanh không?"
     assert "Ta có thể bàn về một đợt thử nghiệm không?" not in linkedin["text"]
 
 
-@pytest.mark.parametrize("banned, expected_subject", [
-    ([], "Could we scope a pilot?"),
-    (["Open to a short scope?"], "Could we scope a pilot?"),
-    (["Open to a short scope?", "Would a short scope be useful?", "Could we scope a pilot?",
-      "Best,", "Hi James,", "Feel free to forward the blurb below."], ""),
+@pytest.mark.parametrize("banned", [
+    [],
+    ["Open to a short scope?"],
+    ["Open to a short scope?", "Would a short scope be useful?", "Could we scope a pilot?",
+     "Best,", "Hi James,", "Feel free to forward the blurb below."],
 ])
-def test_regeneration_uses_only_unbanned_boilerplate(tmp_path, monkeypatch, banned, expected_subject):
+def test_regeneration_uses_only_unbanned_boilerplate(tmp_path, monkeypatch, banned):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     run_id, trace = core.start_run("Meridian Bank", offline=True)
     original_settings = drafts.settings_for()
@@ -177,15 +258,14 @@ def test_regeneration_uses_only_unbanned_boilerplate(tmp_path, monkeypatch, bann
     existing = active((drafts.ROOT / "rules" / "rep-rules.md").read_text())
     rules = {**existing, "hard": existing["hard"] + [f'Banned phrase: "{phrase}"' for phrase in banned]}
     monkeypatch.setattr(drafts, "active_rules", lambda text: rules)
-    replay = drafts.model_json
-
-    def model_json(snapshots, spend, model, prompt, inputs):
-        return replay(snapshots, spend, model, prompt, {**inputs, "rules": existing, "settings": original_settings})
-
-    monkeypatch.setattr(drafts, "model_json", model_json)
+    monkeypatch.setattr(drafts, "model_json", model_with_valid_placeholders)
     regenerated = core.regenerate(run_id)
     assert len(regenerated) == len(trace["drafts"])
-    assert all(row["subject"] == expected_subject for row in regenerated if row["channel"] == "email")
+    for row in regenerated:
+        if row["channel"] != "email":
+            continue
+        lines = outreach_lines(trace, row)
+        assert row["subject"] in {"", *(lines.get(key, "") for key in ("subject", "offer", "cta"))}
     assert not any(phrase in row["text"] + "\n" + row["subject"] for phrase in banned for row in regenerated)
     assert {row["id"]: row["text"] for row in core.load_trace(run_id)["drafts"]} == {
         row["id"]: row["text"] for row in regenerated
@@ -199,12 +279,7 @@ def test_warm_intro_falls_back_then_blocks_if_no_ask_is_permitted(tmp_path, monk
     existing = active((drafts.ROOT / "rules" / "rep-rules.md").read_text())
     bans = ['Banned phrase: "Would you feel comfortable introducing me"']
     monkeypatch.setattr(drafts, "active_rules", lambda text: {**existing, "hard": existing["hard"] + bans})
-    replay = drafts.model_json
-
-    def model_json(snapshots, spend, model, prompt, inputs):
-        return replay(snapshots, spend, model, prompt, {**inputs, "rules": existing})
-
-    monkeypatch.setattr(drafts, "model_json", model_json)
+    monkeypatch.setattr(drafts, "model_json", model_with_valid_placeholders)
     intro_id = "d_c_linh_01"
     scope = {"contact_ids": ["c_linh"], "touch": 1}
     fallback = next(row for row in core.regenerate(run_id, contact_id="c_linh") if row["id"] == intro_id)

@@ -177,7 +177,9 @@ def test_model_requests_temperature_zero_and_caches_redacted_inputs(tmp_path, mo
         model.model_json(snapshots, sources.Spend(0), model.DEFAULT_MODEL, "different prompt", args[-1])
     monkeypatch.setenv("OPENAI_BASE_URL", "https://models.example/inference")
     monkeypatch.delenv("GEMINI_API_KEY")
-    assert model.model_json(sources.Snapshots(True, tmp_path), sources.Spend(0), *args)
+    replay_spend = sources.Spend(0)
+    assert model.model_json(sources.Snapshots(True, tmp_path), replay_spend, *args)
+    assert (replay_spend.tokens_in, replay_spend.tokens_out, replay_spend.cost) == (0, 0, 0)
     assert len(requests) == 1
     assert "8123" not in next((tmp_path / "snapshots" / "model").glob("*.json")).read_text()
 

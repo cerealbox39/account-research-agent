@@ -37,33 +37,26 @@ ANGLE_OFFER_SUMMARY = {
     "generic_opener": "Open a plain conversation and see how we can help with current priorities.",
 }
 NUMBERS = re.compile(r"\d[\d.,%]*")
-SLOTS = re.compile(r"\{\{([a-z_]+)\}\}")
+SLOTS = re.compile(r"(?<!\{)\{\{([^{}]*)\}\}(?!\})")
+PILOT_FIRST_RULE = re.compile(
+    r"(?:put|place|move|present) (?:the )?(?:pilot (?:ask|question|proposal)|offer) "
+    r"before (?:the )?(?:supporting (?:details?|context|evidence)|facts?|evidence) "
+    r"in (?:(?:cold|direct) )?(?:first|initial)(?: outreach)? emails?\.?",
+    re.I,
+)
 DRAFT_CORRECTION_RETRIES = 2
+DRAFT_CORRECTION_PROMPT = (
+    "\nCorrect only the requested touch slots. Copy each literal placeholder in each slot's "
+    "correction into its text exactly once. Do not expand it into prose or substitute a different token. "
+    "Leave blank lines between the placeholders. You may put the offer before the fact when a rep rule "
+    "asks for it, but if proof is required it must come first."
+)
+DRAFT_FINAL_CORRECTION_PROMPT = (
+    "\nFor each requested touch, choose one of the provided text layouts, without editing it. "
+    "Use the offer-first layout only when the active rep rules ask for it."
+)
 
 
-def draft_slot_errors(result, slots, specs, *, is_generic, subject):
-    """Describe placeholder-contract violations so the model can correct its own response."""
-    if not isinstance(result, dict) or set(result) != {row["id"] for row in slots}:
-        return {"response": "Return a drafts object keyed by exactly these slot ids: "
-                            + ", ".join(row["id"] for row in slots) + "."}
-    errors = {}
-    for slot, spec in zip(slots, specs):
-        choice = result[slot["id"]]
-        text = choice.get("text") if isinstance(choice, dict) else None
-        required = (["offer"] if is_generic else ["fact", "offer"]) + (["proof"] if spec["proof"] else [])
-        placeholders = ", ".join("{{%s}}" % name for name in required)
-        if not isinstance(text, str) or not isinstance(choice.get("subject", ""), str):
-            errors[slot["id"]] = "Return text and subject as strings."
-        elif sorted(SLOTS.findall(text)) != sorted(required):
-            errors[slot["id"]] = f"Use exactly these placeholders, each exactly once and no others: {placeholders}."
-        elif NUMBERS.search(SLOTS.sub("", text)) or re.search(r"https?://", text, re.I):
-            errors[slot["id"]] = "Remove every number and link outside the placeholders."
-        elif spec["proof"] and text.index("{{proof}}") > text.index("{{fact}}"):
-            errors[slot["id"]] = "Put {{proof}} before {{fact}}."
-        elif slot["kind"] == "intro_note" and (subject["name"].casefold() not in text.casefold()
-                                               or subject["title"].casefold() not in text.casefold()):
-            errors[slot["id"]] = f"Name the intro target exactly as {subject['name']}, {subject['title']}."
-    return errors
 SECURITY_LEAD = re.compile(r"(?im)^(?:[\w ]*[:,]\s*)?(?:security|regulat(?:ion|ory)|compliance|audit)\b")
 DEFAULT_BANNED = ("just bumping", "replace your engineering team", "replace your harness")
 DELIVERED_STATES = {"sent", "opened", "replied", "bounced"}
@@ -404,6 +397,88 @@ def linkedin_copy(greeting, claim, cta, offer, congrats=""):
         return render(f"“{excerpt}…”", "")
 
 
+def draft_choice(choice, slot, claim, target):
+    text = choice.get("text") if isinstance(choice, dict) else None
+    subject = choice.get("subject", "") if isinstance(choice, dict) else None
+    if isinstance(subject, str) and slot["fact"] and subject.strip() == slot["fact"]["claim"]:
+        subject = claim
+    required = (["proof"] if slot["proof"] else []) + (["fact"] if slot["fact"] else []) + ["offer"]
+    outside = SLOTS.sub("", text) if isinstance(text, str) else ""
+    if not isinstance(text, str) or not isinstance(subject, str):
+        error = "Return text and subject as strings."
+    elif (sorted(SLOTS.findall(text)) != sorted(required)
+          or any(mark in outside or mark in subject for mark in ("{{", "}}"))):
+        error = "Use exactly the listed placeholders, each once and no others."
+    elif re.search(r"\d|https?://", outside + "\n" + (subject.strip() if subject.strip() != claim else ""), re.I):
+        error = "Remove unsourced numbers and links."
+    elif slot["proof"] and text.index("{{proof}}") > text.index("{{fact}}"):
+        error = "Place the proof before the fact."
+    elif slot["kind"] == "intro_note" and (target["name"].casefold() not in text.casefold()
+                                           or target["title"].casefold() not in text.casefold()):
+        error = f"Name the intro target exactly as {target['name']}, {target['title']}."
+    else:
+        return (text, subject), None
+    return None, {"issue": error, "required_placeholders": ["{{%s}}" % name for name in required]}
+
+
+def draft_layout_schema(slots, target, errors):
+    properties = {}
+    for slot in slots:
+        ident = slot["id"]
+        placeholders = errors[ident]["required_placeholders"]
+        layouts = [placeholders]
+        if placeholders == ["{{fact}}", "{{offer}}"]:
+            layouts.append(list(reversed(placeholders)))
+        prefix = ([f"Could you introduce me to {target['name']}, {target['title']}?"]
+                  if slot["kind"] == "intro_note" else [])
+        subjects = [""]
+        if slot["channel"] == "email" and slot["fact"]:
+            subjects.append(slot["fact"]["claim"])
+        properties[ident] = {
+            "type": "object",
+            "properties": {
+                "text": {"type": "string", "enum": ["\n\n".join(prefix + layout) for layout in layouts]},
+                "subject": {"type": "string", "enum": subjects},
+            },
+            "required": ["text", "subject"],
+        }
+    return {"name": "outreach_drafts", "schema": {"type": "object", "properties": {
+        "drafts": {"type": "object", "properties": properties, "required": list(properties)},
+    }, "required": ["drafts"]}}
+
+
+def request_draft_choices(snapshots, spend, model, prompt, inputs, claims):
+    pending = inputs["slots"]
+    choices, errors = {}, {}
+    for attempt in range(DRAFT_CORRECTION_RETRIES + 1):
+        request_prompt = prompt + DRAFT_CORRECTION_PROMPT if attempt else prompt
+        request = ({**inputs, "slots": pending, "corrections_to_previous_response": errors,
+                    "correction_attempt": attempt} if attempt else inputs)
+        if attempt == DRAFT_CORRECTION_RETRIES:
+            request_prompt += DRAFT_FINAL_CORRECTION_PROMPT
+            schema = draft_layout_schema(pending, inputs["target"], errors)
+            result = model_json(snapshots, spend, model, request_prompt, request, schema=redact(schema)).get("drafts")
+        else:
+            result = model_json(snapshots, spend, model, request_prompt, request).get("drafts")
+        expected = {slot["id"] for slot in pending}
+        exact_slots = isinstance(result, dict) and set(result) == expected
+        errors = {}
+        _, key = model_snapshot_identity(snapshots, model, request_prompt, request)
+        for slot in pending:
+            ident = slot["id"]
+            choice, error = draft_choice(result[ident] if exact_slots else None, slot, claims[ident], inputs["target"])
+            if error:
+                errors[ident] = error
+            else:
+                choices[ident] = (*choice, "sha256:" + key)
+        if not errors:
+            return choices
+        pending = [slot for slot in pending if slot["id"] in errors]
+    if not exact_slots:
+        raise ResearchError("Draft model did not return exactly the requested touch slots")
+    raise ResearchError("; ".join(f"Draft {ident}: {error['issue']}" for ident, error in errors.items()))
+
+
 def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, rules, settings, snapshots, spend, notes=(),
                      *, blocked_steps=None, signal_strength="strong", signal_strength_label="Strong signal",
                      outreach_angle="pilot", crm_strength=None, templates=None):
@@ -470,46 +545,22 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
             spec.update(template_id=template_id, template_guidance=definitions[template_id]["guidance"])
             if spec["proof"]:
                 spec["case_study"] = facts[proof["fact_id"]]
-    result = model_json(snapshots, spend, model, prompt, inputs).get("drafts")
-    for _ in range(DRAFT_CORRECTION_RETRIES):
-        errors = draft_slot_errors(result, slots, inputs["slots"], is_generic=is_generic, subject=subject)
-        if not errors:
-            break
-        inputs = {**inputs, "corrections_to_previous_response": errors}
-        result = model_json(snapshots, spend, model, prompt, inputs).get("drafts")
-    if not isinstance(result, dict) or set(result) != {row["id"] for row in slots}:
-        raise ResearchError("Draft model did not return exactly the requested touch slots")
+    claims = {spec["id"]: (plain_fact_opener(spec["fact"], trace["input"]["name"]) or slot["fact"][1]
+                          if spec["fact"] else "") for slot, spec in zip(slots, inputs["slots"])}
+    choices = request_draft_choices(snapshots, spend, model, prompt, inputs, claims)
     if blocked_steps is not None:
         blocked_steps.extend(blocked)
-    _, response_key = model_snapshot_identity(snapshots, model, prompt, inputs)
-    key = "sha256:" + response_key
     limits = hard_limits(rules)
+    pilot_first = any(PILOT_FIRST_RULE.fullmatch(rule) for rule in rules["soft"])
     first_followup_email = next(
         (row["id"] for row in slots if row["kind"] == "follow_up" and row["channel"] == "email" and row["route"] == "direct"),
         None)
     objective = account_objective(facts, [])
     output = []
     for slot, spec in zip(slots, inputs["slots"]):
-        choice = result[slot["id"]]
-        text = choice.get("text") if isinstance(choice, dict) else None
-        subject_text = choice.get("subject", "") if isinstance(choice, dict) else ""
-        fact_id, claim = slot["fact"] if slot["fact"] is not None else (None, "")
-        if fact_id and fact_id in facts:
-            claim = plain_fact_opener(facts[fact_id], trace["input"]["name"]) or claim
-        if fact_id and isinstance(subject_text, str) and subject_text.strip() == spec["fact"]["claim"]:
-            subject_text = claim
-        unsourced_subject = subject_text.strip() if isinstance(subject_text, str) and (not claim or subject_text.strip() != claim) else ""
-        required = (["offer"] if is_generic else ["fact", "offer"]) + (["proof"] if spec["proof"] else [])
-        without_slots = SLOTS.sub("", text or "") if isinstance(text, str) else ""
-        if (not isinstance(text, str) or sorted(SLOTS.findall(text)) != sorted(required) or not isinstance(subject_text, str)
-                or NUMBERS.search(without_slots + unsourced_subject)
-                or re.search(r"https?://", without_slots + unsourced_subject, re.I)):
-            raise ResearchError(f"Draft {slot['id']} must use each sourced slot once and cannot add numbers or links")
-        if spec["proof"] and text.index("{{proof}}") > text.index("{{fact}}"):
-            raise ResearchError(f"Draft {slot['id']} must lead with the case study")
-        if slot["kind"] == "intro_note" and (subject["name"].casefold() not in text.casefold()
-                                             or subject["title"].casefold() not in text.casefold()):
-            raise ResearchError(f"Draft {slot['id']} must name the intro target and title")
+        text, subject_text, key = choices[slot["id"]]
+        fact_id = slot["fact"][0] if slot["fact"] is not None else None
+        claim = claims[slot["id"]]
         row = {name: value for name, value in slot.items() if name != "fact"}
         proof_id = proof.get("fact_id") if spec["proof"] else None
         proof_claim = (facts[proof_id]["claim"] if proof_id in facts else "")
@@ -578,7 +629,8 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
                 else:
                     body = [proof_claim, claim, offer]
                     if (slot["kind"] == "first_email" and not proof_claim and is_pilot
-                            and text.index("{{offer}}") < text.index("{{fact}}")):
+                            and ((slot["route"] == "direct" and pilot_first)
+                                 or text.index("{{offer}}") < text.index("{{fact}}"))):
                         body = [offer, claim]
                 social = lines.get("social_proof") if not contains_banned_phrase(lines.get("social_proof", ""), limits[1]) else None
                 text = "\n\n".join(filter(None, [greeting, *body, social, "" if social else cta, signoff]))

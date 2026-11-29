@@ -278,6 +278,13 @@ def independent_matches(matches):
     return distinct
 
 
+def _has_legacy_migration(text):
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", text or ""):
+        if MIGRATION.search(sentence) and LEGACY_SYSTEM.search(sentence):
+            return True
+    return False
+
+
 def classify(trace, docs, reference):
     groups, dropped = defaultdict(list), {}
     modern = []
@@ -287,7 +294,7 @@ def classify(trace, docs, reference):
         job = kind == "jobs"
         if job and LEGACY.search(text) and (source["type"] == "ats_job" or HIRING.search(text)):
             groups["legacy_stack_hiring"].append(row)
-        if MIGRATION.search(text) and (NAMED_WORK.search(text) or LEGACY_SYSTEM.search(text)):
+        if (MIGRATION.search(text) and NAMED_WORK.search(text)) or _has_legacy_migration(text):
             modern.append(row)
         if job and re.search(r"\b(?:platform engineer|developer experience|developer productivity)\b", text, re.I) and HIRING.search(text):
             if any(re.search(r"developer productivity|developer experience|enablement", role, re.I) for role in missing):

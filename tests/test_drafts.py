@@ -47,6 +47,31 @@ def test_draft_correction_keeps_valid_slots_and_records_their_own_response_keys(
                            ("{{proof}} {{fact}} {{offer}}", "{{offer}} {{fact}}"), requests)}
 
 
+def test_draft_correction_retries_only_the_omitted_touch(monkeypatch):
+    first = {"id": "first", "kind": "first_email", "fact": {"claim": "A sourced fact."}, "proof": False}
+    second = {**first, "id": "second"}
+    inputs = {"target": {"name": "Alice Test", "title": "CTO"}, "slots": [first, second]}
+    first_text, second_text = "{{fact}} {{offer}}", "{{offer}} {{fact}}"
+    requests = []
+
+    def model_json(snapshots, spend, model, prompt, request):
+        requests.append((prompt, request))
+        if len(requests) == 1:
+            return {"drafts": {"first": {"text": first_text}}}
+        assert request["slots"] == [second]
+        assert set(request["corrections_to_previous_response"]) == {"second"}
+        return {"drafts": {"second": {"text": second_text}}}
+
+    monkeypatch.setattr(drafts, "model_json", model_json)
+    model = "gpt-4o-mini"
+    choices = drafts.request_draft_choices(None, None, model, "prompt", inputs,
+                                          {"first": "A sourced fact.", "second": "A sourced fact."})
+    assert choices == {
+        "first": (first_text, "", "sha256:" + sources.stable_key(model, *requests[0])),
+        "second": (second_text, "", "sha256:" + sources.stable_key(model, *requests[1])),
+    }
+
+
 @pytest.mark.parametrize(("text", "subject", "error"), [
     ("{{proof}} {{offer}}", "", "exactly the listed placeholders"),
     ("{{proof}} {{fact}} {{offer}} {{EXTRA1}}", "", "exactly the listed placeholders"),

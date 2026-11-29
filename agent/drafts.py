@@ -461,12 +461,13 @@ def request_draft_choices(snapshots, spend, model, prompt, inputs, claims):
         else:
             result = model_json(snapshots, spend, model, request_prompt, request).get("drafts")
         expected = {slot["id"] for slot in pending}
-        exact_slots = isinstance(result, dict) and set(result) == expected
+        usable_slots = isinstance(result, dict) and result.keys() <= expected
+        exact_slots = usable_slots and result.keys() == expected
         errors = {}
         _, key = model_snapshot_identity(snapshots, model, request_prompt, request)
         for slot in pending:
             ident = slot["id"]
-            choice, error = draft_choice(result[ident] if exact_slots else None, slot, claims[ident], inputs["target"])
+            choice, error = draft_choice(result.get(ident) if usable_slots else None, slot, claims[ident], inputs["target"])
             if error:
                 errors[ident] = error
             else:

@@ -296,7 +296,15 @@ function accountHeading(button = '', actionName = '', showRoute = false) {
   const account = trace().input || {};
   const fictional = account.domain?.endsWith('.example');
   const hq = state.view?.company?.account_details?.hq_location?.value;
-  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(label(trace().deal_size?.band || 'Unknown'))} · ${escape(label(trace().route?.name || 'Not routed'))}</p><button class="primary" data-action="navigate" data-screen="outreach">Open drafts</button><button data-action="rerun-research">Re-run</button></div>` : button ? `<button class="primary" data-action="${escape(actionName)}">${escape(button)}</button>` : ''}</div>`;
+  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${accountDetailValue('hq_location')}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(label(trace().deal_size?.band || 'Unknown'))} · ${escape(label(trace().route?.name || 'Not routed'))}</p><button class="primary" data-action="navigate" data-screen="outreach">Open drafts</button><button data-action="rerun-research">Re-run</button></div>` : button ? `<button class="primary" data-action="${escape(actionName)}">${escape(button)}</button>` : ''}</div>`;
+}
+
+function accountDetailValue(key, fallback, prefix = '', suffix = '') {
+  const detail = state.view?.company?.account_details?.[key];
+  const value = detail?.value ?? fallback ?? 'Unknown';
+  const text = typeof value === 'number' ? value.toLocaleString('en-US') : value;
+  const day = datedDay(detail?.event_date) ? detail.event_date : null;
+  return `<span data-commentable data-section="account-details:${escape(key)}">${escape(prefix)}${escape(text)}${escape(suffix)}${detail?.url ? source(detail.url,day,day ? undefined : 'undated') : ''}</span>`;
 }
 
 function accountDetailsHTML(omit = []) {
@@ -751,11 +759,12 @@ function renderResearchMetrics() {
   const inputs = band.inputs || [];
   const headcount = name => {
     const row = inputs.find(item => item.name === name);
-    const value = name === 'employees' ? state.view?.company?.account_details?.employee_count?.value ?? row?.value : row?.value;
+    if (name === 'employees') return accountDetailValue('employee_count',row?.value,'Employees: ',row?.label ? ` (${label(row.label)})` : '');
+    const value = row?.value;
     return value == null ? 'Unknown' : `${escape(typeof value === 'number' ? value.toLocaleString('en-US') : value)}${row?.label ? ` (${escape(label(row.label))})` : ''}`;
   };
   return `<div class="metrics report-metrics" role="group" aria-label="Account summary metrics">
-    <div class="metric"><div class="eyebrow">Company size · Deal band</div><strong>${escape(label(band.band || 'Unknown'))}</strong><p>Industry: ${escape(state.view?.company?.account_details?.industry?.value || 'Unknown')}<br>Employees: ${headcount('employees')}<br>Engineers: ${headcount('engineers')}</p><div class="small">${escape(band.total ?? 'Unknown')} points · ${escape(band.known_inputs ?? 0)} inputs known · placeholder model</div>${renderAnnualRevenue()}</div>
+    <div class="metric"><div class="eyebrow">Company size · Deal band</div><strong>${escape(label(band.band || 'Unknown'))}</strong><p>${accountDetailValue('industry',null,'Industry: ')}<br>${headcount('employees')}<br>Engineers: ${headcount('engineers')}</p><div class="small">${escape(band.total ?? 'Unknown')} points · ${escape(band.known_inputs ?? 0)} inputs known · placeholder model</div>${renderAnnualRevenue()}</div>
     <div class="metric"><div class="eyebrow">Buying signals</div><strong>${summary.drafts_enabled_by_default === undefined ? 'Not assessed' : summary.drafts_enabled_by_default ? 'Strong' : 'Light-touch'}</strong><p>${evidence().filter(card => card.tier === 'top').length} top · ${evidence().filter(card => card.tier === 'mid').length} mid</p>${['top','mid'].map(tier => `<p>${label(tier)}: ${evidence().filter(card => card.tier === tier).map(card => escape(label(card.signal))).join(', ') || 'None supplied.'}</p>`).join('')}</div>
     <div class="metric"><div class="eyebrow">ICP match</div><strong>${escape(label(summary.icp_strength || 'Unknown'))}</strong><p>${researchText(summary.lookalike?.why,'metrics') || 'No sourced match explanation supplied.'}</p></div>
   </div>`;

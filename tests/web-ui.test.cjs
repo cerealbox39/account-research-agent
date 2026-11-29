@@ -1325,6 +1325,23 @@ test('account header uses sourced Core values and never guesses missing details'
   assert.equal((run('accountDetailsHTML()').match(/Unknown/g) || []).length, 4);
 });
 
+test('UOB metadata keeps citations and saved comment sections in its single home', () => {
+  const run=browser();
+  run(`state.view={trace:{input:{name:'UOB'}},contacts:{},company:{account_details:{
+    industry:{value:'Banking',url:'https://www.uob.com.sg/industry',event_date:'2026-05-29'},
+    employee_count:{value:30000,url:'https://www.uob.com.sg/employees',event_date:'2026-05-29'},
+    hq_location:{value:'Singapore',url:'https://www.uob.com.sg/hq',event_date:'2026-05-29'}}}};`);
+  const html=run('renderResearch()');
+  for (const [key,path] of [['industry','industry'],['employee_count','employees'],['hq_location','hq']]) {
+    assert.equal(html.split(`data-section="account-details:${key}"`).length - 1,1,key);
+    assert.match(html,new RegExp(`href="https://www.uob.com.sg/${path}"`));
+  }
+  assert.match(html,/Industry: Banking/);
+  assert.match(html,/Employees: 30,000/);
+  const detail=html.split('id="report-detail"')[1].split('id="report-news"')[0];
+  assert.doesNotMatch(detail,/Industry: Banking|Employees: 30,000|Singapore/);
+});
+
 test('notepad renders an unsaved draft across comments without leaking it to another run', () => {
   const run = browser();
   run("state.view={notes:[{section:'account',text:'Saved baseline'}]}; state.notesDraft='Saved baseline + UNSAVED suffix'");

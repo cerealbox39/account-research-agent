@@ -64,10 +64,17 @@ SELF_REFERENTIAL = re.compile(
     r"total\s+annual\s+(?:revenue|income)|annual\s+(?:total\s+)?(?:revenue|income)|full[- ]year\s+(?:total\s+)?(?:revenue|income))\b",
     re.I,
 )
+IMPERSONAL_FIRST_PARTY_SUBJECT = re.compile(
+    r"^(?:core|payment|payments|batch|platform|service|services|system|systems|api|apis|database|network|"
+    r"ledger|settlement|portal|mobile|online|banking|engineering|checkout|login|production|total|annual|full[- ]year)\b",
+    re.I,
+)
 LEADING_ENTITY = re.compile(
     r"^(?:\d{4}-\d{2}-\d{2}\s*[—–-]\s*)?(?:(?:partner|rival|competitor|vendor|supplier|customer)\s+)?"
     r"(?P<entity>[A-Z][A-Za-z0-9&.'-]*(?:\s+[A-Z][A-Za-z0-9&.'-]*){0,3})\s+"
-    r"(?:reported|posted|recorded|generated|reached|announced|raised|secured|closed|appointed|named|hired|faced|suffered|is\s+hiring|plans|will|has)\b",
+    r"(?:reported|posted|recorded|generated|reached|announced|raised|secured|closed|appointed|named|hired|"
+    r"faced|suffered|experienced|disclosed|confirmed|logged|saw|invested|launched|signed|committed|expanded|"
+    r"is\s+hiring|plans|will|has)\b",
 )
 
 
@@ -122,7 +129,7 @@ def _belongs_to_company(sentence, *, company_name, domain, url, first_party):
     cleaned = _clean_plain_sentence(sentence)
     if match := LEADING_ENTITY.match(cleaned):
         entity = match.group("entity").strip()
-        if not SELF_REFERENTIAL.match(entity):
+        if not SELF_REFERENTIAL.match(entity) and not IMPERSONAL_FIRST_PARTY_SUBJECT.match(entity):
             return False
     return True
 
@@ -161,8 +168,9 @@ REVENUE_SIGNAL = re.compile(
     r"|total\s+annual\s+(?:revenue|income)|annual\s+total\s+income|yearly\s+revenue"
     r"|fiscal[- ]year\s+(?:total\s+)?revenue|FY\s*(?:20)?\d{2}\s+(?:total\s+)?(?:revenue|income)"
     r"|(?:total\s+)?revenue(?:\s+for\s+(?:FY\s*(?:20)?\d{2}|fiscal\s+year|full[- ]year|20\d{2}))"
-    r"|(?:total\s+)?revenue\s+(?:of|was|reached|stood\s+at|grew\s+to|rose\s+to|surpassed|exceeded|hit|at|to)\b"
-    r"|annual\s+recurring\s+revenue|\bARR\b)\b",
+    r"|(?:total\s+)?revenue\s+(?:of|was|reached|stood\s+at|grew\s+to|rose\s+to|surpassed|exceeded|hit|at)\b"
+    rf"|(?:total\s+)?revenue\s+to\s+(?:nearly\s+|about\s+|approximately\s+|over\s+|roughly\s+)?(?={CURRENCY_TOKEN})"
+    r"|annual\s+recurring\s+revenue|\bARR\b)",
     re.I,
 )
 ANNUAL_PERIOD_MARKER = re.compile(
@@ -373,15 +381,18 @@ def _parse_revenue_sentence(sentence):
         next_start = matches[idx + 1].start() if idx + 1 < len(matches) else len(sentence)
         before = sentence[prev_end:match.start()]
         after = sentence[match.end():next_start]
-        rev_before = [m.end() for m in REVENUE_SIGNAL.finditer(before)]
+        rev_before = [m.end() for m in REVENUE_SIGNAL.finditer(before + match.group("currency"))]
         bad_before = [m.end() for m in NON_REVENUE_ONLY.finditer(before)]
         sub_before = [m.end() for m in SUB_ANNUAL_MARKER.finditer(before)]
         ann_before = [m.end() for m in ANNUAL_PERIOD_MARKER.finditer(before)]
         after_clause = re.split(r"[,;.]", after, maxsplit=1)[0]
         ann_after = ANNUAL_PERIOD_MARKER.search(after_clause[:40])
+        sub_modifies_revenue = bool(re.search(
+            rf"{SUB_ANNUAL_MARKER.pattern}\s+(?:total\s+)?(?:revenue|income)", before, re.I,
+        ))
         if bad_before and (not rev_before or bad_before[-1] > rev_before[-1]):
             continue
-        if sub_before and not ann_after and (not ann_before or sub_before[-1] > ann_before[-1]):
+        if sub_before and (sub_modifies_revenue or (not ann_after and (not ann_before or sub_before[-1] > ann_before[-1]))):
             continue
         if not rev_before and not REVENUE_SIGNAL.search(after[:60]):
             continue

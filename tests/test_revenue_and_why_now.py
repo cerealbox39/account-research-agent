@@ -65,6 +65,7 @@ def test_extract_annual_revenue_reported_estimated_and_undated():
     "2026-02-24 — Net interest income fell 3% year on year to S$9.4 billion.",
     "2026-02-24 — High-net-worth AUM reached S$201 billion in FY25.",
     "2026-05-01 — Acme raised $60 million in Series B funding.",
+    "2026-05-01 — Acme used revenue to fund its $50 million expansion.",
     "2026-05-01 — Acme reported annual revenue of 500 million for FY2025.",
     "2027-01-15 — Acme reported annual revenue of $900 million for FY2026.",
 ])
@@ -96,6 +97,12 @@ def test_extract_annual_revenue_picks_annual_revenue_over_earlier_profit_or_quar
     }
     rev3 = extract_annual_revenue(trailing_fy, _sources(url), reference=ref)
     assert rev3 is not None and rev3["value"] == 120_000_000 and rev3["period"] == "FY25"
+
+    q4_for_fy = {
+        url: ("s_1", "2026-02-15 — Acme reported Q4 revenue of $25 million for FY25, with full-year FY25 revenue of $120 million."),
+    }
+    rev4 = extract_annual_revenue(q4_for_fy, _sources(url), reference=ref)
+    assert rev4 is not None and rev4["value"] == 120_000_000 and rev4["display"] == "$120 million"
 
 
 def test_annual_revenue_older_trace_fallback_and_missing_returns_none():
@@ -191,15 +198,24 @@ def test_multi_company_articles_exclude_other_companies_revenue_and_triggers():
     assert [row["trigger"] for row in rows] == ["funding_round"]
     assert "Partner Corp" not in rows[0]["text"]
 
-    # Impersonal first-party status/outage notices on the company's own site are retained.
+    # Impersonal first-party status/outage notices on the company's own site are retained,
+    # while named partner statements on the same newsroom page are still excluded.
     status_url = "https://acme.example/status/incident-42"
     own_pages = {
-        status_url: ("s_2", "2026-10-15 — Core payment settlement experienced a three-hour outage due to legacy batch locks."),
+        status_url: (
+            "s_2",
+            "2026-10-15 — Core payment settlement experienced a three-hour outage due to legacy batch locks. "
+            "Partner Corp experienced a separate outage and disclosed annual revenue of $2.5 billion for FY2025.",
+        ),
     }
     own_rows = extract_why_now(
         own_pages, _sources(status_url, "newsroom", "s_2"), reference=ref, company_name="Acme Corp", domain="acme.example",
     )
     assert [row["trigger"] for row in own_rows] == ["outage_incident"]
+    assert "Partner Corp" not in own_rows[0]["text"]
+    assert extract_annual_revenue(
+        own_pages, _sources(status_url, "newsroom", "s_2"), reference=ref, company_name="Acme Corp", domain="acme.example",
+    ) is None
 
 
 def test_offline_fixtures_expose_annual_revenue_and_why_now_via_api_and_exports(tmp_path, monkeypatch):

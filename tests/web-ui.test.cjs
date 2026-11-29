@@ -979,6 +979,12 @@ test('LinkedIn follow-ups open the actual recipient’s profile, never the under
     sequence:[{id:'followup',contact:'linh',touch:2,channel:'linkedin',status:'scheduled',day:3}],rules:{}};`);
   assert.ok(run('renderSequence()').includes('href="https://www.linkedin.com/in/maya"'));
   assert.ok(!run('renderSequence()').includes('href="https://www.linkedin.com/in/linh"'));
+  run('state.view.trace.contacts[1].profile_url="https://www.linkedin.com/company/example"');
+  assert.ok(!run('renderSequence()').includes('Open profile'));
+  assert.ok(!run('renderContactCard(person("maya"))').includes('href="https://www.linkedin.com/company/example"'));
+  run('state.view.trace.contacts[1].profile_url="https://www.uob.com.sg/about"');
+  assert.ok(!run('renderSequence()').includes('Open profile'));
+  assert.ok(run('renderContactCard(person("maya"))').includes('href="https://www.uob.com.sg/about"'));
   run('state.view.trace.contacts[1].profile_url="javascript:alert(1)"');
   assert.ok(run('renderSequence()').includes('Recipient profile not supplied.'));
   assert.ok(!run('renderSequence()').includes('Open profile'));

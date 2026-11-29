@@ -109,6 +109,20 @@ function source(value, date, recency) {
   const status = recency ? ` · ${label(recency)}` : '';
   return url ? link(url, `${new URL(url).hostname}${date ? ` · ${date}` : ''}${status}`, 'source') : '';
 }
+
+function linkedinProfile(value) {
+  const url = safeURL(value);
+  if (!url) return null;
+  const {hostname, pathname} = new URL(url);
+  return /(^|\.)linkedin\.com$/.test(hostname) && /^\/(in|pub)\/[^/]+/.test(pathname) ? url : null;
+}
+
+function personSource(value, date) {
+  const url = safeURL(value);
+  if (!url) return '';
+  if (/(^|\.)(linkedin\.com|lnkd\.in)$/.test(new URL(url).hostname) && !linkedinProfile(url)) return '';
+  return source(url, date);
+}
 const trace = () => state.view?.trace || {};
 const runID = () => trace().run_id;
 const contacts = () => {
@@ -1154,7 +1168,7 @@ function renderConnectorPath(contact) {
   const paths = (trace().paths?.connectors || []).filter(row => row.target_id === contact.id ||
     (contact.centre === 'connector' && row.id === contact.id));
   if (paths.length) return paths.map(row => `<h4>${escape(row.name)} can connect us</h4><p>${escape(row.name)} → ${escape(person(row.target_id)?.name || 'Target not supplied')}. ${row.intro_gate ? 'Cleared by Core for an introduction.' : 'Not cleared for an introduction.'}</p>
-    <p class="small muted">${escape(row.evidence || 'No path evidence supplied.')}${row.level ? ` · ${escape(row.level)}` : ''}</p>${source(row.source || row.profile_url,row.event_date)}
+    <p class="small muted">${escape(row.evidence || 'No path evidence supplied.')}${row.level ? ` · ${escape(row.level)}` : ''}</p>${personSource(row.source,row.event_date) || personSource(row.profile_url)}
     ${!contact.deprioritised_reason && !person(row.target_id)?.deprioritised_reason && !person(row.id)?.deprioritised_reason ?
       `<div class="actions"><button data-action="message-connector" data-id="${escape(row.target_id)}" data-via="${escape(row.id)}"${row.intro_gate ? '' : ' disabled'}>Message ${escape(row.name.trim().split(/\s+/)[0])}</button></div>` : ''}
     `).join('');
@@ -1168,7 +1182,7 @@ function renderContactDetails(contact) {
   const introUnavailable = contact.centre === 'connector' && !outreachTarget(contact);
   const relationship = contact.relationship !== undefined ? contact.relationship : crmRelationships(contact)[0]?.status;
   const relationshipLabel = contact.relationship_label || crmRelationships(contact)[0]?.label;
-  return `<h4>Why this person</h4><ul class="plain-list"><li>${escape(contact.reason || 'No reason supplied.')}${source(contact.profile_url) || '<p class="small muted">Public source not supplied.</p>'}</li>
+  return `<h4>Why this person</h4><ul class="plain-list"><li>${escape(contact.reason || 'No reason supplied.')}${personSource(contact.profile_url) || '<p class="small muted">Public source not supplied.</p>'}</li>
     ${related.map(card => `<li><p>${escape(evidenceHeadline(card.signal))}</p>${card.why_it_matters ? `<p>${escape(card.why_it_matters)}</p>` : ''}${(card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean).map(fact => sourceForFact(fact)).join('')}</li>`).join('')}</ul>
     <h4>What they likely care about</h4>${crmItems(contact.likely_cares,'No person-specific priorities supplied.')}
     <h4>Suggested opener</h4>${draft ? `<p class="draft-preview">${escape(draft.text)}</p>` : '<p>No saved opener supplied.</p>'}
@@ -1369,7 +1383,7 @@ function renderSequence() {
   const step = steps.find(item => Number(item.touch) === Number(draft?.touch) && item.channel === draft?.channel) ||
     nextStep(contact.id);
   const recipients = draft?.recipient ? contacts().filter(row => row.name === draft.recipient) : [contact];
-  const recipientProfile = recipients.length === 1 ? safeURL(recipients[0].profile_url) : null;
+  const recipientProfile = recipients.length === 1 ? linkedinProfile(recipients[0].profile_url) : null;
   const paused = ['paused', 'stopped', 'replied', 'bounced'].includes(step?.status);
   const outcomeContactId = contact.centre === 'connector' ? (contactId(draft) || contact.linked_intro?.target_contact_id || contact.id) : contact.id;
   const outcomes = (trace().outcomes || []).filter(item =>

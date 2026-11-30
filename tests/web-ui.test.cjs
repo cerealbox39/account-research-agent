@@ -1811,10 +1811,14 @@ test('bulk and single-draft review show account-specific detail while loading an
   for (const view of ['renderApprove()', 'reviewDialogHTML(review)']) {
     run('state.checks=null');
     assert.match(run(view), /Account-specific sentences: Checking…/);
-    run(`state.checks=[{id:'swap_the_name',result:'pass',detail:'Tailored to payments platform migration'}];`);
+    run(`state.checks=[{id:'sourced_claims',result:'pass'},{id:'verified_numbers',result:'pass'},
+      {id:'swap_the_name',result:'pass',detail:'Tailored to payments platform migration'}];`);
     const passed = run(view);
     assert.match(passed, /Account-specific sentences: Tailored to payments platform migration/);
+    assert.match(passed, /class="tag green">Passed<\/span>/);
     assert.match(passed, /1 passed · 0 to look over/);
+    run(`state.checks[0]={id:'sourced_claims',result:'fail',detail:'Missing or unsupported claims'};`);
+    assert.match(run(view), /class="tag amber">Look over<\/span>/);
     run(`state.checks=[{id:'swap_the_name',result:'warn',detail:'No account-specific detail found'}];`);
     assert.match(run(view), /Account-specific sentences: No account-specific detail found/);
     assert.doesNotMatch(run(view), /Generic sentences to review/);
@@ -1947,7 +1951,7 @@ test('approval uses the same email scope for checks and compose, then refreshes 
     state.approval={contact_ids:['mei'],touch:1};
     state.recipients={mei:'mei@uob.example'};
     state.approved=true;
-    const emailCheck={id:'swap_the_name',result:'warn',detail:'Tailored to payments platform migration.'};
+    const emailCheck={id:'swap_the_name',result:'pass',detail:'Tailored to payments platform migration.'};
     action=async (name,data)=>{calls.push({name,data});return name==='send'
       ? {checks:[emailCheck],exports:{md:'outbox.md'},compose:[{id:'first'}]}
       : calls.length===1 ? [emailCheck] : [{id:'sequence',result:'fail',detail:'Only open steps can be sent'}];};`);

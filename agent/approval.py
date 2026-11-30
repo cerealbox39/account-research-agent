@@ -103,7 +103,7 @@ def draft_specificity(draft, contact, quotes, fixed, grounded):
              if draft["route"] == "direct" and draft["recipient"] == contact["name"] else "")
     normalized_quotes = [(name_key(quote), ids) for quote, ids in quotes.items()]
     text = draft["text"]
-    role_used = generic = False
+    role_used = False
     matched_facts = set()
     for line in sorted(filter(None, boilerplate | specific_lines.keys()), key=lambda line: (-len(line), line)):
         text, count = re.subn(r"(?<!\w)" + re.escape(line) + r"(?!\w)", "\n", text)
@@ -123,8 +123,7 @@ def draft_specificity(draft, contact, quotes, fixed, grounded):
         matches_facts = {key for quote, ids in normalized_quotes if quote and f" {quote} " in normalized for key in ids}
         role_used |= matches_role
         matched_facts.update(matches_facts)
-        generic |= not (matches_role or matches_facts)
-    return generic, role_used, matched_facts
+    return role_used, matched_facts
 
 
 def specificity_detail(roles, matched_facts, facts, company_name):
@@ -134,7 +133,7 @@ def specificity_detail(roles, matched_facts, facts, company_name):
     details = [*titles[:1], *claims[:1], *titles[1:], *claims[1:]]
     details = list(dict.fromkeys(shorten(redact(detail), width=125, placeholder="…") for detail in details if detail))
     if not details:
-        return "No account-specific detail found"
+        return None
     summary = "Tailored to: " + "; ".join(details[:2])
     return summary + (f"; +{len(details) - 2} more" if len(details) > 2 else "")
 
@@ -229,7 +228,6 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
     role = [contacts[row["contact"]]["role_status"] for row in drafts]
     company_name = trace["input"].get("name", "")
     claim_errors, number_errors, long, long_blurbs, hard_errors = [], [], [], [], []
-    generic = False
     roles, matched_facts = {}, {}
     hard_rules = active_rules((ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8"))["hard"]
     limit = min((value for rule in hard_rules if (value := word_limit(rule)) is not None and value > 0), default=None)
@@ -298,8 +296,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
         if unverified_numbers(text, subject, "\n".join(quotes), meeting_ask=fixed.get("cold_cta") if role_led else None):
             number_errors.append(row["id"])
         contact = contacts[row["contact"]]
-        has_generic, role_used, used_facts = draft_specificity(row, contact, quotes, fixed, grounded)
-        generic |= has_generic
+        role_used, used_facts = draft_specificity(row, contact, quotes, fixed, grounded)
         if role_used:
             roles[f"{contact['name'].split()[0]}’s role ({contact['title']})"] = None
         matched_facts.update(dict.fromkeys(sorted(used_facts)))
@@ -328,6 +325,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
     def result(key, status, detail):
         return {"id": key, "result": status, "detail": detail}
 
+    specificity = specificity_detail(roles, matched_facts, facts, company_name)
     return drafts, [
         result("sourced_claims", "fail" if claim_errors else "pass",
                with_drafts("Missing or unsupported claims", claim_errors) if claim_errors else "Claims mapped to dated facts"),
@@ -342,7 +340,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
                "WhatsApp requires a confirmed warm path"),
         result("warm_path_checked", "pass" if trace["paths"]["warm_path_checked"] in {"found", "none_found", "public_only"} else "fail",
                "Warm-path research must be recorded"),
-        result("swap_the_name", "warn" if generic else "pass", specificity_detail(roles, matched_facts, facts, company_name)),
+        result("swap_the_name", "pass" if specificity else "warn", specificity or "No account-specific detail found"),
         result("length", "fail" if long_blurbs else "warn" if long else "pass",
                with_drafts("Forwardable blurb must be under 100 words", long_blurbs) if long_blurbs
                else with_drafts("Length limit exceeded", long) if long else "Within length limits"),

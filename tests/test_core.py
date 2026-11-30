@@ -142,14 +142,14 @@ def test_interactive_offline_loop_dry_run_reply_and_pending_feedback(offline_loo
     monkeypatch.setattr(feedback, "model_json", lambda *args: {"candidates": [
         {"origin": "tag", "kind": "hard", "text": "Keep first emails under 80 words."},
     ]})
-    script = "c_james\n1\ny\ny\ny\nreplied\nInterested\ntoo long\n\n"
+    script = "c_james\n1\ny\ny\nreplied\nInterested\ntoo long\n\n"
     status, output, trace = offline_loop(script)
 
     assert status == 0 and not output.err
-    assert "WARN role_status:" in output.out and "WARN swap_the_name:" in output.out
+    assert "WARN role_status:" in output.out and "PASS swap_the_name:" in output.out
     approval, = trace["approvals"]
     assert approval["drafts"] == ["d_c_james_01"]
-    assert approval["acknowledged_warnings"] == ["role_status", "swap_the_name"]
+    assert approval["acknowledged_warnings"] == ["role_status"]
     assert approval["send_mode"] == "dry_run"
     assert all(value == "complete" for value in trace["pipeline_status"].values())
 
@@ -177,7 +177,7 @@ def test_interactive_offline_loop_dry_run_reply_and_pending_feedback(offline_loo
     assert repeat["drafts"] == trace["drafts"]
 
 
-@pytest.mark.parametrize("answers", ["n\n", "y\ny\nn\n", "y\ny\n\n", "y\ny\n"],
+@pytest.mark.parametrize("answers", ["n\n", "y\nn\n", "y\n\n", "y\n"],
                          ids=["decline-warning", "decline-approval", "blank-approval", "eof-at-approval"])
 def test_interactive_loop_never_sends_without_explicit_approval(offline_loop, answers):
     status, output, trace = offline_loop("c_james\n1\n" + answers)
@@ -199,7 +199,7 @@ def test_interactive_loop_hard_check_blocks_send(offline_loop):
 
 
 def test_interactive_loop_reports_missing_offline_feedback_snapshot(offline_loop):
-    status, output, trace = offline_loop("c_james\n1\ny\ny\ny\n\n\nUnrecorded feedback input for this CLI test.\n")
+    status, output, trace = offline_loop("c_james\n1\ny\ny\n\n\nUnrecorded feedback input for this CLI test.\n")
 
     assert status == 1
     assert "Missing offline snapshot for model:" in output.err

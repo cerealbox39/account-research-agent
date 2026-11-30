@@ -555,8 +555,12 @@ class Exa:
         self.spend.add(record)
         return record
 
-    def search(self, query, *, category=None, count=8, start_published_date=None, text_chars=None):
+    def search(self, query, *, category=None, count=8, start_published_date=None, text_chars=None,
+               include_domains=None):
         payload = {"query": query, "type": "auto", "numResults": count, "excludeDomains": ["linkedin.com", "lnkd.in"]}
+        if include_domains:
+            del payload["excludeDomains"]
+            payload["includeDomains"] = list(include_domains)
         if category:
             payload["category"] = category
         if start_published_date:

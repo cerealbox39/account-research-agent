@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 from .crm import proprietary_context
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
-from .news import collect_recent_news
+from .news import collect_report_news as collect_recent_news
 from .model import configured_model, model_json, model_snapshot_identity
 from .forbes import collect_profile
 from .report_facts import (
@@ -974,6 +974,8 @@ def company_summary(trace):
         "why_now": why_now_rows,
         "deal_band": trace["deal_size"]["band"], "sections": sections,
         "what_we_dont_know": gaps, "source_health": trace["sources"],
-        "tech_stack": stack, "recent_news": news, "partners": account_partners(trace),
+        "tech_stack": stack, "recent_news": news, "macro_news": recent_news(trace, categories={"macro"}),
+        "latest_financing": next((row for row in news if row.get("topic") == "funding_round"), None),
+        "partners": account_partners(trace),
         "proprietary_info": notes, "crm": crm, "route_display": route_display(trace, crm),
     }

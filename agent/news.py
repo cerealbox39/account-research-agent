@@ -1,4 +1,4 @@
-"""Deterministic rules for recent company news from one date-bounded Exa news search."""
+"""Deterministic rules for dated company news and regional coverage."""
 import re
 from datetime import date
 
@@ -35,6 +35,11 @@ PRODUCT = re.compile(
     r"app|platform|cards?|accounts?|wallets?|products?|services?|solutions?|corridors?)\b",
     re.I,
 )
+FUNDING = re.compile(r"\b(?:rais(?:es|ed)|secur(?:es|ed)|clos(?:es|ed)|pric(?:es|ed)|issu(?:es|ed))\b", re.I)
+ROUND = re.compile(r"\b(?:funding|seed round|series [a-h]|subordinated notes|covered bonds|debt financing)\b", re.I)
+EXPANSION = re.compile(r"\b(?:expand\w*|enter\w*|launch\w*|open\w*)\b", re.I)
+MARKET = re.compile(r"\b(?:cross[- ]border|new markets?|overseas|internationally|(?:in|into|across) (?:Singapore|Malaysia|Indonesia|Vietnam|Thailand|Philippines|India|Japan|China|Hong Kong|Australia|the US|the UK|Europe))\b", re.I)
+MACRO = re.compile(r"\b(?:regulat\w*|policy|tariffs?|interest rates?|trade|digital infrastructure|data cent(?:er|re)s?|supply chains?|economic growth|investment)\b", re.I)
 PAST_YEAR = re.compile(r"\b(?:in|since|from|during|back\s+in)\s+((?:19|20)\d{2})\b", re.I)
 # (topic, required patterns, the pattern naming what the account did)
 TOPICS = (
@@ -44,8 +49,8 @@ TOPICS = (
 )
 
 
-def _topic_match(sentence):
-    for topic, patterns, action in TOPICS:
+def _topic_match(sentence, topics=TOPICS):
+    for topic, patterns, action in topics:
         if all(pattern.search(sentence) for pattern in patterns):
             return topic, action.search(sentence).start()
     return None, None
@@ -72,7 +77,7 @@ def news_query(trace, domain):
     return f"{trace['input'].get('name') or domain} latest news"
 
 
-def _article_facts(hit, *, url, source_id, reference, company_name, domain):
+def _article_facts(hit, *, url, source_id, reference, company_name, domain, topics=TOPICS, macro=False):
     published = iso_day(hit.get("publishedDate"))
     title = hit.get("title") if isinstance(hit.get("title"), str) else ""
     text = hit.get("text") if isinstance(hit.get("text"), str) else ""
@@ -85,10 +90,10 @@ def _article_facts(hit, *, url, source_id, reference, company_name, domain):
         claim = _clean_plain_sentence(raw)
         if len(claim.split()) < 6 or len(claim) > 320 or raw != redact(raw):
             continue
-        if not _belongs_to_company(raw, company_name=company_name, domain=domain, url=url, first_party=first_party):
+        if not macro and not _belongs_to_company(raw, company_name=company_name, domain=domain, url=url, first_party=first_party):
             continue
-        topic, topic_start = _topic_match(raw)
-        if not topic or not _account_leads(raw, aliases, topic_start):
+        topic, topic_start = _topic_match(raw, topics)
+        if not topic or (not macro and not _account_leads(raw, aliases, topic_start)):
             continue
         if any(int(year) < oldest_year for year in PAST_YEAR.findall(raw)):
             continue
@@ -100,22 +105,29 @@ def _article_facts(hit, *, url, source_id, reference, company_name, domain):
             continue
         event = day.isoformat()
         facts.append({
-            "id": "f_news_" + stable_key(raw, url, event)[:12], "claim": claim, "source": source_id,
+            "id": ("f_macro_" if macro else "f_news_") + stable_key(raw, url, event)[:12], "claim": claim, "source": source_id,
             "event_date": event, "extracted_by": "rules", "quote": raw, "topic": topic,
+            **({"published_date": published.isoformat(), "date_basis": "event" if days else "publication"}
+               if (macro or topic == "funding_round") and published else {}),
         })
         break
     return facts
 
 
-def collect_recent_news(trace, domain, exa):
-    """Run one Exa news search bounded to the last 12 months and keep dated, sourced company news."""
+def collect_recent_news(trace, domain, exa, *, query=None, publishers=(), topics=TOPICS, macro=False):
+    """Run one date-bounded search and keep attributable news."""
     reference = news_reference(trace)
     company_name = trace["input"].get("name") or ""
-    search_id = "s_" + stable_key("exa_news_search", "https://api.exa.ai/search")[:12]
+    search_key = ("exa_news_search", "https://api.exa.ai/search")
+    if query:
+        search_key += (query, *publishers)
+    search_id = "s_" + stable_key(*search_key)[:12]
+    filters = {"include_domains": publishers} if publishers else {}
     try:
         result = exa.search(
-            news_query(trace, domain), category="news", count=NEWS_RESULTS,
+            query or news_query(trace, domain), category="news", count=5 if publishers else NEWS_RESULTS,
             start_published_date=recency_cutoff(reference).isoformat(), text_chars=NEWS_TEXT_CHARS,
+            **filters,
         )
     except MissingSnapshot:
         if not exa.snapshots.offline:
@@ -127,11 +139,11 @@ def collect_recent_news(trace, domain, exa):
     facts, per_topic = {}, {}
     for hit in result.get("results", []) if result.get("status") == "ok" else []:
         url = public_url(hit.get("url"))
-        if not url:
+        if not url or (publishers and not any(scope(url, publisher) for publisher in publishers)):
             continue
         source_id = "s_" + stable_key("exa_news", url)[:12]
         found = _article_facts(hit, url=url, source_id=source_id, reference=reference,
-                               company_name=company_name, domain=domain)
+                               company_name=company_name, domain=domain, topics=topics, macro=macro)
         found = [f for f in found if f["id"] not in facts and per_topic.get(f["topic"], 0) < NEWS_PER_TOPIC]
         if not found:
             continue
@@ -143,3 +155,31 @@ def collect_recent_news(trace, domain, exa):
             per_topic[fact["topic"]] = per_topic.get(fact["topic"], 0) + 1
             facts[fact["id"]] = fact
     return sources, list(facts.values())
+
+
+def collect_preferred_news(trace, domain, exa):
+    name = trace["input"].get("name") or domain
+    industry = (trace.get("forbes_profile", {}).get("industry") or {}).get("value") or ""
+    searches = (
+        (f"{name} Asia Pacific company announcements and latest news", ("techinasia.com",),
+         TOPICS + (("company_update", (LAUNCH,), LAUNCH),), False),
+        (f"{name} latest funding round capital raised", ("techcrunch.com",), (("funding_round", (FUNDING, ROUND), FUNDING),), False),
+        (f"{name} international expansion new markets", ("techcrunch.com",), (("cross_border_expansion", (EXPANSION, MARKET), EXPANSION),), False),
+        (f"{name} bonds notes financing issuance", ("links.sgx.com",), (("funding_round", (FUNDING, ROUND), FUNDING),), False),
+        (f"Asia Pacific {industry or name} industry economic policy regulation and technology trends",
+         ("businesstimes.com.sg", "techwireasia.com", "techday.asia"), (("macro_news", (MACRO,), MACRO),), True),
+    )
+    sources, facts = [], []
+    for query, publishers, topics, macro in searches:
+        found_sources, found_facts = collect_recent_news(
+            trace, domain, exa, query=query, publishers=publishers, topics=topics, macro=macro,
+        )
+        sources.extend(found_sources)
+        facts.extend(found_facts)
+    return sources, facts
+
+
+def collect_report_news(trace, domain, exa):
+    preferred_sources, preferred_facts = collect_preferred_news(trace, domain, exa)
+    sources, facts = collect_recent_news(trace, domain, exa)
+    return preferred_sources + sources, preferred_facts + facts

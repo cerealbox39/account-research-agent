@@ -1,7 +1,7 @@
 from agent.evidence_sources import recency_cutoff
 from datetime import date
 
-from agent.news import collect_recent_news, news_topic
+from agent.news import collect_preferred_news, collect_recent_news, news_topic
 from agent.report_facts import _select_why_now_rows, recent_news
 from agent.sources import Exa, MissingSnapshot
 
@@ -100,6 +100,25 @@ def test_exa_search_without_dates_keeps_existing_payload():
     exa.search("uob.com.sg company newsroom", category="company")
     _, payload = exa.snapshots.calls[0]
     assert "startPublishedDate" not in payload and "contents" not in payload
+
+
+def test_preferred_news_uses_publishers_and_labels_macro_publication_dates():
+    exa = news_exa([
+        {"url": "https://techcrunch.com/uob-funding", "title": "UOB issues covered bonds to fund regional growth",
+         "publishedDate": "2026-11-23"},
+        {"url": "https://techwireasia.com/apac-policy", "title": "Asia Pacific regulators introduce new rules for digital infrastructure",
+         "publishedDate": "2026-11-24"},
+        {"url": "https://unrelated.example/apac-policy", "title": "Asia Pacific regulators introduce new rules for digital infrastructure",
+         "publishedDate": "2026-11-24"},
+    ])
+    sources, facts = collect_preferred_news(trace(), "uob.com.sg", exa)
+    assert [payload["includeDomains"] for _, payload in exa.snapshots.calls] == [
+        ["techinasia.com"], ["techcrunch.com"], ["techcrunch.com"], ["links.sgx.com"],
+        ["businesstimes.com.sg", "techwireasia.com", "techday.asia"],
+    ]
+    assert [fact["topic"] for fact in facts] == ["funding_round", "macro_news"]
+    assert facts[1]["date_basis"] == "publication"
+    assert all("unrelated.example" not in source["url"] for source in sources)
 
 
 def test_recency_cutoff_handles_leap_day():

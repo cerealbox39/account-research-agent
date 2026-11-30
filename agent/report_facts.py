@@ -340,19 +340,20 @@ def tech_stack(trace, observations=()):
             for name in sorted(detected, key=str.casefold)]
 
 
-def recent_news(trace):
+def recent_news(trace, *, categories=ACTIVITY_CATEGORIES):
     reference = recorded_research_date(trace)
     news = {}
     for category, fact, url in sorted(fact_sources(trace), key=lambda row: row[1]["id"]):
         day = iso_day(fact.get("event_date"))
-        if category not in ACTIVITY_CATEGORIES or signal_recency(day, reference) not in {"current", "unknown"}:
+        if category not in categories or not day or signal_recency(day, reference) not in {"current", "unknown"}:
             continue
         claim = fact["claim"]
         event_date = day.isoformat()
         prefix = ACTIVITY_DATE_PREFIX.match(claim)
         normalized = claim[prefix.end():] if prefix and prefix[1] == event_date else claim
         key = (event_date, url, " ".join(normalized.casefold().split()))
-        news.setdefault(key, {"fact_id": fact["id"], "event_date": key[0], "url": url, "claim": claim})
+        news.setdefault(key, {"fact_id": fact["id"], "event_date": key[0], "url": url, "claim": claim,
+                              **{field: fact[field] for field in ("topic", "published_date", "date_basis") if field in fact}})
     return sorted(news.values(), key=lambda row: (-iso_day(row["event_date"]).toordinal(), row["fact_id"]))
 
 

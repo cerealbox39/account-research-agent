@@ -812,7 +812,9 @@ const newsCategories = ['Hiring', 'Competitive landscape', 'Article / engineerin
 function newsCategory(fact, record, url) {
   const path = new URL(url).pathname;
   if (fact.id?.startsWith('f_aitool_')) return 'Competitive landscape';
+  if (fact.topic === 'funding_round') return 'Financing';
   if (fact.id?.startsWith('f_funding_')) return 'Fundraising';
+  if (fact.topic === 'cross_border_expansion') return 'Cross-border expansion';
   if (/\b(partner|partners|partnership|memorandum of understanding|MOU)\b/i.test(fact.claim)) return 'Partnership';
   if (/\b(appointed|appointment|named|joined|joins)\b/i.test(fact.claim) && /\b(CTO|CIO|chief|head of engineering|VP of engineering)\b/i.test(fact.claim)) return 'Leadership';
   if (/engineering|blog/i.test(record?.type || '') || /\/(engineering|blog)\//i.test(path)) return 'Article / engineering blog';
@@ -826,7 +828,7 @@ function newsCategory(fact, record, url) {
 function recentNews() {
   const seen = new Set();
   const facts = trace().facts || [];
-  const rows = state.view?.company?.recent_news ?? facts;
+  const rows = state.view?.company?.recent_news ?? facts.filter(fact => !fact.id?.startsWith('f_macro_'));
   const reference = datedDay(trace().research_date) ? trace().research_date : new Date().toISOString().slice(0,10);
   return rows.flatMap(row => {
     const fact = {...facts.find(item => item.id === row.fact_id),...row,id:row.fact_id ?? row.id};
@@ -1112,7 +1114,13 @@ function renderResearch() {
 function renderDetailedReport() {
   // Prefer the dedicated table when account-info paragraphs repeat a partner claim.
   const partners = renderExistingPartners();
-  return `${renderAccountInformation()}${partners}${renderReportingLines()}`;
+  const macro = (state.view?.company?.macro_news || []).filter(row => safeURL(row.url) && datedDay(row.event_date) && row.claim);
+  return `${renderAccountInformation()}${partners}${renderReportingLines()}
+    <div class="report-subsection"><h3>Macro News</h3>
+    ${macro.length ? `<ul>${macro.map(row => `<li><p>${escape(row.claim)}</p>
+      <p class="small muted">${row.date_basis === 'publication' ? 'Published' : 'Event date'} ${escape(row.event_date)}</p>
+      ${source(row.url)}</li>`).join('')}</ul>`
+      : '<p class="muted">No dated macro coverage found for this run.</p>'}</div>`;
 }
 
 function existingPartners() {
@@ -1151,13 +1159,19 @@ function renderDealSizeDetails() {
 function renderAccountInformation() {
   const sections = state.view?.company?.sections || {};
   const details = accountDetailsHTML();
+  const financing = state.view?.company?.latest_financing;
+  const financingHTML = financing?.claim && safeURL(financing.url) && datedDay(financing.event_date)
+    ? `<div class="report-subsection"><h4>Latest sourced financing</h4><p>${escape(financing.claim)}</p>
+      <p class="small muted">${financing.date_basis === 'publication' ? 'Published' : 'Event date'} ${escape(financing.event_date)}</p>
+      ${source(financing.url)}</div>`
+    : '';
   const blocks = Object.entries(sections).map(([name,rows]) => {
     const before = researchClaims?.size;
     const content = rows.map(row => summaryClaimHTML(row,'detail')).join('');
     if (!content || (researchClaims && researchClaims.size === before)) return '';
     return `<div class="report-subsection"><h4>${escape(name === 'Non-obvious hook' ? 'A less obvious angle' : name)}</h4>${content}</div>`;
   }).join('');
-  return `<h3>Account information and market position</h3>${details}${renderAnnualRevenue()}${renderDealSizeDetails()}${blocks}`;
+  return `<h3>Account information and market position</h3>${details}${financingHTML}${renderAnnualRevenue()}${renderDealSizeDetails()}${blocks}`;
 }
 
 function renderPartnerEvidence() {

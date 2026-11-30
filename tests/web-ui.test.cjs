@@ -911,20 +911,24 @@ test('Draft & send regenerates only a missing draft before opening the shared re
 
 test('Contacts reviews saved buyer or connector drafts without replacing them', async () => {
   const calls = [], handlers = {};
-  const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;}}});
+  const dialog = {open:false,showModal(){this.open=true;},close(){this.open=false;}};
+  const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;},
+    querySelector:selector=>selector === '#dialog' ? dialog : null}});
   const start = source.indexOf("document.addEventListener('click'");
   run(source.slice(start,source.indexOf("document.addEventListener('submit'",start)));
-  run(`work=async (_name,callback)=>callback();render=()=>{};
+  run(`work=async (_name,callback)=>callback();render=()=>{};navigate=screen=>{state.screen=screen;};
+    state.screen='contacts';
     const buyer={id:'a',name:'Buyer'};
     const path={id:'c',target_id:'a',name:'Connector Rep',intro_gate:true,email:'connector@example.test'};
     const intro={id:'warm',contact:'a',touch:1,kind:'intro_note',route:'warm_intro',channel:'email',recipient:'Connector Rep'};
     const email={id:'cold',contact:'a',touch:4,kind:'first_email',route:'direct',channel:'email',recipient:'Buyer',collapsed:true,text:'Saved edit'};
     state.view={trace:{contacts:[buyer],paths:{connectors:[path]},drafts:[email],route:{name:'partner_or_warm_intro'}},
       sequence:[{id:'cold',status:'draft'}]};
-    action=async ()=>{throw new Error('Existing drafts must not regenerate');};
-    enterApproval=async () => {state.screen='approve';state.approval={contact_ids:[state.contact],touch:state.touch};
-      state.recipients={};calls.push(['review',state.contact,state.touch]);};
-    runChecks=async ()=>calls.push(['checks',state.recipients]);`);
+    action=async (name,data)=>{
+      if (name !== 'checks') throw new Error('Existing drafts must not regenerate');
+      calls.push(data);
+      return [];
+    };`);
   const missing = run('renderContactCard(person("a"))');
   assert.match(missing, /Connector Rep can connect us[\s\S]*No intro drafted for this connector/);
   assert.doesNotMatch(missing, /data-action="message-connector"|Build the outreach plan to draft an intro/);
@@ -936,16 +940,23 @@ test('Contacts reviews saved buyer or connector drafts without replacing them', 
     dataset:{action,id:'a',via}
   } : null}});
   await click('draft-and-send');
-  assert.deepEqual(JSON.parse(JSON.stringify(calls)),[['review','a',4]]);
+  assert.equal(run('state.screen'), 'contacts');
+  assert.equal(dialog.open, true);
+  assert.match(dialog.innerHTML, /Review Step 4 · Buyer[\s\S]*Saved edit/);
+  assert.equal(calls[0].touch, 4);
   await click('message-connector','c');
-  assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(1))), [
-    ['review','a',1],['checks',{c:'connector@example.test'}]]);
+  assert.equal(run('state.screen'), 'contacts');
+  assert.equal(dialog.open, true);
+  assert.equal(run('state.review.draft.id'), 'warm');
+  assert.equal(calls[1].touch, 1);
+  assert.deepEqual({...calls[1].recipient_emails}, {c:'connector@example.test'});
   assert.equal(run("draftsFor('a').find(row=>row.id==='cold').text"), 'Saved edit');
-  assert.match(run('renderApprove()'), /data-recipient="c" value="connector@example\.test"/);
-  await run("intro.channel='whatsapp'; calls.length=0; action=async()=>{throw new Error('Existing draft must not regenerate');}");
+  assert.match(dialog.innerHTML, /data-recipient="c" value="connector@example\.test"/);
+  await run("intro.channel='whatsapp'; calls.length=0;");
   await click('message-connector','c');
   assert.equal(run('state.channel'), 'whatsapp');
-  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['review','a',1]]);
+  assert.match(dialog.innerHTML, /Prepare WhatsApp copy/);
+  assert.equal(calls[0].prefer_email, false);
   run(`trace().drafts=[intro]; calls.length=0;`);
   await assert.rejects(click('draft-and-send'), /No open email draft is available/);
   assert.deepEqual(calls, []);
@@ -1830,6 +1841,53 @@ test('Review step opens a single email dialog and saves edits before rechecking 
   assert.deepEqual({...calls[3].data}, {contact_id:'mei',channel:'email',touch:1,text:'Edited message',subject:'Edited'});
 });
 
+test('closing a prepared Contacts review leaves its saved Gmail link on the sequence step', async () => {
+  const handlers = {};
+  const dialog = {
+    open:false,
+    showModal(){this.open = true;},
+    close(){this.open = false; handlers.close();},
+    classList:{contains:()=>false},
+    addEventListener:(type,handler)=>{handlers[type]=handler;},
+  };
+  const elements = {'#dialog':dialog,'#review-draft':{},'#dialog-notice':{}};
+  const run = browser({document:{
+    addEventListener:(type,handler)=>{handlers[type]=handler;},
+    querySelector:selector=>elements[selector],
+  }});
+  run(source.match(/^\$\('#dialog'\)\.addEventListener\('close',[\s\S]*?^\}\);/m)[0]);
+  run(`render=()=>{}; navigate=(screen,contact)=>{state.screen=screen;state.contact=contact;};
+    const draft={id:'email',contact:'mei',touch:2,channel:'email',kind:'first_email'};
+    const step={...draft,day:4,status:'draft'};
+    const url='https://mail.google.com/mail/?view=cm&fs=1&to=mei%40uob.example';
+    state.screen='contacts';
+    state.view={trace:{run_id:'uob',contacts:[{id:'mei',name:'Mei Tan'}],
+      drafts:[{id:'earlier',contact:'mei',touch:1,channel:'email',kind:'first_email'},draft],outcomes:[]},
+      sequence:[{id:'earlier',contact:'mei',touch:1,channel:'email',day:1,status:'sent'},step]};
+    action=async ()=>[];`);
+  await run("openSendFlow('mei',2)");
+  run('closeDialog()');
+  assert.equal(run('state.screen'), 'contacts');
+  await run("openSendFlow('mei',2)");
+  run(`step.status='sent';
+    trace().outcomes.push({contact:'mei',touch:2,channel:'email',status:'sent',send_mode:'gmail_compose',compose_url:url},
+      {contact:'other',touch:2,channel:'email',status:'sent',send_mode:'gmail_compose',compose_url:url+'&su=Other'});
+    showReviewResult(state.review,{compose:[{id:'email',to:'mei@uob.example',url}]});
+    closeDialog();`);
+  assert.equal(run('state.screen'), 'sequence');
+  assert.equal(run('state.contact'), 'mei');
+  assert.equal(run('state.review'), null);
+  const html = run('renderSequence()');
+  assert.match(html, /href="https:\/\/mail\.google\.com\/mail\/\?view=cm&amp;fs=1&amp;to=mei%40uob\.example"[^>]*>Open in Gmail ↗/);
+  assert.match(html, /can't confirm delivery/);
+  assert.doesNotMatch(html, /su=Other/);
+  assert.doesNotMatch(run("state.touch=1; renderSequence()"), /Open in Gmail ↗/);
+  for (const status of ['replied', 'bounced', 'opened']) {
+    const closed = run(`state.touch=2; step.status=${JSON.stringify(status)}; renderSequence()`);
+    assert.doesNotMatch(closed, /Open in Gmail ↗|Click Send in Gmail/, status);
+  }
+});
+
 test('switching saved runs dismisses stale draft review without preparing any email', async () => {
   const handlers = {};
   const requests = [];
@@ -1882,7 +1940,8 @@ test('Contacts can open a warm intro review with the matching connector email', 
   const calls = [];
   const run = browser({calls,window:{}});
   run(`state.screen='contacts';
-    state.view={trace:{contacts:[{id:'mei',name:'Mei Tan'},{id:'wei',name:'Wei Lim',email:'wei@uob.example'}],
+    state.view={trace:{route:{name:'partner_or_warm_intro'},
+      contacts:[{id:'mei',name:'Mei Tan'},{id:'wei',name:'Wei Lim',email:'wei@uob.example'}],
       paths:{connectors:[{id:'wei',name:'Wei Lim',target_id:'mei',intro_gate:true}]},
       drafts:[{id:'direct',contact:'mei',touch:1,channel:'email',kind:'first_email'},
         {id:'warm',contact:'mei',touch:2,channel:'email',kind:'intro_note',route:'warm_intro',recipient:'Wei Lim'}]}};

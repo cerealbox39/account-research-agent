@@ -49,7 +49,9 @@ def test_first_party_is_read_before_discovery_and_linkedin_is_not_fetched(tmp_pa
     assert urls[:4] == ["https://acme.example/robots.txt", "https://acme.example/newsroom",
                         "https://acme.example/investor-relations", "https://acme.example/"]
     assert urls[4:] == ["https://api.exa.ai/search", "https://api.exa.ai/search", "https://api.exa.ai/contents"]
-    assert called[5][1]["includeDomains"] == ["acme.example"]
+    assert called[5][1]["includeDomains"] == [
+        "acme.example", "reuters.com", "techcrunch.com", "techinasia.com", "businesstimes.com.sg",
+    ]
     assert called[-1][1]["urls"] == ["https://third-party.example/news"]
     assert called[-1][1]["livecrawl"] == "never"
     assert any(row["status"] == "blocked" and "robots.txt" in row["reason"] for row in rows)
@@ -146,6 +148,8 @@ def test_live_research_uses_custom_endpoint_and_model(tmp_path, monkeypatch, bas
         [], {"https://acme.example/about": ("s1", "Example company")}, {}, [],
     ))
     monkeypatch.setattr(company, "collect_recent_news", lambda *args: ([], []))
+    monkeypatch.setattr(company, "collect_company_brief", lambda *args: None)
+    monkeypatch.setattr(company, "enrich_missing_company_fields", lambda *args: None)
 
     def request(url, *, headers, payload):
         assert url == endpoint
@@ -449,6 +453,33 @@ def test_live_company_candidates_use_sourced_names_or_keep_the_original(monkeypa
     assert candidates[1]["display_name"] == "UOB Asset Management Ltd"
     assert candidates[2] == {"name": "UOB Group", "domain": "uobgroup.com", "url": "https://uobgroup.com/"}
     assert core.search_accounts("uob.com.sg")[0]["display_name"] == candidates[0]["display_name"]
+
+
+def test_targeted_enrichment_searches_only_missing_fields(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    url = "https://acme.example/results"
+    queries = []
+
+    def search(query, **options):
+        queries.append(query)
+        assert options == {"count": 3, "prefer_serpapi": True}
+        return {"status": "ok", "results": [{"url": url, "publishedDate": "2026-02-15"}]}
+
+    monkeypatch.setattr(sources.CompanySite, "fetch", lambda *args: {
+        "status": "ok", "text": "Acme reported full-year FY2025 revenue of USD 120 million.",
+    })
+    trace = {
+        "input": {"name": "Acme", "domain": "acme.example"},
+        "sources": [], "facts": [], "research_date": "2026-11-30",
+        "company_brief": {"text": "Acme sells software.", "details": {"employee_count": {"value": 80}}},
+    }
+    company.enrich_missing_company_fields(
+        trace, {}, {}, sources.Snapshots(False, tmp_path), SimpleNamespace(search=search), sources.Spend(1), "test",
+    )
+    assert len(queries) == 1 and "full-year total revenue" in queries[0]
+    assert trace["annual_revenue"]["value"] == 120_000_000
+    assert trace["annual_revenue"]["url"] == url
 
 
 @pytest.mark.parametrize("title", [

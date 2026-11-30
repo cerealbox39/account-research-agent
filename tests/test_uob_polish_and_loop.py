@@ -109,6 +109,8 @@ def test_role_led_format_adapts_to_cited_work_at_another_account(monkeypatch, tm
     fact = next(row for row in trace["facts"] if row["id"] == draft["facts_used"][0])
     for claim, topic, roadmap in (
         ("Example Co announced a payments migration.", "Payments migration", "payments migration"),
+        ("Drive the modernization of consumer banking platforms through the adoption of cloud, microservices, and modern APIs.",
+         "Modernising consumer banking platforms", "modernising consumer banking platforms"),
         ("Application Platform Strategy & Roadmap: Lead the modernisation of WebLogic applications.",
          "Legacy application modernisation", "WebLogic modernisation"),
         ("Example Co announced a migration from JBoss to OpenShift.", "Migration from JBoss to OpenShift",
@@ -123,6 +125,9 @@ def test_role_led_format_adapts_to_cited_work_at_another_account(monkeypatch, tm
         assert lines["cold_subject"] == f"{topic} at Example Co"
         assert " at Example Co," in lines["cold_opener"]
         assert lines["cold_cta"] == f"If {roadmap} is on your roadmap, would you be open to a 15-minute intro?"
+        if claim.startswith("Drive"):
+            assert "scoped application change" in lines["cold_offer"]
+            assert "Drive the modernization" not in lines["cold_opener"]
         assert "cold_opener" not in outreach_lines(trace, {**draft, "facts_used": []})
     for claim in ("Example Co has not announced a payments migration.", "Example Co announced a migration.",
                   "Example Co announced a migration from JBoss to a private cloud that also runs Kubernetes.",

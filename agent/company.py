@@ -512,17 +512,21 @@ def collect_company_sources(domain, snapshots, exa, resolution, *, manual_source
     own = [url for url in hits if scope(url, domain)]
     own.sort(key=lambda url: (not bool(FIRST_PARTY.search(urlsplit(url).path)), url))
     if not snapshots.offline:
+        profile_publishers = [domain, "reuters.com", "techcrunch.com", "techinasia.com", "businesstimes.com.sg"]
         profile = exa.search(
-            f"{domain} company about founding year headquarters products global employees latest funding announcement",
-            count=4, include_domains=[domain],
+            f"{domain} company about founding year headquarters global employee count annual revenue latest funding announcement",
+            count=6, include_domains=profile_publishers,
         )
         record("exa_company_profile_search", "https://api.exa.ai/search", profile)
         for hit in profile.get("results", []):
             url = public_url(hit.get("url"))
-            if not url or not scope(url, domain):
+            if not url or not any(scope(url, publisher) for publisher in profile_publishers):
                 continue
             if url not in visited:
-                direct(url)
+                if scope(url, domain):
+                    direct(url)
+                elif url not in pages:
+                    record_indexed(url, "company_profile_coverage")
             if day := iso_day(hit.get("publishedDate")):
                 reported_dates.setdefault(url, set()).add(day.isoformat())
     for url in [url for url in own if url not in visited][:6]:
@@ -841,6 +845,60 @@ def extract_company_facts(domain, pages, snapshots, spend, model, *, account_nam
     return [facts[key] for key in sorted(facts)]
 
 
+def enrich_missing_company_fields(trace, pages, publication_dates, snapshots, exa, spend, model):
+    """Search once per missing field and feed new pages through the existing validators."""
+    from .contact_research import add_source
+
+    domain = trace["input"]["domain"]
+    company_name = trace["input"]["name"]
+    brief = trace.get("company_brief") or {}
+    fact_sections = {row["id"].split("_", 2)[1] for row in trace["facts"] if row["id"].startswith("f_")}
+    queries = {}
+    if not brief.get("text") and not fact_sections.intersection({"build", "services"}):
+        queries["description"] = "official about founding year products and services"
+    if ("employees" not in fact_sections and not brief.get("details", {}).get("employee_count")
+            and not trace.get("forbes_profile", {}).get("employee_count")):
+        queries["employees"] = "latest global total employee count annual report company factsheet"
+    if not annual_revenue(trace):
+        queries["revenue"] = "latest full-year total revenue annual report audited financial results"
+    if not queries:
+        return
+    site = CompanySite(snapshots)
+    profile_pages = {}
+    for field, terms in queries.items():
+        result = exa.search(f"{company_name} {domain} {terms}", count=3, prefer_serpapi=True)
+        add_source(trace, f"exa_profile_{field}_search", "https://api.exa.ai/search", result)
+        for hit in result.get("results", []):
+            url = public_url(hit.get("url"))
+            if not url:
+                continue
+            if url not in pages:
+                page = site.fetch(url, host(url).removeprefix("www."))
+                final = public_url(page.get("url", url))
+                source = add_source(trace, "company_profile_field", final or url, page)
+                if not final or page.get("status") != "ok" or not page.get("text"):
+                    continue
+                url = final
+                pages.setdefault(url, (source["id"], " ".join(page["text"].split())[:12000]))
+            if day := iso_day(hit.get("publishedDate")):
+                publication_dates.setdefault(url, day.isoformat())
+            if field != "revenue":
+                profile_pages[url] = pages[url]
+    if "revenue" in queries:
+        trace["annual_revenue"] = extract_annual_revenue(
+            pages, trace["sources"], publication_dates=publication_dates, reference=recorded_research_date(trace),
+            company_name=company_name, domain=domain,
+        )
+    if profile_pages:
+        facts = extract_company_facts(
+            domain, profile_pages, snapshots, spend, model, account_name=company_name,
+            publication_dates=publication_dates,
+        )
+        existing = {row["id"] for row in trace["facts"]}
+        trace["facts"].extend(row for row in facts if row["id"] not in existing
+                              and row["id"].split("_", 2)[1] in {"build", "founded", "services", "employees"})
+
+
 def research_company(trace, config, max_spend=None, *, root=None):
     snapshots = Snapshots(trace["mode"] == "offline", **({"root": root} if root is not None else {}))
     spend = Spend(config["max_spend"] if max_spend is None else max_spend)
@@ -902,6 +960,12 @@ def research_company(trace, config, max_spend=None, *, root=None):
         )
         if brief := collect_company_brief(snapshots, spend, company_name, domain):
             trace["company_brief"] = brief
+        if not snapshots.offline:
+            try:
+                enrich_missing_company_fields(trace, pages, publication_dates, snapshots, exa, spend, model)
+            except ResearchError as error:
+                trace["sources"].append({"id": "s_profile_fallback", "type": "company_profile_search",
+                                         "status": "blocked", "reason": str(error)})
     finally:
         trace["totals"] = {
             "tokens_in": spend.tokens_in, "tokens_out": spend.tokens_out, "cost_usd": round(spend.cost, 8),
@@ -963,10 +1027,12 @@ def account_overview(trace, details, revenue):
     revenue_text = revenue.get("display")
     if not services_text or not period or not revenue_text:
         return None
+    employee_value = employees["value"]
+    employee_text = f"{employee_value:,}" if isinstance(employee_value, int) else str(employee_value)
     text = (
         f"{name} was founded in {facts['founded']['value']} and offers "
         f"{'products and services' if trace.get('mode') == 'live' else 'banking products and services'}, including {services_text}. "
-        f"It has {employees['value']:,} employees and annual revenue of {revenue_text} for {period}."
+        f"It has {employee_text} employees and annual revenue of {revenue_text} for {period}."
     )
     rows = [
         ("Founded", facts["founded"]),
@@ -1063,8 +1129,13 @@ def company_summary(trace):
             if details[key] is None or (fact["event_date"] or "") > (details[key]["event_date"] or ""):
                 details[key] = {"value": fact["value"], "claim": fact["claim"], "url": source["url"],
                                 "event_date": fact["event_date"]}
-    details.update(trace.get("forbes_profile", {}))
-    details.update(trace.get("company_brief", {}).get("details", {}))
+    for key, row in trace.get("forbes_profile", {}).items():
+        if details.get(key) is None:
+            details[key] = row
+    for key, row in trace.get("company_brief", {}).get("details", {}).items():
+        existing = details.get(key)
+        if not existing or (row.get("event_date") or "") > (existing.get("event_date") or ""):
+            details[key] = row
     why_now_rows = why_now(trace)
     why_now_claims = {" ".join(re.findall(r"\w+", (row.get("claim") or row.get("text") or "").casefold())) for row in why_now_rows}
     distinct_hooks = [

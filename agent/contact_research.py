@@ -28,6 +28,8 @@ TECHNOLOGY_REMIT = re.compile(r"\b(?:oversees?|leads?|responsible for|remit incl
 COO_TITLE = re.compile(r"\b(?:chief operating officer|coo)\b", re.I)
 DIGITAL_STRATEGY_TITLE = re.compile(r"\bdigital strategy\b", re.I)
 CAREERS = re.compile(r"career|(?:^|/)jobs?(?:/|$)|greenhouse|lever\.co|ashby", re.I)
+LEADERSHIP_PAGE = re.compile(r"leadership|management[-_/ ]committee|executive[-_/ ](?:team|committee)|our[-_/ ]leaders", re.I)
+EMPLOYER_SUFFIX = re.compile(r"(?:,?\s+(?:limited|ltd\.?|incorporated|inc\.?|plc|llc|corporation|corp\.?))+$", re.I)
 ROLE_TEXT = re.compile(
     r"\b(?:chief information officer|chief technology officer|chief digital officer|chief information security officer"
     r"|CIO|CTO|CISO|reports? to|head of|director of|vice president|leadership|moderni[sz]ation lead)\b", re.I,
@@ -54,6 +56,20 @@ def event_date(text):
 
 def employer_key(value):
     return "".join(ch for ch in value.casefold() if ch.isalnum())
+
+
+def contact_employer_keys(trace, pages):
+    domain = trace["input"]["domain"]
+    names = {domain.split(".")[0], trace["input"]["name"]}
+    identity = trace.get("company_identity", {})
+    identity_url = public_url(identity.get("legal_name_url"))
+    if identity_url and scope(identity_url, domain):
+        names.update(identity.get(field) for field in ("legal_name", "display_name", "abbreviation"))
+    for url, (source, _) in pages.items():
+        if scope(url, domain) and source.get("homepage_site_name"):
+            names.add(source["homepage_site_name"])
+    return {employer_key(alias) for name in names if name
+            for alias in (name, EMPLOYER_SUFFIX.sub("", name)) if employer_key(alias)}
 
 
 def digest_pages(source_rows, snapshots, *, include_site_name=False, preserve_paragraphs=False):
@@ -129,12 +145,46 @@ def collect_sources(trace, snapshots, spend):
             continue
         add_source(trace, kind, result.get("url", url), result)
         existing.update((url, result.get("url", url)))
+    if trace.get("group_contact_priority") and not any(
+        row.get("status") == "ok" and (url := public_url(row.get("url"))) and scope(url, domain)
+        and LEADERSHIP_PAGE.search(urlsplit(url).path)
+        for row in trace["sources"]
+    ):
+        try:
+            roster = exa.search(
+                f"{domain} official group management committee leadership Chief Information Officer Chief Technology Officer",
+                count=4, include_domains=[domain],
+            )
+        except MissingSnapshot:
+            if not snapshots.offline:
+                raise
+        else:
+            add_source(trace, "exa_official_leadership_search", "https://api.exa.ai/search", roster)
+            for hit in roster.get("results", []):
+                url = public_url(hit.get("url"))
+                if not url or not scope(url, domain) or url in existing:
+                    continue
+                page = site.fetch(url, domain)
+                final = public_url(page.get("url", url))
+                if final and scope(final, domain):
+                    add_source(trace, "leadership", final, page)
+                    existing.update((url, final))
     people_terms = "CIO CTO head of platform engineering core modernisation lead CISO"
     if trace.get("group_contact_priority"):
         people_terms = f"{GROUP_LEADERS} {NEXT_LEVEL}"
     people = exa.people(f"{domain} {people_terms}")
     add_source(trace, "exa_people", "https://api.exa.ai/search", people)
-    return digest_pages(trace["sources"], snapshots), people.get("results", [])
+    hits = list(people.get("results", []))
+    if trace.get("group_contact_priority"):
+        try:
+            next_level = exa.people(f"{domain} {NEXT_LEVEL} Singapore Indonesia Vietnam")
+        except MissingSnapshot:
+            if not snapshots.offline:
+                raise
+        else:
+            add_source(trace, "exa_people_next_level", "https://api.exa.ai/search", next_level)
+            hits.extend(next_level.get("results", []))
+    return digest_pages(trace["sources"], snapshots, include_site_name=True), hits
 
 
 def contact_excerpt(text):
@@ -178,7 +228,9 @@ def metadata_contact(hit, account_keys, clues, config):
     headline = clean_text(hit.get("title"))
     headline = re.sub(r"\s*\|\s*LinkedIn\s*$", "", headline, flags=re.I)
     matched = re.match(r"^(.+?)\s+[-–—]\s+(.+?)(?:\s+at\s+|\s+\|\s+)(.+)$", headline, re.I)
-    if not matched or employer_key(matched[3]) not in account_keys:
+    if not matched or not {
+        employer_key(matched[3]), employer_key(EMPLOYER_SUFFIX.sub("", matched[3].strip())),
+    }.intersection(account_keys):
         return None
     title = matched[2].strip()
     if config.get("group_policy") and (COO_TITLE.search(title) or DIGITAL_STRATEGY_TITLE.search(title)):
@@ -259,9 +311,9 @@ def research_contacts(trace, config, max_spend=None, *, root=None):
     domain = trace["input"]["domain"]
     spend = Spend(config["max_spend"] if max_spend is None else max_spend)
     spend.add(trace["totals"])
-    account_keys = {employer_key(domain.split(".")[0]), employer_key(trace["input"]["name"])} - {""}
     try:
         pages, hits = collect_sources(trace, snapshots, spend)
+        account_keys = contact_employer_keys(trace, pages)
         if trace.get("group_contact_priority"):
             rules = hierarchy(live=True)
         else:

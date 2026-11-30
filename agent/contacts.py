@@ -13,6 +13,7 @@ CENTRES = {
     "connector": "Connectors",
 }
 ROLE_STATUS_ORDER = {"rep-confirmed": 0, "confirmed": 1, "predicted": 2}
+NEXT_LEVEL_ROLES = {"engineering_manager", "technology_deputy", "change_manager"}
 
 
 def hierarchy(*, live=False):
@@ -123,7 +124,13 @@ def contact_summary(trace):
         "buying_centres": groups, "missing_roles": missing,
         "direct_reports": {row["id"]: [child["id"] for child in rows if child["reports_to"] == row["id"]] for row in rows},
         **({"possible_reports": {row["id"]: [child["id"] for child in rows if child.get("possible_reports_to") == row["id"]]
-                                 for row in rows}} if trace.get("group_contact_priority") else {}),
+                                 for row in rows},
+            "next_level_contacts": [
+                row["id"] for row in rows if row["centre"] not in {"connector", "security_risk"} and (
+                    row.get("reports_to") or row.get("possible_reports_to")
+                    or (title_role(row["title"], config) or {}).get("id") in NEXT_LEVEL_ROLES
+                )
+            ]} if trace.get("group_contact_priority") else {}),
         "partner_evidence": trace.get("partner_evidence", []),
     }
 

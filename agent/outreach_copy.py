@@ -176,6 +176,20 @@ JOB_MODERNISATION_CUE = re.compile(
     r"\b(?:moderni[sz](?:e|ation|ing)|migrat(?:e|ion|ing)|rewrit(?:e|ing)|decommission(?:ing)?|sunset(?:ting)?|roadmap|upgrad(?:e|ing)|replac(?:e|ing)|transform(?:ation|ing)|re-?platform(?:ing)?)\b",
     re.I,
 )
+PUBLIC_MODERNISATION_DUTY = re.compile(
+    r"^(?:drive|lead|support|oversee)\s+(?:the\s+)?moderni[sz]ation of "
+    r"((?:(?:consumer|retail|commercial|digital|core|business)\s+)?(?:banking|payments?|application|software|data) "
+    r"(?:platforms?|systems?|applications?))\b",
+    re.I,
+)
+
+
+def public_modernisation_topic(fact):
+    if not fact or not public_url(fact.get("url")) or not iso_day(fact.get("event_date")):
+        return None
+    claim = DATE_PREFIX.sub("", fact.get("claim", "")).strip()
+    match = PUBLIC_MODERNISATION_DUTY.match(claim)
+    return f"modernising {match[1].lower()}" if match else None
 
 
 PHOTO_POSITION_NOTE = re.compile(
@@ -191,6 +205,8 @@ def plain_fact_opener(fact, company_name=""):
     claim = PHOTO_POSITION_NOTE.sub("", re.sub(r"^[-•*]\s*", "", raw).replace("**", "")).strip()
     if not claim:
         return ""
+    if topic := public_modernisation_topic({**fact, "claim": claim}):
+        return f"I saw a public reference to {topic} at {company_name}." if company_name else f"I saw a public reference to {topic}."
     if JOB_HEADING_DUTY.match(claim) and JOB_MODERNISATION_CUE.search(claim) and company_name:
         systems = [label for label, pat in OPENER_LEGACY_SYSTEMS if pat.search(claim)]
         if systems:
@@ -268,6 +284,7 @@ def _modernisation_email_lines(trace, draft, target, grounded):
     if not company or "\n" in company or "\r" in company:
         return {}
     facts = evidence_facts(trace)
+    duty_topic = None
     for key in draft["facts_used"]:
         if key.startswith("f_proof_"):
             continue
@@ -277,6 +294,10 @@ def _modernisation_email_lines(trace, draft, target, grounded):
         claim = fact["claim"]
         if re.search(r"\b(?:no|not|never|denied|cancelled|canceled)\b", claim, re.I):
             continue
+        if duty_topic := public_modernisation_topic(fact):
+            roadmap = topic = duty_topic
+            plans = f"work on {duty_topic}"
+            break
         _, _, duty = claim.partition(": ")
         if JOB_HEADING_DUTY.match(claim) and any(
             cue[0].casefold() not in {"roadmap", "transformation"} for cue in JOB_MODERNISATION_CUE.finditer(duty)
@@ -322,18 +343,21 @@ def _modernisation_email_lines(trace, draft, target, grounded):
             "cold_signature": FIRST_EMAIL_SIGNATURE,
         }
 
-    account_opener = f"I thought Devin might be relevant to {company}’s {plans}."
+    account_opener = (f"I saw a public reference to {duty_topic} at {company} and thought Devin could help."
+                      if duty_topic else f"I thought Devin might be relevant to {company}’s {plans}.")
     opener = account_opener
     title = " ".join((target.get("title") or "").split())
     if title and target.get("role_status") in {"confirmed", "rep-confirmed"}:
         head = re.fullmatch(r"Head(?:,\s*| of )(.+)", title)
         role = f"leading {head[1]}" if head else f"as {title}"
-        opener = f"Given your role {role} at {company}, I thought Devin might be relevant to your {plans}."
+        opener = (f"Given your role {role} at {company}, I thought Devin could help with {duty_topic}."
+                  if duty_topic else f"Given your role {role} at {company}, I thought Devin might be relevant to your {plans}.")
     return {
         "cold_opener": opener,
         "cold_account_opener": account_opener,
         "cold_subject": f"{topic[0].upper()}{topic[1:]} at {company}",
-        "cold_offer": MODERNISATION_VALUE,
+        "cold_offer": ("Devin could take on one scoped application change, update the code and tests, "
+                       "and open a pull request for your engineers to review." if duty_topic else MODERNISATION_VALUE),
         "cold_cta": f"If {roadmap} is on your roadmap, would you be open to a 15-minute intro?",
         "cold_signature": FIRST_EMAIL_SIGNATURE,
     }

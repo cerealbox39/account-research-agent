@@ -33,11 +33,47 @@ def test_live_gatekeepers_are_not_selected_and_reporting_requires_explicit_sourc
     assert owner["reports_to"] is None and owner["possible_reports_to"] == sponsor["id"]
     assert manager["reports_to"] == owner["id"]
     assert not gatekeeper["include_in_plan"]
+    independent = contact_record("Avery Independent", "Chapter Lead", "predicted", "Profile title", config=rules)
+    ranked = rank_contacts([independent, gatekeeper], rules, live=True)
+    summary = contact_summary({"contacts": ranked, "group_contact_priority": True})
+    assert summary["next_level_contacts"] == [independent["id"]]
+    assert independent["reports_to"] is None
 
 
 def test_event_date_accepts_iso_timestamp():
     assert contact_research.event_date("Appointed 2026-03-01T09:00") == "2026-03-01"
     assert contact_research.event_date("Appointed 2026-03-01T09:00, began 2026-04-01T08:30Z") is None
+
+
+def test_official_roster_fallback_and_verified_employer_aliases(tmp_path, monkeypatch):
+    roster = "https://www.dbs.com/about-us/our-leadership/group-management-committee.page"
+    trace = {"input": {"name": "DBS", "domain": "dbs.com"}, "sources": [],
+             "company_identity": {"legal_name": "DBS Bank Ltd", "legal_name_url": roster}}
+
+    def search(_, query, **options):
+        if options:
+            assert options == {"count": 4, "include_domains": ["dbs.com"]}
+            assert "Chief Information Officer" in query
+            return {"status": "ok", "results": [{"url": roster}]}
+        return {"status": "empty", "results": []}
+
+    def request(url, **kwargs):
+        if url.endswith("/robots.txt"):
+            return 404, {}, b""
+        if url == roster:
+            return 200, {"Content-Type": "text/html"}, b"<p>Eugene Huang</p><p>Chief Information Officer</p>"
+        return 404, {}, b""
+
+    monkeypatch.setattr(sources.Exa, "search", search)
+    monkeypatch.setattr(sources.Exa, "people", lambda *args: {"status": "empty"})
+    monkeypatch.setattr(sources, "request", request)
+    pages, _ = contact_research.collect_sources(trace, sources.Snapshots(False, tmp_path), sources.Spend(1))
+    assert pages[roster][1] == "Eugene Huang Chief Information Officer"
+    keys = contact_research.contact_employer_keys(trace, pages)
+    for employer, accepted in [("DBS Bank", True), ("DBS Bank Ltd", True), ("DBS Bank Indonesia", False)]:
+        hit = {"title": f"Eugene Huang - Chief Information Officer at {employer}",
+               "url": "https://www.linkedin.com/in/example"}
+        assert bool(contact_research.metadata_contact(hit, keys, {}, hierarchy(live=True))) == accepted
 
 
 def test_reporting_clues_require_the_target_vacancy_employer():

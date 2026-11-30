@@ -557,8 +557,8 @@ class Exa:
         return record
 
     def search(self, query, *, category=None, count=8, start_published_date=None, text_chars=None,
-               include_domains=None):
-        if (not self.snapshots.offline and os.environ.get("ACCOUNT_SEARCH_PROVIDER") == "serpapi"
+               include_domains=None, prefer_serpapi=False):
+        if (not self.snapshots.offline and (prefer_serpapi or os.environ.get("ACCOUNT_SEARCH_PROVIDER") == "serpapi")
                 and (key := _live_keys("SERPAPI_API_KEY")["SERPAPI_API_KEY"])):
             google = self._google_search(key, query, category, count, start_published_date, text_chars, include_domains)
             if google.get("results"):

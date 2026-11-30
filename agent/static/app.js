@@ -594,14 +594,9 @@ let researchClaims = null;
 const researchSentences = new Intl.Segmenter('en', {granularity:'sentence'});
 const researchClaimKey = text => text.replace(/^\d{4}-\d{2}-\d{2}\s*[—–:]\s*/u,'').trim().replace(/\s+/gu,' ').toLocaleLowerCase();
 
-const whyNowPurpose = /\s(?=to (?!(?:the|a|an|its|their|our|this|that|these|those|be)\b)[a-z]+\b)/gu;
 
 function claimPoints(sentence) {
-  const points = [];
-  for (const part of sentence.split(/(?<=;)\s+/u)) {
-    const split = [...part.matchAll(whyNowPurpose)].find(match => match.index >= 60 && part.length - match.index >= 25);
-    points.push(...(split ? [part.slice(0, split.index), part.slice(split.index + 1)] : [part]));
-  }
+  const points = sentence.split(/(?<=;)\s+/u);
   return points.map(point => `<span class="point">${escape(point)}</span>`).join(' ');
 }
 

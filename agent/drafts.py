@@ -13,7 +13,7 @@ from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .model import model_json, model_snapshot_identity
 from .outreach_copy import (
     BLURB_END, BLURB_START, BLURB_WORD_LIMIT, BOILERPLATE, MIGRATION_FOLLOW_UP, NEW_THREAD_TEMPLATES, ROLE_LED_FIRST_EMAIL,
-    account_objective, email_word_limit, outreach_lines, pick_template, plain_fact_opener, split_intro,
+    account_objective, email_word_limit, outreach_lines, pick_template, plain_fact_opener, public_modernisation_topic, split_intro,
 )
 from .positioning import diff
 from .rep_rules import banned_phrases, parse_rules, word_limit
@@ -627,7 +627,8 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
         number_text, meeting_ask = "\n".join([claim, proof_claim]), None
         if is_pilot and settings["language"] == "en" and slot["route"] == "direct" and slot["channel"] == "email":
             if (slot["kind"] == "first_email" and not proof_claim and not pilot_first
-                    and row.get("template_id") not in {"T07_email1_pvp", "T06_last_touch_referral"}):
+                    and row.get("template_id") != "T06_last_touch_referral"
+                    and (row.get("template_id") != "T07_email1_pvp" or public_modernisation_topic(facts.get(migration_fact)))):
                 migration_template = ROLE_LED_FIRST_EMAIL
             elif slot["kind"] == "follow_up" and len(settings["days"]) >= 3 and slot["day"] == settings["days"][-1]:
                 migration_template = MIGRATION_FOLLOW_UP
@@ -696,7 +697,8 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
                             and ((slot["route"] == "direct" and pilot_first)
                                  or text.index("{{offer}}") < text.index("{{fact}}"))):
                         body = [offer, claim]
-                social = lines.get("social_proof") if not contains_banned_phrase(lines.get("social_proof", ""), limits[1]) else None
+                social = (lines.get("social_proof") if not public_modernisation_topic(facts.get(fact_id))
+                          and not contains_banned_phrase(lines.get("social_proof", ""), limits[1]) else None)
                 text = "\n\n".join(filter(None, [greeting, *body, social, "" if social else cta, signoff]))
             if templates is not None:
                 line_limit = min(email_word_limit(row), limits[0]) if slot["kind"] == "first_email" else email_word_limit(row)

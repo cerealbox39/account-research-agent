@@ -2948,17 +2948,24 @@ test('Why now splits each signal into bullet points without changing its sourced
   const points = html => [...html.matchAll(/<span class="point">(.*?)<\/span>/g)].map(match => match[1]);
   for (const html of [run('renderWhyNow()'), run('renderDraftWhyNow()')]) {
     assert.deepEqual(points(html), [
-      'Ms Gillian Chua, Head of Strategic Alliances, UOB and Mr David Nguyen, CEO of FPT Asia Pacific signed an MoU on 29 May 2026',
-      'to advance AI, technology transformation and financial innovation.',
+      'Ms Gillian Chua, Head of Strategic Alliances, UOB and Mr David Nguyen, CEO of FPT Asia Pacific signed an MoU on 29 May 2026 to advance AI, technology transformation and financial innovation.',
       'The MoU covers a joint lab;', 'teams start in 2027.',
       'UOB is hiring a lead to modernise its JBoss platforms.']);
     assert.equal(html.replace(/<[^>]+>/g, '').includes(text), true, 'Bullets keep the source sentence text, spacing included');
   }
   run('researchClaims=new Map()');
   const research = run('renderWhyNow()');
-  assert.match(research, /<span id="research-claim-1" tabindex="-1"><span class="point">Ms Gillian Chua[^<]*<\/span> <span class="point">to advance AI/);
+  assert.match(research, /<span id="research-claim-1" tabindex="-1"><span class="point">Ms Gillian Chua[^<]* to advance AI/);
   assert.match(run(`researchText(${JSON.stringify(text.split('. ')[0] + '.')}, 'detail')`), /See Why now ↗/);
   run('researchClaims=null');
+});
+
+test('Why now keeps committed to building in a single bullet', () => {
+  const run = browser();
+  const text = 'MIT Sloan Management Review reported in 2021 that Piyush Gupta was committed to building as many AI use cases internally as possible.';
+  const html = run(`claimPoints(${JSON.stringify(text)})`);
+  assert.equal((html.match(/class="point"/g) || []).length, 1);
+  assert.match(html, /committed to building/);
 });
 
 test('Why now keeps its saved fact link when the cleaned text drops a photo note', () => {

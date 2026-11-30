@@ -1,6 +1,7 @@
 """Search Google through Gemini and retain only cited company-brief claims."""
 import json
 import re
+from datetime import date
 
 from .sources import ResearchError, _required_live_keys, json_request, public_url, redact
 
@@ -47,11 +48,18 @@ def grounded_brief(data):
             if label in PROFILE_FIELDS:
                 detail = value.rstrip(".")
                 if label == "Employees":
-                    count = re.search(r"(?<![\d.,])([1-9]\d*(?:,\d{3})*)\+?\s+(?:employees|team members)\b", value, re.I)
-                    detail = int(count[1].replace(",", "")) if count else None
+                    count = re.search(r"(?<![\d.,])((?:(?:over|more than|about|approximately)\s+)?([1-9]\d*(?:,\d{3})*)\+?)\s+(?:employees|team members)\b", value, re.I)
+                    detail = (int(count[2].replace(",", "")) if count[1] == count[2] else count[1]) if count else None
                 if detail is not None:
+                    dates = set(re.findall(r"\b20\d{2}-\d{2}-\d{2}\b", value))
+                    event = None
+                    if len(dates) == 1 and label in {"Funding", "Employees"}:
+                        try:
+                            event = date.fromisoformat(next(iter(dates))).isoformat()
+                        except ValueError:
+                            pass
                     details[PROFILE_FIELDS[label]] = {"value": detail, "claim": claims[label],
-                                                       "url": min(urls), "event_date": None}
+                                                       "url": min(urls), "event_date": event}
     if not claims:
         return None
     text = " ".join(claims[label] for label in FIELDS if label in claims)
@@ -67,19 +75,23 @@ def collect_company_brief(snapshots, spend, name, domain):
         return None
     inputs = redact({"company": name[:180], "official_domain": domain})
     prompt = (
-        "Use Google Search to research the exact company identified below. Cite only primary sources: the "
+        "Use Google Search to research the exact company identified below. Prefer primary sources: the "
         "company's official website and disclosures, or relevant exchange, regulator or registry filings. "
+        "When the official disclosure is unavailable, use attributable reporting from reputable news outlets "
+        "such as Reuters, TechCrunch, Tech in Asia, or The Business Times. Omit unattributed estimates. "
         "Use search snippets to locate sources and verify every claim against the underlying disclosure. "
-        "For each field use the latest applicable official disclosure as of the search date. Compare the "
+        "For each field use the latest applicable official disclosure, or the latest attributable news "
+        "report when official coverage is unavailable. Compare the "
         "effective date or reporting period, not the search rank, crawl date or publication date alone. "
         "Keep parent and subsidiary figures separate and preserve the exact metric and scope. "
         "If equally current official disclosures conflict and the scope cannot resolve it, omit that field. "
         "Write one short standalone sentence per line, prefixed exactly with Founded:, "
         "Products:, Employees:, or ARR:. Cite each complete sentence using Search grounding. "
         "Also use Industry: for a short sector name, HQ: for the city and country (include both for dual headquarters), "
-        "and Funding: for the latest official financing stage, round and date. Cite each line. "
+        "and Funding: for the latest confirmed financing stage, round and deal date in YYYY-MM-DD. Cite each line. "
         "Founded must give the founding year, Products its principal offerings, and Employees the company-wide "
-        "headcount in the form 'The company has 2,300 employees' with the as-of date when known. "
+        "headcount in the form 'The company has over 2,300 employees' with qualifiers as reported and "
+        "the as-of date in YYYY-MM-DD when known. Exclude planned hires and regional counts. "
         "ARR must give explicitly reported annual recurring revenue "
         "with currency and period. Never substitute annual revenue, run-rate revenue without an explicit ARR "
         "label, bookings or estimates. Omit unsupported lines. Use plain text without Markdown. "

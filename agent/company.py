@@ -5,6 +5,7 @@ from datetime import date
 from urllib.parse import urlsplit
 
 from .crm import proprietary_context
+from .company_brief import collect_company_brief
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .news import collect_report_news as collect_recent_news
 from .model import configured_model, model_json, model_snapshot_identity
@@ -811,6 +812,8 @@ def research_company(trace, config, max_spend=None, *, root=None):
             pages, trace["sources"], publication_dates=publication_dates, reference=reference,
             company_name=company_name, domain=domain,
         )
+        if brief := collect_company_brief(snapshots, spend, company_name, domain):
+            trace["company_brief"] = brief
     finally:
         trace["totals"] = {
             "tokens_in": spend.tokens_in, "tokens_out": spend.tokens_out, "cost_usd": round(spend.cost, 8),
@@ -833,6 +836,8 @@ def overview_display_name(input_name, legal_name, *, abbreviation=None):
 
 
 def account_overview(trace, details, revenue):
+    if trace.get("company_brief"):
+        return trace["company_brief"]
     facts = {}
     sources = {source["id"]: source for source in trace["sources"]}
     for fact in trace["facts"]:

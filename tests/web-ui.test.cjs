@@ -352,7 +352,7 @@ test('connectors appear under Engineering and count as selected without changing
   assert.match(html, /2 selected<\/strong> — Engineer, Maya &lt;Chen&gt;/);
   assert.match(html, /data-action="deprioritise-contact" data-id="maya"/);
   assert.doesNotMatch(html, /data-action="draft-and-send" data-id="maya"/);
-  assert.match(html, /<span class="tag ">Connector<\/span>/);
+  assert.doesNotMatch(html, /<span class="tag ">Connector<\/span>/);
   assert.equal(run('state.view.contacts.buying_centres.Connectors.length'),1);
   assert.equal(run('state.view.contacts.buying_centres["Engineering / platform"].length'),1);
   run('state.view.trace.contacts[1].include_in_plan=false; state.view.contacts.buying_centres.Connectors[0].include_in_plan=false');
@@ -675,12 +675,25 @@ test('Contacts includes centre counts, safe sourced cards, collapsed details and
     assert.ok(html.includes(title), title);
   }
   assert.match(html, /href="https:\/\/example.test\/lead"/);
-  assert.match(html, /Reach out first/);
+  assert.doesNotMatch(html, /Reach out first/);
   assert.match(html, /Predicted/);
   assert.doesNotMatch(html, /<script>|<team>|Economic buyer|Champion|Never contacted/);
   assert.match(html, /<details class="contact-card-details"><summary>Details<\/summary>/);
   assert.match(html, /data-action="verify-person" data-id="b">I verified this role/);
   assert.doesNotMatch(html, /contact-detail|Include in outreach plan|data-action="verify-person" data-id="a"/);
+});
+
+test('Contacts card tags show only Potential sponsor and Predicted when applicable', () => {
+  const run = browser();
+  run(`state.view={trace:{contacts:[]}};`);
+  const tags = contact => [...run(`renderContactCard(${JSON.stringify(contact)})`)
+    .matchAll(/<span class="tag [^"]*">([^<]+)<\/span>/g)].map(match=>match[1]);
+  const sponsor={id:'sponsor',name:'Sponsor',centre:'executive_sponsor',buyer_role:'economic_buyer',relationship:'current_user'};
+  assert.deepEqual(tags({...sponsor,role_status:'predicted'}), ['Potential sponsor','Predicted']);
+  assert.deepEqual(tags({...sponsor,role_status:'confirmed'}), ['Potential sponsor']);
+  assert.deepEqual(tags({id:'lead',name:'Lead',centre:'engineering_platform',buyer_role:'champion',role_status:'predicted'}), ['Predicted']);
+  assert.deepEqual(tags({id:'connector',name:'Connector',centre:'connector',buyer_role:'connector',role_status:'rep-confirmed'}), []);
+  assert.deepEqual(tags({...sponsor,deprioritised_reason:'Later'}), ['Potential sponsor']);
 });
 
 test('Contacts verifies a role in the top-right header and replaces the button with its status', async () => {
@@ -699,7 +712,7 @@ test('Contacts verifies a role in the top-right header and replaces the button w
   await handlers.click({target:{closest:selector=>selector === '[data-action]' ?
     {dataset:{action:'verify-person',id:'lead'}} : null}});
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['verify-contact',{contact_id:'lead'}]]);
-  assert.match(header(card()), /<div class="tags"><span class="tag ">Role verified<\/span>/);
+  assert.match(header(card()), /<div class="tags"><span class="small muted">Role verified<\/span>/);
   assert.doesNotMatch(card(), /I verified this role|Rep confirmed/);
 });
 
@@ -731,7 +744,7 @@ test('Contacts opens and cancels the inline reason, then saves and restores the 
   await handlers.submit({target:form,preventDefault(){}});
   run(`Object.assign(lead,{include_in_plan:false,deprioritised_reason:'Revisit <next> quarter.'})`);
   const html = run('renderContacts()');
-  assert.match(html, />Deprioritised<.*Revisit &lt;next&gt; quarter\./s);
+  assert.match(html, />Deprioritised:<.*Revisit &lt;next&gt; quarter\./s);
   assert.match(html, /data-action="restore-contact" data-id="a">Restore/);
   assert.doesNotMatch(html, /data-action="draft-and-send"/);
   assert.match(html, /0 selected/);
@@ -874,7 +887,7 @@ test('CRM relationships stay private, contact matches are exact and positioning 
   }
   assert.doesNotMatch(html, /proprietary CRM context|Internal — from CRM/);
   const matched = run(`renderContactCard({id:'linh',name:'Linh <Tran>',title:'Lead'})`);
-  assert.match(matched, /Existing connection/);
+  assert.doesNotMatch(matched, /Existing connection/);
   assert.match(matched, /Relationship: Past champion/);
   assert.doesNotMatch(run(`renderContactCard({id:'other',name:'Linh',title:'Lead'})`), /Existing connection|Past champion/);
   const competitive = run('renderCompetitiveIntel()');
@@ -987,7 +1000,7 @@ test('contact annotations are consumed from the API view without mutating the sa
   assert.equal(run('person("a").reach_out_rank'), 1);
   assert.equal(run('trace().contacts[0].relationship'), undefined);
   const html = run('renderContacts()');
-  for (const text of ['Champion','Existing connection','Past champion','Mock fixture','Warm intro (recommended)',
+  for (const text of ['Past champion','Mock fixture','Warm intro (recommended)',
     '2026-08-12','Migration &lt;milestones&gt;','Saved &lt;opener&gt;.','Connector &lt;one&gt; → Linh',
     '<h4>Connector &lt;one&gt; can connect us</h4>','Cleared by Core for an introduction.',
     'Private touch detail.','Follow-up sent.']) assert.ok(html.includes(text), text);

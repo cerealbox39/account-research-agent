@@ -690,9 +690,17 @@ function renderEvidence(embedded = false) {
   const heading = embedded ? 'h3' : 'h2';
   const summary = state.view.evidence || {};
   const cards = evidence().map(card => renderEvidenceCard(card, embedded ? 'h4' : 'h3')).join('');
+  const leads = !cards && embedded ? [
+    ...(state.view.company?.sections?.['Current pressure'] || []),
+    ...(whyNowRows() || []),
+  ].filter(row => row.recency === 'current' && row.claim && safeURL(row.url)).slice(0, 3) : [];
+  const fallback = leads.length
+    ? `<p class="small muted">Recent research signals · No ranked evidence cards yet</p><ul>${leads.map(row =>
+        `<li><p>${escape(row.claim)}</p>${source(row.url, row.event_date, row.recency)}</li>`).join('')}</ul>`
+    : '<p class="empty">No strong, sourced evidence found.</p>';
   const inactive = renderEvidenceContext(summary.inactive_evidence || trace().inactive_evidence, 'Inactive evidence', 'inactive-evidence');
   const regulation = renderEvidenceContext(summary.regulatory_context, 'Regulatory context', 'regulatory-context');
-  return `<${element} class="${embedded ? 'report-subsection' : 'panel'}" id="evidence"><div class="panel-head"><${heading}>${embedded ? 'Top pain points and signals' : 'Evidence to act on'}</${heading}><span class="small muted">Ranked by the core</span></div>${cards || '<p class="empty">No strong, sourced evidence found.</p>'}${inactive}${regulation}<details><summary>Dropped evidence</summary><ul class="plain-list detail-body">${(state.view.evidence?.dropped || trace().dropped_evidence || []).map(item => `<li><strong>${escape(label(item.signal))}</strong><br>${escape(item.reason)}</li>`).join('') || '<li>Nothing dropped.</li>'}</ul></details></${element}>`;
+  return `<${element} class="${embedded ? 'report-subsection' : 'panel'}" id="evidence"><div class="panel-head"><${heading}>${embedded ? 'Top pain points and signals' : 'Evidence to act on'}</${heading}>${cards ? '<span class="small muted">Ranked by the core</span>' : ''}</div>${cards || fallback}${inactive}${regulation}<details><summary>Dropped evidence</summary><ul class="plain-list detail-body">${(state.view.evidence?.dropped || trace().dropped_evidence || []).map(item => `<li><strong>${escape(label(item.signal))}</strong><br>${escape(item.reason)}</li>`).join('') || '<li>Nothing dropped.</li>'}</ul></details></${element}>`;
 }
 
 function findSummaryFact(row) {

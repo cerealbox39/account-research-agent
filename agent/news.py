@@ -134,22 +134,24 @@ def collect_recent_news(trace, domain, exa, *, query=None, publishers=(), topics
             raise
         return [{"id": search_id, "type": "exa_news_search", "url": "https://api.exa.ai/search",
                  "status": "skipped", "reason": "No recorded news search for this offline replay"}], []
-    sources = [{"id": search_id, "type": "exa_news_search", "url": "https://api.exa.ai/search",
+    provider = result.get("provider", "exa")
+    search_url = "https://serpapi.com/search.json" if provider == "serpapi" else "https://api.exa.ai/search"
+    sources = [{"id": search_id, "type": f"{provider}_news_search", "url": search_url,
                 **{k: result[k] for k in ("status", "reason", "fetched_at", "snapshot", "cost_usd") if k in result}}]
     facts, per_topic = {}, {}
     for hit in result.get("results", []) if result.get("status") == "ok" else []:
         url = public_url(hit.get("url"))
         if not url or (publishers and not any(scope(url, publisher) for publisher in publishers)):
             continue
-        source_id = "s_" + stable_key("exa_news", url)[:12]
+        source_id = "s_" + stable_key(f"{provider}_news", url)[:12]
         found = _article_facts(hit, url=url, source_id=source_id, reference=reference,
                                company_name=company_name, domain=domain, topics=topics, macro=macro)
         found = [f for f in found if f["id"] not in facts and per_topic.get(f["topic"], 0) < NEWS_PER_TOPIC]
         if not found:
             continue
         if not any(row["id"] == source_id for row in sources):
-            sources.append({"id": source_id, "type": "exa_news", "url": url, "status": "ok",
-                            "reason": "Dated result from the Exa news search",
+            sources.append({"id": source_id, "type": f"{provider}_news", "url": url, "status": "ok",
+                            "reason": "Dated result from news search",
                             **{k: result[k] for k in ("fetched_at", "snapshot") if k in result}})
         for fact in found:
             per_topic[fact["topic"]] = per_topic.get(fact["topic"], 0) + 1

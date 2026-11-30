@@ -102,6 +102,36 @@ def test_exa_search_without_dates_keeps_existing_payload():
     assert "startPublishedDate" not in payload and "contents" not in payload
 
 
+def test_serpapi_search_filters_domains_and_retains_only_dated_readable_news(tmp_path, monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+    from agent import sources
+
+    monkeypatch.setenv("SERPAPI_API_KEY", "test-only")
+    article = "https://techcrunch.com/airwallex"
+
+    def google(url):
+        params = parse_qs(urlsplit(url).query)
+        assert params["tbm"] == ["nws"]
+        assert "site:techcrunch.com" in params["q"][0]
+        return {"data": {"news_results": [
+            {"link": article, "title": "Airwallex funding", "date": "Jun 25, 2026"},
+            {"link": "https://example.com/news", "title": "Unrelated", "date": "Jun 25, 2026"},
+        ]}}
+
+    monkeypatch.setattr(sources, "json_request", google)
+    monkeypatch.setattr(sources.CompanySite, "fetch", lambda *args, **kwargs: {
+        "status": "ok", "text": "Airwallex raised $320 million in Series H funding.",
+    })
+    exa = Exa(sources.Snapshots(False, tmp_path), sources.Spend(1))
+    result = exa.search("Airwallex funding", category="news", start_published_date="2026-01-01",
+                        include_domains=["techcrunch.com"], text_chars=200)
+    assert result["results"] == [{
+        "url": article, "title": "Airwallex funding", "publishedDate": "2026-06-25",
+        "text": "Airwallex raised $320 million in Series H funding.",
+    }]
+    assert "test-only" not in (tmp_path / result["snapshot"]).read_text()
+
+
 def test_preferred_news_uses_publishers_and_labels_macro_publication_dates():
     exa = news_exa([
         {"url": "https://techcrunch.com/uob-funding", "title": "UOB issues covered bonds to fund regional growth",

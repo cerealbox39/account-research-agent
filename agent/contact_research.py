@@ -67,6 +67,8 @@ def digest_pages(source_rows, snapshots, *, include_site_name=False, preserve_pa
 
 
 def add_source(trace, kind, url, result):
+    if result.get("provider") == "serpapi" and url == "https://api.exa.ai/search":
+        kind, url = kind.replace("exa_", "serpapi_", 1), "https://serpapi.com/search.json"
     source_id = "s_" + stable_key(kind, url)[:12]
     fields = ("status", "reason", "fetched_at", "snapshot", "cost_usd")
     row = {"id": source_id, "url": url, "type": kind, **{key: result[key] for key in fields if key in result}}

@@ -6,6 +6,7 @@ import io
 import ipaddress
 import json
 import math
+import os
 import re
 import socket
 import subprocess
@@ -14,7 +15,7 @@ import zlib
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, unquote, urljoin, urlsplit, urlunsplit
+from urllib.parse import quote, unquote, urlencode, urljoin, urlsplit, urlunsplit
 import ssl
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 from urllib.robotparser import RobotFileParser
@@ -557,6 +558,8 @@ class Exa:
 
     def search(self, query, *, category=None, count=8, start_published_date=None, text_chars=None,
                include_domains=None):
+        if not self.snapshots.offline and (key := os.environ.get("SERPAPI_API_KEY", "").strip()):
+            return self._google_search(key, query, category, count, start_published_date, text_chars, include_domains)
         payload = {"query": query, "type": "auto", "numResults": count, "excludeDomains": ["linkedin.com", "lnkd.in"]}
         if include_domains:
             del payload["excludeDomains"]
@@ -570,6 +573,68 @@ class Exa:
             payload["contents"] = {"text": {"maxCharacters": text_chars}}
             estimate += 0.001 * count
         return self._run("search", payload, estimate)
+
+    def _google_search(self, key, query, category, count, start_date, text_chars, domains):
+        if category == "company":
+            query += " official company website"
+        if domains:
+            query += " (" + " OR ".join(f"site:{domain}" for domain in domains) + ")"
+        else:
+            query += " -site:linkedin.com -site:lnkd.in"
+        if start_date:
+            query += f" after:{start_date}"
+        params = {"engine": "google", "q": query, "num": min(count, 10)}
+        if category == "news":
+            params["tbm"] = "nws"
+        allowance = 0.02
+
+        def live():
+            self.spend.check(allowance)
+            reply = json_request("https://serpapi.com/search.json?" + urlencode({**params, "api_key": key}))
+            data = reply.get("data") or {}
+            if not data or data.get("error"):
+                return source_result("blocked", "SerpAPI search failed", results=[], provider="serpapi")
+            results = []
+            for hit in data.get("news_results" if category == "news" else "organic_results", []):
+                url = public_url(hit.get("link"))
+                if not url or not isinstance(hit.get("title"), str):
+                    continue
+                if domains and not any(scope(url, domain) for domain in domains):
+                    continue
+                if scope(url, "linkedin.com") or scope(url, "lnkd.in"):
+                    continue
+                row = {"url": url, "title": hit["title"]}
+                if text_chars:
+                    page = CompanySite(self.snapshots).fetch(url, host(url), operation="serpapi-result-page")
+                    if page.get("status") != "ok" or not page.get("text"):
+                        continue
+                    row["text"] = page["text"][:text_chars]
+                if category == "news":
+                    date_text = hit.get("date") or ""
+                    for fmt in ("%Y-%m-%d", "%b %d, %Y", "%B %d, %Y"):
+                        try:
+                            row["publishedDate"] = datetime.strptime(date_text, fmt).date().isoformat()
+                            break
+                        except ValueError:
+                            continue
+                    if not row.get("publishedDate"):
+                        timestamp = re.match(r"^(20\d{2}-\d{2}-\d{2})T\d{2}:\d{2}", row.get("text", ""))
+                        if timestamp:
+                            try:
+                                row["publishedDate"] = datetime.strptime(timestamp[1], "%Y-%m-%d").date().isoformat()
+                            except ValueError:
+                                pass
+                    if not row.get("publishedDate") or (start_date and row["publishedDate"] < start_date):
+                        continue
+                results.append(row)
+                if len(results) == count:
+                    break
+            return source_result("ok" if results else "empty", "SerpAPI Google search", results=results,
+                                 cost_usd=allowance, provider="serpapi")
+
+        record = self.snapshots.call("serpapi-search", (params, text_chars), live)
+        self.spend.add(record)
+        return record
 
     def contents(self, url):
         if not public_url(url):

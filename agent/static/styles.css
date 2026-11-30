@@ -2902,7 +2902,7 @@ dialog .intro {
   font-size: 12px
 }
 
-/* While the ui-editor dev overlay is active, lift the notes button above its feedback pill. */
+/* Keep the mobile notes button above the UI editor toggle. */
 body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   bottom: max(76px, calc(env(safe-area-inset-bottom) + 56px));
 }

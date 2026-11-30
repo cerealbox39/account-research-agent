@@ -1,6 +1,7 @@
 (() => {
   'use strict';
-  if (new URLSearchParams(location.search).get('pin') !== '1' || document.getElementById('pin-root')) return;
+  const accountCracker = document.currentScript?.hasAttribute('data-account-cracker');
+  if (document.getElementById('pin-root') || (!accountCracker && new URLSearchParams(location.search).get('pin') !== '1')) return;
 
   const issueTypes = ['UI/UX', 'Data', 'New Feature'];
   const defaultUIActions = ['Remove', 'Standardise fonts', 'Add padding', 'Add collapse button'];
@@ -16,9 +17,27 @@
     const stored = localStorage.getItem(themeStorageKey);
     if (stored === 'light' || stored === 'dark') themeChoice = stored;
   } catch (_) { /* Storage may be unavailable. */ }
-  const pageURL = location.href;
+  const page = new URL(location.href);
   const touch = matchMedia('(pointer: coarse)').matches, narrow = matchMedia('(max-width: 600px)');
-  const storageKey = `pin-overlay:${pageURL}`;
+  // Share one list across Account Cracker screens and keep the original ?pin=1 storage key.
+  if (accountCracker) {
+    page.hash = '';
+    page.searchParams.set('pin', '1');
+  }
+  const storageKey = `pin-overlay:${page.href}`;
+  const feedbackPageURL = () => {
+    const url = new URL(location.href);
+    if (accountCracker) url.searchParams.delete('pin');
+    return url.href;
+  };
+  function pinOnPage(pin) {
+    if (!accountCracker || !pin.url) return true;
+    try {
+      const url = new URL(pin.url);
+      // Older pins saved from the home URL may have been placed on any screen.
+      return url.hash === location.hash || (!url.hash && url.searchParams.get('pin') === '1');
+    } catch (_) { return false; }
+  }
   let pins = [], active = false, autoCopy = true, target = null, editing = null;
   let selection = [], selectionChanged = false, selectionMode = false;
   const drafts = new Map();
@@ -36,12 +55,31 @@
   } catch (_) { /* Storage may be unavailable. */ }
 
   try {
-    const stored = JSON.parse(localStorage.getItem(storageKey) || '[]');
+    const saved = JSON.parse(localStorage.getItem(storageKey) || '[]');
+    const stored = Array.isArray(saved) ? saved : [];
+    const oldKeys = [];
+    if (accountCracker) {
+      const ids = new Set(stored.map(pin => pin?.id));
+      for (let index = 0; index < localStorage.length; index++) {
+        const key = localStorage.key(index);
+        if (!key?.startsWith(`${storageKey}#`)) continue;
+        try {
+          const oldPins = JSON.parse(localStorage.getItem(key));
+          if (!Array.isArray(oldPins)) continue;
+          oldPins.forEach(pin => {
+            if (!pin?.id || !pin.element || ids.has(pin.id)) return;
+            stored.push(pin);
+            ids.add(pin.id);
+          });
+          oldKeys.push(key);
+        } catch (_) { /* Leave unreadable entries in place. */ }
+      }
+    }
     let migrateStorage = false;
     const legacyFields = ['expected', 'correctValue', 'dataSource', 'steps', 'screenshotReference', 'uiIntent', 'intent'];
     const legacyTypes = { 'Incorrect data': 'Data', 'Missing data': 'Data', Suggestion: 'New Feature', 'Broken behavior': 'UI/UX' };
     const valueText = value => typeof value === 'string' ? value.trim() : value == null ? '' : String(value).trim();
-    if (Array.isArray(stored)) pins = stored.filter(pin => pin && typeof pin === 'object' && pin.element).map(pin => {
+    pins = stored.filter(pin => pin && typeof pin === 'object' && pin.element).map(pin => {
       const oldType = valueText(pin.issueType), issueType = issueTypes.includes(oldType) ? oldType : legacyTypes[oldType] || 'UI/UX';
       const comment = valueText(pin.comment), additions = [];
       const addLine = (label, value) => { const text = valueText(value); if (text) additions.push(`${label}: ${text}`); };
@@ -59,7 +97,10 @@
       legacyFields.forEach(key => { delete migrated[key]; });
       return migrated;
     });
-    if (migrateStorage) localStorage.setItem(storageKey, JSON.stringify(pins));
+    if (migrateStorage || oldKeys.length) {
+      localStorage.setItem(storageKey, JSON.stringify(pins));
+      oldKeys.forEach(key => localStorage.removeItem(key));
+    }
   } catch (_) { /* Storage may be unavailable. */ }
 
   const root = document.createElement('div'); root.id = 'pin-root';
@@ -84,7 +125,8 @@
     const control = make('textarea', 'comment'); control.placeholder = placeholder; control.setAttribute('aria-label', label); return { wrapper: field(label, control), control };
   };
 
-  const toggle = button('◎ App feedback', root, () => setActive(!active));
+  const toggleLabel = accountCracker ? '◎ UI editor' : '◎ App feedback';
+  const toggle = button(toggleLabel, root, () => setActive(!active));
   toggle.classList.add('pin-toggle'); toggle.setAttribute('aria-pressed', 'false');
   const markerLayer = make('div', 'marker-layer');
   const annotationLayer = svgElement('svg', { class: 'pin-annotation-layer', 'aria-label': 'Feedback annotations' }, root);
@@ -117,8 +159,9 @@
   systemTheme.addEventListener('change', () => { if (!themeChoice) refreshTheme(); });
   make('p', 'hint', touch ? 'Tap any UI, data value, or feature.' : 'Use Shift to select multiple items and Esc to exit.', panel);
   const controls = make('div', 'controls', undefined, panel);
-  button('Copy all', controls, copyAll);
+  const copyButton = button(accountCracker ? 'Copy for Codex' : 'Copy all', controls, copyAll);
   button('Clear all', controls, () => { pins = []; drafts.clear(); closeEditor(); changed(); });
+  if (accountCracker) make('p', 'hint', 'Copy your saved edits and paste them into your Codex chat.', panel);
   const autoLabel = make('label', 'auto', undefined, panel);
   const auto = make('input', 'checkbox', undefined, autoLabel); auto.type = 'checkbox'; auto.checked = true;
   autoLabel.append(document.createTextNode(' Auto-copy (overwrites clipboard)'));
@@ -139,7 +182,7 @@
     else storageWarnings.delete(key);
     if (text || previous) setStatus('Ready');
   }
-  auto.addEventListener('change', () => { autoCopy = auto.checked; setStatus(autoCopy ? 'Auto-copy on — changes overwrite clipboard' : 'Auto-copy off — use Copy all'); });
+  auto.addEventListener('change', () => { autoCopy = auto.checked; setStatus(autoCopy ? 'Auto-copy on — changes overwrite clipboard' : `Auto-copy off — use ${copyButton.textContent}`); });
 
   const editor = make('form', 'editor'); editor.hidden = true; editor.setAttribute('aria-label', 'Edit feedback');
   const title = make('h2', 'heading', 'New feedback', editor);
@@ -340,7 +383,7 @@
         Object.assign(pin, values);
         if (pin.annotation && pin.uiAction !== pin.annotation.mark) delete pin.annotation;
       }
-    } else if (element || target?.isConnected) pins.push({ id: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`, url: pageURL, viewport: { width: innerWidth, height: innerHeight }, timestamp: new Date().toISOString(), element: element || describe(target), ...values });
+    } else if (element || target?.isConnected) pins.push({ id: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`, url: feedbackPageURL(), viewport: { width: innerWidth, height: innerHeight }, timestamp: new Date().toISOString(), element: element || describe(target), ...values });
     closeEditor(); changed();
   }
 
@@ -363,6 +406,7 @@
   const cleanText = value => String(value || '').replace(/\s+/g, ' ').trim();
   const short = value => cleanText(value).slice(0, 160);
   function controlValue(element) {
+    if (element instanceof HTMLInputElement && element.type === 'password') return '';
     if (element instanceof HTMLSelectElement) return element.selectedOptions[0]?.textContent || element.value;
     if (element instanceof HTMLInputElement && ['checkbox', 'radio'].includes(element.type)) return element.checked ? 'checked' : 'not checked';
     if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) return element.value;
@@ -621,7 +665,7 @@
   function renderAnnotations() {
     annotationCanvas.replaceChildren(); annotationLayer.style.display = active ? '' : 'none';
     if (!active) return;
-    pins.forEach((pin, index) => { if (pin.annotation && !(annotationDraft && pin.id === editing)) drawAnnotation(pin.annotation, index, pin); });
+    pins.forEach((pin, index) => { if (pin.annotation && pinOnPage(pin) && !(annotationDraft && pin.id === editing)) drawAnnotation(pin.annotation, index, pin); });
     if (annotationDraft) drawAnnotation(annotationDraft, editing ? pins.findIndex(pin => pin.id === editing) : pins.length);
     positionAnnotations();
   }
@@ -643,12 +687,14 @@
   const inline = value => String(value || '').replace(/\s+/g, ' ').replace(/[\\`*_\[\]<>]/g, '\\$&');
   const present = value => String(value || '').trim();
   function markdown() {
-    const lines = [`## App feedback — ${pins.length} ${pins.length === 1 ? 'item' : 'items'}`, `- Page: ${pageURL}`];
+    const lines = [`## App feedback — ${pins.length} ${pins.length === 1 ? 'item' : 'items'}`];
+    if (!accountCracker) lines.push(`- Page: ${page.href}`);
     pins.forEach((pin, index) => {
       const element = pin.element;
       const intent = pin.annotation?.mark || pin.uiAction;
       const kind = pin.issueType === 'UI/UX' && intent ? `${pin.issueType} / ${inline(actionWithDetail(intent))}` : pin.issueType;
       lines.push('', `### ${index + 1}. [${kind}] ${inline(elementLabel(element))}`, `- Selector: \`${element.selector.replace(/`/g, '\\`')}\` (${element.selectorConfidence} confidence)`);
+      if (accountCracker && pin.url) lines.push(`- Page: ${pin.url}`);
       if (present(element.displayedValue)) lines.push(`- Text/value: ${inline(element.displayedValue)}`);
       (pin.additionalElements || []).forEach((additional, number) => {
         lines.push(`- Element ${number + 2}: ${inline(annotationElement(additional))}`, `  - Selector: \`${additional.selector.replace(/`/g, '\\`')}\` (${additional.selectorConfidence} confidence)`);
@@ -670,7 +716,7 @@
     const output = markdown(), total = pins.length, sequence = ++copySequence;
     const write = () => navigator.clipboard?.writeText ? navigator.clipboard.writeText(output) : Promise.reject(new Error('Clipboard API unavailable'));
     const promise = write();
-    copyQueue = copyQueue.catch(() => {}).then(() => promise).then(() => { if (sequence === copySequence) setStatus(`Clipboard updated — ${total} ${total === 1 ? 'item' : 'items'} ready to paste`); }).catch(error => { if (sequence === copySequence) setStatus('Clipboard update failed — use Copy all', { alert: true }); console.warn('App feedback overlay: clipboard update failed', error); });
+    copyQueue = copyQueue.catch(() => {}).then(() => promise).then(() => { if (sequence === copySequence) setStatus(`Clipboard updated — ${total} ${total === 1 ? 'item' : 'items'} ready to paste`); }).catch(error => { if (sequence === copySequence) setStatus(`Clipboard update failed — use ${copyButton.textContent}`, { alert: true }); console.warn('App feedback overlay: clipboard update failed', error); });
   }
   function changed() {
     try {
@@ -696,13 +742,14 @@
   }
   function openSavedNote(pin) {
     if (actionDraft) return;
-    const element = savedPinTarget(pin.element.selector);
+    const element = pinOnPage(pin) ? savedPinTarget(pin.element.selector) : null;
     const rect = element?.getBoundingClientRect();
     const offscreen = rect && (rect.bottom <= 0 || rect.top >= document.documentElement.clientHeight);
     element?.scrollIntoView({ block: offscreen ? 'center' : 'nearest', inline: 'nearest', behavior: 'instant' });
     openEditor(element, pin);
   }
   function render() {
+    copyButton.disabled = !pins.length;
     const current = new Set(pins);
     listItems.forEach((item, pin) => { if (!current.has(pin)) { item.remove(); listItems.delete(pin); } });
     if (highlightedCard && !highlightedCard.isConnected) clearCardHighlight();
@@ -817,7 +864,7 @@
     renderAnnotations();
     if (!active) return;
     pins.forEach((pin, index) => {
-      if (pin.annotation) return;
+      if (pin.annotation || !pinOnPage(pin)) return;
       [pin.element, ...(pin.additionalElements || [])].forEach(description => {
         const element = savedPinTarget(description.selector);
         if (!element) return;
@@ -852,7 +899,7 @@
     const key = pin?.id || element, values = drafts.get(key) || pin;
     drafts.delete(key);
     target = element; editing = pin?.id || null; issueType = issueTypes.includes(values?.issueType) ? values.issueType : 'UI/UX'; uiAction = issueType === 'UI/UX' ? values?.uiAction || '' : '';
-    selection = values?.selection?.filter(item => item.isConnected) || (pin ? [element, ...(pin.additionalElements || []).map(item => savedPinTarget(item.selector))].filter(Boolean) : [element].filter(Boolean));
+    selection = values?.selection?.filter(item => item.isConnected) || (pin && pinOnPage(pin) ? [element, ...(pin.additionalElements || []).map(item => savedPinTarget(item.selector))].filter(Boolean) : [element].filter(Boolean));
     target = selection[0] || element;
     selectionChanged = Boolean(values?.selectionChanged);
     selectionMode = extend || selection.length > 1;
@@ -905,7 +952,7 @@
     if (annotationDraft) {
       cancelAnnotation(); drafts.set(editing || target, { issueType, uiAction, comment: comment.control.value, selection: selection.slice(), selectionChanged });
     }
-    active = value; panel.hidden = !value; toggle.setAttribute('aria-pressed', String(value)); toggle.textContent = value ? '◎ Exit inspect' : '◎ App feedback'; closeEditor();
+    active = value; panel.hidden = !value; toggle.setAttribute('aria-pressed', String(value)); toggle.textContent = value ? '◎ Exit inspect' : toggleLabel; closeEditor();
     clearCardHighlight();
     renderSavedMarkers();
     const method = value ? 'addEventListener' : 'removeEventListener'; window[method]('pointermove', hover, true);

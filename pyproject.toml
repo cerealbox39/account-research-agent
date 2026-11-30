@@ -25,7 +25,7 @@ packages = ["agent"]
 include-package-data = false
 
 [tool.setuptools.package-data]
-agent = ["static/*"]
+agent = ["static/*", "static/ui-editor/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

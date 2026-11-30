@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-
 #pin-root {
   all: initial;
   --pin-text: #1d1d1f;
@@ -32,6 +30,7 @@
   transition: background 150ms ease, box-shadow 150ms ease;
 }
 #pin-root .pin-button:hover { background: var(--pin-hover); }
+#pin-root .pin-button:disabled { cursor: default; opacity: .55; }
 #pin-root .pin-button:focus-visible, #pin-root .pin-comment:focus, #pin-root .pin-marker-dot:focus-visible {
   outline: 2px solid var(--pin-accent); outline-offset: 2px; box-shadow: 0 0 0 4px var(--pin-ring);
 }

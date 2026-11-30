@@ -18,6 +18,15 @@ The local implementation uses Company Research Agent to plan targeted inquiries,
 - [ ] Update the Gemini mocks in the two live replay test files. Nine failures reproduced on the original branch because the fixtures do not handle the existing Gemini grounded company-brief request.
 - [ ] Open a PR from `account-cracker-source-preferences` and merge the changes.
 
+### 12. Use Tavily for core company facts
+
+- [ ] Make Tavily the primary search provider for industry, headquarters, products, headcount, revenue, ARR, and funding. Use field-specific queries, prefer official sources, and use a free OpenRouter model to extract cited values into the core account fields.
+- [ ] Compare coverage and citation accuracy with Gemini's grounded search on DBS, Deloitte, and Airwallex before retiring the Gemini key requirement. Keep Exa available for contacts and reporting lines while Tavily's people search is evaluated separately.
+
+### 13. Show progress during live research
+
+- [ ] Show a loading spinner during the live run and update its status as the backend moves through **Creating prompts**, **Pulling data**, and **Creating summary**. Clear the spinner when the run completes or fails.
+
 ### 7. Search rules
 
 - Detect AI tools in use from vendor customer case studies. Use the [Google Cloud Airwallex case study](https://cloud.google.com/customers/airwallex-ai) as a regression case. Tech stack should list Gemini on Vertex AI as confirmed engineering use for generating and reviewing test code, cite the case study, and leave the adoption date unknown if the source does not supply it. Keep customer-facing integrations, planned deployments, and incidental mentions separate from internal tool use.

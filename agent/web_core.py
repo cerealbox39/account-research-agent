@@ -68,8 +68,11 @@ class CoreBackend:
     def search(self, query):
         if not query.strip():
             return []
-        candidates = self._call(self.core.search_accounts, query.strip(), offline=self.offline)
+        offline = self.offline
+        candidates = self._call(self.core.search_accounts, query.strip(), offline=offline)
         with self._lock:
+            if offline != self.offline:
+                return candidates
             for row in candidates:
                 key = (row["name"], row["domain"])
                 self._searched_company_names.pop(key, None)
@@ -81,9 +84,10 @@ class CoreBackend:
 
     def start(self, company, *, domain=None, view="ae"):
         with self._lock:
+            offline = self.offline
             identity = self._searched_company_names.get((company, domain))
         run_id, trace = self._call(
-            self.core.start_run, company, domain=domain, view=view, offline=self.offline,
+            self.core.start_run, company, domain=domain, view=view, offline=offline,
         )
         if identity:
             researched = trace.get("company_identity")
@@ -219,6 +223,8 @@ class CoreBackend:
             operation = data.pop("operation", "update")
             if operation == "local-keys":
                 return self._call(self._save_local_keys, **data)
+            if operation == "enable-live-research":
+                return self._call(self._enable_live_research, **data)
             if operation == "update":
                 return self._call(self.core.update_settings, **data)
             if operation == "panel-order":
@@ -232,6 +238,19 @@ class CoreBackend:
             if operation == "approve-positioning":
                 return self._call(self.core.approve_positioning, **data)
             raise ValueError("Unknown settings action")
+
+    def _enable_live_research(self):
+        settings = self.settings()
+        if settings.get("provider_error"):
+            raise ValueError(settings["provider_error"])
+        if not all(settings["key_status"][name]["present"] for name in ("GEMINI_API_KEY", "EXA_API_KEY")):
+            raise ValueError("Save both Gemini and Exa API keys before starting live research.")
+        if settings.get("run", {}).get("mode") == "offline":
+            raise ValueError("Set mode to live in config/run.yml before starting live research.")
+        if self.offline:
+            self._searched_company_names.clear()
+            self.offline = False
+        return {"offline": self.offline}
 
     def export(self, run_id, format):
         formatter = getattr(self.core, "export_run", None)

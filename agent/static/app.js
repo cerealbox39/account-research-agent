@@ -512,7 +512,7 @@ function render() {
 }
 
 function renderStart() {
-  const needsSetup = ['GEMINI_API_KEY', 'EXA_API_KEY'].some(name => !state.settings.key_status?.[name]?.present);
+  const needsSetup = !liveResearchReady();
   return `<section class="start"><div class="eyebrow">Your next account</div><h1>Find the work.<br>Find the way in.</h1><p class="intro">Research, buying centres and a grounded outreach plan.</p><form id="search-form" class="search-form" role="search"><input id="company-search" name="query" aria-label="Company name or domain" autocomplete="off" maxlength="300" placeholder="Company name or domain" value="${escape(state.query)}" required><button class="primary" type="submit">Search</button></form><div id="search-results" class="search-results" aria-live="polite">${renderCandidates()}</div><p class="search-hint">Try UOB for an offline replay.</p><button type="button" data-action="navigate" data-screen="history">View history</button>${needsSetup ? `<article class="panel first-run-setup"><h2>Ready to research live accounts?</h2><p>Add your Gemini and Exa keys in Settings. The offline demo doesn’t need keys.</p><button type="button" data-action="navigate" data-screen="settings">Set up live research ↗</button></article>` : ''}</section>`;
 }
 
@@ -1739,7 +1739,7 @@ function reviewDialogHTML(review) {
   const recipients = approvalRecipientFields(scope, whatsappOnly);
   const groups = groupApprovalChecks(state.checks || []);
   const fields = recipients.map(contact => `<label class="field">Recipient email · ${escape(contact.name)}<input type="email" data-recipient="${escape(contact.id)}" value="${escape(state.recipients[contact.id] || '')}" autocomplete="off" placeholder="Enter email address" required></label>`).join('');
-  const action = whatsappOnly ? 'Prepare WhatsApp copy' : draft.channel === 'linkedin' ? 'Prepare LinkedIn copy' : 'Open in Gmail';
+  const action = whatsappOnly ? 'Prepare WhatsApp copy' : draft.channel === 'linkedin' ? 'Prepare LinkedIn copy' : 'Send via email';
   return `<div id="review-draft" class="review-draft">
     ${fields || (draft.channel === 'email' ? '<p class="note-hint">This draft has no available recipient. Check its route before preparing it.</p>' : '')}
     ${draft.channel === 'email' ? `<label class="field">Subject<input name="subject" maxlength="500" value="${escape(subject)}"></label>` : ''}
@@ -1802,11 +1802,16 @@ function showReviewResult(review, result) {
   const compose = result.compose?.find(row => row.id === review.draft.id);
   if (!compose && !result.outcomes?.length) return false;
   review.result = result;
+  const outcome = compose && result.outcomes?.find(row => row.compose_url === compose.url &&
+    contactId(row) === contactId(review.draft) && Number(row.touch) === Number(review.draft.touch));
+  review.composeOutcome = outcome?.id;
   $('#dialog-notice').hidden = true;
   const recipient = contacts().find(row => row.name === review.draft.recipient);
   $('#review-draft').innerHTML = compose
     ? `<p>Ready for ${escape(compose.to)}.</p><p class="note-hint">Click Send in Gmail. The app can't confirm delivery.</p>
-      <div class="form-actions">${link(compose.url, 'Open in Gmail ↗', 'secondary-link')}<button data-action="close-dialog">Done</button></div>`
+      ${outcome?.id ? `<form id="confirm-review-sent"><label class="check-label"><input type="checkbox" required>Confirm sent</label>
+      <div class="form-actions">${link(compose.url, 'Open in Gmail ↗', 'secondary-link')}<button type="button" data-action="close-dialog">Send later</button><button type="submit" class="primary">Save confirmation</button></div></form>` :
+      `<div class="form-actions">${link(compose.url, 'Open in Gmail ↗', 'secondary-link')}<button data-action="close-dialog">Done</button></div>`}`
     : `<p class="note-hint">Copy the approved draft. Nothing was delivered.</p>
       <label class="field">Draft<textarea rows="8" readonly>${escape(review.text)}</textarea></label>
       <div class="form-actions"><button data-action="copy-review">Copy</button>${review.draft.channel === 'linkedin' && recipient?.profile_url ? link(recipient.profile_url, 'Open profile ↗', 'secondary-link') : ''}<button data-action="close-dialog">Done</button></div>`;
@@ -2020,6 +2025,10 @@ function providerField(name, text, placeholder, type = 'password') {
   return `<label class="field"><span class="provider-label">${escape(text)} ${tag(badge, (localProvider ? status?.local : status?.present) ? 'green' : '')}</span><input name="${name}" type="${type}" autocomplete="off" spellcheck="false" placeholder="${escape(environmentKey ? 'Managed by your environment' : placeholder)}"${value} ${environmentKey ? 'disabled' : ''}>${environmentKey ? '<span class="note-hint">The environment key takes priority. No replacement is saved here.</span>' : ''}${environmentNote}</label>`;
 }
 
+function liveResearchReady() {
+  return ['GEMINI_API_KEY', 'EXA_API_KEY'].every(name => state.settings.key_status?.[name]?.present);
+}
+
 function renderProviderSettings() {
   if (state.settings.provider_error) {
     const offlineHint = state.settings.offline ? 'You can still use the offline demo.' :
@@ -2037,7 +2046,7 @@ function renderProviderSettings() {
       <li>Copy the key and paste it into the Exa field below.</li>
     </ol></div>` : ''}
     <p class="small muted">Add your keys for live account research. They’re saved on this computer.</p>
-    ${state.settings.offline ? '<p class="note-hint">This session uses the offline demo. Saved keys are used when you start a live session.</p>' : ''}
+    ${state.settings.offline ? '<p class="note-hint">This session is using the offline demo.</p>' : ''}
     <form id="provider-keys-form" class="detail-body">
       ${providerField('GEMINI_API_KEY', 'Gemini API key', 'Paste your Gemini API key')}
       ${providerField('EXA_API_KEY', 'Exa API key', 'Paste your Exa API key')}
@@ -2046,7 +2055,7 @@ function renderProviderSettings() {
         ${providerField('OPENAI_BASE_URL', 'Provider endpoint', 'https://generativelanguage.googleapis.com/v1beta/openai/', 'url')}
         ${providerField('OPENAI_MODEL', 'Model', 'gemini-3.1-flash-lite', 'text')}
       </div></details>
-      <div class="form-actions"><button class="primary" type="submit">Save keys</button></div>
+      <div class="form-actions"><button class="primary" type="submit">Save keys</button>${liveResearchReady() ? '<button type="button" data-action="start-live-research">Start live research</button>' : ''}</div>
     </form></article>`;
 }
 
@@ -2408,8 +2417,12 @@ document.addEventListener('click', async event => {
       case 'close-dialog':
         closeDialog();
         break;
+      case 'start-live-research':
       case 'new-search':
+        if (name === 'start-live-research') await setting({operation:'enable-live-research'});
         resetRunState();
+        state.searchVersion += 1;
+        state.searchController?.abort();
         state.view = null;
         state.query = '';
         state.candidates = [];
@@ -2666,15 +2679,28 @@ document.addEventListener('click', async event => {
           approved: state.approved,
           ...(whatsappOnly ? {acknowledged_warnings: state.checks.filter(check => check.result === 'warn').map(check => check.id)} : {})
         };
+        // Reserve the tab during the click so the browser allows it after the checks and request.
+        const gmailTab = review?.draft.channel === 'email' ? globalThis.window?.open?.('about:blank', '_blank') : null;
+        if (gmailTab) gmailTab.opener = null;
+        let gmailOpened = false;
         ++checksVersion;
-        if (checksRequest) await checksRequest.catch(() => {});
-        if (state.approval !== approval) return;
-        const editor = review && $('#review-draft');
-        if (editor) editor.inert = true;
+        let editor;
         let result;
         try {
+          if (checksRequest) await checksRequest.catch(() => {});
+          if (state.approval !== approval) return;
+          editor = review && $('#review-draft');
+          if (editor) editor.inert = true;
           result = await action('send', data);
+          const compose = review && result.compose?.find(row => row.id === review.draft.id);
+          const url = compose && safeURL(compose.url);
+          if (state.approval === approval && gmailTab && !gmailTab.closed && url &&
+              new URL(url).origin === 'https://mail.google.com') {
+            gmailTab.location.replace(url);
+            gmailOpened = true;
+          }
         } finally {
+          if (gmailTab && !gmailOpened) gmailTab.close();
           if (editor) editor.inert = false;
         }
         if (state.approval !== approval) {
@@ -2796,6 +2822,14 @@ document.addEventListener('submit', async event => {
   const name = form.dataset?.form || form.id;
   await work(name, async () => {
     switch (name) {
+      case 'confirm-review-sent': {
+        const review = state.review;
+        if (!review?.composeOutcome || !form.reportValidity()) break;
+        await updateOutreachHistory(review.run, review.composeOutcome, {operation:'confirm'});
+        if (state.review === review) closeDialog();
+        notice('Marked sent in outreach history.');
+        break;
+      }
       case 'search-form':
         clearTimeout(searchTimer);
         state.query = data.get('query');

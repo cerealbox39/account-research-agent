@@ -214,6 +214,22 @@ def test_settings_returns_only_key_presence_and_source(backend):
     assert "fake-secret" not in str(result)
 
 
+def test_saved_provider_keys_enable_live_search_and_runs_without_restart(backend):
+    enable = {"operation": "enable-live-research"}
+    backend.save_settings({"operation": "local-keys", "keys": {"GEMINI_API_KEY": "dummy-gemini"}})
+    with pytest.raises(ValueError, match="both Gemini and Exa"):
+        backend.save_settings(enable)
+    assert backend.settings()["offline"] is True
+
+    backend.save_settings({"operation": "local-keys", "keys": {"EXA_API_KEY": "dummy-exa"}})
+    assert backend.settings()["offline"] is True
+    assert backend.save_settings(enable) == {"offline": False}
+    backend.search("UOB")
+    backend.start("UOB", domain="uob.com.sg")
+    assert ("search", "UOB", False) in backend.core.calls
+    assert ("start", "UOB", "uob.com.sg", False, "ae") in backend.core.calls
+
+
 def test_unreadable_provider_settings_do_not_block_offline_startup(backend, monkeypatch):
     def unreadable():
         raise ValueError("Invalid local provider file: dummy-private-content")

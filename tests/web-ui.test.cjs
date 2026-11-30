@@ -1603,6 +1603,9 @@ test('provider setup shows presence and source but never credential values', () 
   assert.match(html, /No replacement is saved here/);
   assert.doesNotMatch(html, /type="password"[^>]*\bvalue=/);
   assert.match(html, /Optional provider settings/);
+  assert.match(html, /data-action="start-live-research">Start live research/);
+  run('state.settings.key_status.EXA_API_KEY.present = false');
+  assert.doesNotMatch(run('renderProviderSettings()'), /start-live-research/);
 });
 
 test('unreadable provider settings leave the offline start screen available without fake missing statuses', () => {
@@ -1780,12 +1783,13 @@ test('approval shows only Open in Gmail for email and removes manual review acti
 test('Review step opens a single email dialog and saves edits before rechecking and preparing', async () => {
   const handlers = {};
   const calls = [];
+  const tab = {location:{replace:url=>calls.push({name:'navigate-gmail',url})},close:()=>assert.fail('Closed the Gmail tab')};
   const elements = {
     '#human-approval': {checked:false},
     '#dialog-notice': {},
     '#review-draft': {},
   };
-  const run = browser({document:{
+  const run = browser({window:{open:(url,target)=>{calls.push({name:'open-tab',url,target}); return tab;}},document:{
     addEventListener:(type,handler)=>{handlers[type]=handler;},
     querySelector:selector=>elements[selector],
   },calls});
@@ -1803,7 +1807,8 @@ test('Review step opens a single email dialog and saves edits before rechecking 
     action=async (name,data)=>{calls.push({name,data});
       if (name==='edit-draft') return {...draft,text:data.text,subject:data.subject};
       if (name==='send') return {exports:{md:'outbox.md'},compose:[{id:'email',to:'mei@uob.example',
-        url:'https://mail.google.com/mail/?view=cm&fs=1&to=mei%40uob.example&su=Edited'}]};
+        url:'https://mail.google.com/mail/?view=cm&fs=1&to=mei%40uob.example&su=Edited'}],
+        outcomes:[{id:'prepared',contact:'mei',touch:1,compose_url:'https://mail.google.com/mail/?view=cm&fs=1&to=mei%40uob.example&su=Edited'}]};
       return [{id:'sequence',result:'pass'}];};`);
   const click = (action, control = {}) => handlers.click({target:{closest:s=>
     s === '[data-action]' ? {dataset:{action},...control} : null}});
@@ -1811,7 +1816,7 @@ test('Review step opens a single email dialog and saves edits before rechecking 
   assert.equal(run('state.screen'), 'sequence');
   assert.equal(calls[0].title, 'Review Step 1 · Mei Tan');
   const html = calls[0].html;
-  assert.match(html, /data-recipient="mei"[\s\S]*name="subject"[\s\S]*<textarea name="text"[\s\S]*I've reviewed the draft[\s\S]*Pre-send checks[\s\S]*Open in Gmail/);
+  assert.match(html, /data-recipient="mei"[\s\S]*name="subject"[\s\S]*<textarea name="text"[\s\S]*I've reviewed the draft[\s\S]*Pre-send checks[\s\S]*Send via email/);
   assert.doesNotMatch(html, /Wei Lim|id="later"/);
   assert.equal(run('canSend()'), false);
   elements['#human-approval'].checked = true;
@@ -1831,14 +1836,33 @@ test('Review step opens a single email dialog and saves edits before rechecking 
   await click('send');
   assert.match(elements['#review-draft'].innerHTML, /target="_blank"[^>]*>Open in Gmail ↗/);
   assert.match(elements['#review-draft'].innerHTML, /can't confirm delivery/);
+  assert.match(elements['#review-draft'].innerHTML, /type="checkbox" required>Confirm sent[\s\S]*>Send later</);
+  assert.equal(run('state.review.composeOutcome'), 'prepared');
+  assert.equal(tab.opener, null);
+  assert.deepEqual(calls.at(-3), {name:'open-tab',url:'about:blank',target:'_blank'});
+  assert.equal(calls.at(-1).url, 'https://mail.google.com/mail/?view=cm&fs=1&to=mei%40uob.example&su=Edited');
   assert.equal(run('canSend()'), false);
-  assert.deepEqual(calls.slice(1).map(call=>call.name), ['checks','checks','edit-draft','checks','send']);
+  assert.deepEqual(calls.slice(1).map(call=>call.name), ['checks','checks','edit-draft','checks','open-tab','send','navigate-gmail']);
   for (const {data} of calls.filter(call=>['checks','send'].includes(call.name))) {
     assert.deepEqual(Array.from(data.contact_ids), ['mei']);
     assert.equal(data.touch, 1);
     assert.equal(data.prefer_email, true);
   }
   assert.deepEqual({...calls[3].data}, {contact_id:'mei',channel:'email',touch:1,text:'Edited message',subject:'Edited'});
+
+  const submit = source.indexOf("document.addEventListener('submit'");
+  run(source.slice(submit, source.indexOf("\ndocument.addEventListener(", submit + 1)));
+  run(`globalThis.FormData = class {};
+    state.review.run='demo';
+    closeDialog=()=>{state.review=null;};notice=()=>{};
+    updateOutreachHistory=async (id,outcome,data)=>calls.push({name:'confirm',id,outcome,...data});`);
+  const form = {id:'confirm-review-sent',querySelector:()=>null,reportValidity:()=>false};
+  await handlers.submit({target:form,preventDefault(){}});
+  assert.equal(calls.at(-1).name, 'navigate-gmail');
+  form.reportValidity = () => true;
+  await handlers.submit({target:form,preventDefault(){}});
+  assert.deepEqual({...calls.at(-1)}, {name:'confirm',id:'demo',outcome:'prepared',operation:'confirm'});
+  assert.equal(run('state.review'), null);
 });
 
 test('closing a prepared Contacts review leaves its saved Gmail link on the sequence step', async () => {

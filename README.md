@@ -33,6 +33,8 @@ Optional presentation regression checks (Node 18+, no packages or build): `node 
 
 Run `agent doctor` to check Python, local replay fixtures, optional web dependencies and where provider settings come from. It works without network access and exits successfully when the offline CLI is ready. For shell-based live setup, use `.env.example` as a reference for the gitignored `.env`; export its variables before starting the agent.
 
+After saving both keys in **Settings → Research tools**, choose **Start live research** to switch the running web app to live account search.
+
 **Signals must be within 12 months of the research date** to affect scoring, ranking, or outreach drafts. Older, undated, or future-dated evidence is context only. Offline replays use the recorded research date, not today's date.
 
 ```sh

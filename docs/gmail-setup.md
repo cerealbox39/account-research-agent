@@ -2,7 +2,7 @@
 
 **Open in Gmail** needs no Google Cloud project, OAuth credentials, or app setup. Sign in to Gmail in your browser. **Dry run** remains the CLI default and delivers nothing.
 
-To review one email, open the contact's sequence and click **Review Step N**. Enter the recipient email at the top of the dialog and edit the subject or draft if needed. Tick **I've reviewed the draft** to save any edits and refresh the checks for that email. **Open in Gmail** prepares a link inside the dialog. Open the link and click **Send** in Gmail; the app can't confirm delivery.
+To review one email, open the contact's sequence and click **Review Step N**. Enter the recipient email at the top of the dialog and edit the subject or draft if needed. Tick **I've reviewed the draft** to save any edits and refresh the checks for that email. **Send via email** opens the prepared draft in Gmail. If the browser blocks the new tab, use **Open in Gmail** in the dialog. Click **Send** in Gmail, then tick **Confirm sent** and save to record it in outreach history. **Send later** leaves the draft available to reopen.
 
 For bulk approval, open **Review & approve** from the Outreach plan:
 

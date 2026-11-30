@@ -1210,8 +1210,8 @@ function renderContactCard(contact, {id: group, hidden} = {}) {
   const rank = contactRank(contact);
   return `<article class="contact-card contact-row"${group ? ` data-contact-group="${escape(group)}"` : ''}${hidden ? ' hidden' : ''}>
     <header class="contact-card-head"><div>
-    <div class="contact-name"><h3>${escape(contact.name)}</h3>${Number.isFinite(rank) ?
-      `<button class="contact-rank" data-action="rank-contact" data-id="${id}" aria-label="Change reach-out rank for ${escape(contact.name)}, currently ${escape(rank)}">${escape(rank)}</button>` : ''}</div>
+    <div class="contact-name">${Number.isFinite(rank) ?
+      `<button class="contact-rank" data-action="rank-contact" data-id="${id}" aria-label="Change reach-out rank for ${escape(contact.name)}, currently ${escape(rank)}">${escape(rank)}</button>` : ''}<h3>${escape(contact.name)}</h3></div>
     <p>${escape(contact.title)}</p></div><div class="tags">${contactCardBadges(contact)}</div></header>
     <p class="small contact-reason">${escape(contact.reason || 'No selection reason supplied.')}</p>
     ${deprioritised ? `<p class="contact-deprioritised"><strong>Deprioritised:</strong> ${escape(contact.deprioritised_reason)}</p>` : ''}

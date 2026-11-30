@@ -479,6 +479,7 @@ test('Contacts shows global rank buttons and a collapsed direct-reports disclosu
   const third = html.indexOf('data-action="rank-contact" data-id="third"');
   assert.ok(first >= 0 && first < second && second < third);
   assert.match(html, /data-id="first" aria-label="Change reach-out rank for First, currently 1">1<\/button>/);
+  assert.match(html, /<div class="contact-name"><button class="contact-rank"[^>]*>1<\/button><h3>First<\/h3>/);
   assert.doesNotMatch(html, /class="eyebrow">(?:Executive sponsor|Modernisation programme)</);
   assert.match(html, /<details class="contact-card-details contact-direct-reports"><summary>Direct reports \(2\)<\/summary>[\s\S]*Third &lt;rep&gt; — Lead &amp; engineer/);
 });

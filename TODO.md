@@ -19,6 +19,18 @@ Keep sourced technology partners and other sourced partners with an event date w
 
 ### 7. Search rules
 
+### 8. Open Gmail immediately on "Send via email"
+
+After confirming the email and clicking "Send via email", immediately open the draft in Gmail.
+
+### 9. Add "Confirm sent" vs "Send later" checkbox to the send pop-up
+
+In the remaining pop-up after opening Gmail, include a checkbox for "Confirm sent" vs "Send later".
+
+### 10. Enable live run after submitting API keys
+
+After submitting API keys, allow starting a live run.
+
 ## Verified
 
 - [x] [Open in Gmail](docs/gmail-setup.md) end-to-end in a real Gmail inbox (confirmed by Brie).

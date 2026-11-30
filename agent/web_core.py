@@ -38,6 +38,8 @@ class CoreBackend:
         "add-contact": "add_contact",
         "select-contact": "set_included",
         "verify-contact": "verify_contact",
+        "deprioritise-contact": "deprioritise_contact",
+        "restore-contact": "restore_contact",
     }
     operations = frozenset(RUN_ACTIONS) | frozenset(CONTACT_ACTIONS) | {
         "rules", "approve-rule", "edit-rule", "bug-feedback",

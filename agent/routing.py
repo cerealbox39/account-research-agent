@@ -153,6 +153,7 @@ def connector_paths(trace, rep, partners, reference, root, target, worthy, sourc
                 if row.get("account_domain") == domain and row.get("name")
                 and (offline or not row.get("fixture_only"))}
     candidates.update({key: {**candidates.get(key, {}), **row} for key, row in declared.items()})
+    deprioritised = {name_key(row["name"]) for row in trace["contacts"] if row.get("deprioritised_reason")}
     weights = rep["weights"]
     results = []
     for key, contact in sorted(candidates.items()):
@@ -191,7 +192,7 @@ def connector_paths(trace, rep, partners, reference, root, target, worthy, sourc
         eligible = LEVELS.index(level) >= LEVELS.index(route_config["warm_min_level"])
         same_person = target and (contact.get("id") == target["id"] or
                                   target.get("name") and name_key(target["name"]) == key)
-        passed = (eligible and not same_person and not ambiguous and not cooldown
+        passed = (key not in deprioritised and eligible and not same_person and not ambiguous and not cooldown
                   and record.get("open_asks", 0) < cap and worthy and bool(target and sourced))
         results.append({
             "id": contact.get("id") or "connector_" + stable_key(key)[:12], "name": contact["name"], "title": title,

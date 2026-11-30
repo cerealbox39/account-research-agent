@@ -117,6 +117,20 @@ function source(value, date, recency) {
   const status = recency ? ` · ${label(recency)}` : '';
   return url ? link(url, `${new URL(url).hostname}${date ? ` · ${date}` : ''}${status}`, 'source') : '';
 }
+
+function linkedinProfile(value) {
+  const url = safeURL(value);
+  if (!url) return null;
+  const {hostname, pathname} = new URL(url);
+  return /(^|\.)linkedin\.com$/.test(hostname) && /^\/(in|pub)\/[^/]+/.test(pathname) ? url : null;
+}
+
+function personSource(value, date) {
+  const url = safeURL(value);
+  if (!url) return '';
+  if (/(^|\.)(linkedin\.com|lnkd\.in)$/.test(new URL(url).hostname) && !linkedinProfile(url)) return '';
+  return source(url, date);
+}
 const trace = () => state.view?.trace || {};
 const runID = () => trace().run_id;
 const contacts = () => {
@@ -1172,6 +1186,14 @@ function contactBadges(contact) {
     ${first?.id === contact.id ? tag('Reach out first','green') : ''}`;
 }
 
+function contactCardBadges(contact) {
+  const predicted = contact.role_status === 'predicted';
+  const verification = predicted ?
+    `<button class="contact-verify" type="button" data-action="verify-person" data-id="${escape(contact.id)}">I verified this role</button>` :
+    contact.role_status === 'rep-confirmed' ? '<span class="small muted">Role verified</span>' : '';
+  return `${verification}${contact.centre === 'executive_sponsor' ? tag('Potential sponsor') : ''}${predicted ? tag('Predicted','amber') : ''}`;
+}
+
 function contactReports(contact) {
   const ids = state.view?.contacts?.direct_reports?.[contact.id];
   if (!ids) return 'Not supplied.';
@@ -1181,52 +1203,66 @@ function contactReports(contact) {
 }
 
 function renderContactCard(contact) {
-  const relationship = contact.relationship !== undefined ? contact.relationship : crmRelationships(contact)[0]?.status;
-  const relationshipLabel = contact.relationship_label || crmRelationships(contact)[0]?.label;
-  return `<article class="contact-card contact-row ${contact.id === state.contact ? 'selected' : ''}" data-action="select-person" data-id="${escape(contact.id)}" tabindex="0" aria-label="View ${escape(contact.name)}">
-    <header class="contact-card-head"><div><h3>${escape(contact.name)}</h3><p>${escape(contact.title)}</p></div><div class="tags">${contactBadges(contact)}</div></header>
+  const id = escape(contact.id);
+  const deprioritised = Boolean(contact.deprioritised_reason);
+  return `<article class="contact-card contact-row">
+    <header class="contact-card-head"><div><h3>${escape(contact.name)}</h3><p>${escape(contact.title)}</p></div><div class="tags">${contactCardBadges(contact)}</div></header>
     <p class="small contact-reason">${escape(contact.reason || 'No selection reason supplied.')}</p>
     <p class="small">Reach-out rank: ${escape(contact.reach_out_rank ?? contact.rank ?? 'Not supplied')}</p>
-    <details class="contact-card-details"><summary>Details</summary><div class="detail-body">
-    <p class="small muted">${source(contact.profile_url) || 'Public source not supplied.'}</p>
-    <p class="small">Predicted direct reports: ${contactReports(contact)}</p>
-    <p class="small muted">Relationship: ${relationship ? escape(label(relationship)) : contact.centre === 'connector' ? 'Existing connection' : 'Not supplied'}${relationshipLabel ? ` · ${escape(relationshipLabel)}` : ''}</p>
-    <p class="small muted">Channel: ${contact.channel ? `${escape(label(contact.channel))} (recommended)` : 'Not supplied'} · Last touch: ${contact.last_touch ? `${escape(contact.last_touch.date)} · ${escape(contact.last_touch.type)}${contact.last_touch.label ? ` · ${escape(contact.last_touch.label)}` : ''}` : 'Not supplied by CRM'} · Email: not enriched</p>
-    </div></details>
+    ${deprioritised ? `<p class="contact-deprioritised"><strong>Deprioritised:</strong> ${escape(contact.deprioritised_reason)}</p>` : ''}
+    <div class="actions contact-actions">
+      ${!deprioritised && contact.centre !== 'connector' ? `<button class="primary" data-action="draft-and-send" data-id="${id}">Draft &amp; send</button>` : ''}
+      ${!deprioritised && contact.include_in_plan === false ? `<button data-action="include-contact" data-id="${id}">Add to plan</button>` : ''}
+      ${deprioritised ? `<button data-action="restore-contact" data-id="${id}">Restore</button>` :
+        `<button data-action="deprioritise-contact" data-id="${id}" aria-controls="deprioritise-contact-${id}">Deprioritise</button>`}
+    </div>
+    ${deprioritised ? '' : `<form class="contact-deprioritise-form" id="deprioritise-contact-${id}" data-form="deprioritise-contact-form" data-id="${id}" hidden>
+      <label class="field">Reason<input name="reason" required maxlength="1000"></label>
+      <div class="actions"><button class="primary" type="submit">Save</button><button type="button" data-action="cancel-deprioritise">Cancel</button></div>
+    </form>`}
+    <details class="contact-card-details"><summary>Details</summary><div class="detail-body">${renderContactDetails(contact)}</div></details>
     </article>`;
 }
 
 function renderConnectorPath(contact) {
   const paths = (trace().paths?.connectors || []).filter(row => row.target_id === contact.id ||
     (contact.centre === 'connector' && row.id === contact.id));
-  if (paths.length) return paths.map(row => `<p>${escape(row.name)} → ${escape(person(row.target_id)?.name || 'Target not supplied')}. ${row.intro_gate ? 'Cleared by Core for an introduction.' : 'Not cleared for an introduction.'}</p>
-    <p class="small muted">${escape(row.evidence || 'No path evidence supplied.')}${row.level ? ` · ${escape(row.level)}` : ''}</p>${source(row.source || row.profile_url,row.event_date)}`).join('');
+  if (paths.length) return paths.map(row => `<h4>${escape(row.name)} can connect us</h4><p>${escape(row.name)} → ${escape(person(row.target_id)?.name || 'Target not supplied')}. ${row.intro_gate ? 'Cleared by Core for an introduction.' : 'Not cleared for an introduction.'}</p>
+    <p class="small muted">${escape(row.evidence || 'No path evidence supplied.')}${row.level ? ` · ${escape(row.level)}` : ''}</p>${personSource(row.source,row.event_date) || personSource(row.profile_url)}
+    ${!contact.deprioritised_reason && !person(row.target_id)?.deprioritised_reason && !person(row.id)?.deprioritised_reason ?
+      renderConnectorMessage(row) : ''}
+    `).join('');
   const intro = draftsFor(contact.id).find(row => row.kind === 'intro_note' && !row.collapsed);
-  return intro ? `<p>Planned introduction via ${escape(intro.recipient)} to ${escape(contact.name)}.</p>` : '<p>No person-specific connector path supplied.</p>';
+  return intro ? `<h4>${escape(intro.recipient)} can connect us</h4><p>Planned introduction via ${escape(intro.recipient)} to ${escape(contact.name)}.</p>` : '<h4>Cold outreach</h4><p>No person-specific connector path supplied.</p>';
 }
 
-function renderSelectedContact(current) {
-  if (!current) return '<p class="empty">Select a contact.</p>';
-  const related = evidence().filter(card => card.contacts?.includes(current.id));
-  const draft = draftsFor(current.id).find(row => row.text && !row.collapsed && row.recipient === current.name);
-  const introUnavailable = current.centre === 'connector' && !outreachTarget(current);
-  return `<h2>Selected · ${escape(current.name)}</h2><p>${escape(current.title)} · Rank ${escape(current.reach_out_rank ?? current.rank ?? 'Not supplied')}</p>
-    <div class="tags">${contactBadges(current)}</div>
-    <h3>Why this person</h3><ul class="plain-list"><li>${escape(current.reason || 'No reason supplied.')}${source(current.profile_url)}</li>
+function renderConnectorMessage(path) {
+  const draft = sendDraft(path.target_id, path.id);
+  if (draft) return `<div class="actions"><button data-action="message-connector" data-id="${escape(path.target_id)}" data-via="${escape(path.id)}">Message ${escape(path.name.trim().split(/\s+/)[0])}</button></div>`;
+  return path.intro_gate && !outreachDrafts(path.target_id, path.id).length ?
+    '<p class="small muted">No intro drafted for this connector</p>' : '';
+}
+
+function renderContactDetails(contact) {
+  const related = evidence().filter(card => card.contacts?.includes(contact.id));
+  const draft = draftsFor(contact.id).find(row => row.text && !row.collapsed && row.recipient === contact.name);
+  const introUnavailable = contact.centre === 'connector' && !outreachTarget(contact);
+  const relationship = contact.relationship !== undefined ? contact.relationship : crmRelationships(contact)[0]?.status;
+  const relationshipLabel = contact.relationship_label || crmRelationships(contact)[0]?.label;
+  return `<h4>Why this person</h4><ul class="plain-list"><li>${escape(contact.reason || 'No reason supplied.')}${personSource(contact.profile_url) || '<p class="small muted">Public source not supplied.</p>'}</li>
     ${related.map(card => `<li><p>${escape(evidenceHeadline(card.signal))}</p>${card.why_it_matters ? `<p>${escape(card.why_it_matters)}</p>` : ''}${(card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean).map(fact => sourceForFact(fact)).join('')}</li>`).join('')}</ul>
-    <h3>What they likely care about</h3>${crmItems(current.likely_cares,'No person-specific priorities supplied.')}
-    <h3>Suggested opener</h3>${draft ? `<p class="draft-preview">${escape(draft.text)}</p>` : '<p>No saved opener supplied.</p>'}
-    <h3>Connector path</h3>${renderConnectorPath(current)}
+    <h4>What they likely care about</h4>${crmItems(contact.likely_cares,'No person-specific priorities supplied.')}
+    <h4>Suggested opener</h4>${draft ? `<p class="draft-preview">${escape(draft.text)}</p>` : '<p>No saved opener supplied.</p>'}
+    ${renderConnectorPath(contact)}
+    <h4>Additional contact context</h4>
+    <p class="small muted">Relationship: ${relationship ? escape(label(relationship)) : contact.centre === 'connector' ? 'Existing connection' : 'Not supplied'}${relationshipLabel ? ` · ${escape(relationshipLabel)}` : ''}</p>
+    <p class="small muted">Channel: ${contact.channel ? `${escape(label(contact.channel))} (recommended)` : 'Not supplied'}</p>
+    <p class="small muted">Last touch: ${contact.last_touch ? [contact.last_touch.date, contact.last_touch.type, contact.last_touch.label, contact.last_touch.owner].filter(Boolean).map(escape).join(' · ') : 'Not supplied by CRM'}</p>
+    ${contact.last_touch ? `<p>${escape(contact.last_touch.what)}</p><p>Outcome: ${escape(contact.last_touch.outcome)}</p>` : ''}
+    <p class="small">Reporting line: ${person(contact.reports_to) ? `Reports to ${escape(person(contact.reports_to).name)} (predicted from title hierarchy).` : 'No named manager supplied.'}</p>
+    <p class="small">Predicted direct reports: ${contactReports(contact)}</p>
     <p class="small muted">Email: not enriched · Phone: not enriched</p>
-    <label class="check-label"><input type="checkbox" data-action="include-contact" data-id="${escape(current.id)}" ${current.include_in_plan ? 'checked' : ''}>Include in outreach plan</label>
-    <details><summary>Additional contact context</summary><div class="detail-body">
-      <h3>Relationship</h3><p>${escape(label(current.relationship || (current.centre === 'connector' ? 'Existing connection' : 'Not supplied')))}${current.relationship_label ? ` · ${escape(current.relationship_label)}` : ''}</p>
-      <h3>Recommended channel</h3><p>${escape(current.channel ? label(current.channel) : 'Not supplied')}</p>
-      <h3>Last touch</h3>${current.last_touch ? `<p>${escape(current.last_touch.date)} · ${escape(current.last_touch.type)} · ${escape(current.last_touch.owner)}</p><p>${escape(current.last_touch.what)}</p><p>Outcome: ${escape(current.last_touch.outcome)}</p>${current.last_touch.label ? tag(current.last_touch.label,'amber') : ''}` : '<p>No last-touch record supplied by CRM.</p>'}
-      <h3>Reporting line</h3><p>${person(current.reports_to) ? `Reports to ${escape(person(current.reports_to).name)} (predicted from title hierarchy).` : 'No named manager supplied.'}</p>
-      <h3>Predicted direct reports</h3><p>${contactReports(current)}</p>
-    </div></details>
-    <div class="actions">${current.role_status === 'predicted' ? `<button data-action="verify-person" data-id="${escape(current.id)}">I verified this role</button>` : ''}<button data-action="open-contact" data-id="${escape(current.id)}" ${introUnavailable ? 'disabled' : ''}>Open sequence</button></div>${introUnavailable ? '<p class="small muted">No open introduction is available for this connector.</p>' : ''}`;
+    <div class="actions"><button data-action="open-contact" data-id="${escape(contact.id)}" ${introUnavailable ? 'disabled' : ''}>Open sequence</button></div>${introUnavailable ? '<p class="small muted">No open introduction is available for this connector.</p>' : ''}`;
 }
 
 function contactGroups() {
@@ -1250,9 +1286,8 @@ function renderContacts() {
       ${navigation.map(([id,name,count]) => `<button data-action="scroll-group" data-group="${id}"${id === activeGroup ? ' class="selected" aria-current="location"' : ''}>${escape(name)} <span>${escape(count)}</span></button>`).join('')}
     </nav><button data-action="add-contact">Add contact</button></section>
     <section class="rail-section my-notes-panel"><h3>My notes</h3>${notepadHTML()}</section></aside>
-    <section id="all-contacts">${renderMissingRoles()}${Object.entries(groups).map(([name,rows],index) => `<section class="contact-group" id="group-${index}"><h3 class="eyebrow">${escape(name)}</h3><div class="panel">${rows.length ? rows.map(renderContactCard).join('') : '<p class="empty">No public contact found. No name has been inferred.</p>'}</div></section>`).join('')}
+    <section id="all-contacts">${renderMissingRoles()}${Object.entries(groups).map(([name,rows],index) => `<section class="contact-group" id="group-${index}"><h3 class="eyebrow">${escape(name)}</h3>${rows.length ? rows.map(renderContactCard).join('') : '<p class="empty">No public contact found. No name has been inferred.</p>'}</section>`).join('')}
     ${renderPartnerEvidence()}</section>
-    <aside class="contact-detail">${renderSelectedContact(person(state.contact))}</aside>
   </div><div class="build-bar"><p><strong>${included.length} selected</strong>${included.length ? ` — ${included.map(row => escape(row.name)).join(', ')}` : ''} · No email or phone enrichment.</p><button class="primary" data-action="build-plan" ${selected().length ? '' : 'disabled'}>Build outreach plan</button></div>`;
 }
 
@@ -1274,6 +1309,65 @@ function nextStep(id) {
   const steps = contact?.centre === 'connector' ? state.view.sequence || [] : sequenceFor(id);
   const next = state.view.next_steps?.[id];
   return steps.find(step => step.id === next) || (contact?.centre === 'connector' ? null : steps.find(step => !step.collapsed) || steps[0]);
+}
+
+function outreachDrafts(id, via) {
+  const path = via && connectorPath(id, via);
+  return draftsFor(id).filter(draft => via ?
+    path?.intro_gate && trace().route?.name === 'partner_or_warm_intro' &&
+      ['email', 'whatsapp'].includes(draft.channel) && draft.kind === 'intro_note' &&
+      draft.route === 'warm_intro' && draft.recipient === path.name :
+    draft.channel === 'email' && draft.kind !== 'intro_note' && draft.kind !== 'forwardable' &&
+      (!draft.route || draft.route === 'direct'));
+}
+
+function sendDraft(id, via) {
+  const steps = sequenceFor(id);
+  return outreachDrafts(id, via).find(draft => {
+    const step = steps.find(row => row.id === draft.id);
+    return !step || ['draft', 'scheduled'].includes(step.status);
+  });
+}
+
+function connectorPath(id, via) {
+  return (trace().paths?.connectors || []).find(row => row.id === via && row.target_id === id);
+}
+
+async function openSendFlow(contactId, touch = 1, {via} = {}) {
+  const draft = sendDraft(contactId, via);
+  if (!draft || Number(draft.touch) !== Number(touch)) throw new Error('No draft is available for this contact.');
+  state.contact = contactId;
+  state.touch = draft.touch;
+  state.channel = draft.channel;
+  const email = via && draft.channel === 'email' && (person(via)?.email || connectorPath(contactId, via)?.email);
+  await enterApproval(true);
+  if (email && state.screen === 'approve' &&
+      state.approval.touch === touch && state.approval.contact_ids?.[0] === contactId && !state.recipients[via]) {
+    state.recipients[via] = email;
+    render();
+    await runChecks();
+  }
+}
+
+async function prepareContactSend(id, via) {
+  if (!via && !draftsFor(id).length) await action('regenerate', {contact_id:id});
+  const draft = sendDraft(id, via);
+  if (!draft) throw new Error(via ? 'No open introduction is available for this connector.' : 'No open email draft is available for this contact.');
+  await openSendFlow(id, draft.touch, {via});
+}
+
+function toggleDeprioritise(control, open) {
+  const row = control.closest('.contact-row');
+  const form = $('form', row);
+  const button = $('[data-action="deprioritise-contact"]', row);
+  form.hidden = !open;
+  button.hidden = open;
+  if (open) {
+    $('[name="reason"]', form).focus();
+  } else {
+    form.reset();
+    button.focus();
+  }
 }
 
 function signalStrengthTag(draft) {
@@ -1455,7 +1549,7 @@ function renderSequence() {
   const step = steps.find(item => Number(item.touch) === Number(draft?.touch) && item.channel === draft?.channel) ||
     nextStep(contact.id);
   const recipients = draft?.recipient ? contacts().filter(row => row.name === draft.recipient) : [contact];
-  const recipientProfile = recipients.length === 1 ? safeURL(recipients[0].profile_url) : null;
+  const recipientProfile = recipients.length === 1 ? linkedinProfile(recipients[0].profile_url) : null;
   const paused = ['paused', 'stopped', 'replied', 'bounced'].includes(step?.status);
   const outcomeContactId = contact.centre === 'connector' ? (contactId(draft) || contact.linked_intro?.target_contact_id || contact.id) : contact.id;
   const outcomes = (trace().outcomes || []).filter(item =>
@@ -2188,8 +2282,6 @@ document.addEventListener('click', async event => {
   if (event.target.closest('a[href]')) return;
   const control = event.target.closest('[data-action]');
   if (!control || control.disabled) return;
-  // Let the native disclosure toggle without re-rendering and closing it again.
-  if (control.dataset.action === 'select-person' && event.target.closest('details')) return;
   const name = control.dataset.action;
   await work(name, async () => {
     switch (name) {
@@ -2336,20 +2428,25 @@ document.addEventListener('click', async event => {
         render();
         notice('Default order restored.');
         break;
-      case 'select-person':
-        state.contact = control.dataset.id;
-        render();
-        if (innerWidth <= 1100) $('.contact-detail').scrollIntoView({
-          block: 'start'
-        });
+      case 'deprioritise-contact':
+      case 'cancel-deprioritise':
+        toggleDeprioritise(control, name === 'deprioritise-contact');
         break;
-      case 'include-contact':
-        await action('select-contact', {
-          contact_id: control.dataset.id,
-          included: control.checked
+      case 'restore-contact':
+        await action('restore-contact', {
+          contact_id: control.dataset.id
         });
         state.checks = null;
         render();
+        break;
+      case 'include-contact':
+        await action('select-contact', {contact_id: control.dataset.id, included: true});
+        state.checks = null;
+        render();
+        break;
+      case 'draft-and-send':
+      case 'message-connector':
+        await prepareContactSend(control.dataset.id, control.dataset.via);
         break;
       case 'verify-person':
         await action('verify-contact', {
@@ -2548,8 +2645,9 @@ document.addEventListener('submit', async event => {
   const form = event.target;
   event.preventDefault();
   const data = new FormData(form);
-  await work(form.id, async () => {
-    switch (form.id) {
+  const name = form.dataset?.form || form.id;
+  await work(name, async () => {
+    switch (name) {
       case 'search-form':
         clearTimeout(searchTimer);
         state.query = data.get('query');
@@ -2578,6 +2676,14 @@ document.addEventListener('submit', async event => {
         window.getSelection()?.removeAllRanges();
         render();
         notice('Comment pinned.');
+        break;
+      case 'deprioritise-contact-form':
+        await action('deprioritise-contact', {
+          contact_id: form.dataset.id,
+          reason: String(data.get('reason') || '').trim()
+        });
+        state.checks = null;
+        render();
         break;
       case 'add-contact-form':
         await action('add-contact', {
@@ -2772,10 +2878,6 @@ document.addEventListener('keydown', event => {
       resetHeaderSearch();
       renderChrome();
     }
-  }
-  if (['Enter', ' '].includes(event.key) && event.target.matches('article[data-action="select-person"]')) {
-    event.preventDefault();
-    event.target.click();
   }
 });
 window.addEventListener('scroll', () => {

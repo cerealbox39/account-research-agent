@@ -176,12 +176,13 @@ test('the real click handler lets native card Details toggle without re-renderin
   const start = source.indexOf("document.addEventListener('click'");
   run(source.slice(start,source.indexOf("\ndocument.addEventListener(",start + 1)));
   run('work=async name=>calls.push(name)');
-  const card = {dataset:{action:'select-person',id:'uob-contact'}};
-  const event = {target:{closest:selector=>selector === '[data-action]' ? card : selector === 'details' ? {} : null}};
+  assert.doesNotMatch(run('renderContactCard({id:"uob-contact",name:"UOB contact"})'), /<article[^>]+data-action/);
+  const card = {dataset:{action:'draft-and-send',id:'uob-contact'}};
+  const event = {target:{closest:selector=>selector === 'details' ? {} : null}};
   await handlers.click(event);
   assert.deepEqual(calls,[]);
   await handlers.click({target:{closest:selector=>selector === '[data-action]' ? card : null}});
-  assert.deepEqual(calls,['select-person']);
+  assert.deepEqual(calls,['draft-and-send']);
 });
 
 test('research links open a collapsed home and focus it without changing the run route', async () => {
@@ -403,15 +404,16 @@ test('connectors appear under Engineering and count as selected without changing
   assert.match(html, /Engineering \/ platform <span>2/);
   assert.doesNotMatch(html, />Connectors <span>|Connectors are considered by routing/);
   assert.match(html, /2 selected<\/strong> — Engineer, Maya &lt;Chen&gt;/);
-  assert.match(html, /<label class="check-label"><input type="checkbox" data-action="include-contact" data-id="maya" checked>Include in outreach plan/);
-  assert.match(html, /<span class="tag ">Connector<\/span>/);
+  assert.match(html, /data-action="deprioritise-contact" data-id="maya"/);
+  assert.doesNotMatch(html, /data-action="draft-and-send" data-id="maya"/);
+  assert.doesNotMatch(html, /<span class="tag ">Connector<\/span>/);
   assert.equal(run('state.view.contacts.buying_centres.Connectors.length'),1);
   assert.equal(run('state.view.contacts.buying_centres["Engineering / platform"].length'),1);
   run('state.view.trace.contacts[1].include_in_plan=false; state.view.contacts.buying_centres.Connectors[0].include_in_plan=false');
   assert.match(run('renderContacts()'), /1 selected<\/strong> — Engineer/);
 });
 
-test('UOB buying-centre navigation has one current location that survives selecting a person', () => {
+test('UOB buying-centre navigation has one current location without a selected-contact panel', () => {
   const run = browser();
   run(`const contact={id:'federico',name:'Federico Burgoni',title:'Head of Strategy',rank:1};
     state.contact=contact.id;state.view={trace:{input:{name:'UOB'},contacts:[contact]},
@@ -423,7 +425,7 @@ test('UOB buying-centre navigation has one current location that survives select
   html = run('renderContacts()');
   assert.match(html, /data-group="group-1" class="selected" aria-current="location">Modernisation programme <span>1<\/span>/);
   assert.equal((html.match(/aria-current="location"/g) || []).length, 1);
-  assert.match(html, /Selected · Federico Burgoni/);
+  assert.doesNotMatch(html, /Selected · Federico Burgoni|contact-detail|select-person/);
   run(`state.contactGroup='group-99'`);
   assert.match(run('renderContacts()'), /data-group="all-contacts" class="selected" aria-current="location"/);
   run('resetRunState()');
@@ -476,18 +478,18 @@ test('a newly added connector explains why Open sequence is unavailable until an
   const run = browser();
   run(`const maya={id:'maya',name:'Maya',centre:'connector'};
     state.view={trace:{contacts:[maya]},contacts:{buying_centres:{Connectors:[maya]}},rules:{}};`);
-  let html = run('renderSelectedContact(person("maya"))');
+  let html = run('renderContactCard(person("maya"))');
   assert.ok(/data-action="open-contact" data-id="maya" disabled/.test(html));
   assert.ok(html.includes('No open introduction is available for this connector.'));
   run(`state.view.trace.contacts.push({id:'linh',name:'Linh'});
     state.view.trace.drafts=[{id:'intro',contact:'linh',touch:1,channel:'email'}];
     state.view.next_steps={maya:'intro'};state.view.sequence=[{id:'intro',contact:'linh',touch:1,channel:'email'}];`);
-  html = run('renderSelectedContact(person("maya"))');
+  html = run('renderContactCard(person("maya"))');
   assert.ok(!/data-action="open-contact" data-id="maya" disabled/.test(html));
   run(`state.view.next_steps={};state.view.sequence[0].status='sent';
     state.view.trace.contacts[0].linked_intro={draft_id:'intro',target_contact_id:'linh'};`);
   assert.equal(run('nextStep("maya")'),null);
-  html = run('renderSelectedContact(person("maya"))');
+  html = run('renderContactCard(person("maya"))');
   assert.ok(!/data-action="open-contact" data-id="maya" disabled/.test(html), 'A saved introduction must still open its buyer sequence after sending');
 });
 
@@ -712,26 +714,180 @@ test('report hierarchy survives malformed cycles and labels connectors without i
   assert.doesNotMatch(html, /Economic buyer|Champion|<rep>/);
 });
 
-test('Contacts includes centre counts, safe sourced cards, full detail panel and selection footer', () => {
+test('Contacts includes centre counts, safe sourced cards, collapsed details and plan footer', () => {
   const run = browser();
   run(`const lead={id:'a',name:'Lead <script>',title:'CTO',rank:1,role_status:'confirmed',include_in_plan:true,
-    profile_url:'https://example.test/lead',reason:'Owns the <team>.'};
+    profile_url:'https://example.test/lead',reason:'Owns the <team>.',likely_cares:['Platform reliability']};
     const child={id:'b',name:'Child',title:'Head of platform',rank:2,role_status:'predicted',reports_to:'a'};
     state.contact='a'; state.view={trace:{contacts:[lead,child]},contacts:{buying_centres:{
       'Executive sponsor':[lead],'Engineering / platform':[child],'Modernisation programme':[],
       'Security / risk (supporting)':[]},direct_reports:{a:['b'],b:[]},missing_roles:['Security lead']}};`);
   const html = run('renderContacts()');
   for (const title of ['All contacts <span>2','Executive sponsor <span>1','Security / risk (supporting) <span>None',
-    'Why this person','What they likely care about','Suggested opener','Connector path','Include in outreach plan',
+    'Why this person','What they likely care about','Platform reliability','Suggested opener','<h4>Cold outreach</h4>',
     'Child — Head of platform','Reach-out rank: 1','Relationship: Not supplied','Channel: Not supplied',
     'Last touch: Not supplied by CRM','Email: not enriched','1 selected','Lead &lt;script&gt;','Build outreach plan']) {
     assert.ok(html.includes(title), title);
   }
   assert.match(html, /href="https:\/\/example.test\/lead"/);
-  assert.match(html, /Reach out first/);
+  assert.doesNotMatch(html, /Reach out first/);
   assert.match(html, /Predicted/);
   assert.doesNotMatch(html, /<script>|<team>|Economic buyer|Champion|Never contacted/);
-  assert.match(run('renderSelectedContact(null)'), /Select a contact/);
+  assert.match(html, /<details class="contact-card-details"><summary>Details<\/summary>/);
+  assert.match(html, /data-action="verify-person" data-id="b">I verified this role/);
+  assert.doesNotMatch(html, /contact-detail|Include in outreach plan|data-action="verify-person" data-id="a"/);
+});
+
+test('Contacts card tags show only Potential sponsor and Predicted when applicable', () => {
+  const run = browser();
+  run(`state.view={trace:{contacts:[]}};`);
+  const tags = contact => [...run(`renderContactCard(${JSON.stringify(contact)})`)
+    .matchAll(/<span class="tag [^"]*">([^<]+)<\/span>/g)].map(match=>match[1]);
+  const sponsor={id:'sponsor',name:'Sponsor',centre:'executive_sponsor',buyer_role:'economic_buyer',relationship:'current_user'};
+  assert.deepEqual(tags({...sponsor,role_status:'predicted'}), ['Potential sponsor','Predicted']);
+  assert.deepEqual(tags({...sponsor,role_status:'confirmed'}), ['Potential sponsor']);
+  assert.deepEqual(tags({id:'lead',name:'Lead',centre:'engineering_platform',buyer_role:'champion',role_status:'predicted'}), ['Predicted']);
+  assert.deepEqual(tags({id:'connector',name:'Connector',centre:'connector',buyer_role:'connector',role_status:'rep-confirmed'}), []);
+  assert.deepEqual(tags({...sponsor,deprioritised_reason:'Later'}), ['Potential sponsor']);
+});
+
+test('Contacts verifies a role in the top-right header and replaces the button with its status', async () => {
+  const calls = [], handlers = {};
+  const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;}}});
+  const start = source.indexOf("document.addEventListener('click'");
+  run(source.slice(start,source.indexOf("document.addEventListener('submit'",start)));
+  run(`work=async (_name,callback)=>callback();render=()=>{};notice=()=>{};
+    const contact={id:'lead',name:'Lead',buyer_role:'champion',role_status:'predicted'};
+    state.view={trace:{contacts:[contact]}};
+    action=async (name,data)=>{calls.push([name,data]);contact.role_status='rep-confirmed';};`);
+  const card = () => run('renderContactCard(contact)');
+  const header = html => html.split('</header>')[0];
+  assert.match(header(card()), /<h3>Lead<\/h3>[\s\S]*<div class="tags"><button[^>]*data-action="verify-person" data-id="lead">I verified this role/);
+  assert.doesNotMatch(card().split('</header>')[1], /I verified this role/);
+  await handlers.click({target:{closest:selector=>selector === '[data-action]' ?
+    {dataset:{action:'verify-person',id:'lead'}} : null}});
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['verify-contact',{contact_id:'lead'}]]);
+  assert.match(header(card()), /<div class="tags"><span class="small muted">Role verified<\/span>/);
+  assert.doesNotMatch(card(), /I verified this role|Rep confirmed/);
+});
+
+test('Contacts opens and cancels the inline reason, then saves and restores the row', async () => {
+  const calls = [], handlers = {};
+  const field = {focus:()=>calls.push('reason focus')};
+  const form = {id:'deprioritise-contact-form',dataset:{id:'a'},hidden:true,
+    reset:()=>calls.push('reset'),querySelector:selector=>selector === '[name="reason"]' ? field : {}};
+  const toggle = {hidden:false,focus:()=>calls.push('button focus')};
+  const row = {querySelector:selector=>selector === 'form' ? form : toggle};
+  const run = browser({calls,FormData:class { get() {return '  Revisit <next> quarter.  ';} },
+    document:{addEventListener:(type,handler)=>{handlers[type]=handler;}}});
+  const start = source.indexOf("document.addEventListener('click'");
+  run(source.slice(start,source.indexOf("document.addEventListener('input'",start)));
+  run(`work=async (_name,callback)=>callback();render=()=>{};action=async (name,data)=>calls.push([name,data]);
+    const lead={id:'a',name:'Lead',include_in_plan:true};
+    state.view={trace:{contacts:[lead]},contacts:{buying_centres:{'Executive sponsor':[lead]}}};`);
+  const click = action => handlers.click({target:{closest:selector=>selector === '[data-action]' ? {
+    dataset:{action,id:'a'},closest:()=>row
+  } : null}});
+  assert.match(run('renderContacts()'), /id="deprioritise-contact-a"[^>]*hidden[\s\S]*name="reason" required/);
+  await click('deprioritise-contact');
+  assert.equal(form.hidden,false);
+  assert.equal(toggle.hidden,true);
+  await click('cancel-deprioritise');
+  assert.equal(form.hidden,true);
+  assert.equal(toggle.hidden,false);
+  await click('deprioritise-contact');
+  await handlers.submit({target:form,preventDefault(){}});
+  run(`Object.assign(lead,{include_in_plan:false,deprioritised_reason:'Revisit <next> quarter.'})`);
+  const html = run('renderContacts()');
+  assert.match(html, />Deprioritised:<.*Revisit &lt;next&gt; quarter\./s);
+  assert.match(html, /data-action="restore-contact" data-id="a">Restore/);
+  assert.doesNotMatch(html, /data-action="draft-and-send"/);
+  assert.match(html, /0 selected/);
+  await click('restore-contact');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), ['reason focus','reset','button focus','reason focus',
+    ['deprioritise-contact',{contact_id:'a',reason:'Revisit <next> quarter.'}],
+    ['restore-contact',{contact_id:'a'}]]);
+});
+
+test('a non-included contact can be added directly to the outreach plan', async () => {
+  const calls = [], handlers = {};
+  const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;}}});
+  const start = source.indexOf("document.addEventListener('click'");
+  run(source.slice(start,source.indexOf("document.addEventListener('submit'",start)));
+  run(`work=async (_name,callback)=>callback(); render=()=>{};
+    state.view={trace:{contacts:[{id:'a',name:'Added contact',include_in_plan:false}]}};
+    action=async (name,data)=>{calls.push([name,data]); trace().contacts[0].include_in_plan=data.included;};`);
+  assert.match(run("renderContactCard(person('a'))"), /data-action="include-contact"[^>]*>Add to plan/);
+  await handlers.click({target:{closest:selector=>selector === '[data-action]' ?
+    {dataset:{action:'include-contact',id:'a'}} : null}});
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['select-contact',{contact_id:'a',included:true}]]);
+  assert.doesNotMatch(run("renderContactCard(person('a'))"), /Add to plan/);
+  run("Object.assign(trace().contacts[0],{include_in_plan:false,deprioritised_reason:'Later'})");
+  assert.doesNotMatch(run("renderContactCard(person('a'))"), /Add to plan/);
+});
+
+test('Draft & send regenerates only a missing draft before opening the shared review flow', async () => {
+  const calls = [], handlers = {};
+  const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;}}});
+  const start = source.indexOf("document.addEventListener('click'");
+  run(source.slice(start,source.indexOf("document.addEventListener('submit'",start)));
+  run(`work=async (_name,callback)=>callback();
+    state.view={trace:{contacts:[{id:'a',name:'Lead'}],drafts:[]},sequence:[]};
+    action=async (name,data)=>{
+      calls.push([name,data.contact_id]);
+      trace().drafts=[{id:'first',contact:'a',touch:1,channel:'email'}];
+      state.view.sequence=[{id:'first',contact:'a',touch:1,channel:'email',status:'draft'}];
+    };
+    openSendFlow=async (id,touch)=>calls.push(['review',id,touch]);`);
+  const click = () => handlers.click({target:{closest:selector=>selector === '[data-action]' ? {
+    dataset:{action:'draft-and-send',id:'a'}
+  } : null}});
+  await click();
+  await click();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['regenerate','a'],['review','a',1],['review','a',1]]);
+});
+
+test('Contacts reviews saved buyer or connector drafts without replacing them', async () => {
+  const calls = [], handlers = {};
+  const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;}}});
+  const start = source.indexOf("document.addEventListener('click'");
+  run(source.slice(start,source.indexOf("document.addEventListener('submit'",start)));
+  run(`work=async (_name,callback)=>callback();render=()=>{};
+    const buyer={id:'a',name:'Buyer'};
+    const path={id:'c',target_id:'a',name:'Connector Rep',intro_gate:true,email:'connector@example.test'};
+    const intro={id:'warm',contact:'a',touch:1,kind:'intro_note',route:'warm_intro',channel:'email',recipient:'Connector Rep'};
+    const email={id:'cold',contact:'a',touch:4,kind:'first_email',route:'direct',channel:'email',recipient:'Buyer',collapsed:true,text:'Saved edit'};
+    state.view={trace:{contacts:[buyer],paths:{connectors:[path]},drafts:[email],route:{name:'partner_or_warm_intro'}},
+      sequence:[{id:'cold',status:'draft'}]};
+    action=async ()=>{throw new Error('Existing drafts must not regenerate');};
+    enterApproval=async () => {state.screen='approve';state.approval={contact_ids:[state.contact],touch:state.touch};
+      state.recipients={};calls.push(['review',state.contact,state.touch]);};
+    runChecks=async ()=>calls.push(['checks',state.recipients]);`);
+  const missing = run('renderContactCard(person("a"))');
+  assert.match(missing, /Connector Rep can connect us[\s\S]*No intro drafted for this connector/);
+  assert.doesNotMatch(missing, /data-action="message-connector"|Build the outreach plan to draft an intro/);
+  run(`trace().drafts.push(intro);state.view.sequence.push({id:'warm',status:'draft'});path.intro_gate=false`);
+  assert.doesNotMatch(run('renderContactCard(person("a"))'), /data-action="message-connector"/);
+  run(`path.intro_gate=true`);
+  assert.match(run('renderContactCard(person("a"))'), /data-via="c">Message Connector<\/button>/);
+  const click = (action,via) => handlers.click({target:{closest:selector=>selector === '[data-action]' ? {
+    dataset:{action,id:'a',via}
+  } : null}});
+  await click('draft-and-send');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)),[['review','a',4]]);
+  await click('message-connector','c');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(1))), [
+    ['review','a',1],['checks',{c:'connector@example.test'}]]);
+  assert.equal(run("draftsFor('a').find(row=>row.id==='cold').text"), 'Saved edit');
+  assert.match(run('renderApprove()'), /data-recipient="c" value="connector@example\.test"/);
+  await run("intro.channel='whatsapp'; calls.length=0; action=async()=>{throw new Error('Existing draft must not regenerate');}");
+  await click('message-connector','c');
+  assert.equal(run('state.channel'), 'whatsapp');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['review','a',1]]);
+  run(`trace().drafts=[intro]; calls.length=0;`);
+  await assert.rejects(click('draft-and-send'), /No open email draft is available/);
+  assert.deepEqual(calls, []);
+  assert.equal(run("draftsFor('a').find(row=>row.id==='warm').channel"), 'whatsapp');
 });
 
 test('reason for interest and notepad persist separately without crossing account boundaries', async () => {
@@ -786,7 +942,7 @@ test('CRM relationships stay private, contact matches are exact and positioning 
   }
   assert.doesNotMatch(html, /proprietary CRM context|Internal — from CRM/);
   const matched = run(`renderContactCard({id:'linh',name:'Linh <Tran>',title:'Lead'})`);
-  assert.match(matched, /Existing connection/);
+  assert.doesNotMatch(matched, /Existing connection/);
   assert.match(matched, /Relationship: Past champion/);
   assert.doesNotMatch(run(`renderContactCard({id:'other',name:'Linh',title:'Lead'})`), /Existing connection|Past champion/);
   const competitive = run('renderCompetitiveIntel()');
@@ -899,8 +1055,9 @@ test('contact annotations are consumed from the API view without mutating the sa
   assert.equal(run('person("a").reach_out_rank'), 1);
   assert.equal(run('trace().contacts[0].relationship'), undefined);
   const html = run('renderContacts()');
-  for (const text of ['Champion','Existing connection','Past champion','Mock fixture','Warm intro (recommended)',
+  for (const text of ['Past champion','Mock fixture','Warm intro (recommended)',
     '2026-08-12','Migration &lt;milestones&gt;','Saved &lt;opener&gt;.','Connector &lt;one&gt; → Linh',
+    '<h4>Connector &lt;one&gt; can connect us</h4>','Cleared by Core for an introduction.',
     'Private touch detail.','Follow-up sent.']) assert.ok(html.includes(text), text);
   assert.doesNotMatch(html, /Connector-only email\.|planning suggestions|From the current saved draft|<opener>|<milestones>|<one>/);
   assert.doesNotMatch(run('renderOutreach()'), /Private touch detail\./);
@@ -915,6 +1072,12 @@ test('LinkedIn follow-ups open the actual recipient’s profile, never the under
     sequence:[{id:'followup',contact:'linh',touch:2,channel:'linkedin',status:'scheduled',day:3}],rules:{}};`);
   assert.ok(run('renderSequence()').includes('href="https://www.linkedin.com/in/maya"'));
   assert.ok(!run('renderSequence()').includes('href="https://www.linkedin.com/in/linh"'));
+  run('state.view.trace.contacts[1].profile_url="https://www.linkedin.com/company/example"');
+  assert.ok(!run('renderSequence()').includes('Open profile'));
+  assert.ok(!run('renderContactCard(person("maya"))').includes('href="https://www.linkedin.com/company/example"'));
+  run('state.view.trace.contacts[1].profile_url="https://www.uob.com.sg/about"');
+  assert.ok(!run('renderSequence()').includes('Open profile'));
+  assert.ok(run('renderContactCard(person("maya"))').includes('href="https://www.uob.com.sg/about"'));
   run('state.view.trace.contacts[1].profile_url="javascript:alert(1)"');
   assert.ok(run('renderSequence()').includes('Recipient profile not supplied.'));
   assert.ok(!run('renderSequence()').includes('Open profile'));
@@ -929,10 +1092,10 @@ test('warm connector follow-ups cannot be mistaken for an opener to the target',
   run(`state.view={trace:{contacts:[{id:'target',name:'Target',title:'CTO'},{id:'via',name:'Connector',title:'Advisor',centre:'connector',linked_intro:{draft_id:'intro',target_contact_id:'target'}}],drafts:[
     {id:'intro',contact:'target',recipient:'Connector',kind:'intro_note',text:'Dear connector, intro please.',touch:1},
     {contact:'target',recipient:'Connector',kind:'linkedin_note',text:'Connector-only follow-up.',touch:2}]}};`);
-  const target=run('renderSelectedContact(person("target"))');
+  const target=run('renderContactCard(person("target"))');
   assert.match(target,/No saved opener supplied/);
   assert.doesNotMatch(target,/Connector-only follow-up|Dear connector/);
-  assert.match(run('renderSelectedContact(person("via"))'),/Dear connector, intro please/);
+  assert.match(run('renderContactCard(person("via"))'),/Dear connector, intro please/);
 });
 
 test('an authoritative empty news list never resurrects unrelated lifecycle or future facts', () => {
@@ -1862,7 +2025,8 @@ test('evidence headlines and related signals use the same plain sentences', () =
   };
   const run = browser({signals:Object.keys(headlines)});
   run(`state.contact = 'james';
-    state.view = {trace:{contacts:[{id:'james',name:'James'}]},contacts:{},
+    const james = {id:'james',name:'James'};
+    state.view = {trace:{contacts:[james]},contacts:{buying_centres:{'Engineering / platform':[james]}},
       evidence:{cards:signals.map(signal=>({id:signal,signal,contacts:['james']}))}};`);
   const evidence = run('renderEvidence()');
   const contacts = run('renderContacts()');

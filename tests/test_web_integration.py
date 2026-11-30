@@ -1,7 +1,8 @@
 """Exercise the real offline Core through the UI's HTTP boundary."""
-from pathlib import Path
 from collections import defaultdict
+from datetime import datetime
 from html.parser import HTMLParser
+from pathlib import Path
 import json
 import re
 import shutil
@@ -10,7 +11,7 @@ import subprocess
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import core, crm, run, sources
+from agent import approval, core, crm, run, sources
 from agent.web import create_app
 
 
@@ -124,11 +125,11 @@ def test_offline_research_claims_have_one_home_and_contact_cards_are_compact(tmp
                 assert.ok(detail.includes(label),label);
                 assert.ok(!glance.includes(label),label);
             }
-            const panel = run('renderSelectedContact(person(contactID))');
-            for (const label of ['Relationship','Recommended channel','Last touch','Predicted direct reports','Email: not enriched']) {
-                assert.ok(panel.includes(label),label);
+            for (const label of ['Why this person','What they likely care about','Additional contact context']) {
+                assert.ok(detail.includes(label),label);
             }
-            if (person.channel) assert.ok(panel.includes(run('escape(label(person(contactID).channel))')));
+            assert.match(detail, /<h4>(Cold outreach|[^<]+ can connect us)<\/h4>/);
+            if (person.channel) assert.ok(detail.includes(run('escape(label(person(contactID).channel))')));
         }
         const sentences = run(`[
             ...(trace().facts || []), ...Object.values(state.view.company.sections || {}).flat(),
@@ -237,6 +238,36 @@ def test_saved_report_exposes_names_roles_and_reporting_lines(workspace):
                 assert people[child]["name"] and people[child]["title"]
 
 
+def test_deprioritise_contact_persists_excludes_and_restores(workspace):
+    client, view, _ = workspace
+    run_id = view["trace"]["run_id"]
+    contact = next(row for row in view["trace"]["contacts"] if row["include_in_plan"])
+    contact_id = contact["id"]
+    trace_url = f"/api/runs/{run_id}/trace"
+
+    def saved_contact():
+        return next(row for row in client.get(trace_url).json()["contacts"] if row["id"] == contact_id)
+
+    response = client.post(f"/api/runs/{run_id}/deprioritise-contact",
+                           json={"data": {"contact_id": contact_id, "reason": "   "}})
+    assert response.status_code == 400
+    assert saved_contact()["include_in_plan"] is True
+
+    post(client, view, "deprioritise-contact", contact_id=contact_id, reason="  Revisit next quarter.  ")
+    saved = saved_contact()
+    assert saved["include_in_plan"] is False
+    assert saved["deprioritised_reason"] == "Revisit next quarter."
+    assert datetime.fromisoformat(saved["deprioritised_at"]).utcoffset() is not None
+    post(client, view, "reroute")
+    assert not any(draft["contact"] == contact_id for draft in post(client, view, "regenerate"))
+
+    post(client, view, "restore-contact", contact_id=contact_id)
+    saved = saved_contact()
+    assert saved["include_in_plan"] is True
+    assert "deprioritised_reason" not in saved
+    assert "deprioritised_at" not in saved
+
+
 def test_contact_channel_follows_current_route_after_reroute(sequence_workspace):
     client, view, _ = sequence_workspace
 
@@ -250,6 +281,23 @@ def test_contact_channel_follows_current_route_after_reroute(sequence_workspace)
     rerouted = client.get(f"/api/runs/{run_id}").json()
     assert channels(rerouted)["c_linh"] == "email"
     assert channels(rerouted)["c_maya"] is None
+
+
+def test_deprioritised_connector_cannot_route_or_approve_intro(sequence_workspace):
+    client, view, _ = sequence_workspace
+    run_id = view["trace"]["run_id"]
+    intro = next(row for row in view["trace"]["drafts"] if row["kind"] == "intro_note")
+    assert approval.current_route(view["trace"], intro)
+
+    post(client, view, "deprioritise-contact", contact_id="c_maya", reason="Do not ask this connector")
+    assert not approval.current_route(core.load_trace(run_id), intro)
+    post(client, view, "reroute")
+    assert not any(row["id"] == "c_maya" and row["intro_gate"]
+                   for row in core.load_trace(run_id)["paths"]["connectors"])
+
+    post(client, view, "restore-contact", contact_id="c_maya")
+    post(client, view, "reroute")
+    assert approval.current_route(core.load_trace(run_id), intro)
 
 
 def test_saved_uob_history_and_private_context_through_http(workspace, monkeypatch):

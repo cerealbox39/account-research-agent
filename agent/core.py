@@ -11,7 +11,7 @@ from .company import candidate_page_name, company_summary, normalize_domain, res
 from .config import ROOT, load_run_config, load_yaml, positioning_version, rules_version
 from .contact_report import contact_summary
 from .contact_research import research_contacts
-from .contacts import add_contact, name_key, set_included, verify_contact
+from .contacts import add_contact, deprioritise_contact, name_key, restore_contact, set_included, verify_contact
 from .drafts import (
     DELIVERED_STATES, LEGACY_DRAFT_DEFAULTS, copy_contents, edit_saved_draft, read_sequence, research_drafts,
     settings_for, use_whatsapp_copy, write_draft_settings, write_sequence,

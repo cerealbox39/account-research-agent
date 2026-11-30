@@ -1,5 +1,6 @@
 """Deterministic buying centres, contact ranking, and rep actions."""
 import re
+from datetime import datetime, timezone
 
 from .config import load_yaml
 from .sources import profile_url, redact, stable_key
@@ -98,7 +99,23 @@ def set_included(trace, contact_id, included):
         raise ValueError("Contact inclusion must be true or false")
     row = find_contact(trace, contact_id)
     row["include_in_plan"] = included
+    if included:
+        row.pop("deprioritised_reason", None)
+        row.pop("deprioritised_at", None)
     return row
+
+
+def deprioritise_contact(trace, contact_id, reason):
+    if not isinstance(reason, str) or not reason.strip() or len(reason.strip()) > 1000:
+        raise ValueError("Enter a reason of 1–1000 characters")
+    row = set_included(trace, contact_id, False)
+    row["deprioritised_reason"] = redact(reason.strip())
+    row["deprioritised_at"] = datetime.now(timezone.utc).isoformat()
+    return row
+
+
+def restore_contact(trace, contact_id):
+    return set_included(trace, contact_id, True)
 
 
 def verify_contact(trace, contact_id):

@@ -48,14 +48,15 @@ def test_first_party_is_read_before_discovery_and_linkedin_is_not_fetched(tmp_pa
     urls = [url for url, _ in called]
     assert urls[:4] == ["https://acme.example/robots.txt", "https://acme.example/newsroom",
                         "https://acme.example/investor-relations", "https://acme.example/"]
-    assert urls[4:] == ["https://api.exa.ai/search", "https://api.exa.ai/contents"]
+    assert urls[4:] == ["https://api.exa.ai/search", "https://api.exa.ai/search", "https://api.exa.ai/contents"]
+    assert called[5][1]["includeDomains"] == ["acme.example"]
     assert called[-1][1]["urls"] == ["https://third-party.example/news"]
     assert called[-1][1]["livecrawl"] == "never"
     assert any(row["status"] == "blocked" and "robots.txt" in row["reason"] for row in rows)
     assert "https://third-party.example/news" in pages
     assert not publication_dates
     assert detail_facts == []
-    assert spend.cost == pytest.approx(0.007)
+    assert spend.cost == pytest.approx(0.013)
 
 
 def test_sec_filings_are_fetched_through_exa_and_recorded_as_edgar(tmp_path, monkeypatch):
@@ -215,6 +216,7 @@ def test_model_json_schema_and_offline_non_default_model_replay(tmp_path, monkey
 
 @pytest.mark.parametrize(("failures", "attempts", "succeeds"), [
     (["HTTP 503"], 2, True),
+    (["Request failed or timed out"], 2, True),
     (["HTTP 503", "HTTP 503"], 2, False),
     (["HTTP 401"], 1, False),
     (["HTTP 429"], 1, False),
@@ -417,6 +419,8 @@ def test_live_company_candidates_use_sourced_names_or_keep_the_original(monkeypa
         {"title": "UOB", "url": "https://uob.com.sg/"},
         {"title": "UOB Asset Management Ltd", "url": "https://uobam.com.sg/"},
         {"title": "UOB Group", "url": "https://uobgroup.com/"},
+        {"title": "UOB", "url": "https://exa.ai/uob"},
+        {"title": "UOB Plaza", "url": "https://uobplaza.example.com/"},
     ]
     calls = []
 

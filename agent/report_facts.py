@@ -480,7 +480,15 @@ def _clean_plain_sentence(sentence):
     return text
 
 
+NON_ANNUAL_REVENUE = re.compile(
+    r"\b(?:ARR|annual\s+recurring\s+revenue|annual(?:ized|ised)\s+revenue|revenue\s+run[- ]rate|run[- ]rate\s+revenue)\b",
+    re.I,
+)
+
+
 def _parse_revenue_sentence(sentence):
+    if NON_ANNUAL_REVENUE.search(sentence):
+        return None
     if not REVENUE_SIGNAL.search(sentence):
         return None
     if SUB_ANNUAL_MARKER.search(sentence) and not ANNUAL_PERIOD_MARKER.search(sentence):
@@ -710,7 +718,8 @@ def annual_revenue(trace):
         if (url and isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
                 and isinstance(currency, str) and currency.strip()
                 and isinstance(period, str) and period.strip()
-                and isinstance(claim, str) and claim.strip()):
+                and isinstance(claim, str) and claim.strip()
+                and not NON_ANNUAL_REVENUE.search(f"{period} {claim}")):
             day = iso_day(saved.get("event_date"))
             if not (reference and day and day > reference):
                 return {

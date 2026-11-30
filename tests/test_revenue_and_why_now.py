@@ -179,11 +179,7 @@ def test_annual_revenue_older_trace_fallback_and_missing_returns_none():
         }],
     }
     rev = annual_revenue(legacy_trace)
-    assert rev is not None
-    assert rev["value"] == 85_000_000
-    assert rev["currency"] == "USD"
-    assert rev["period"] == "2024"
-    assert rev["recency"] == "stale"
+    assert rev is None
 
 
 def test_extract_why_now_covers_all_five_trigger_types_and_excludes_undated_or_negated():

@@ -285,7 +285,23 @@ def search_company_candidates(name, exa):
             sourced_legal_name(title, aliases, url, title=True),
             sourced_legal_name(result.get("text"), (*aliases, title), url),
         ))
-        key = (name_key(title) != target, name_key(title), url)
+        if not exa.snapshots.offline:
+            brand = name_key(brand_form(name))
+            brand_keys = {compact_name(brand), "".join(word[0] for word in brand.split())}
+            brand_keys.discard("")
+            stem = compact_name(domain.split(".")[0])
+            title_key = name_key(title)
+            if not any(stem.startswith(key) for key in brand_keys if len(key) > 1):
+                continue
+            if re.search(r"\b(?:plaza|shopping mall|office tower|hotel|atm|branch locator)\b", title_key) and title_key != target:
+                continue
+            if not row.get("legal_name") and not (
+                title_key == target or title_key == f"{target} group"
+                or any(compact_name(title) == key for key in brand_keys if len(key) > 1)
+                or scope(url, domain) and FIRST_PARTY.search(urlsplit(url).path)
+            ):
+                continue
+        key = (name_key(title) != target, urlsplit(url).path not in {"", "/"}, name_key(title), url)
         if domain not in candidates or key < candidates[domain][0]:
             candidates[domain] = (key, row)
     if exa.snapshots.offline and target == "uob" and "uob.com.sg" in candidates:
@@ -300,7 +316,20 @@ def search_company_candidates(name, exa):
             identities = pool.map(lambda row: candidate_page_name(row, name, CompanySite(exa.snapshots)), unresolved)
             for row, identity in zip(unresolved, identities):
                 row.update(identity)
-    return [row for _, row in ranked], search
+    rows = []
+    seen = set()
+    for _, row in ranked:
+        if not exa.snapshots.offline:
+            title_key = name_key(row["name"])
+            if not row.get("legal_name") and title_key not in {target, f"{target} group"}:
+                if compact_name(row["name"]) != compact_name(row["domain"].split(".")[0]):
+                    continue
+            identity = name_key(row.get("legal_name") or row["name"])
+            if identity in seen:
+                continue
+            seen.add(identity)
+        rows.append(row)
+    return rows, search
 
 
 def account_domain(trace, exa):
@@ -459,6 +488,20 @@ def collect_company_sources(domain, snapshots, exa, resolution, *, manual_source
 
     own = [url for url in hits if scope(url, domain)]
     own.sort(key=lambda url: (not bool(FIRST_PARTY.search(urlsplit(url).path)), url))
+    if not snapshots.offline:
+        profile = exa.search(
+            f"{domain} company about founding year headquarters products global employees latest funding announcement",
+            count=4, include_domains=[domain],
+        )
+        record("exa_company_profile_search", "https://api.exa.ai/search", profile)
+        for hit in profile.get("results", []):
+            url = public_url(hit.get("url"))
+            if not url or not scope(url, domain):
+                continue
+            if url not in visited:
+                direct(url)
+            if day := iso_day(hit.get("publishedDate")):
+                reported_dates.setdefault(url, set()).add(day.isoformat())
     for url in [url for url in own if url not in visited][:6]:
         result = direct(url)
         if result.get("status") == "empty" and result.get("reason") == "No readable content":
@@ -836,7 +879,7 @@ def overview_display_name(input_name, legal_name, *, abbreviation=None):
 
 
 def account_overview(trace, details, revenue):
-    if trace.get("company_brief"):
+    if trace.get("company_brief", {}).get("text"):
         return trace["company_brief"]
     facts = {}
     sources = {source["id"]: source for source in trace["sources"]}
@@ -846,6 +889,23 @@ def account_overview(trace, details, revenue):
             facts[category] = fact
     employees = details.get("employee_count")
     if not (facts.get("founded") and facts.get("services") and employees and revenue):
+        if trace.get("mode") == "live":
+            name = trace.get("input", {}).get("name") or "The company"
+            available = [
+                ("Founded", facts.get("founded"), lambda row: f"{name} was founded in {row['value']}."),
+                ("Products", facts.get("services"), lambda row: f"{name} offers {str(row['value']).rstrip('.')}."),
+                ("Industry", details.get("industry"), lambda row: f"{name} operates in {str(row['value']).rstrip('.')}."),
+                ("Headquarters", details.get("hq_location"), lambda row: f"{name} is headquartered in {str(row['value']).rstrip('.')}."),
+                ("Employees", employees, lambda row: row["claim"].rstrip(".") + "."),
+            ]
+            sentences, citations = [], []
+            for label, row, sentence in available:
+                if not row or not (url := public_url(row.get("url") or sources.get(row.get("source"), {}).get("url"))):
+                    continue
+                sentences.append(sentence(row))
+                citations.append({"label": label, "url": url, "event_date": row.get("event_date")})
+            if sentences:
+                return {"text": " ".join(sentences), "sources": citations}
         return None
     legal_name = facts["services"].get("company_name")
     name = overview_display_name(trace.get("input", {}).get("name"), legal_name)
@@ -859,7 +919,8 @@ def account_overview(trace, details, revenue):
     if not services_text or not period or not revenue_text:
         return None
     text = (
-        f"{name} was founded in {facts['founded']['value']} and offers banking products and services, including {services_text}. "
+        f"{name} was founded in {facts['founded']['value']} and offers "
+        f"{'products and services' if trace.get('mode') == 'live' else 'banking products and services'}, including {services_text}. "
         f"It has {employees['value']:,} employees and annual revenue of {revenue_text} for {period}."
     )
     rows = [
@@ -956,6 +1017,7 @@ def company_summary(trace):
                 details[key] = {"value": fact["value"], "claim": fact["claim"], "url": source["url"],
                                 "event_date": fact["event_date"]}
     details.update(trace.get("forbes_profile", {}))
+    details.update(trace.get("company_brief", {}).get("details", {}))
     why_now_rows = why_now(trace)
     why_now_claims = {" ".join(re.findall(r"\w+", (row.get("claim") or row.get("text") or "").casefold())) for row in why_now_rows}
     distinct_hooks = [

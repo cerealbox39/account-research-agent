@@ -2110,6 +2110,24 @@ dialog.wide-dialog {
   width: min(760px, calc(100vw - 32px))
 }
 
+.review-draft {
+  display: grid;
+  gap: 14px
+}
+
+.review-draft textarea {
+  resize: vertical
+}
+
+.review-draft .sendbar,
+.review-draft .form-actions {
+  margin-top: 0
+}
+
+.review-draft #approval-blockers:empty {
+  display: none
+}
+
 dialog.selection-dialog {
   position: fixed;
   margin: 0;

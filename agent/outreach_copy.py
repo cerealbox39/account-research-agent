@@ -248,16 +248,20 @@ def objective_phrase(fact):
 
 def account_objective(facts, ordered_ids):
     """The first objective any of the account's ordered evidence yields, or None."""
+    return _account_objective(facts, ordered_ids)[1]
+
+
+def _account_objective(facts, ordered_ids):
     for fact_id in ordered_ids:
         if fact_id in facts and (phrase := objective_phrase(facts[fact_id])):
-            return phrase
-    for row in facts.values():
+            return fact_id, phrase
+    for fact_id, row in facts.items():
         if phrase := objective_phrase(row):
-            return phrase
-    return None
+            return fact_id, phrase
+    return None, None
 
 
-def _modernisation_email_lines(trace, draft, target):
+def _modernisation_email_lines(trace, draft, target, grounded):
     from .evidence import evidence_facts
 
     company = trace["input"]["name"]
@@ -303,6 +307,11 @@ def _modernisation_email_lines(trace, draft, target):
     else:
         return {}
 
+    if grounded is not None:
+        keys = ("cold_opener",) if draft.get("cold_template") == MIGRATION_FOLLOW_UP else (
+            "cold_opener", "cold_account_opener", "cold_cta"
+        )
+        grounded.update(dict.fromkeys(keys, key))
     if draft.get("cold_template") == MIGRATION_FOLLOW_UP:
         return {
             "cold_subject": f"A small Devin pilot at {company}",
@@ -406,7 +415,7 @@ def _fact_mentions_person(trace, fact_ids, name):
     return any(fact["id"] in wanted and pattern.search(fact.get("claim", "")) for fact in trace.get("facts", ()))
 
 
-def outreach_lines(trace, draft, *, language="en"):
+def outreach_lines(trace, draft, *, language="en", grounded=None):
     from .crm import social_proof_line
     angle = draft.get("outreach_angle") or "pilot"
     templates = {**BOILERPLATE, **LOCALIZED_LINES.get(language, {})}
@@ -489,15 +498,17 @@ def outreach_lines(trace, draft, *, language="en"):
     cold = draft.get("cold_template")
     if ((cold, draft.get("kind")) in {(ROLE_LED_FIRST_EMAIL, "first_email"), (MIGRATION_FOLLOW_UP, "follow_up")}
             and language == "en" and direct and recipient_sourced and draft.get("channel") == "email" and angle == "pilot"):
-        lines.update(_modernisation_email_lines(trace, draft, target))
+        lines.update(_modernisation_email_lines(trace, draft, target, grounded))
     elif cold in {"first_email", "follow_up"} and language == "en" and recipient.split():
         first = recipient.split()[0]
         fact_rows = {row["id"]: row for row in trace.get("facts", ())}
-        objective = account_objective(fact_rows, list(draft.get("facts_used", ())))
+        fact_id, objective = _account_objective(fact_rows, draft.get("facts_used", ()))
         title = (target.get("title") or "").strip()
         if cold == "first_email" and title and objective:
             lines["cold_opener"] = (f"Hi {first} - I saw that you are the {title} and are likely focused on "
                                     f"{objective} so I wanted to send you a quick note about Devin.")
+            if grounded is not None:
+                grounded["cold_opener"] = fact_id
             lines["cold_offer"] = FIRST_EMAIL_OFFER
             lines["cold_cta"] = FIRST_EMAIL_CTA
         elif cold == "follow_up":

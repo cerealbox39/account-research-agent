@@ -1,6 +1,10 @@
 # Open in Gmail
 
-**Open in Gmail** in **Review & approve** needs no Google Cloud project, OAuth credentials, or app setup. Sign in to Gmail in your browser. **Dry run** remains the CLI default and delivers nothing.
+**Open in Gmail** needs no Google Cloud project, OAuth credentials, or app setup. Sign in to Gmail in your browser. **Dry run** remains the CLI default and delivers nothing.
+
+To review one email, open the contact's sequence and click **Review Step N**. Enter the recipient email at the top of the dialog and edit the subject or draft if needed. Tick **I've reviewed the draft** to save any edits and refresh the checks for that email. **Open in Gmail** prepares a link inside the dialog. Open the link and click **Send** in Gmail; the app can't confirm delivery.
+
+For bulk approval, open **Review & approve** from the Outreach plan:
 
 1. Enter a recipient email for each email draft and tick **I reviewed the selected drafts**.
 2. Pre-send checks refresh automatically. The checklist shows **Claims & facts sourced** and **Right person & company**. Failed rules, length, warm-path, and sequence checks show their reasons next to the button and block preparation. Check warnings don't block Gmail compose.

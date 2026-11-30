@@ -1605,6 +1605,54 @@ test('Review step opens a single email dialog and saves edits before rechecking 
   assert.deepEqual({...calls[3].data}, {contact_id:'mei',channel:'email',touch:1,text:'Edited message',subject:'Edited'});
 });
 
+test('switching saved runs dismisses stale draft review without preparing any email', async () => {
+  const handlers = {};
+  const requests = [];
+  const dialog = {
+    open:false,
+    showModal(){this.open = true;},
+    close(){this.open = false;},
+  };
+  const location = {hash:'#screen=sequence&run=previous&contact=mei'};
+  const contact = {id:'mei',name:'Mei Tan',include_in_plan:true};
+  const saved = id => ({trace:{run_id:id,contacts:[contact],drafts:[
+    {id:'email',contact:'mei',touch:1,channel:'email',kind:'first_email',subject:id,text:'Draft copy'},
+  ]}});
+  const run = browser({location,saved,document:{
+    addEventListener:(type,handler)=>{handlers[type]=handler;},
+    querySelector:selector=>selector === '#dialog' ? dialog :
+      selector === '#review-draft' && dialog.innerHTML?.includes('id="review-draft"') ? {} : null,
+  },fetch:async(path,options)=>{
+    requests.push({path,method:options.method});
+    return {ok:true,json:async()=>options.method === 'GET' ? saved(path.split('/').at(-1)) : []};
+  }});
+  const start = source.indexOf("document.addEventListener('click'");
+  run(source.slice(start, source.indexOf("\ndocument.addEventListener(", start + 1)));
+  run("render=()=>{}; notice=()=>{}; state.view=saved('previous'); state.contact='mei';");
+  await run("openReviewDialog('mei',1)");
+  assert.equal(dialog.open, true);
+  await run("loadRun('previous')");
+  assert.equal(dialog.open, true);
+
+  location.hash = '#screen=sequence&run=next&contact=mei';
+  await run('readRoute()');
+  assert.equal(run('runID()'), 'next');
+  assert.equal(run('state.contact'), 'mei');
+  if (dialog.open) {
+    run("state.recipients.mei='mei@uob.example'");
+    for (const action of ['human-approval', 'send']) {
+      await handlers.click({target:{closest:s=>s === '[data-action]' ? {dataset:{action},checked:true} : null}});
+    }
+  }
+  assert.equal(requests.some(({path})=>path.endsWith('/send')), false);
+  assert.equal(dialog.open, false);
+
+  run("openDialog('Other dialog', '')");
+  location.hash = '#screen=sequence&run=previous&contact=mei';
+  await run('readRoute()');
+  assert.equal(dialog.open, true);
+});
+
 test('Contacts can open a warm intro review with the matching connector email', async () => {
   const calls = [];
   const run = browser({calls,window:{}});

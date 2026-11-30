@@ -236,7 +236,9 @@ function resetRunState() {
   state.outreachHistoryRecipient = '';
   state.outreachHistoryVersion += 1;
   state.approval = {};
+  const review = state.review;
   state.review = null;
+  if (review && $('#dialog')?.open && $('#review-draft')) closeDialog();
   state.checks = null;
   state.approved = false;
   state.recipients = {};

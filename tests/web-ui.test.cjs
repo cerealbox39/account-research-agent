@@ -256,7 +256,7 @@ test('Detailed Report has only the four Tavily lanes and AI Overview shows the f
   const run = browser();
   run(`const item={claim:'Acme published its results.',url:'https://example.test/results',event_date:'2026-10-31'};
     const profileLink='https://imagine.ai/research/acme';
-    state.view={trace:{},company:{},contacts:{},business_report:{sections:{financial:[item]}},
+    state.view={trace:{},company:{},contacts:{},business_report:{sections:{financial:[{...item,citations:['https://example.test/filing']}]}},
       ai_overview:{imagine_url:profileLink,
         snapshot_metrics:[{label:'Employees',value:'39,892 FTE',context:'Jun 30, 2026',url:'https://example.test/snapshot'}],
         reporting_lines:[{role:'CEO',person:'Chief Test',children:[{role:'Group Technology',person:'CIO Test',
@@ -276,6 +276,7 @@ test('Detailed Report has only the four Tavily lanes and AI Overview shows the f
   const detail = run('renderDetailedReport()');
   assert.deepEqual([...detail.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map(match=>match[1]), ['Company','Industry','Financial','News']);
   assert.match(detail, /Acme published its results\.[\s\S]*href="https:\/\/example.test\/results"/);
+  assert.match(detail, /href="https:\/\/example.test\/filing"/);
   const overview = run('renderAIOverview()');
   assert.deepEqual([...overview.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map(match=>match[1]), [
     'Introduction', 'Snapshot', 'How They Deploy', 'Leadership', 'AI Org Map', 'Use Cases',

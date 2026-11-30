@@ -26,13 +26,21 @@ def test_imagine_signals_keep_their_own_date_and_citation():
 
 
 def test_report_summarizes_each_curated_tavily_category_with_free_openrouter(tmp_path, monkeypatch):
-    quote = "Acme shared the operating results on Oct 30, 2026."
-    good = {"url": "https://acme.example/results", "text": quote, "full_text": True}
-    weak = {"url": "https://other.example/summary", "text": "Unverified snippet", "full_text": False}
+    claims = {
+        "company": "Acme builds payments and invoicing software for retailers.",
+        "industry": "Acme competes with Example Pay in the retail payments sector.",
+        "financial": "Acme reported USD 50 million in income for FY2025.",
+        "news": "Acme launched its payments app on October 30, 2026.",
+    }
+    url = "https://acme.example/results"
+    weak = {"url": "https://sitesmm.com/acme", "text": "Unverified website directory entry.", "full_text": False}
 
     def collect(trace, keys, model):
         assert model == "openrouter/free"
-        return {section: [good, weak] for section in report.BUSINESS_SECTIONS}, ""
+        return {"categories": {
+            section: [{"url": url, "text": claim, "full_text": True, "event_date": "2026-10-30"}, weak]
+            for section, claim in claims.items()
+        }}, ""
 
     def analyze(url, *, headers, payload):
         import json
@@ -42,9 +50,10 @@ def test_report_summarizes_each_curated_tavily_category_with_free_openrouter(tmp
         sections = json.loads(payload["messages"][1]["content"])["sections"]
         (section,) = sections
         (doc,) = sections[section]["evidence"]
-        assert doc["url"] == good["url"]
+        assert doc["url"] == "https://acme.example/results"
+        assert report.SECTION_GUIDANCE[section] in payload["messages"][0]["content"]
         content = json.dumps({"sections": {section: [
-            {"text": "Acme published results.", "source": doc["id"], "quote": quote,
+            {"text": claims[section], "source": doc["id"], "quote": claims[section],
              "event_date": "2026-10-30"},
             {"text": "Acme opened a branch.", "source": doc["id"], "quote": "This quote cannot be verified."},
         ]}})
@@ -57,9 +66,46 @@ def test_report_summarizes_each_curated_tavily_category_with_free_openrouter(tmp
                                     {"TAVILY_API_KEY": "tavily-test", "OPENROUTER_API_KEY": "router-test"},
                                     "openrouter/free")
     assert list(result["sections"]) == list(report.BUSINESS_SECTIONS)
-    for (row,) in result["sections"].values():
-        assert (row["claim"], row["url"], row["event_date"]) == ("Acme published results.", good["url"], "2026-10-30")
-    assert {source["url"] for source in trace["sources"]} == {good["url"]}
+    for section, (row,) in result["sections"].items():
+        assert (row["claim"], row["url"], row["event_date"]) == (claims[section], url, "2026-10-30")
+    assert {source["url"] for source in trace["sources"]} == {url}
+
+
+def test_edited_report_keeps_valid_lanes_and_original_citations():
+    from datetime import date
+
+    issuer = "https://acme.example/results"
+    exchange = "https://links.sgx.com/results"
+    news = "https://acme.example/news"
+    quote = "Acme reported SGD 22.9 billion of total income in FY2025."
+    facts = {
+        "company": [{"url": issuer, "text": "Acme provides consumer and institutional banking in Singapore."}],
+        "industry": [{"url": issuer, "text": quote}],
+        "financial": [{"url": issuer, "text": quote}, {"url": exchange, "text": quote}],
+        "news": [{"url": news, "text": "Acme launched its payments app on October 30, 2026.",
+                  "event_date": "2026-10-30"}],
+    }
+    pools = {section: report.make_documents(rows, prefix=section, source_kind="Tavily extracted source")
+             for section, rows in facts.items()}
+    markdown = (
+        "## Business and products\n- Acme provides consumer and institutional banking in Singapore. [1]\n"
+        "## Market and competitors\n- Acme reported SGD 22.9 billion in total income for FY2025. [1]\n"
+        "## Financials and funding\n"
+        "- Acme reported SGD 22.9 billion in total income for FY2025. [1][2]\n"
+        "- Acme reported SGD 999 billion in total income for FY2025. [1]\n"
+        "- Acme reported total income of SGD 22.9 billion for FY2025. [99]\n"
+        "## Recent news\n"
+        "- Acme launched its payments app on October 30, 2026. [3]\n"
+        "- Acme is a bank providing consumer and institutional banking. [3]\n"
+    )
+    result = report.cited_business_rows(markdown, {"1": issuer, "2": exchange, "3": news},
+                                        pools, "acme.example", date(2026, 11, 30))
+    assert set(result) == {"company", "financial", "news"}
+    (financial,) = result["financial"]
+    assert financial["url"] == issuer
+    assert financial["citations"] == [exchange]
+    assert result["news"][0]["event_date"] == "2026-10-30"
+    assert len(result["news"]) == 1
 
 
 def test_summary_keeps_weak_and_secondary_signals_but_rejects_them_as_devin_tasks(tmp_path, monkeypatch):

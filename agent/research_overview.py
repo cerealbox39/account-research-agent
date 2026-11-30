@@ -9,6 +9,7 @@ import re
 import subprocess
 from urllib.parse import urlsplit
 
+from .business_guidance import SECTION_GUIDANCE, TOPICS, report_source_priority
 from .config import ROOT
 from .contact_research import add_source
 from .imagine_leadership import html_outline, markdown_outline
@@ -16,7 +17,7 @@ from .model import (
     OPENROUTER_LIMITS, OPENROUTER_URL, ModelUnavailable, free_model, gemini_fallback_json, note_openrouter_limit,
     using_gemini_fallback,
 )
-from .evidence_sources import iso_day, recorded_research_date, signal_recency
+from .evidence_sources import iso_day, recorded_research_date, recency_cutoff, signal_recency
 from .sources import PageParser, ResearchError, ResearchSearch, ResearchSite, Snapshots, Spend, _live_keys, json_request, public_url, redact, scope
 
 ORIGIN = "https://imagine.ai"
@@ -404,11 +405,11 @@ def checked_sections(value, pools, *, limits=None):
     return output
 
 
-def summarize(snapshots, key, model, account, pools, labels, limits=None):
+def summarize(snapshots, key, model, account, pools, labels, limits=None, guidance=""):
     inputs = {"account": account["name"], "domain": account["domain"],
               "sections": {section: {"label": labels[section], "evidence": documents}
                            for section, documents in pools.items() if documents}}
-    prompt = SUMMARY_PROMPT
+    prompt = SUMMARY_PROMPT + guidance
     if "org" in pools:
         prompt += " Only describe explicit reporting relationships. Collaboration or placement on an org chart does not prove reporting."
     return checked_sections(free_json(snapshots, key, model, prompt, inputs), pools, limits=limits) if inputs["sections"] else {}
@@ -426,20 +427,21 @@ def run_tavily(trace, keys, model):
     account = trace["input"]
     company_name = trace.get("company_identity", {}).get("legal_name") or account["name"]
     payload = {"model": model, "openrouter_key": keys["OPENROUTER_API_KEY"], "tavily_key": keys["TAVILY_API_KEY"],
+               "retrieval_only": using_gemini_fallback(), "research_date": trace.get("research_date"),
                "account": {"company": company_name, "company_url": "https://" + account["domain"],
                            "industry": (details.get("industry") or {}).get("value") or "Unknown",
                            "hq_location": (details.get("hq_location") or {}).get("value") or "Unknown"}}
     try:
         result = subprocess.run([str(interpreter), str(Path(__file__).with_name("tavily_worker.py"))],
                                 cwd=upstream, input=json.dumps(payload), text=True, capture_output=True,
-                                timeout=150, check=True)
+                                timeout=190, check=True)
         data = json.loads(result.stdout)
     except (OSError, subprocess.SubprocessError, ValueError):
         return {}, "Company Research Agent could not finish. Check Tavily and free OpenRouter availability."
     if not isinstance(data, dict) or not isinstance(data.get("categories"), dict):
         return {}, "Company Research Agent did not return usable results."
     failed = [section.capitalize() for section in BUSINESS_SECTIONS if section in (data.get("failed") or [])]
-    return data["categories"], f"Tavily could not retrieve results for {', '.join(failed)}." if failed else ""
+    return data, f"Tavily could not retrieve results for {', '.join(failed)}." if failed else ""
 
 
 def make_documents(rows, *, prefix, source_kind):
@@ -457,54 +459,179 @@ def make_documents(rows, *, prefix, source_kind):
     return result
 
 
+BUSINESS_HEADINGS = {
+    "company": "company", "company overview": "company", "business and products": "company",
+    "industry": "industry", "industry overview": "industry", "market and competitors": "industry",
+    "financial": "financial", "financial overview": "financial", "financials and funding": "financial",
+    "news": "news", "recent news": "news",
+}
+REPORT_REFERENCE = re.compile(r"\[(\d+)\](?:\([^\n)]+\))?")
+REPORT_BULLET = re.compile(r"^\s*(?:[-*+•]|\d+[.)])\s+(\S.*)")
+REPORT_NUMBERS = re.compile(r"(?<!\d)\d+(?:[,.]\d+)*(?!\d)")
+FINANCIAL_METRIC = re.compile(
+    r"\b(?:income|revenues?|profits?|earnings|ebitda|loss(?:es)?|dividends?|assets|cash flow|deposits|"
+    r"operating expenses|computerisation expenses|valuation|funding|raised|capital ratio|net interest margin|arr)\b", re.I)
+INDUSTRY_CONTEXT = re.compile(
+    r"\b(?:industr(?:y|ies)|sectors?|markets?|compet\w+|peers?|regulat\w+|rivals?|market share|"
+    r"largest|leading|incumbents?|adoption|headwinds|tailwinds)\b", re.I)
+NEWS_EVENT = re.compile(
+    r"\b(?:announc\w+|launch\w+|report\w+|publish\w+|appoint\w+|acquir\w+|signed|expand\w+|open\w+|"
+    r"partner\w+|rais\w+|invest\w+|introduc\w+|unveil\w+|roll(?:ed|s) out|complet\w+|"
+    r"receive\w+|reach\w+|set to|plan\w+|agree\w+|cut|rose|fell|began|disclos\w+)\b", re.I)
+
+
+def business_row(section, claim, documents, reference):
+    from .report_facts import _extract_days, _page_default_day
+
+    if not 25 <= len(claim) <= 400 or re.search(r"\.{3,}|…|https?://", claim) or redact(claim) != claim:
+        return None
+    text = " ".join(doc["text"] for doc in documents)
+    metadata = " ".join(f"{doc.get('title', '')} {doc.get('event_date') or ''}" for doc in documents)
+    evidence_numbers = {n.replace(",", "").lstrip("0") for n in REPORT_NUMBERS.findall(f"{text} {metadata}")}
+    if any(n.replace(",", "").lstrip("0") not in evidence_numbers for n in REPORT_NUMBERS.findall(claim)):
+        return None
+    primary = documents[0]
+    day = iso_day(primary.get("event_date"))
+    if section == "financial" and (not FINANCIAL_METRIC.search(claim) or not REPORT_NUMBERS.search(claim)):
+        if not re.search(r"\b(?:listed on|trades on|publicly traded|undisclosed)\b", claim, re.I):
+            return None
+    if section == "industry" and not INDUSTRY_CONTEXT.search(claim):
+        return None
+    if section == "news":
+        dated = _extract_days(claim)
+        if dated and dated[0] not in _extract_days(text) and dated[0] != day:
+            return None
+        day = (dated[0] if dated else None) or day or _page_default_day(primary["text"], primary["url"], {})
+        if not NEWS_EVENT.search(claim) or not day or (reference and signal_recency(day, reference) != "current"):
+            return None
+    return {"claim": claim, "url": primary["url"], "source_kind": primary["source_kind"],
+            "event_date": day.isoformat() if day else None,
+            **({"citations": [doc["url"] for doc in documents[1:]]} if len(documents) > 1 else {})}
+
+
+def cited_business_rows(markdown, references, pools, domain, reference, category=None):
+    sections = {}
+    section = category
+    by_section = {section: {doc["url"]: doc for doc in docs} for section, docs in pools.items()}
+    for line in markdown.splitlines():
+        if heading := re.match(r"^#{1,2}\s+(.+)$", line):
+            label = heading[1].strip().lower()
+            section = None if label in {"references", "sources"} else category or BUSINESS_HEADINGS.get(label)
+            continue
+        if section is None or not (bullet := REPORT_BULLET.match(line)):
+            continue
+        text = bullet[1]
+        urls = list(dict.fromkeys(references.get(number) for number in REPORT_REFERENCE.findall(text)))
+        by_url = by_section[section]
+        if not urls or any(url not in by_url for url in urls):
+            continue
+        claim = normalize(REPORT_REFERENCE.sub("", text).replace("**", "").replace("__", "")).strip()
+        claim = re.sub(r"\s+([.,;:])", r"\1", claim)
+        if claim and claim[-1] not in ".!?":
+            claim += "."
+        documents = sorted((by_url[url] for url in urls),
+                           key=lambda doc: report_source_priority(doc["url"], domain), reverse=True)
+        if row := business_row(section, claim, documents, reference):
+            rows = sections.setdefault(section, [])
+            if len(rows) < 6 and not any(item["claim"].casefold() == claim.casefold() for item in rows):
+                rows.append(row)
+    return sections
+
+
 def business_report(trace, snapshots, keys, model, *, search=None):
+    from .report_facts import _page_default_day
+
     source_only = bool(trace.get("research_model_unavailable"))
-    raw, status = ({}, "") if source_only or using_gemini_fallback() else run_tavily(trace, keys, model)
+    raw, status = ({}, "") if source_only else run_tavily(trace, keys, model)
     search = search if search is not None else ResearchSearch(snapshots, Spend(0))
-    topics = {
-        "company": "official company overview products headquarters founded number of employees",
-        "industry": "industry sector market position competitors",
-        "financial": "latest annual report revenue profits stock exchange funding round",
-        "news": "latest company announcements expansion funding technology",
-    }
+    account = trace["input"]
+    domain = account["domain"]
+    name = trace.get("company_identity", {}).get("legal_name") or account["name"]
+    reference = recorded_research_date(trace)
     pools = {}
     for section in BUSINESS_SECTIONS:
-        rows = raw.get(section, [])
-        if not rows and keys["TAVILY_API_KEY"]:
-            account = trace["input"]
-            result = search.search(f"{account['name']} {account['domain']} {topics[section]}",
-                                   category="news" if section == "news" else None, count=4, text_chars=8000)
-            add_source(trace, f"exa_report_{section}_search", "https://api.exa.ai/search", result)
+        rows = [row for row in raw.get("categories", {}).get(section, [])
+                if public_url(row.get("url")) and report_source_priority(row["url"], domain) >= 0]
+        official = section in {"company", "financial"}
+        has_official = any(
+            report_source_priority(row["url"], domain) == 2
+            and (section != "financial" or FINANCIAL_METRIC.search(row.get("text") or ""))
+            for row in rows)
+        has_dated_news = section != "news" or any(
+            (day := iso_day(row.get("event_date")) or _page_default_day(row.get("text") or "", row["url"], {}))
+            and (not reference or signal_recency(day, reference) == "current") for row in rows)
+        if keys["TAVILY_API_KEY"] and (not rows or (official and not has_official) or not has_dated_news):
+            try:
+                result = search.search(f'"{name}" {TOPICS[section][0]}',
+                                       category="news" if section == "news" else None,
+                                       start_published_date=recency_cutoff(reference).isoformat()
+                                       if section == "news" and reference else None,
+                                       include_domains=[domain] if official and rows else None,
+                                       count=4, text_chars=8000)
+            except ResearchError:
+                result = {}
             kind = "Tavily search result" if result.get("provider") == "tavily" else "Exa backup result"
-            rows = [{**hit, "source_kind": kind} for hit in result.get("results", [])]
-        extracted = [row for row in rows if row.get("full_text")]
-        pools[section] = make_documents(extracted or rows, prefix=section,
-                                        source_kind="Tavily extracted source" if extracted else "Tavily search excerpt")
-    sources = {}
-    for documents in pools.values():
-        for doc in documents:
-            if doc["source_kind"] == "Tavily extracted source" or doc["url"] not in sources:
-                sources[doc["url"]] = doc["source_kind"]
+            rows.extend({**hit, "source_kind": kind, "event_date": hit.get("publishedDate")} for hit in result.get("results", [])
+                        if public_url(hit.get("url")) and report_source_priority(hit["url"], domain) >= 0)
+        rows.sort(key=lambda row: (report_source_priority(row["url"], domain), bool(row.get("full_text"))), reverse=True)
+        selected = {}
+        for row in rows:
+            selected.setdefault(row["url"], row)
+        pools[section] = make_documents(
+            [{**row, "source_kind": row.get("source_kind") or
+              ("Tavily extracted source" if row.get("full_text") else "Tavily search excerpt")}
+             for row in list(selected.values())[:7]],
+            prefix=section, source_kind="Tavily search excerpt")
+    sources = {doc["url"]: doc["source_kind"] for documents in pools.values() for doc in documents}
     for url, kind in sources.items():
         add_source(trace, "company_research", url, {"status": "ok", "reason": kind})
-    if source_only:
-        sections = {}
-        for section, documents in pools.items():
-            sections[section] = []
-            for doc in documents[:3]:
-                # Keep complete source sentences. A headline is safer than a cut-off snippet.
+    refs = raw.get("references", {})
+    edited = cited_business_rows(raw.get("edited", ""), refs, pools, domain, reference)
+
+    def fill(section):
+        individual = cited_business_rows(raw.get("briefings", {}).get(section, ""), refs, pools, domain, reference, section)
+        rows = max(edited.get(section, []), individual.get(section, []), key=len)
+        needs_official = section in {"company", "financial"} and not any(
+            report_source_priority(row["url"], domain) == 2 for row in rows)
+        if (len(rows) < 3 or needs_official) and pools[section] and not source_only:
+            guidance = "\nDetailed Report requirements: " + SECTION_GUIDANCE[section]
+            if reference:
+                guidance += f" Research date: {reference}."
+            summarized = summarize(snapshots, keys["OPENROUTER_API_KEY"], model, account, {section: pools[section]},
+                                   {section: section.capitalize()}, limits={section: 6}, guidance=guidance)
+            by_url = {doc["url"]: doc for doc in pools[section]}
+            supported = []
+            for row in summarized.get(section, []):
+                doc = {**by_url[row["url"]], "event_date": row.get("event_date")}
+                if business_row(section, row["claim"], [doc], reference):
+                    supported.append(row)
+            if needs_official and any(report_source_priority(row["url"], domain) == 2 for row in supported):
+                rows = supported + [row for row in rows if row["claim"].casefold() not in
+                                    {item["claim"].casefold() for item in supported}]
+            elif len(supported) > len(rows):
+                rows = supported
+        if source_only:
+            for doc in pools[section]:
                 excerpt = short_excerpt(doc["text"])
                 claim = excerpt if len(excerpt) <= 280 and excerpt[-1:] in ".?!" else doc.get("title")
-                if claim:
-                    sections[section].append({"claim": claim, "url": doc["url"], "event_date": doc["event_date"],
-                                              "source_kind": doc["source_kind"]})
-        return {"sections": sections, "status": "OpenRouter is temporarily unavailable. Showing source excerpts and headlines."}
-    sections = summarize_batches(snapshots, keys["OPENROUTER_API_KEY"], model, trace["input"], pools,
-                                 {section: section.capitalize() for section in pools}, [(section,) for section in pools])
-    if any(pools.values()) and not any(sections.values()):
-        status = "Sources were found, but OpenRouter did not return supported bullets."
-    elif all(sections.get(section) for section in BUSINESS_SECTIONS):
+                if claim and (row := business_row(section, claim, [doc], reference)):
+                    rows.append(row)
+        if section == "news":
+            rows.sort(key=lambda row: row.get("event_date") or "", reverse=True)
+        return rows[:6]
+
+    if source_only:
+        sections = {section: fill(section) for section in BUSINESS_SECTIONS}
+        status = "OpenRouter is temporarily unavailable. Showing relevant source excerpts and headlines."
+    else:
+        with ThreadPoolExecutor(max_workers=len(BUSINESS_SECTIONS)) as executor:
+            tasks = {section: executor.submit(copy_context().run, fill, section) for section in BUSINESS_SECTIONS}
+            sections = {section: task.result() for section, task in tasks.items()}
+    if all(sections.values()) and not source_only:
         status = ""
+    elif not status:
+        missing = ", ".join(section.capitalize() for section, rows in sections.items() if not rows)
+        status = f"Research did not find supported findings for {missing}."
     return {"sections": sections, "status": status}
 
 

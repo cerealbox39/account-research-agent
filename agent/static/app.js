@@ -1022,7 +1022,8 @@ function reportBullets(rows, section, empty = '') {
     const linked = safeURL(row.linked_url);
     const original = linked && !/(^|\.)imagine\.ai$/i.test(new URL(linked).hostname) ? linked : '';
     const citation = source(original || (profile ? '' : row.url), row.event_date,
-      row.source_kind === 'Tavily search excerpt' ? 'search excerpt' : null);
+      row.source_kind === 'Tavily search excerpt' ? 'search excerpt' : null)
+      + (row.citations || []).map(url => source(url)).join('');
     const when = !citation && datedDay(row.event_date) ? `<time datetime="${escape(row.event_date)}">${escape(row.event_date)}</time>` : '';
     const id = findSummaryFact(row)?.id;
     const claim = section === 'ai-intro' ? researchProse(row.claim) : researchText(row.claim, section);

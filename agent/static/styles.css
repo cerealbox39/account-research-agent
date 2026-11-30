@@ -2960,6 +2960,31 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   border-bottom: 1px solid var(--line);
 }
 
+.summary-next-step {
+  background: #edf4ff;
+  border-color: #b3cef9;
+  border-inline-start: 4px solid #4679cc;
+}
+
+.summary-next-step p,
+.leadership-contacts p {
+  margin: 4px 0;
+}
+
+.leadership-contacts > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.leadership-contacts > li + li {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding-top: 10px;
+}
+
 .report-bullets {
   margin: 0;
   padding-inline-start: 1.25rem;

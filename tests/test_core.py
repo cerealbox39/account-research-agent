@@ -279,6 +279,7 @@ def test_company_model_failure_keeps_source_report_and_snapshot(tmp_path, monkey
         return {}, ""
 
     monkeypatch.setattr(report, "run_tavily", retrieve_only)
+    monkeypatch.setattr(report, "current_devin_product", lambda *a: [])
     monkeypatch.setattr(core, "research_contacts", lambda *a: pytest.fail("Started model-based contact extraction"))
     url = "https://dbs.com/newsroom/results"
     quote = "DBS reported annual revenue of SGD 310 million for FY2025."

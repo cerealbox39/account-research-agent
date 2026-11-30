@@ -4,7 +4,7 @@ import json
 import re
 from calendar import monthrange
 from datetime import date
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 from xml.etree import ElementTree
 
 from .contact_research import add_source
@@ -18,6 +18,7 @@ ATS = {
     "jobs.ashbyhq.com": ("ashby", "https://api.ashbyhq.com/posting-api/job-board/{}"),
 }
 MANIFESTS = ("package.json", "requirements.txt", "pom.xml")
+CAREERS_PATHS = {"careers", "jobs", "job", "vacancies", "job-details", "job-detail", "openings", "careers-list"}
 
 
 def company_careers_url(value, domain):
@@ -29,7 +30,7 @@ def company_careers_url(value, domain):
     hostname = host(url)
     labels = parsed.path.lower().strip("/").split("/")
     if scope(url, domain) and (hostname.startswith(("careers.", "jobs."))
-                               or set(labels) & {"careers", "jobs", "job", "vacancies"}):
+                               or set(labels) & CAREERS_PATHS):
         return url
     stem = re.sub(r"[^a-z0-9]", "", domain.partition(".")[0].lower())
     first_path = re.sub(r"[^a-z0-9]", "", labels[0])
@@ -39,18 +40,35 @@ def company_careers_url(value, domain):
         return url
 
 
+def job_listing_url(value, domain):
+    url = company_careers_url(value, domain)
+    if not url:
+        return None
+    parsed = urlsplit(url)
+    parts = parsed.path.lower().strip("/").split("/")
+    if set(parse_qs(parsed.query)) & {"gh_jid", "jobid", "job_id", "jobId", "postingId"}:
+        return url
+    hostname = host(url)
+    if hostname in ATS and len(parts) >= 2 and parts[-1] not in {"jobs", "apply", "embed"}:
+        return url
+    if set(parts[:-1]) & CAREERS_PATHS and parts[-1] not in CAREERS_PATHS | {"", "search", "apply", "all"}:
+        return url
+
+
 def report_job_links(rows, domain):
     jobs = {}
     for row in rows:
-        url = company_careers_url(row.get("url"), domain)
+        url = job_listing_url(row.get("url"), domain)
         if not url or url in jobs:
             continue
         text = str(row.get("title") or row.get("claim") or "").split(" - Company:", 1)[0].strip().rstrip(".")
         role = (8 <= len(text) <= 110 and not re.search(r"https?://|[!\[\]<>]|\?\s|\.\s", text)
                 and re.search(r"\b(?:engineer\w*|developer|architect|analyst|manager|lead|director|specialist)\b", text, re.I)
-                and not re.search(r"\b(?:find out|verify|explore|applicants|recruiter|fraud|how to)\b", text, re.I))
-        jobs[url] = {"url": url, "event_date": row.get("event_date") if role else None,
-                     "title": text if role else "View careers page"}
+                and not re.search(r"\b(?:find out|verify|explore|applicants|recruiter|how to)\b", text, re.I))
+        if role:
+            jobs[url] = {"url": url, "event_date": row.get("event_date"), "title": text}
+            if row.get("use_case"):
+                jobs[url]["use_case"] = row["use_case"]
     return list(jobs.values())
 
 

@@ -46,7 +46,9 @@ Add **Tavily** and **OpenAI** keys under **API keys**, then start a fresh Live r
 
 When an OpenAI key is set, GPT-6.1 Terra handles query planning, company facts, contacts, evidence, report writing, drafts, and feedback analysis. The app uses low reasoning effort, bounded output, and the run’s spend cap. With an OpenRouter key alone, the app uses `openrouter/free` or the `:free` model set in `ACCOUNT_REPORT_OPENROUTER_MODEL`. To reuse a compatible Company Research Agent checkout with its own `.venv`, set `ACCOUNT_TAVILY_RESEARCH_ROOT`.
 
-AI Overview uses the matching Imagine.ai profile for its eight-metric Snapshot, deployment details, leadership, reporting lines, AI Org Map, use cases, signals, and questions. Profile links point to the external references or named people's profiles supplied by the report. Snapshot displays values and context without links. Inferred reporting lines retain their qualification. When no profile is available and an OpenAI key is set, Terra uses cited web search for this section. Available Account Cracker findings fill any gaps. Recent Job Postings links to supported postings and the company’s careers page when available.
+AI Overview uses the matching Imagine.ai profile for its eight-metric Snapshot, deployment details, leadership, reporting lines, AI Org Map, use cases, signals, and questions. Profile links point to the external references or named people's profiles supplied by the report. Snapshot displays values and context without links. Inferred reporting lines retain their qualification. When no profile is available and an OpenAI key is set, Terra uses cited web search for this section. Available Account Cracker findings fill any gaps. Recent Job Postings verifies individual listings on the company’s careers site or its recruiting platform. Key contacts show public LinkedIn profile links and role start months when sourced. **Send email** opens a draft for review.
+
+The Summary starts with the recommended next step. With an OpenAI key, it uses the Detailed Report and AI Overview to infer engineering pressures and a bounded Devin pilot. Each Live run fetches official Devin product pages, model documentation, and release notes. Matching customer examples come from the local industry and use-case catalog in `data/devin_case_studies.yml`.
 
 ## Company research
 
@@ -73,6 +75,7 @@ To set up live research, use **API keys** in the local web UI. The app stores ke
 
 - `TAVILY_API_KEY` is required for live search and extraction.
 - `OPENAI_API_KEY` selects GPT-6.1 Terra as the primary model for Live runs, including AI Overview web search when the profile is missing. Model and web search usage are billed to your OpenAI API project.
+- `SERPAPI_API_KEY` optionally supplies Google result snippets for LinkedIn profile matching. Account Cracker can use public indexed web results and first-party links when no Google key is configured.
 - `OPENROUTER_API_KEY` is an alternative for Live runs without an OpenAI key. The default OpenRouter model is `openrouter/free`.
 - `GEMINI_API_KEY` is optional on the OpenRouter path. Gemini 3.1 Flash-Lite can continue analysis when OpenRouter fails.
 - `EXA_API_KEY` is optional. The configured research spend cap applies to Exa usage. Tavily credits are billed separately.

@@ -666,7 +666,6 @@ function railHTML() {
   const panels = {
     section_nav: `<section class="rail-section"><div class="rail-head"><span class="eyebrow">In this report</span><button class="icon" data-action="panel-order" aria-label="Reorder panels">≡</button></div><nav class="rail-nav" aria-label="Research sections">${[
       ['summary','Summary',''], ['detail','Detailed report',''], ['ai-overview','AI Overview',''],
-      ['news','News & activity',recentNews().length],
       ['internal','Internal info','CRM']
     ].map(([id,text,count])=>`<button data-action="report-section" data-section="${id}" class="${state.report === id ? 'selected' : ''}"><span>${text}</span>${count !== '' ? `<span>${escape(count)}</span>` : ''}</button>`).join('')}</nav></section>`,
     my_notes: `<section class="rail-section my-notes-panel"><div class="rail-head"><h3>My notes</h3><button class="icon" data-action="focus-notes" aria-label="Edit my notes">✎</button></div>${notepadHTML()}<button class="wide" data-action="view-comments">View comments${notes.length ? ` · ${notes.length}` : ''}</button>${unavailable('list_research_notes') ? '<p class="note-hint">Notes are awaiting the shared core.</p>' : ''}</section>`,
@@ -867,49 +866,6 @@ function datedDay(value) {
   return !Number.isNaN(day.valueOf()) && day.toISOString().slice(0, 10) === value;
 }
 
-const newsCategories = ['Hiring', 'Competitive landscape', 'Article / engineering blog', 'Programme', 'Leadership', 'Partnership', 'Fundraising'];
-function newsCategory(fact, record, url) {
-  const path = new URL(url).pathname;
-  if (fact.id?.startsWith('f_aitool_')) return 'Competitive landscape';
-  if (fact.topic === 'funding_round') return 'Financing';
-  if (fact.id?.startsWith('f_funding_')) return 'Fundraising';
-  if (fact.topic === 'cross_border_expansion') return 'Cross-border expansion';
-  if (/\b(partner|partners|partnership|memorandum of understanding|MOU)\b/i.test(fact.claim)) return 'Partnership';
-  if (/\b(appointed|appointment|named|joined|joins)\b/i.test(fact.claim) && /\b(CTO|CIO|chief|head of engineering|VP of engineering)\b/i.test(fact.claim)) return 'Leadership';
-  if (/engineering|blog/i.test(record?.type || '') || /\/(engineering|blog)\//i.test(path)) return 'Article / engineering blog';
-  if (/leadership/i.test(record?.type || '') || /\/(leadership|executives?)(\/|$)/i.test(path)) return 'Leadership';
-  if (/careers|job/i.test(record?.type || '') || /\/(careers|jobs?)(\/|$)/i.test(path)) return 'Hiring';
-  if (/\b(revenue|profit|earnings|net income|financial results|annual report|interim results|dividend)\b/i.test(fact.claim) || /annual.report/i.test(record?.type || '') && !/migration|modernisation|modernization|programme/i.test(fact.claim)) return 'Financial performance';
-  if (/migration|modernisation|modernization|programme/i.test(fact.claim)) return 'Programme';
-  return 'Company update';
-}
-
-function recentNews() {
-  const seen = new Set();
-  const facts = trace().facts || [];
-  const rows = state.view?.company?.recent_news ?? facts.filter(fact => !fact.id?.startsWith('f_macro_'));
-  const reference = datedDay(trace().research_date) ? trace().research_date : new Date().toISOString().slice(0,10);
-  return rows.flatMap(row => {
-    const fact = {...facts.find(item => item.id === row.fact_id),...row,id:row.fact_id ?? row.id};
-    const url = factURL(fact);
-    if (!fact.claim || !datedDay(fact.event_date) || fact.event_date > reference || !url) return [];
-    const key = JSON.stringify([fact.claim, fact.event_date, url]);
-    if (seen.has(key)) return [];
-    seen.add(key);
-    const record = (trace().sources || []).find(item => item.id === fact.source);
-    return [{...fact, url, category:newsCategory(fact, record, url),
-      firstParty:['newsroom','ir','company_site'].includes(record?.type)}];
-  }).sort((a,b) => b.event_date.localeCompare(a.event_date) || Number(b.firstParty) - Number(a.firstParty));
-}
-
-function renderNews() {
-  const rows = recentNews();
-  if (!rows.length) return '<p class="muted">No dated, sourced news items found for this run.</p>';
-  return `<div class="table-wrap report-table-wrap" role="region" aria-label="Recent news and activity" tabindex="0"><table class="report-table news-table"><thead><tr><th scope="col">Date</th><th scope="col">Activity</th></tr></thead><tbody>
-    ${rows.map(row => `<tr><td><time datetime="${escape(row.event_date)}">${escape(row.event_date)}</time></td><td><div data-commentable data-section="recent-news" data-fact-id="${escape(row.id)}"><p class="news-headline">${researchText(row.claim,'recent-news')}</p><p class="small muted">${escape(row.category)}</p></div>${source(row.url, row.event_date, row.recency)}</td></tr>`).join('')}
-    </tbody></table></div>`;
-}
-
 function annualRevenueRow() {
   const row = state.view?.company?.annual_revenue;
   return row && Number.isFinite(row.value) && row.value >= 0 && row.currency && row.period && safeURL(row.url) ? row : null;
@@ -969,7 +925,9 @@ function renderEditDraft(draft) {
 function renderResearchMetrics() {
   const summary = state.view?.evidence || {};
   const employeeInput = (trace().deal_size?.inputs || []).find(item => item.name === 'employees');
-  const employeeValue = state.view?.company?.account_details?.employee_count?.value ?? employeeInput?.value;
+  const snapshotEmployee = state.view?.ai_overview?.snapshot_metrics?.find(row => row.label === 'Employees')?.value;
+  const employeeValue = /\d/.test(String(snapshotEmployee ?? '')) ? snapshotEmployee
+    : state.view?.company?.account_details?.employee_count?.value ?? employeeInput?.value;
   const employees = employeeValue == null ? 'Unknown' : typeof employeeValue === 'number' ? employeeValue.toLocaleString('en-US') : employeeValue;
   return `<div class="metrics report-metrics" role="group" aria-label="Account summary metrics">
     <div class="metric"><div class="eyebrow">Company size</div><div class="metric-facts"><p><strong>Employee:</strong> ${escape(employees)}</p><p><strong>Annual revenue:</strong> ${escape(annualRevenueMetricText())}</p></div></div>
@@ -978,30 +936,11 @@ function renderResearchMetrics() {
   </div>`;
 }
 
-function renderResearchGaps() {
-  const gaps = state.view?.company?.what_we_dont_know || [];
-  return `<div class="report-subsection"><h3>What we don’t know</h3><ul class="plain-list numbered">${gaps.map((gap, index) => `<li data-commentable data-section="unknowns"><span class="gap-index" aria-hidden="true">${index + 1}</span>${researchProse(gap)}</li>`).join('') || '<li>No specific research gaps were supplied.</li>'}</ul></div>`;
-}
-
-function renderCompetitiveIntel() {
-  const footprint = state.view?.evidence?.ai_footprint || {};
-  if (!footprint.tools?.length && !footprint.sources?.length) return '';
-  const positionBlock = footprint.devin_position
-    ? `<p data-commentable data-section="ai-footprint">Devin position: ${escape(label(footprint.devin_position))}.</p>${footprint.devin_position_basis ? `<p>${researchText(footprint.devin_position_basis,'competitive-intel')}</p>` : ''}`
-    : `<p data-commentable data-section="ai-footprint">Approach: ${escape(label(footprint.angle || 'Not enough to say'))}.</p>`;
-  return `<div class="report-subsection"><h3>Competitive intel — AI coding tools</h3>${positionBlock}
-    <p>Tools mentioned: ${footprint.tools?.length ? footprint.tools.map(escape).join(', ') : 'None supplied.'}</p>
-    ${(footprint.sources || []).map(row => summaryClaimHTML(row, 'competitive-intel')).join('') || '<p class="muted">No dated, sourced AI coding-tool evidence supplied.</p>'}</div>`;
-}
-
-
-
-
 function renderKeyInsight() {
   const first = evidence().find(card => card.suggested_pilot && card.devin_relevance === 'yes');
   if (!first) return '';
   const play = researchText(first.suggested_pilot,'suggested-play');
-  return `<section class="report-subsection" aria-labelledby="key-insight-heading"><h3 id="key-insight-heading">Top Devin use case</h3><p data-commentable data-section="suggested-play">${play}</p></section>`;
+  return `<section class="detail-card" aria-labelledby="key-insight-heading"><h3 id="key-insight-heading">Top Devin use case</h3><p data-commentable data-section="suggested-play">${play}</p></section>`;
 }
 
 function renderAccountOverview() {
@@ -1044,32 +983,43 @@ function renderSummarySection() {
     ? reportBullets(reasons.map(row => ({...row, claim: row.reason})), 'why-now')
     : renderWhyNow();
   const task = summary?.devin_use_case;
-  const useCase = task ? `<div class="report-subsection"><h3>Top Devin use case</h3>
-    ${reportBullets([{...task, claim: task.task}], 'suggested-play')}</div>`
-    : renderKeyInsight() || '<div class="report-subsection"><h3>Top Devin use case</h3><p class="muted">No concrete coding task supported by the current research.</p></div>';
+  const useCase = task ? `<section class="detail-card"><h3>Top Devin use case</h3>
+    ${reportBullets([{...task, claim: task.task}], 'suggested-play')}
+    ${task.example && safeURL(task.example.url) ? `<p>${link(task.example.url, `Devin customer example · ${task.example.name}`, 'source')}</p>` : ''}
+    ${task.capability && safeURL(task.capability.url) ? `<p>${link(task.capability.url, task.capability.label, 'source')}</p>` : ''}
+    </section>`
+    : (!Array.isArray(summary?.pain_points) && renderKeyInsight()) || '<section class="detail-card"><h3>Top Devin use case</h3><p class="muted">No concrete coding task supported by the current research.</p></section>';
+  const pains = summary?.pain_points?.length
+    ? reportCard('Top pain points and signals', summary.pain_points, 'inferred-pain-points', '')
+    : `<div class="detail-card">${renderEvidence(true)}</div>`;
   return reportPanel('summary', '1. Summary', `
-    <div class="report-subsection"><h3>Brief description</h3>${brief}</div>
-    <div class="report-subsection"><h3>Why now</h3>${whyNow}</div>
-    ${renderEvidence(true)}
-    ${useCase}
-    ${renderExistingPartners()}
-    <div class="report-subsection"><h3>Similarity to current clients</h3>${renderSimilarAccounts()}</div>
-    ${renderResearchGaps()}${renderCompetitiveIntel()}${renderAccountNextStep(task)}`);
+    <div class="detail-report-grid">
+      ${renderAccountNextStep(task, !Array.isArray(summary?.pain_points))}
+      <section class="detail-card"><h3>Brief description</h3>${brief}</section>
+      <div class="detail-card-pair">
+        <section class="detail-card"><h3>Why now</h3>${whyNow}</section>
+        ${pains}
+      </div>
+      ${useCase}
+      <div class="detail-card-pair">
+        <div class="detail-card">${renderExistingPartners()}</div>
+        <section class="detail-card"><h3>Similarity to current clients</h3>${renderSimilarAccounts()}</section>
+      </div>
+    </div>`);
 }
 
-function renderAccountNextStep(task) {
+function renderAccountNextStep(task, useSavedPilot) {
   const owner = orderedContacts().find(row => row.name && row.centre !== 'connector' && row.include_in_plan !== false);
-  const pilot = task?.task || evidence().find(row => row.devin_relevance === 'yes' && row.suggested_pilot)?.suggested_pilot;
+  const pilot = task?.task || (useSavedPilot && evidence().find(row => row.devin_relevance === 'yes' && row.suggested_pilot)?.suggested_pilot);
   const route = state.view?.company?.route_display;
   const warm = route?.category === 'warm_intro' && route.detail?.startsWith('via ');
   const action = pilot && owner
-    ? `${warm ? `Ask for an introduction to ${owner.name} ${route.detail}` : `Contact ${owner.name}`} to discuss a small pilot around the Devin use case above.`
+    ? `${warm ? `Ask for an introduction to ${owner.name} ${route.detail}` : `Contact ${owner.name}`} to scope a small Devin pilot.`
     : owner ? `Confirm the engineering priority with ${owner.name} before proposing a pilot.`
       : pilot ? 'Identify the owner of the proposed pilot before drafting outreach.'
         : 'Identify the engineering owner and confirm a priority before drafting outreach.';
-  const hasDrafts = pilot && owner && (trace().drafts || []).length;
-  return `<section class="report-subsection" data-commentable data-section="next-action"><h3>Recommended next step</h3>
-    <p>${escape(action)}</p><button type="button" class="primary" data-action="navigate" data-screen="${hasDrafts ? 'outreach' : 'contacts'}">${hasDrafts ? 'Review outreach drafts' : 'Review contacts'}</button></section>`;
+  return `<section class="detail-card summary-next-step" data-commentable data-section="next-action">
+    <h3>Recommended next step</h3><p>${escape(action)}</p></section>`;
 }
 
 function renderTechStack() {
@@ -1172,8 +1122,7 @@ function renderResearch() {
     ${renderSummarySection()}
     ${reportPanel('detail','2. Detailed report',renderDetailedReport())}
     ${reportPanel('ai-overview','3. AI Overview',renderAIOverview())}
-    ${reportPanel('news','4. Recent news and activity',renderNews())}
-    ${reportPanel('internal','5. Internal proprietary info',renderInternalInfo())}
+    ${reportPanel('internal','4. Internal proprietary info',renderInternalInfo())}
     ${sourcesTable(true)}
     <p class="report-help">Highlight information to add a note or send feedback.</p></section></div>`;
   } finally {
@@ -1250,10 +1199,27 @@ function renderProfilePeople(people) {
 function renderProfileLeadership(overview, sections) {
   const hierarchy = overview?.reporting_lines || [];
   const people = overview?.leadership_people || [];
-  return `<section class="detail-card"><h3>Leadership</h3>
+  const listed = new Set(overview?.key_contact_ids || []);
+  const named = (sections.leadership || []).map(row => row.claim || '').join(' ').toLowerCase();
+  const rows = orderedContacts().filter(row => row.centre !== 'connector' && (
+    listed.has(row.id) || people.some(person => person.name.toLowerCase() === row.name.toLowerCase())
+    || row.name.includes(' ') && named.includes(row.name.toLowerCase())
+  ));
+  const matched = new Set(rows.map(row => row.name.toLowerCase()));
+  return `<section class="detail-card"><h3>Key contacts</h3>
+    ${rows.length ? `<ul class="report-bullets leadership-contacts">${rows.map(row => {
+      const profile = linkedinProfile(row.linkedin_url) || linkedinProfile(row.profile_url);
+      const since = /^\d{4}-(?:0[1-9]|1[0-2])$/.test(row.role_since || '')
+        ? new Intl.DateTimeFormat('en', {month:'short', year:'numeric', timeZone:'UTC'}).format(new Date(`${row.role_since}-01T00:00:00Z`)) : '';
+      return `<li><div><p><strong>${escape(row.name)}</strong> – ${researchProse(row.title)}
+        ${profile ? `(${link(profile, 'LinkedIn profile', '', `LinkedIn profile for ${row.name}`)})` : ''}</p>
+        ${since ? `<p class="muted small">Since <time datetime="${escape(row.role_since)}">${escape(since)}</time></p>` : ''}
+        ${row.role_source ? source(row.role_source) : ''}</div>
+        <button type="button" data-action="leadership-email" data-id="${escape(row.id)}" ${trace().input?.view === 'abm' ? 'disabled' : ''}>Send email</button></li>`;
+    }).join('')}</ul>` : ''}
     ${hierarchy.length ? `<h4>Reporting lines</h4>${renderReportingTree(hierarchy)}` : ''}
-    ${people.length ? `<h4>Leadership and people changes</h4>${renderProfilePeople(people)}`
-      : reportBullets(sections.leadership, 'ai-leadership', hierarchy.length ? '' : 'No sourced leadership findings.')}</section>`;
+    ${people.some(row => !matched.has(row.name.toLowerCase())) ? renderProfilePeople(people.filter(row => !matched.has(row.name.toLowerCase())))
+      : !rows.length ? reportBullets(sections.leadership, 'ai-leadership', hierarchy.length ? '' : 'No sourced leadership findings.') : ''}</section>`;
 }
 
 function renderAIOrgMap(overview, sections) {
@@ -1267,12 +1233,14 @@ function renderAIOrgMap(overview, sections) {
 }
 
 function renderRecentJobPostings() {
-  const jobs = (state.view?.report_jobs || []).filter(row => safeURL(row.url));
+  const jobs = (state.view?.report_jobs || []).filter(row => safeURL(row.url) && row.title && row.title !== 'View careers page');
   const careers = safeURL(state.view?.report_careers_url);
   return `<section class="detail-card"><h3>Recent Job Postings</h3>
-    ${jobs.length ? `<ul class="report-bullets">${jobs.map(row => `<li class="report-bullet">${link(row.url, row.title || 'View careers page')}${datedDay(row.event_date) ? ` <time datetime="${escape(row.event_date)}">${escape(row.event_date)}</time>` : ''}</li>`).join('')}</ul>` : ''}
-    ${careers && !jobs.some(row => safeURL(row.url) === careers) ? `<p>${link(careers, 'View company careers')}</p>` : ''}
-    ${!jobs.length && !careers ? '<p class="muted">No recent engineering job postings matched the research rules.</p>' : ''}</section>`;
+    ${jobs.length ? `<ul class="report-bullets">${jobs.map(row => `<li class="report-bullet">${link(row.url, row.title)}
+      ${row.use_case ? `<p>${researchProse(row.use_case)}</p>` : ''}
+      ${datedDay(row.event_date) ? `<time datetime="${escape(row.event_date)}">${escape(row.event_date)}</time>` : ''}</li>`).join('')}</ul>`
+      : '<p class="muted">No matching engineering openings found.</p>'}
+    ${careers && !jobs.some(row => safeURL(row.url) === careers) ? `<p>${link(careers, 'Browse company careers')}</p>` : ''}</section>`;
 }
 
 function renderAIOverview() {
@@ -2186,7 +2154,7 @@ function connectorFields() {
 
 function providerKeys(data) {
   return Object.fromEntries([...data.entries()].filter(([name, value]) =>
-    ['TAVILY_API_KEY', 'OPENROUTER_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'EXA_API_KEY'].includes(name) && String(value).trim()));
+    ['TAVILY_API_KEY', 'OPENROUTER_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'EXA_API_KEY', 'SERPAPI_API_KEY'].includes(name) && String(value).trim()));
 }
 
 function providerField(name, text, placeholder) {
@@ -2221,6 +2189,7 @@ function renderProviderSettings() {
       ${providerField('OPENROUTER_API_KEY', 'OpenRouter API key (alternative)', 'Paste your OpenRouter key')}
       ${providerField('GEMINI_API_KEY', 'Gemini API key (optional fallback)', 'Paste your Gemini key')}
       ${providerField('EXA_API_KEY', 'Exa API key (optional backup)', 'Paste your Exa API key')}
+      ${providerField('SERPAPI_API_KEY', 'SerpAPI key (optional Google profile search)', 'Paste your SerpAPI key')}
       <p class="note-hint">OpenAI powers research analysis and drafts when its key is set. It also searches the web for the AI Overview if there’s no Imagine.ai profile. Exa can back up Tavily search.</p>
       <div class="form-actions"><button class="primary" type="submit">Save keys</button></div>
     </form></article>`;
@@ -2805,6 +2774,28 @@ document.addEventListener('click', async event => {
         state.touch = step?.touch || null;
         state.channel = step?.channel || null;
         navigate('sequence', target.id);
+        break;
+      }
+      case 'leadership-email': {
+        const id = control.dataset.id;
+        const run = runID();
+        if (!person(id) || trace().input?.view === 'abm') break;
+        let email = sendDraft(id) || outreachDrafts(id)[0];
+        if (!email) {
+          control.disabled = true;
+          try {
+            notice('Preparing an email draft…');
+            await action('regenerate', {contact_id: id});
+            email = sendDraft(id) || outreachDrafts(id)[0];
+          } finally {
+            control.disabled = false;
+          }
+        }
+        if (run !== runID()) break;
+        if (!email) throw new Error('No direct email draft is available for this contact.');
+        state.touch = email.touch;
+        state.channel = 'email';
+        navigate('sequence', id);
         break;
       }
       case 'select-step':

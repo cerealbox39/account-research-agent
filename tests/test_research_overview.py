@@ -132,6 +132,67 @@ def test_summary_keeps_weak_and_secondary_signals_but_rejects_them_as_devin_task
         assert result["devin_use_case"] is None
 
 
+def test_job_research_shows_only_live_individual_openings_with_engineering_work():
+    from datetime import date
+    from types import SimpleNamespace
+
+    from agent.report_people import active_jobs
+
+    root = "https://careers.acme.example/jobs"
+    live, closed, unrelated = [f"{root}/{role}" for role in ("open-456", "old-123", "general-789")]
+    quote = "Build migration tooling for the core banking platform"
+    candidates = [
+        {"url": root, "title": "View careers page"},
+        {"url": live, "title": "Software Engineer", "quote": quote, "use_case": "Build core banking migration tooling."},
+        {"url": closed, "title": "Cloud Migration Engineer"},
+        {"url": unrelated, "title": "Fraud Analyst"},
+    ]
+
+    def extract(urls, **kwargs):
+        assert urls == [live, closed, unrelated]
+        return {"results": [
+            {"url": live, "text": f"Software Engineer. {quote}. Apply now."},
+            {"url": closed, "text": "Cloud Migration Engineer. Apply now. This role is filled."},
+            {"url": unrelated, "text": "Fraud Analyst. Apply now. Investigate retail transactions."},
+        ]}
+
+    trace = {"input": {"domain": "acme.example"}, "sources": []}
+    site = SimpleNamespace(search=SimpleNamespace(extract_pages=extract))
+    jobs = active_jobs(trace, site, candidates, date(2026, 11, 30))
+    assert [(job["url"], job["use_case"]) for job in jobs] == [(live, "Build core banking migration tooling.")]
+
+
+def test_summary_compares_both_reports_to_current_devin_and_uses_their_citations(monkeypatch):
+    from agent import report_synthesis as summary
+
+    news = "https://acme.example/news"
+    quote = "Acme began a migration from .NET to Java on November 10, 2026."
+    trace = {
+        "input": {"name": "Acme", "domain": "acme.example"}, "research_date": "2026-11-30",
+        "business_report": {"sections": {"news": [{"claim": quote, "url": news, "event_date": "2026-11-10"}]}},
+        "ai_overview": {"sections": {"deploy": [{"claim": "Acme runs an internal software platform.", "url": "https://acme.example/platform"}]}},
+    }
+    product = [{"label": "Devin release notes", "url": "https://docs.devin.ai/release-notes/2026", "excerpt": "Devin runs tests."}]
+    monkeypatch.setattr(summary, "sourced_industry", lambda trace: {"value": "Banking"})
+
+    def model(snapshots, spend, key, prompt, inputs):
+        assert [row["section"] for row in inputs["account_evidence"]] == ["detailed-news", "overview-deploy"]
+        case = next(row for row in inputs["customer_cases"] if row["name"] == "Itaú")
+        return {
+            "pain_points": [{"id": 1, "inference": "Platform changes could add delivery pressure."}],
+            "why_now": [{"id": 0, "reason": "The migration is already underway."}],
+            "pilot": {"id": 0, "task": "Port one .NET component to Java and add regression tests.",
+                      "example_id": case["id"], "capability_id": 0},
+        }
+
+    monkeypatch.setattr(summary, "openai_json", model)
+    result = summary.summarize_account(trace, None, "test-key", None, product)
+    assert result["pain_points"][0]["claim"].startswith("Inferred:")
+    assert result["why_now"][0]["url"] == news
+    assert result["devin_use_case"]["example"]["name"] == "Itaú"
+    assert result["devin_use_case"]["capability"]["url"] == product[0]["url"]
+
+
 def test_snapshot_preserves_value_context_and_badge_without_model():
     url = "https://imagine.ai/research/acme"
     parser = report.ImagineParser(url)

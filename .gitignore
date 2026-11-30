@@ -8,6 +8,8 @@ snapshots/free-report-analysis/
 snapshots/gemini-fallback/
 snapshots/tavily-search/
 snapshots/tavily-extract/
+snapshots/devin-product-live/
+snapshots/serpapi-people/
 outbox/
 __pycache__/
 *.pyc

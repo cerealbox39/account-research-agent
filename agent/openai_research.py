@@ -3,7 +3,7 @@ import json
 
 from .evidence_sources import iso_day, signal_recency
 from .openai_pricing import OPENAI_PRIMARY_MODEL, OPENAI_REASONING_EFFORT, terra_cost, terra_reserve
-from .sources import ResearchError, json_request, public_url, redact
+from .sources import ResearchError, json_request, profile_url, public_url, redact
 
 URL = "https://api.openai.com/v1/responses"
 MAX_SEARCH_CALLS = 4
@@ -21,7 +21,7 @@ def clean_text(value, limit):
     return text if len(text) <= limit and redact(text) == text and not text.endswith(("...", "…")) else ""
 
 
-def findings_from_response(response, spend, sections, snapshot_labels, reference):
+def web_result(response, spend):
     items = [item for item in list_field(response, "output") if isinstance(item, dict)]
     searches = [item for item in items if item.get("type") == "web_search_call"]
     messages = [part for item in items if item.get("type") == "message"
@@ -37,17 +37,21 @@ def findings_from_response(response, spend, sections, snapshot_labels, reference
                              cache_write=details.get("cache_write_tokens"))
     spend.add({"tokens_in": tokens_in, "tokens_out": tokens_out, "cost_usd": tokens_cost + len(searches) * SEARCH_RATE})
     if not searches or response.get("status") != "completed":
-        return {}
+        return {}, set()
 
     verified = set()
     for group in [*(list_field(item.get("action"), "sources") for item in searches),
                   *(list_field(part, "annotations") for part in messages)]:
-        verified.update(url for row in group if isinstance(row, dict) and (url := public_url(row.get("url"))))
+        verified.update(url for row in group if isinstance(row, dict) and (url := profile_url(row.get("url"))))
     try:
         value = json.loads("".join(part["text"] for part in messages))
     except (KeyError, TypeError, ValueError):
-        return {}
+        return {}, set()
+    return value, verified
 
+
+def findings_from_response(response, spend, sections, snapshot_labels, reference):
+    value, verified = web_result(response, spend)
     output = {"sections": {}, "snapshot_metrics": [], "jobs": []}
     seen = set()
     for row in list_field(value, "findings"):
@@ -87,14 +91,29 @@ def findings_from_response(response, spend, sections, snapshot_labels, reference
     return output if has_findings or output["snapshot_metrics"] or output["jobs"] else {}
 
 
+def web_search_request(key, spend, *, guidance, inputs, schema, schema_name, max_calls=MAX_SEARCH_CALLS):
+    try:
+        spend.check(terra_reserve(200_000, MAX_OUTPUT_TOKENS) + max_calls * SEARCH_RATE)
+    except ResearchError:
+        return {}, "The run’s spend cap prevents OpenAI web search."
+    reply = json_request(URL, headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"}, payload={
+        "model": OPENAI_PRIMARY_MODEL, "store": False, "service_tier": "default",
+        "reasoning": {"effort": OPENAI_REASONING_EFFORT},
+        "tools": [{"type": "web_search", "search_context_size": "low"}], "tool_choice": "required",
+        "max_tool_calls": max_calls, "max_output_tokens": MAX_OUTPUT_TOKENS,
+        "include": ["web_search_call.action.sources"],
+        "instructions": guidance,
+        "input": json.dumps(redact(inputs), ensure_ascii=False),
+        "text": {"format": {"type": "json_schema", "name": schema_name, "schema": schema, "strict": True}},
+    })
+    response = reply.get("data")
+    return ((response, "") if isinstance(response, dict)
+            else ({}, f"OpenAI web search could not complete ({reply.get('reason') or 'no response'})."))
+
+
 def search_overview(key, *, name, domain, reference, sections, snapshot_labels, spend):
     if not key:
         return {}, "Add an OpenAI API key to research this overview when there’s no Imagine.ai profile."
-    # Allow for the output, four searches, and roughly 200k retrieved input tokens.
-    try:
-        spend.check(terra_reserve(200_000, MAX_OUTPUT_TOKENS) + MAX_SEARCH_CALLS * SEARCH_RATE)
-    except ResearchError:
-        return {}, "The run’s spend cap prevents OpenAI web search."
 
     fields = {field: {"type": "string"} for field in ("claim", "url", "event_date", "metric_value")}
     fields["section"] = {"type": "string", "enum": [*sections, "jobs"]}
@@ -117,19 +136,10 @@ def search_overview(key, *, name, domain, reference, sections, snapshot_labels, 
         "Write at most four findings per section and one introduction. Phrase unanswered research questions as questions. "
         "Omit unsupported claims, guessed URLs, email addresses and telephone numbers."
     )
-    reply = json_request(URL, headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"}, payload={
-        "model": OPENAI_PRIMARY_MODEL, "store": False, "service_tier": "default",
-        "reasoning": {"effort": OPENAI_REASONING_EFFORT},
-        "tools": [{"type": "web_search", "search_context_size": "low"}], "tool_choice": "required",
-        "max_tool_calls": MAX_SEARCH_CALLS, "max_output_tokens": MAX_OUTPUT_TOKENS,
-        "include": ["web_search_call.action.sources"],
-        "instructions": guidance,
-        "input": json.dumps(redact({"company": name, "domain": domain, "research_date": reference.isoformat(),
-                                     "sections": sections, "snapshot_labels": snapshot_labels})),
-        "text": {"format": {"type": "json_schema", "name": "company_ai_overview", "schema": schema, "strict": True}},
-    })
-    response = reply.get("data")
-    if not isinstance(response, dict):
-        return {}, f"OpenAI web search could not complete ({reply.get('reason') or 'no response'})."
+    response, error = web_search_request(key, spend, guidance=guidance, schema=schema, schema_name="company_ai_overview",
+                                        inputs={"company": name, "domain": domain, "research_date": reference.isoformat(),
+                                                "sections": sections, "snapshot_labels": snapshot_labels})
+    if error:
+        return {}, error
     data = findings_from_response(response, spend, sections, snapshot_labels, reference)
     return (data, "") if data else ({}, "OpenAI web search found no usable cited results for this overview.")

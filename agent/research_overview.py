@@ -20,6 +20,8 @@ from .model import (
 )
 from .evidence_sources import company_careers_url, iso_day, recorded_research_date, recency_cutoff, report_job_links, signal_recency
 from .openai_research import search_overview
+from .report_people import enrich_people_and_jobs
+from .report_synthesis import current_devin_product, summarize_account
 from .sources import PageParser, ResearchError, ResearchSearch, ResearchSite, Snapshots, Spend, _live_keys, json_request, public_url, redact, scope
 
 ORIGIN = "https://imagine.ai"
@@ -855,7 +857,8 @@ def research_report_sections(trace, *, spend):
         return
     snapshots = Snapshots(False)
     site = ResearchSite(snapshots, spend)
-    keys = _live_keys("TAVILY_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY")
+    keys = _live_keys("TAVILY_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "SERPAPI_API_KEY")
+    product = current_devin_product(trace, site)
     model = live_model(keys)
     fallback = fallback_overview(trace)
     try:
@@ -893,9 +896,13 @@ def research_report_sections(trace, *, spend):
             urls = dict.fromkeys(row["url"] for row in [*rows, *result["snapshot_metrics"]] if row.get("url"))
             for url in urls:
                 add_source(trace, "openai_ai_overview", url, {"status": "ok", "reason": "OpenAI web search citation"})
-            jobs = report_job_links([*trace.get("report_jobs", []), *result["jobs"]], domain)
-            trace["report_jobs"] = sorted(jobs, key=lambda row: row.get("event_date") or "", reverse=True)[:6]
-    if key:
+            trace["report_jobs"] = [*trace.get("report_jobs", []), *result["jobs"]]
+    enrich_people_and_jobs(trace, site, keys, spend, account_display_name(trace))
+    if key and keys.get("OPENAI_API_KEY"):
+        summary = summarize_account(trace, snapshots, keys["OPENAI_API_KEY"], spend, product)
+        if summary:
+            trace["report_summary"] = summary
+    elif key:
         trace["report_summary"] = summary_signals(trace, snapshots, key, model, sections, fallback)
 
 

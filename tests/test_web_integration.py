@@ -175,7 +175,7 @@ def test_offline_report_payload_runs_through_actual_ui(workspace):
         const research = run('renderResearch()');
         assert.ok(research.includes(run('state.view.company.annual_revenue.display')));
         assert.ok(research.includes('(SGD)'));
-        assert.equal((research.match(/class="panel report-section"/g) || []).length,5);
+        assert.equal((research.match(/class="panel report-section"/g) || []).length,4);
         assert.ok(research.includes('AI Overview'));
         assert.ok(run('renderWhyNow().replace(/<[^>]+>/g, "").includes(escape(state.view.company.why_now[0].text))'));
     """, str(Path(__file__).resolve().parents[1] / "agent/static/app.js")],

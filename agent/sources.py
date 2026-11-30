@@ -590,7 +590,10 @@ class Exa:
             estimate += 0.001 * count
         return self._run("search", payload, estimate)
 
-    def _google_search(self, key, query, category, count, start_date, text_chars, domains):
+    def google_people(self, key, query, count=6):
+        return self._google_search(key, query, None, count, None, None, ("linkedin.com",), snippets_only=True)
+
+    def _google_search(self, key, query, category, count, start_date, text_chars, domains, *, snippets_only=False):
         if category == "company":
             query += " official company website"
         if domains:
@@ -612,15 +615,17 @@ class Exa:
                 return source_result("blocked", "SerpAPI search failed", results=[], provider="serpapi")
             results = []
             for hit in data.get("news_results" if category == "news" else "organic_results", []):
-                url = public_url(hit.get("link"))
+                url = (profile_url if snippets_only else public_url)(hit.get("link"))
                 if not url or not isinstance(hit.get("title"), str):
                     continue
                 if domains and not any(scope(url, domain) for domain in domains):
                     continue
-                if scope(url, "linkedin.com") or scope(url, "lnkd.in"):
+                if snippets_only and not urlsplit(url).path.startswith("/in/"):
                     continue
                 row = {"url": url, "title": hit["title"]}
-                if text_chars:
+                if snippets_only:
+                    row["snippet"] = hit.get("snippet", "")
+                elif text_chars:
                     page = CompanySite(self.snapshots).fetch(url, host(url), operation="serpapi-result-page")
                     if page.get("status") != "ok" or not page.get("text"):
                         continue
@@ -648,7 +653,8 @@ class Exa:
             return source_result("ok" if results else "empty", "SerpAPI Google search", results=results,
                                  cost_usd=allowance, provider="serpapi")
 
-        record = self.snapshots.call("serpapi-search", (params, text_chars), live)
+        operation = "serpapi-people" if snippets_only else "serpapi-search"
+        record = self.snapshots.call(operation, (params, text_chars), live)
         self.spend.add(record)
         return record
 
@@ -768,9 +774,12 @@ class ResearchSearch(Exa):
     def contents(self, url, *, text_chars=24000, preserve_markdown=False):
         if self.snapshots.offline or not public_url(url):
             return super().contents(url)
-        result = self._tavily("extract", {"urls": [url], "format": "markdown", "extract_depth": "advanced"},
-                              text_chars=text_chars, preserve_markdown=preserve_markdown)
+        result = self.extract_pages([url], text_chars=text_chars, preserve_markdown=preserve_markdown)
         return self._backup(result, lambda: super(ResearchSearch, self).contents(url))
+
+    def extract_pages(self, urls, *, text_chars=24000, preserve_markdown=False):
+        return self._tavily("extract", {"urls": urls, "format": "markdown", "extract_depth": "advanced"},
+                            text_chars=text_chars, preserve_markdown=preserve_markdown)
 
 
 class ResearchSite(CompanySite):

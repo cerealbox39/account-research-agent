@@ -956,6 +956,29 @@ def test_swap_the_name_passes_with_account_specific_detail_even_alongside_generi
     assert checks["swap_the_name"]["detail"] == "No account-specific detail found"
 
 
+@pytest.mark.parametrize("prefer_email", [False, True])
+def test_swap_the_name_warns_for_the_untailored_recipient_in_a_mixed_batch(compose_run, prefer_email):
+    trace = core.load_trace(compose_run)
+    for contact in trace["contacts"]:
+        contact["role_status"] = "confirmed"
+    wei = next(row for row in trace["drafts"] if row["contact"] == "c_wei")
+    wei.update(outreach_angle="generic_opener", facts_used=[], subject="")
+    fixed = outreach_lines(trace, wei)
+    wei["text"] = "\n".join([fixed["greeting"], fixed["offer"], fixed["signoff"]])
+    core.save_trace(trace)
+
+    scope = {"contact_ids": ["c_mei", "c_wei"], "touch": 1}
+    checks = core.run_checks(compose_run, **scope, prefer_email=prefer_email)
+    assert next(row for row in checks if row["id"] == "swap_the_name") == {
+        "id": "swap_the_name", "result": "warn", "detail": "No account-specific detail found for Wei Lim",
+    }
+    if not prefer_email:
+        assert not [row for row in checks if row["result"] == "fail"]
+        assert warnings(checks) == ["swap_the_name"]
+        assert not core.send(compose_run, **scope)["exports"]
+        assert core.send(compose_run, **scope, acknowledged_warnings=["swap_the_name"])["exports"]
+
+
 def test_swap_the_name_recognizes_grounded_opener_with_abbreviated_company_name(compose_run):
     trace = core.load_trace(compose_run)
     trace["input"]["name"] = "Acme Pte. Ltd."

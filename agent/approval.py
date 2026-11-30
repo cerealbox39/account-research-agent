@@ -126,10 +126,9 @@ def draft_specificity(draft, contact, quotes, fixed, grounded):
     return role_used, matched_facts
 
 
-def specificity_detail(roles, matched_facts, facts, company_name):
-    claims = [plain_fact_opener(facts[key], company_name).rstrip(".!?")
-              for key in matched_facts if key in facts and not key.startswith("f_proof_")]
+def specificity_detail(roles, claims):
     titles = list(roles)
+    claims = list(claims)
     details = [*titles[:1], *claims[:1], *titles[1:], *claims[1:]]
     details = list(dict.fromkeys(shorten(redact(detail), width=125, placeholder="…") for detail in details if detail))
     if not details:
@@ -228,7 +227,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
     role = [contacts[row["contact"]]["role_status"] for row in drafts]
     company_name = trace["input"].get("name", "")
     claim_errors, number_errors, long, long_blurbs, hard_errors = [], [], [], [], []
-    roles, matched_facts = {}, {}
+    roles, matched_claims, untailored = {}, {}, {}
     hard_rules = active_rules((ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8"))["hard"]
     limit = min((value for rule in hard_rules if (value := word_limit(rule)) is not None and value > 0), default=None)
     banned = [phrase.casefold() for rule in hard_rules for phrase in banned_phrases(rule)]
@@ -297,9 +296,15 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
             number_errors.append(row["id"])
         contact = contacts[row["contact"]]
         role_used, used_facts = draft_specificity(row, contact, quotes, fixed, grounded)
+        claims = [plain_fact_opener(facts[key], company_name).rstrip(".!?")
+                  for key in sorted(used_facts) if key in facts and not key.startswith("f_proof_")]
+        claims = list(filter(None, claims))
+        if not role_used and not claims:
+            recipient = redact(row["recipient"] or contact["name"])
+            untailored[recipient] = None
         if role_used:
             roles[f"{contact['name'].split()[0]}’s role ({contact['title']})"] = None
-        matched_facts.update(dict.fromkeys(sorted(used_facts)))
+        matched_claims.update(dict.fromkeys(claims))
         first_email_words = len(text.split()) if row["kind"] == "first_email" else 0
         template_limit = email_word_limit(row)
         if (limit is not None and first_email_words > limit
@@ -325,7 +330,10 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
     def result(key, status, detail):
         return {"id": key, "result": status, "detail": detail}
 
-    specificity = specificity_detail(roles, matched_facts, facts, company_name)
+    specificity = specificity_detail(roles, matched_claims) if not untailored else None
+    missing_specificity = "No account-specific detail found"
+    if len(drafts) > 1 and untailored:
+        missing_specificity += " for " + ", ".join(untailored)
     return drafts, [
         result("sourced_claims", "fail" if claim_errors else "pass",
                with_drafts("Missing or unsupported claims", claim_errors) if claim_errors else "Claims mapped to dated facts"),
@@ -340,7 +348,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
                "WhatsApp requires a confirmed warm path"),
         result("warm_path_checked", "pass" if trace["paths"]["warm_path_checked"] in {"found", "none_found", "public_only"} else "fail",
                "Warm-path research must be recorded"),
-        result("swap_the_name", "pass" if specificity else "warn", specificity or "No account-specific detail found"),
+        result("swap_the_name", "pass" if specificity else "warn", specificity or missing_specificity),
         result("length", "fail" if long_blurbs else "warn" if long else "pass",
                with_drafts("Forwardable blurb must be under 100 words", long_blurbs) if long_blurbs
                else with_drafts("Length limit exceeded", long) if long else "Within length limits"),

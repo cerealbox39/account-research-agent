@@ -1035,7 +1035,7 @@ function renderAccountOverview() {
 
 function reportBullets(rows, section, empty = '') {
   const items = (rows || []).filter(row => row.claim).map(row => {
-    const citation = row.source_kind === 'Imagine.ai profile'
+    const citation = row.source_kind?.startsWith('Imagine.ai profile')
       ? link(row.url, `Imagine.ai profile${row.event_date ? ` · ${row.event_date}` : ''}`, 'source')
       : source(row.url, row.event_date, row.source_kind === 'Tavily search excerpt' ? 'search excerpt' : null);
     const reportedSource = row.linked_url ? link(row.linked_url, 'Source cited by Imagine.ai', 'source') : '';
@@ -1050,7 +1050,7 @@ function renderSummarySection() {
   const sections = state.view?.company?.sections || {};
   const overview = state.view?.ai_overview;
   const summary = state.view?.report_summary;
-  const intro = overview?.sections?.intro?.filter(row => row.quote);
+  const intro = overview?.sections?.intro?.filter(row => row.quote || row.source_kind === 'Imagine.ai profile excerpt');
   const brief = reportBullets(intro, 'brief-description') || renderAccountOverview()
     || (sections['What they build'] || []).slice(0, 1).map(row => summaryClaimHTML(row, 'brief-description')).join('')
     || '<p class="muted">No sourced company description found.</p>';
@@ -1181,15 +1181,44 @@ function reportCard(title, rows, section, empty) {
   return `<section class="detail-card"><h3>${escape(title)}</h3>${reportBullets(rows, section, empty)}</section>`;
 }
 
+const snapshotLabels = ['Employees', 'Technology spend', 'AI/ML headcount', 'Who owns AI', 'Platform', 'Models', 'Reach', 'Use cases'];
+const profileDetailHeadings = [['deploy', 'How They Deploy'], ['leadership', 'Leadership'], ['org', 'AI Org Map'], ['use-cases', 'Use Cases']];
+
+function renderReportSnapshot(rows) {
+  const byLabel = new Map(rows.map(row => [row.label, row]));
+  return `<section class="detail-card report-snapshot" id="report-snapshot" aria-labelledby="heading-snapshot">
+    <h3 id="heading-snapshot">Snapshot</h3>
+    <dl class="snapshot-grid">${snapshotLabels.map(label => {
+      const row = byLabel.get(label);
+      return `<div class="snapshot-metric"><dt>${escape(label)}</dt>
+        <dd class="snapshot-value">${escape(row?.value || 'No sourced value')}${row?.badge ? tag(row.badge) : ''}</dd>
+        ${row?.context ? `<dd class="snapshot-context">${escape(row.context)}</dd>` : ''}
+        ${safeURL(row?.url) ? `<dd class="snapshot-source">${link(row.url, 'Source', 'source', `Source for ${label}`)}</dd>` : ''}</div>`;
+    }).join('')}</dl></section>`;
+}
+
 function renderDetailedReport() {
   const report = state.view?.business_report;
+  const overview = state.view?.ai_overview;
   const headings = [['company', 'Company'], ['industry', 'Industry'], ['financial', 'Financial'], ['news', 'News']];
-  const status = report?.status || (!report ? 'Re-run in Live mode to generate the Tavily report.' : '');
-  return `${status ? `<p class="muted">${escape(status)}</p>` : ''}
-    <div class="detail-report-grid"><div class="detail-card-pair">
-    ${headings.map(([id, title]) => reportCard(title, report?.sections?.[id], `detailed-${id}`,
-      'No supported findings for this section.')).join('')}
-    </div></div>`;
+  const employeeCount = state.view?.company?.account_details?.employee_count;
+  const employee = safeURL(employeeCount?.url) && employeeCount.value != null
+    ? [{label: 'Employees', value: typeof employeeCount.value === 'number' ? employeeCount.value.toLocaleString() : employeeCount.value,
+      context: employeeCount.event_date, url: employeeCount.url}] : [];
+  const metrics = overview?.snapshot_metrics?.length ? overview.snapshot_metrics : employee;
+  const profileSections = overview?.snapshot_metrics
+    ? profileDetailHeadings.filter(([id]) => overview.sections?.[id]?.length) : [];
+  const detail = profileSections.map(([id, title]) => reportCard(title, overview.sections[id], `ai-${id}`, '')).join('');
+  const hasBusiness = headings.some(([id]) => report?.sections?.[id]?.length);
+  const status = report?.status || (!report ? 'Re-run in Live mode to generate the Tavily report.' :
+    !hasBusiness ? 'No supported findings from Tavily for this run.' : '');
+  const business = headings.filter(([id]) => report?.sections?.[id]?.length)
+    .map(([id, title]) => reportCard(title, report.sections[id], `detailed-${id}`, '')).join('');
+  return `<div class="detail-report-grid">${renderReportSnapshot(metrics)}${detail}
+    ${hasBusiness || status ? `<details class="detail-card detail-disclosure"${detail ? '' : ' open'}>
+      <summary>Company research</summary><div class="detail-body">
+      ${status ? `<p class="muted">${escape(status)}</p>` : ''}${business ? `<div class="detail-card-pair">${business}</div>` : ''}</div></details>` : ''}
+    </div>`;
 }
 
 function renderAIOverview() {
@@ -1203,8 +1232,11 @@ function renderAIOverview() {
   const profile = overview?.imagine_url
     ? link(overview.imagine_url, 'Imagine.ai profile ↗', 'source')
     : '<p class="muted">Based on available account research.</p>';
-  return `<div class="detail-report-grid">${profile}${overview?.status ? `<p class="muted">${escape(overview.status)}</p>` : ''}<div class="detail-card-pair">
-    ${headings.map(([id, title]) => id === 'snapshot' && !overview && Object.values(state.view?.company?.account_details || {}).some(row => row?.url)
+  const visible = overview?.snapshot_metrics
+    ? headings.filter(([id]) => id !== 'snapshot' && !profileDetailHeadings.some(([moved]) => moved === id))
+    : headings;
+  return `<div class="detail-report-grid">${profile}${overview?.snapshot_metrics ? '<p><button type="button" data-action="report-section" data-section="detail">View Snapshot and deployment details</button></p>' : ''}${overview?.status ? `<p class="muted">${escape(overview.status)}</p>` : ''}<div class="detail-card-pair">
+    ${visible.map(([id, title]) => id === 'snapshot' && !overview && Object.values(state.view?.company?.account_details || {}).some(row => row?.url)
       ? `<section class="detail-card"><h3>Snapshot</h3>${accountDetailsHTML()}</section>`
       : reportCard(title, sections[id], `ai-${id}`, 'No sourced findings for this section.')).join('')}
     ${reportCard('Recent Job Postings', state.view?.report_jobs, 'ai-jobs', 'No recent engineering job postings matched the research rules.')}

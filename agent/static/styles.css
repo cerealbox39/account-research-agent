@@ -2973,6 +2973,64 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   margin: 0;
 }
 
+.snapshot-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  padding: 1px;
+  margin: 0;
+  background: var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.snapshot-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 15px;
+  background: var(--surface);
+}
+
+.snapshot-metric dt {
+  font-size: .75rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: .035em;
+  color: var(--muted);
+}
+
+.snapshot-metric dd {
+  margin: 0;
+}
+
+.snapshot-metric .snapshot-value {
+  font-size: 1.15rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.snapshot-value .tag {
+  margin-inline-start: 6px;
+}
+
+.snapshot-metric .snapshot-context {
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.snapshot-metric .snapshot-source {
+  margin-top: auto;
+}
+
+@container (max-width: 660px) {
+  .snapshot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container (max-width: 360px) {
+  .snapshot-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
 .detail-card .account-details {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;

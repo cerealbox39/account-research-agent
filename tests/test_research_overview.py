@@ -82,3 +82,49 @@ def test_summary_keeps_weak_and_secondary_signals_but_rejects_them_as_devin_task
         assert len(result["why_now"]) == 1
         assert result["why_now"][0]["url"] == secondary["url"]
         assert result["devin_use_case"] is None
+
+
+def test_snapshot_preserves_value_context_and_badge_without_model():
+    url = "https://imagine.ai/research/acme"
+    parser = report.ImagineParser(url)
+    parser.feed("""
+        <main><h1>Acme</h1><p>Acme builds payments software.</p>
+          <section id="snapshot"><dl>
+            <div><dt>Employees</dt><dd>3,800 FTE</dd><dd>June 30, 2026</dd></div>
+            <div><dt>Technology budget</dt><dd>Not published</dd></div>
+            <div><dt>AI/ML headcount</dt><dd>Not disclosed<span data-slot="badge">est.</span></dd>
+                <dd>About 10 historical analytics staff.</dd></div>
+          </dl></section>
+          <section id="leadership"><h4>Kim Acme</h4><p>Chief Information Officer</p></section>
+          <section id="questions"><ul><li>What models does Acme use?</li></ul></section>
+        </main>
+    """)
+    profile = {"url": url, **parser.metadata()}
+    metrics = report.snapshot_metrics(profile)
+    assert metrics[0] == {"label": "Employees", "value": "3,800 FTE", "badge": "",
+                          "context": "June 30, 2026", "url": url + "#snapshot"}
+    assert (metrics[1]["label"], metrics[1]["value"]) == ("Technology spend", "Not published")
+    assert (metrics[2]["value"], metrics[2]["badge"]) == ("Not disclosed", "est.")
+    excerpts = report.profile_excerpts(profile)
+    assert excerpts["intro"][0]["claim"] == "Acme builds payments software."
+    assert excerpts["leadership"][0]["claim"] == "Kim Acme — Chief Information Officer"
+    assert excerpts["questions"][0]["url"] == url + "#questions"
+
+
+def test_tavily_planner_uses_focused_fallback_when_provider_fails():
+    import asyncio
+    from agent.tavily_worker import resilient_planner
+
+    async def failed(state, prompt):
+        yield {"type": "query_generating"}
+        raise RuntimeError("upstream limited")
+
+    async def collect():
+        state = {"company": "Acme Bank", "company_url": "https://acme.example"}
+        return [event async for event in resilient_planner(failed, "financial")(state, "")]
+
+    result = asyncio.run(collect())
+    assert result[-1]["type"] == "queries_complete"
+    assert result[-1]["count"] == 2
+    assert 'site:acme.example' in result[-1]["queries"][0]
+    assert 'revenue' in result[-1]["queries"][0]

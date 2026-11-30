@@ -575,7 +575,7 @@ def _clean_inactive_claim(text, url=""):
     )
     if is_job_blob:
         title = re.split(
-            r"\s+(?:On-site|Full-time|In-Office|Work mode|Our summary|Posted\s+\d|United Overseas Bank|About\s+[A-Z])\b|\s*\|\s*",
+            r"\s+-\s+(?:Company|Location|Published):|\s+(?:On-site|Full-time|In-Office|Work mode|Our summary|Posted\s+\d|United Overseas Bank|About\s+[A-Z])\b|\s*\|\s*",
             cleaned, maxsplit=1,
         )[0].strip(" -·•|:")
         if 8 <= len(title) <= 140:
@@ -624,7 +624,8 @@ def research_evidence(trace, config, max_spend=None, *, root=None):
                         continue
                     if not (claim := _clean_inactive_claim(description, url)):
                         continue
-                    jobs.setdefault(url, {"url": url, "event_date": day.isoformat(), "claim": claim})
+                    jobs.setdefault(url, {"url": url, "event_date": day.isoformat(),
+                                          "claim": claim.removeprefix("Job listing: ").rstrip(".")})
             trace["report_jobs"] = sorted(jobs.values(), key=lambda row: row["event_date"], reverse=True)[:6]
         append_context(trace, snapshots, links, docs, groups, reference)
         trace["inactive_evidence"] = inactive_signals(groups, reference)

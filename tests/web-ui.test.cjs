@@ -252,11 +252,13 @@ test('key contacts show named minus ones with unverified reporting lines', () =>
   assert.match(html, /reporting line unverified/);
 });
 
-test('Research shows four Tavily cards and a separate AI Overview', () => {
+test('Detailed Report puts the Snapshot first and keeps available Tavily findings', () => {
   const run = browser();
   run(`const item={claim:'Acme published its results.',url:'https://example.test/results',event_date:'2026-10-31'};
     state.view={trace:{},company:{},contacts:{},business_report:{sections:{financial:[item]}},
-      ai_overview:{imagine_url:'https://imagine.ai/research/acme',sections:{signals:[{...item,
+      ai_overview:{imagine_url:'https://imagine.ai/research/acme',
+        snapshot_metrics:[{label:'Employees',value:'39,892 FTE',context:'Jun 30, 2026',url:'https://imagine.ai/research/acme#snapshot'}],
+        sections:{deploy:[{...item,claim:'Acme runs an in-house platform.'}],signals:[{...item,
         url:'https://imagine.ai/research/acme#signals',source_kind:'Imagine.ai profile',linked_url:item.url}]}},
       report_jobs:[{claim:'Platform engineer',url:'https://example.test/jobs',event_date:'2026-10-20'}]};`);
   const html = run('renderResearch()');
@@ -264,13 +266,15 @@ test('Research shows four Tavily cards and a separate AI Overview', () => {
   assert.deepEqual(boundaries, ['summary', 'detail', 'ai-overview', 'news', 'internal']);
   assert.match(html, /id="report-sources">\s*<summary>Sources and research notes<\/summary>/);
   const detail = run('renderDetailedReport()');
-  assert.deepEqual([...detail.matchAll(/<h3>([^<]+)<\/h3>/g)].map(match=>match[1]), ['Company','Industry','Financial','News']);
+  assert.deepEqual([...detail.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map(match=>match[1]), ['Snapshot','How They Deploy','Financial']);
+  assert.equal((detail.match(/class="snapshot-metric"/g) || []).length, 8);
+  assert.match(detail, /39,892 FTE[\s\S]*Jun 30, 2026[\s\S]*Source for Employees/);
+  assert.doesNotMatch(detail, /No supported findings for this section/);
   assert.match(detail, /Acme published its results\.[\s\S]*href="https:\/\/example.test\/results"/);
   assert.doesNotMatch(detail, /Account information and market position|Deal band inputs|Key contacts/);
   const overview = run('renderAIOverview()');
   assert.deepEqual([...overview.matchAll(/<h3>([^<]+)<\/h3>/g)].map(match=>match[1]), [
-    'Introduction', 'Snapshot', 'How They Deploy', 'Leadership', 'AI Org Map', 'Use Cases',
-    'Recent Signals', 'Quick Answers', 'Open Questions', 'Recent Job Postings']);
+    'Introduction', 'Recent Signals', 'Quick Answers', 'Open Questions', 'Recent Job Postings']);
   assert.match(overview, /Imagine.ai profile · 2026-10-31/);
   assert.match(overview, /href="https:\/\/example.test\/results"[^>]*>Source cited by Imagine.ai/);
   assert.match(overview, /Platform engineer[\s\S]*href="https:\/\/example.test\/jobs"/);

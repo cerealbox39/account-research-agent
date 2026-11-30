@@ -6,6 +6,35 @@ from pathlib import Path
 import sys
 
 
+FALLBACK_TOPICS = {
+    "company": ("official company profile products services headquarters", "annual report employees headcount"),
+    "industry": ("industry classification and market position", "industry trends and competitors"),
+    "financial": ("latest annual report revenue earnings audited financial results", "latest funding round or stock exchange listing"),
+    "news": ("recent company newsroom announcements", "recent engineering AI and technology news"),
+}
+
+
+def resilient_planner(generate, category):
+    async def plan(context, prompt):
+        try:
+            async for event in generate(context, prompt):
+                if event.get("type") == "queries_complete" and not event.get("queries"):
+                    continue
+                yield event
+                if event.get("type") == "queries_complete":
+                    return
+        except Exception:
+            # Provider errors can contain credentials or raw response bodies.
+            pass
+        company = context["company"]
+        domain = context["company_url"].removeprefix("https://")
+        topics = FALLBACK_TOPICS[category]
+        queries = [f'"{company}" {topics[0]} site:{domain}', f'"{company}" {topics[1]}']
+        yield {"type": "queries_complete", "queries": queries, "count": len(queries)}
+
+    return plan
+
+
 async def collect(payload):
     # The parent runs this worker with the upstream checkout as its working directory.
     sys.path.insert(0, str(Path.cwd()))
@@ -28,6 +57,7 @@ async def collect(payload):
     async def research(category, factory):
         try:
             analyst = factory(key, config)
+            analyst.generate_queries = resilient_planner(analyst.generate_queries, category)
             search = analyst.search_documents
 
             def limited_search(context, queries):

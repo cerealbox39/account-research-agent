@@ -102,11 +102,31 @@ def test_exa_search_without_dates_keeps_existing_payload():
     assert "startPublishedDate" not in payload and "contents" not in payload
 
 
+def test_saved_serpapi_key_does_not_replace_exa_and_empty_opt_in_falls_back(monkeypatch):
+    monkeypatch.delenv("ACCOUNT_SEARCH_PROVIDER", raising=False)
+    monkeypatch.setenv("SERPAPI_API_KEY", "test-only")
+    exa = news_exa([])
+    google_calls = []
+
+    def empty_google(*args):
+        google_calls.append(args)
+        return {"status": "empty", "results": []}
+
+    monkeypatch.setattr(exa, "_google_search", empty_google)
+    exa.search("UOB latest news")
+    assert not google_calls
+    monkeypatch.setenv("ACCOUNT_SEARCH_PROVIDER", "serpapi")
+    exa.search("UOB latest news")
+    assert len(google_calls) == 1
+    assert len(exa.snapshots.calls) == 2
+
+
 def test_serpapi_search_filters_domains_and_retains_only_dated_readable_news(tmp_path, monkeypatch):
     from urllib.parse import parse_qs, urlsplit
     from agent import sources
 
     monkeypatch.setenv("SERPAPI_API_KEY", "test-only")
+    monkeypatch.setenv("ACCOUNT_SEARCH_PROVIDER", "serpapi")
     article = "https://techcrunch.com/airwallex"
 
     def google(url):

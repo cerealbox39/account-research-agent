@@ -2087,7 +2087,7 @@ function renderProviderSettings() {
       ${providerField('GEMINI_API_KEY', 'Gemini API key', 'Paste your Gemini API key')}
       ${providerField('EXA_API_KEY', 'Exa API key', 'Paste your Exa API key')}
       ${providerField('SERPAPI_API_KEY', 'SerpAPI key (optional)', 'Paste your SerpAPI key')}
-      <p class="note-hint">A SerpAPI key switches web and news discovery to Google results. Keep Exa configured for people search and indexed page content.</p>
+      <p class="note-hint">Exa is the default. To test Google discovery with a saved SerpAPI key, start the server with ACCOUNT_SEARCH_PROVIDER=serpapi.</p>
       <details><summary>Optional provider settings</summary><div class="detail-body">
         <p class="note-hint">The endpoint and model shown here belong to a local key. An environment key uses its environment settings instead.</p>
         ${providerField('OPENAI_BASE_URL', 'Provider endpoint', 'https://generativelanguage.googleapis.com/v1beta/openai/', 'url')}

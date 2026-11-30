@@ -44,6 +44,7 @@ def test_local_keys_save_partial_updates_and_return_status_only(local_file, monk
 
 
 def test_saved_serpapi_key_powers_live_search_without_echoing_the_key(local_file, monkeypatch):
+    monkeypatch.setenv("ACCOUNT_SEARCH_PROVIDER", "serpapi")
     secret = "fake-local-serpapi"
     calls = []
 

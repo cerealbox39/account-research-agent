@@ -6,6 +6,7 @@ import io
 import ipaddress
 import json
 import math
+import os
 import re
 import socket
 import subprocess
@@ -557,8 +558,11 @@ class Exa:
 
     def search(self, query, *, category=None, count=8, start_published_date=None, text_chars=None,
                include_domains=None):
-        if not self.snapshots.offline and (key := _live_keys("SERPAPI_API_KEY")["SERPAPI_API_KEY"]):
-            return self._google_search(key, query, category, count, start_published_date, text_chars, include_domains)
+        if (not self.snapshots.offline and os.environ.get("ACCOUNT_SEARCH_PROVIDER") == "serpapi"
+                and (key := _live_keys("SERPAPI_API_KEY")["SERPAPI_API_KEY"])):
+            google = self._google_search(key, query, category, count, start_published_date, text_chars, include_domains)
+            if google.get("results"):
+                return google
         payload = {"query": query, "type": "auto", "numResults": count, "excludeDomains": ["linkedin.com", "lnkd.in"]}
         if include_domains:
             del payload["excludeDomains"]

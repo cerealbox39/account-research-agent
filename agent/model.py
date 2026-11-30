@@ -72,7 +72,7 @@ def using_gemini_fallback():
 def gemini_fallback_json(snapshots, spend, prompt, inputs, *, schema=None):
     key = _live_keys("GEMINI_API_KEY")["GEMINI_API_KEY"]
     if not key:
-        raise ModelUnavailable("Add a Gemini fallback key in Settings to continue model analysis.")
+        raise ModelUnavailable("Add a Gemini fallback key under API keys to continue model analysis.")
     state = FALLBACK.get()
     spend = spend if spend is not None else (state.report_spend if state and state.report_spend else Spend(0))
     inputs = redact(inputs)

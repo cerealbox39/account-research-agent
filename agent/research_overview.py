@@ -417,7 +417,7 @@ def summarize(snapshots, key, model, account, pools, labels, limits=None, guidan
 
 def run_tavily(trace, keys, model):
     if not keys["TAVILY_API_KEY"] or not keys["OPENROUTER_API_KEY"]:
-        return {}, "Add Tavily and OpenRouter keys in Settings to generate this report."
+        return {}, "Add Tavily and OpenRouter keys under API keys to generate this report."
     upstream = Path(os.environ.get("ACCOUNT_TAVILY_RESEARCH_ROOT") or ROOT / ".company-research-agent").expanduser().resolve()
     interpreter = upstream / ".venv/bin/python"
     if not interpreter.is_file():

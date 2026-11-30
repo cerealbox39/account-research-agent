@@ -1626,9 +1626,8 @@ test('provider setup shows presence and source but never credential values', () 
   assert.match(html, /No replacement is saved here/);
   assert.doesNotMatch(html, /type="password"[^>]*\bvalue=/);
   assert.match(html, /Exa API key \(optional backup\)/);
-  assert.match(html, /data-action="start-live-research">Start live research/);
-  run('state.settings.key_status.OPENROUTER_API_KEY.present = false');
-  assert.doesNotMatch(run('renderProviderSettings()'), /start-live-research/);
+  assert.match(html, /<h1>API keys<\/h1>/);
+  assert.doesNotMatch(html, /start-live-research|draft-preferences-form/);
 });
 
 test('unreadable provider settings leave the offline start screen available without fake missing statuses', () => {
@@ -1665,7 +1664,7 @@ test('provider form posts only new active credentials', () => {
 test('all dynamic choice labels are capitalized without changing stored values', () => {
   const run = browser();
   run(`state.settings = {drafts:{tone:'conversational',length:'short'}};`);
-  const html = run('renderSettings()');
+  const html = run('renderFeedback()');
   for (const option of html.matchAll(/<option[^>]*>([^<]+)<\/option>/g)) {
     assert.equal(option[1][0], option[1][0].toUpperCase());
   }
@@ -2675,7 +2674,7 @@ test('header search results reflect loading, empty, and error states cleanly', (
   run("state.headerSearchStatus='loading'");
   assert.match(run('renderHeaderSearchResults()'), /Finding accounts…/);
   run("state.headerSearchStatus='empty'");
-  assert.match(run('renderHeaderSearchResults()'), /No cached match/);
+  assert.match(run('renderHeaderSearchResults()'), /No matching company domains/);
   run("state.headerSearchStatus='error'; state.headerSearchError='Offline cache miss'");
   assert.match(run('renderHeaderSearchResults()'), /Offline cache miss/);
 });

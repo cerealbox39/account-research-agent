@@ -10,7 +10,7 @@ agent serve --offline
 
 Open **http://127.0.0.1:8000** and select **Open UOB demo**. The same light-only, responsive interface works on desktop and phone widths. No login, database, cloud service, frontend build or API keys are needed for offline replay. The server binds only to `127.0.0.1` or `localhost`. Use `--port 8173` to choose another local port.
 
-On the home screen, **Demo** opens the offline UOB replay. Under **Settings → Research tools**, add **Tavily** and **OpenRouter** keys to enable **Live** account research. An **Exa** key enables backup search and indexed text when Tavily has no usable results.
+On the home screen, **Demo** opens the offline UOB replay. Save **Tavily** and **OpenRouter** under **API keys**, return to the home screen, and choose **Live**. Type a company name and select a suggested domain. An **Exa** key enables backup search and indexed text when Tavily has no usable results.
 
 Use **Sources → Add source** to supply a public URL to a live run. You can also attach a public, text-based PDF up to 20 MB and use its public URL as the citation. The app starts a fresh run and keeps the original in History.
 
@@ -42,7 +42,7 @@ bash scripts/install-tavily-research.sh
 agent serve
 ```
 
-Add **Tavily** and **OpenRouter** keys under **Settings → Research tools**, then start a fresh Live run. Detailed Report uses the upstream Company Research Agent for query planning, Tavily search, relevance filtering and text extraction. Account Cracker turns that evidence into cited bullets under **Company**, **Industry**, **Financial**, and **News**. The adapter runs up to three Tavily searches per category, followed by extraction of curated pages. Tavily credits are separate from the free model's quota.
+Add **Tavily** and **OpenRouter** keys under **API keys**, then start a fresh Live run. Detailed Report uses the upstream Company Research Agent for query planning, Tavily search, relevance filtering and text extraction. Account Cracker turns that evidence into cited bullets under **Company**, **Industry**, **Financial**, and **News**. The adapter runs up to three Tavily searches per category, followed by extraction of curated pages. Tavily credits are separate from the free model's quota.
 
 The report uses OpenRouter's `openrouter/free` router for query planning and analysis. Set `ACCOUNT_REPORT_OPENROUTER_MODEL` to an explicit `:free` OpenRouter model ID if you want to pin a model. The same free model also handles company facts, contacts, evidence, and drafts. To reuse a compatible existing checkout with its own `.venv`, set `ACCOUNT_TAVILY_RESEARCH_ROOT`.
 
@@ -52,7 +52,7 @@ AI Overview uses the matching Imagine.ai profile for its eight-metric Snapshot, 
 
 Run `agent doctor` to check Python, local replay fixtures, optional web dependencies and where provider settings come from. It works without network access and exits successfully when the offline CLI is ready. For shell-based live setup, use `.env.example` as a reference for the gitignored `.env`; export its variables before starting the agent.
 
-After saving both keys in **Settings → Research tools**, choose **Start live research** to switch the running web app to live account search.
+After saving both keys under **API keys**, choose **Live** on the home screen to switch the running web app to live account search.
 
 **Signals must be within 12 months of the research date** to affect scoring, ranking, or outreach drafts. Older, undated, or future-dated evidence is context only. Offline replays use the recorded research date, not today's date.
 
@@ -69,7 +69,7 @@ Live and offline research save [partner evidence under the contacts API](docs/co
 
 The **Existing partners** panel shows sourced technology, cloud, delivery and systems-integration partners regardless of age, and other sourced partners only if their event date is within 12 months of the recorded research date. Future-dated entries are excluded when the research date is known. This display filter does not change partner routing.
 
-To set up live research, use **Settings** in the local web UI to save your API keys. Settings stores them in the gitignored `config/local-keys.yml`; keep that file private. For CLI-only setup, you can set the same names as environment variables instead or edit the local YAML file directly. Environment credentials take precedence over saved credentials.
+To set up live research, use **API keys** in the local web UI. The app stores keys in the gitignored `config/local-keys.yml`; keep that file private. For CLI-only setup, you can set the same names as environment variables instead or edit the local YAML file directly. Environment credentials take precedence over saved credentials. **Feedback** contains draft preferences and feedback on saved runs.
 
 - `TAVILY_API_KEY` is required for live search and extraction.
 - `OPENROUTER_API_KEY` is required for live model calls. The default model is `openrouter/free`.

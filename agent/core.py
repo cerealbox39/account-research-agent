@@ -78,12 +78,18 @@ def search_accounts(query: str, *, offline: bool = False, max_spend: float | Non
         return [{**row, **candidate_page_name(row, name, ResearchSite(snapshots, spend))}]
     exa = ResearchSearch(snapshots, spend)
     try:
-        candidates, _ = search_company_candidates(name, exa)
+        candidates, result = search_company_candidates(name, exa)
     except MissingSnapshot:
         alias = offline_company_name(name)
         if not snapshots.offline or alias == name:
             raise
-        candidates, _ = search_company_candidates(alias, exa)
+        candidates, result = search_company_candidates(alias, exa)
+    if not candidates and not snapshots.offline:
+        if result.get("status") == "skipped" and result.get("provider") == "tavily":
+            raise ResearchError("Add a Tavily key under API keys to search by company name.")
+        if result.get("status") == "blocked":
+            reason = result.get("reason") or "no response"
+            raise ResearchError(f"Company search is unavailable ({reason}). Check your Tavily key and try again.")
     return candidates
 
 

@@ -69,6 +69,8 @@ PUBLICATION_DATE_PROMPT = (
 )
 DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", re.I)
 FIRST_PARTY = re.compile(r"news|investor|annual.report|financial.results|press|engineering|about|careers", re.I)
+COMPANY_LANDING = re.compile(r"/?(?:global|[a-z]{2}(?:[-_][a-z]{2})?)(?:/[a-z]{2}(?:[-_][a-z]{2})?)?/?", re.I)
+TITLE_SEPARATOR = re.compile(r"\s*[|–—:]\s*|\s+-\s+")
 FEED = re.compile(r"(?:sitemap|rss|feed)[^/]*$", re.I)
 SENTENCE_START = r"(?:^|[.!?]\s+)"
 HQ_LOCATION = (
@@ -302,19 +304,25 @@ def search_company_candidates(name, exa):
             brand_keys.discard("")
             stem = compact_name(domain.split(".")[0])
             title_key = name_key(title)
-            if urlsplit(url).path in {"", "/"} and any(
-                name_key(part) == target for part in re.split(r"\s*[|–—]\s*|\s+-\s+", title)
-            ):
+            if re.search(r"\b(?:plaza|shopping mall|office tower|hotel|atm|branch locator)\b", title_key) and title_key != target:
+                continue
+            path = urlsplit(url).path
+            root_page = path in {"", "/"}
+            brand_home = stem == compact_name(brand) and (root_page or COMPANY_LANDING.fullmatch(path))
+            named_title = any(
+                name_key(part) in {target, brand} for part in TITLE_SEPARATOR.split(title)
+            )
+            excerpt = result.get("text")
+            named_excerpt = isinstance(excerpt, str) and f" {brand} " in f" {name_key(excerpt)} "
+            if (root_page and named_title) or (brand_home and (named_title or named_excerpt)):
                 row["name"] = name
                 title_key = target
             if not any(stem.startswith(key) for key in brand_keys if len(key) > 1):
                 continue
-            if re.search(r"\b(?:plaza|shopping mall|office tower|hotel|atm|branch locator)\b", title_key) and title_key != target:
-                continue
             if not row.get("legal_name") and not (
                 title_key == target or title_key == f"{target} group"
                 or any(compact_name(title) == key for key in brand_keys if len(key) > 1)
-                or scope(url, domain) and FIRST_PARTY.search(urlsplit(url).path)
+                or scope(url, domain) and FIRST_PARTY.search(path)
             ):
                 continue
         key = (name_key(row["name"]) != target, urlsplit(url).path not in {"", "/"}, name_key(title), url)

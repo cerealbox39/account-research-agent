@@ -52,6 +52,7 @@ const icon =
   '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 3.5h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-6l-4.5 3v-3H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1Z"/></svg>';
 const searchIcon =
   '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13.2 13.2 3.3 3.3"/></svg>';
+const noCompanyMatch = 'No matching company domains. Try the full company name or enter its website.';
 const collapsedSectionsKey = 'account-cracker.collapsed-report-sections';
 function readCollapsedSections() {
   try {
@@ -346,7 +347,7 @@ async function setting(data) {
 }
 
 function navigate(screen, contact = state.contact, {feedbackExcerpt = null} = {}) {
-  if (!state.view && !['start', 'settings', 'history'].includes(screen)) screen = 'start';
+  if (!state.view && !['start', 'settings', 'history', 'feedback'].includes(screen)) screen = 'start';
   state.screen = screen;
   state.contact = contact;
   state.feedbackExcerpt = feedbackExcerpt;
@@ -395,7 +396,7 @@ function renderHeaderSearchResults() {
     return `<div class="header-search-status">${escape(state.headerSearchError || 'Search failed.')}</div>`;
   }
   if (state.headerSearchStatus === 'empty') {
-    return '<div class="header-search-status">No cached match. Try a domain or a more specific name.</div>';
+    return `<div class="header-search-status">${noCompanyMatch}</div>`;
   }
   return state.headerCandidates.map((candidate, index) =>
     `<button type="button" class="header-search-item" data-action="header-start-run" data-index="${index}"><span><strong>${escape(candidate.display_name || candidate.name)}</strong><span class="sub">${escape(candidate.domain)}</span></span><span class="chevron" aria-hidden="true">↗</span></button>`
@@ -498,7 +499,7 @@ function renderChrome() {
   const active = ['sequence', 'approve', 'outreach-history'].includes(state.screen) ? 'outreach' : state.screen;
   const showHeaderSearch = Boolean(!state.settings.offline && state.view && !['start', 'history'].includes(state.screen));
   $('#header').innerHTML =
-    `<button class="brand" data-action="new-search" aria-label="Account Cracker, new search"><img class="logo" src="/static/cracker.svg" alt="" width="29" height="29">Account Cracker <span class="local">LOCAL</span></button>${state.view ? `<nav class="nav" aria-label="Main navigation">${['research','contacts','outreach','history'].map(screen => `<button data-action="navigate" data-screen="${screen}" class="${active === screen ? 'active' : ''}" ${active === screen ? 'aria-current="page"' : ''}>${label(screen)[0].toUpperCase() + label(screen).slice(1)}</button>`).join('')}</nav>` : ''}<div class="spacer"></div>${renderHeaderSearch()}<div class="tools">${showHeaderSearch ? `<button type="button" class="mobile-search-toggle${state.headerSearchOpen ? ' active' : ''}" data-action="toggle-header-search" aria-label="Search another company" aria-expanded="${state.headerSearchOpen ? 'true' : 'false'}">${searchIcon}</button>` : ''}${state.view ? '<button data-action="navigate" data-screen="feedback">Feedback</button><button class="hide-mobile" data-action="navigate" data-screen="sources">Sources</button>' : ''}<button data-action="navigate" data-screen="settings">Settings</button></div>`;
+    `<button class="brand" data-action="new-search" aria-label="Account Cracker, new search"><img class="logo" src="/static/cracker.svg" alt="" width="29" height="29">Account Cracker <span class="local">LOCAL</span></button>${state.view ? `<nav class="nav" aria-label="Main navigation">${['research','contacts','outreach','history'].map(screen => `<button data-action="navigate" data-screen="${screen}" class="${active === screen ? 'active' : ''}" ${active === screen ? 'aria-current="page"' : ''}>${label(screen)[0].toUpperCase() + label(screen).slice(1)}</button>`).join('')}</nav>` : ''}<div class="spacer"></div>${renderHeaderSearch()}<div class="tools">${showHeaderSearch ? `<button type="button" class="mobile-search-toggle${state.headerSearchOpen ? ' active' : ''}" data-action="toggle-header-search" aria-label="Search another company" aria-expanded="${state.headerSearchOpen ? 'true' : 'false'}">${searchIcon}</button>` : ''}<button data-action="navigate" data-screen="feedback">Feedback</button>${state.view ? '<button class="hide-mobile" data-action="navigate" data-screen="sources">Sources</button>' : ''}<button data-action="navigate" data-screen="settings">API keys</button></div>`;
   if (typeof window !== 'undefined') $('#header').classList.toggle('scrolled', window.scrollY > 4);
   $('#footer').innerHTML = state.view && !['start', 'history'].includes(state.screen) ?
     `<span>${escape(trace().input?.name)}${trace().input?.domain?.endsWith('.example') ? ' · Fictional demo' : ''}</span><span>Routing thresholds are placeholders.</span><span>${escape(trace().mode || '')} research · $${Number(trace().totals?.cost_usd || 0).toFixed(4)} actual cost</span>` :
@@ -533,15 +534,15 @@ function renderStart() {
   const needsSetup = !liveResearchReady();
   const research = demo
     ? `<p class="search-hint">Replay the UOB account offline.</p><button type="button" class="primary" data-action="open-uob-demo">Open UOB demo</button>`
-    : `<form id="search-form" class="search-form" role="search"><input id="company-search" name="query" aria-label="Company name or domain" autocomplete="off" maxlength="300" placeholder="Company name or domain" value="${escape(state.query)}" required><button class="primary" type="submit">Search</button></form><div id="search-results" class="search-results" aria-live="polite">${renderCandidates()}</div>`;
-  return `<section class="start"><div class="eyebrow">Your next account</div><h1>Find the work.<br>Find the way in.</h1><p class="intro">Research, buying centres and a grounded outreach plan.</p>
+    : `<form id="search-form" class="search-form" role="search"><input id="company-search" name="query" type="search" aria-label="Company name or domain" aria-describedby="company-search-hint" autocomplete="off" maxlength="300" placeholder="Company name, e.g. Airwallex" value="${escape(state.query)}" required><button class="primary" type="submit">Search</button></form><p id="company-search-hint" class="search-hint">Type a company name to see suggested domains.</p><div id="search-results" class="search-results" aria-live="polite">${renderCandidates()}</div>`;
+  return `<section class="start"><div class="eyebrow">Account Cracker</div><h1>Crack your next account</h1><p class="intro">Research, draft comms and send them</p>
     <div class="research-mode" role="group" aria-label="Research mode"><button type="button" data-action="start-demo-research" aria-pressed="${demo}">Demo</button><button type="button" data-action="start-live-research" aria-pressed="${!demo}">Live</button></div>
-    ${research}<button type="button" data-action="navigate" data-screen="history">View history</button>${needsSetup ? `<article class="panel first-run-setup"><h2>Ready to research live accounts?</h2><p>Add your Tavily and OpenRouter keys in Settings. The offline demo doesn’t need keys.</p><button type="button" data-action="navigate" data-screen="settings">Set up live research ↗</button></article>` : ''}</section>`;
+    ${research}<button type="button" data-action="navigate" data-screen="history">View history</button>${needsSetup ? `<article class="panel first-run-setup"><h2>Ready to research live accounts?</h2><p>Save your Tavily and OpenRouter keys, then choose Live to look up companies. The offline demo doesn’t need keys.</p><button type="button" data-action="navigate" data-screen="settings">Add API keys</button></article>` : ''}</section>`;
 }
 
 function renderCandidates() {
   return state.candidates.map((candidate, index) =>
-    `<button class="candidate" data-action="start-run" data-index="${index}"><span class="avatar" aria-hidden="true">${escape(candidate.name?.slice(0,2).toUpperCase())}</span><span><strong>${escape(candidate.display_name || candidate.name)}</strong><span class="small">${escape(candidate.domain)}</span><span class="small">${escape(candidate.industry || 'Industry unknown')} · ${escape(candidate.hq || 'HQ unknown')} · ${escape(candidate.funding_stage || 'Funding unknown')} · ${escape(candidate.employee_count || candidate.employees || 'Employee count unknown')}</span></span><span class="chevron" aria-hidden="true">↗</span></button>`
+    `<button class="candidate" data-action="start-run" data-index="${index}"><span class="avatar" aria-hidden="true">${escape(candidate.name?.slice(0,2).toUpperCase())}</span><span><strong>${escape(candidate.display_name || candidate.name)}</strong><span class="small">${escape(candidate.domain)}</span></span><span class="chevron" aria-hidden="true">↗</span></button>`
     ).join('');
 }
 
@@ -563,25 +564,22 @@ function renderHistory() {
 }
 async function searchCompanies() {
   const query = state.query.trim();
+  if (!query || state.screen !== 'start' || !$('#search-results')) return;
   const version = ++state.searchVersion;
   state.searchController?.abort();
-  if (!query) {
-    state.candidates = [];
-    if ($('#search-results')) $('#search-results').innerHTML = '';
-    return;
-  }
   state.searchController = new AbortController();
-  if ($('#search-results')) $('#search-results').innerHTML = '<p class="empty progress">Finding accounts…</p>';
+  state.candidates = [];
+  $('#search-results').innerHTML = '<p class="empty progress">Finding accounts…</p>';
   try {
     const results = await api('/api/companies', {
       method: 'POST',
       data: {q: query},
       signal: state.searchController.signal
     });
-    if (version !== state.searchVersion || state.screen !== 'start') return;
+    if (version !== state.searchVersion || state.screen !== 'start' || !$('#search-results')) return;
     state.candidates = results;
     $('#search-results').innerHTML = results.length ? renderCandidates() :
-      '<p class="empty">No cached match. Try a domain or a more specific name.</p>';
+      `<p class="empty">${noCompanyMatch}</p>`;
   } catch (error) {
     if (error.name !== 'AbortError' && version === state.searchVersion && $('#search-results')) {
       state.candidates = [];
@@ -2109,13 +2107,17 @@ async function submitFeedback(data) {
 }
 
 function renderFeedback() {
+  if (!state.view) return `<section class="compact"><div class="heading"><h1>Feedback & rules</h1></div>
+    ${renderDraftPreferences()}<p class="note-hint">Open a research run to give feedback on its drafts.</p></section>`;
   const rules = state.view.rules || {};
   const activeRules = rules.rules || [];
   const candidateRows = (rules.candidates || trace().rule_candidates || []).map(rule => {
     const applied = rule.status === 'approved' && activeRules.some(active => active.id === rule.rule_id && active.enabled !== false);
     return `<article class="row rule-row"><div class="row-body"><p style="color:var(--ink)">${escape(rule.text)}</p><div class="meta">${escape(label(rule.kind))} · ${escape(typeof rule.origin === 'string' ? rule.origin : JSON.stringify(rule.origin))} · ${escape(rule.status)} · ${tag(applied ? 'Applied' : 'Not applied')}</div>${rule.status === 'pending' ? `<div class="actions"><button class="primary" data-action="approve-rule" data-id="${escape(rule.id)}">Approve rule</button><button class="icon" data-action="edit-rule" data-id="${escape(rule.id)}" aria-label="Edit candidate rule">✎</button><button class="danger" data-action="delete-rule" data-id="${escape(rule.id)}">Reject</button></div>` : ''}</div></article>`;
   }).join('') || '<p class="empty">No candidates yet.</p>';
-  return `${accountHeading()}<section class="compact"><div class="heading"><div><h1>Feedback & rules</h1><p class="subtitle">Candidates need your approval before they affect drafts.</p></div><div class="spacer"></div>${tag(`Version ${rules.version || trace().versions?.rules || 'Unknown'}`)}</div><section class="panel">${renderFeedbackForm()}<details><summary>Saved draft edits</summary><div class="detail-body">${(trace().drafts || []).filter(draft=>draft.diff || draft.edit_diff).map(draft=>`<h3>${escape(person(contactId(draft))?.name || contactId(draft))}</h3><pre>${escape(typeof (draft.diff || draft.edit_diff) === 'string' ? draft.diff || draft.edit_diff : JSON.stringify(draft.diff || draft.edit_diff,null,2))}</pre>`).join('') || '<p>No saved draft edits.</p>'}</div></details></section><section class="panel"><div class="panel-head"><h2>Candidate rules</h2></div>${candidateRows}</section><section class="panel"><div class="panel-head"><h2>Active rules</h2><button data-action="regenerate-all">Regenerate drafts</button></div>${activeRules.map(rule=>`<article class="row rule-row"><div class="row-body"><p style="color:var(--ink)">${escape(rule.text)}</p><div class="meta">${escape(label(rule.kind))} · ${escape(typeof rule.origin === 'string' ? rule.origin : JSON.stringify(rule.origin))}</div><div class="actions"><label class="check-label"><input type="checkbox" data-action="toggle-rule" data-id="${escape(rule.id)}" ${rule.enabled !== false ? 'checked' : ''}>Enabled</label><button class="icon" data-action="edit-rule" data-id="${escape(rule.id)}" aria-label="Edit rule">✎</button></div></div></article>`).join('') || '<p class="empty">Rules are awaiting the shared core.</p>'}</section><section class="panel"><h2>Research & app feedback queue</h2>${(state.view.research_feedback || []).map(item=>`<article class="row"><div class="row-body"><h3>${escape(item.section)} · ${escape(item.kind)}</h3><p>${escape(item.text || item.quote)}</p><div class="meta">${escape(item.status)}</div>${item.status !== 'approved' && item.section !== 'Application bug' ? `<div class="actions" style="margin-top:10px"><button data-action="approve-research-feedback" data-id="${escape(item.id)}">Approve review</button>${item.source_url ? `<button data-action="refresh-research-source" data-id="${escape(item.id)}">Approve & refresh source</button>` : ''}</div>` : ''}</div></article>`).join('') || '<p class="empty">No queued reviews.</p>'}<p class="note-hint">App bug reports stay in this local queue. The demo does not contact an engineer.</p></section></section>`;
+  return `${accountHeading()}<section class="compact"><div class="heading"><div><h1>Feedback & rules</h1><p class="subtitle">Candidates need your approval before they affect drafts.</p></div><div class="spacer"></div>${tag(`Version ${rules.version || trace().versions?.rules || 'Unknown'}`)}</div><section class="panel">${renderFeedbackForm()}<details><summary>Saved draft edits</summary><div class="detail-body">${(trace().drafts || []).filter(draft=>draft.diff || draft.edit_diff).map(draft=>`<h3>${escape(person(contactId(draft))?.name || contactId(draft))}</h3><pre>${escape(typeof (draft.diff || draft.edit_diff) === 'string' ? draft.diff || draft.edit_diff : JSON.stringify(draft.diff || draft.edit_diff,null,2))}</pre>`).join('') || '<p>No saved draft edits.</p>'}</div></details></section>
+    ${renderDraftPreferences()}
+    <section class="panel"><div class="panel-head"><h2>Candidate rules</h2></div>${candidateRows}</section><section class="panel"><div class="panel-head"><h2>Active rules</h2><button data-action="regenerate-all">Regenerate drafts</button></div>${activeRules.map(rule=>`<article class="row rule-row"><div class="row-body"><p style="color:var(--ink)">${escape(rule.text)}</p><div class="meta">${escape(label(rule.kind))} · ${escape(typeof rule.origin === 'string' ? rule.origin : JSON.stringify(rule.origin))}</div><div class="actions"><label class="check-label"><input type="checkbox" data-action="toggle-rule" data-id="${escape(rule.id)}" ${rule.enabled !== false ? 'checked' : ''}>Enabled</label><button class="icon" data-action="edit-rule" data-id="${escape(rule.id)}" aria-label="Edit rule">✎</button></div></div></article>`).join('') || '<p class="empty">Rules are awaiting the shared core.</p>'}</section><section class="panel"><h2>Research & app feedback queue</h2>${(state.view.research_feedback || []).map(item=>`<article class="row"><div class="row-body"><h3>${escape(item.section)} · ${escape(item.kind)}</h3><p>${escape(item.text || item.quote)}</p><div class="meta">${escape(item.status)}</div>${item.status !== 'approved' && item.section !== 'Application bug' ? `<div class="actions" style="margin-top:10px"><button data-action="approve-research-feedback" data-id="${escape(item.id)}">Approve review</button>${item.source_url ? `<button data-action="refresh-research-source" data-id="${escape(item.id)}">Approve & refresh source</button>` : ''}</div>` : ''}</div></article>`).join('') || '<p class="empty">No queued reviews.</p>'}<p class="note-hint">App bug reports stay in this local queue. The demo does not contact an engineer.</p></section></section>`;
 }
 
 function sourcesTable(inReport = false) {
@@ -2192,7 +2194,7 @@ function renderProviderSettings() {
       ${providerField('GEMINI_API_KEY', 'Gemini API key (optional fallback)', 'Paste your Gemini key')}
       ${providerField('EXA_API_KEY', 'Exa API key (optional backup)', 'Paste your Exa API key')}
       <p class="note-hint">Gemini can continue model analysis when OpenRouter reaches its limit. Exa can back up Tavily search.</p>
-      <div class="form-actions"><button class="primary" type="submit">Save keys</button>${liveResearchReady() ? '<button type="button" data-action="start-live-research">Start live research</button>' : ''}</div>
+      <div class="form-actions"><button class="primary" type="submit">Save keys</button></div>
     </form></article>`;
 }
 
@@ -2202,14 +2204,15 @@ function storedTone(value) {
 }
 
 function renderSettings() {
-  const settings = state.settings;
-  const config = settings.run || {};
-  const drafts = settings.drafts || {};
-  return `<section class="compact">
-    <div class="heading"><div><h1>Settings</h1><p class="subtitle">Local preferences. Routing and signal thresholds are placeholders.</p></div></div>
+  return `<section class="compact"><div class="heading"><h1>API keys</h1></div>
     ${renderProviderSettings()}
-    <article class="panel"><h2>Draft preferences</h2>
-      <form id="settings-form" class="detail-body">
+  </section>`;
+}
+
+function renderDraftPreferences() {
+  const drafts = state.settings.drafts || {};
+  return `<article class="panel"><h2>Draft preferences</h2>
+      <form id="draft-preferences-form" class="detail-body">
         <div class="form-row">
           <label class="field">Tone<input name="tone" required value="${escape(capitalize(drafts.tone || 'conversational'))}"></label>
           <label class="field">Length<select name="length">${['short','standard'].map(value=>`<option value="${value}" ${drafts.length === value ? 'selected' : ''}>${label(value)}</option>`).join('')}</select></label>
@@ -2225,8 +2228,7 @@ function renderSettings() {
         <p class="note-hint">Saved preferences apply when you regenerate drafts.</p>
         <div class="form-actions"><button class="primary" type="submit">Save preferences</button></div>
       </form>
-    </article>
-  </section>`;
+    </article>`;
 }
 
 function renderTrace() {
@@ -3118,7 +3120,7 @@ document.addEventListener('submit', async event => {
         notice('Keys checked with the provider and saved. API keys stay hidden.');
         break;
       }
-      case 'settings-form': {
+      case 'draft-preferences-form': {
         const instructions = {...(state.settings.drafts?.instructions || {})};
         for (const touch of [1,2,3]) {
           const value = String(data.get(`instruction-${touch}`) || '').trim();
@@ -3163,7 +3165,11 @@ document.addEventListener('input', event => {
   if (event.target.id === 'company-search') {
     state.query = event.target.value;
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(searchCompanies, 350);
+    state.searchVersion += 1;
+    state.searchController?.abort();
+    state.candidates = [];
+    $('#search-results').innerHTML = '';
+    if (state.query.trim().length >= 2) searchTimer = setTimeout(searchCompanies, 350);
   }
   if (event.target.id === 'header-company-search') {
     state.headerQuery = event.target.value;
@@ -3291,7 +3297,7 @@ async function readRoute() {
     }
   }
   if (contact && person(contact)) state.contact = contact;
-  if (!state.view && !['start', 'settings', 'history'].includes(state.screen)) state.screen = 'start';
+  if (!state.view && !['start', 'settings', 'history', 'feedback'].includes(state.screen)) state.screen = 'start';
   if (state.screen === 'outreach-history') {
     const loading = loadOutreachHistory();
     render();

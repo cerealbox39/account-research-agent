@@ -2,6 +2,7 @@
 import csv
 import io
 import re
+from textwrap import shorten
 
 import yaml
 
@@ -75,43 +76,67 @@ def select_steps(trace, steps, contact_ids, touch):
 
 
 def supported_text(draft, facts, company_name=""):
-    quotes = []
+    quotes = {}
     for key in draft["facts_used"]:
         if key in facts:
             raw = DATE_PREFIX.sub("", facts[key]["claim"]).strip()
             if raw:
-                quotes.append(raw)
+                quotes.setdefault(raw, set()).add(key)
             plain = plain_fact_opener(facts[key], company_name)
-            if plain and plain != raw:
-                quotes.append(plain)
+            if plain:
+                quotes.setdefault(plain, set()).add(key)
     if draft["channel"] == "linkedin":
-        quotes.extend(match[0] for match in EXCERPT.finditer(draft["text"])
-                      if any(value.startswith(match[1] + " ") for value in quotes))
-    return sorted({quote for quote in quotes if quote}, key=lambda quote: (-len(quote), quote))
+        for match in EXCERPT.finditer(draft["text"]):
+            keys = {key for quote, ids in quotes.items() if quote.startswith(match[1] + " ") for key in ids}
+            if keys:
+                quotes.setdefault(match[0], set()).update(keys)
+    return {quote: quotes[quote] for quote in sorted(quotes, key=lambda quote: (-len(quote), quote))}
 
 
-def generic_sentences(draft, contact, quotes, fixed):
+def draft_specificity(draft, contact, quotes, fixed, grounded):
     boilerplate = {fixed.get(key) for key in ("greeting", "signoff", "cold_signature")}
-    specific_lines = {fixed.get("cold_opener"), fixed.get("cold_account_opener")}
+    specific_keys = ["cold_opener", "cold_account_opener"]
     if draft.get("cold_template") == ROLE_LED_FIRST_EMAIL:
-        specific_lines.add(fixed.get("cold_cta"))
+        specific_keys.append("cold_cta")
+    specific_lines = {fixed[key]: key for key in reversed(specific_keys) if fixed.get(key)}
     title = (name_key(contact.get("title") or "")
              if draft["route"] == "direct" and draft["recipient"] == contact["name"] else "")
-    normalized_quotes = {name_key(quote) for quote in quotes} - {""}
+    normalized_quotes = [(name_key(quote), ids) for quote, ids in quotes.items()]
     text = draft["text"]
-    for line in sorted(filter(None, boilerplate | specific_lines), key=lambda line: (-len(line), line)):
-        text = re.sub(r"(?<!\w)" + re.escape(line) + r"(?!\w)", "\n", text)
-    generic = []
+    role_used = generic = False
+    matched_facts = set()
+    for line in sorted(filter(None, boilerplate | specific_lines.keys()), key=lambda line: (-len(line), line)):
+        text, count = re.subn(r"(?<!\w)" + re.escape(line) + r"(?!\w)", "\n", text)
+        if count and (key := specific_lines.get(line)):
+            if fact_id := grounded.get(key):
+                matched_facts.add(fact_id)
+            if title and (f" {title} " in f" {name_key(line)} "
+                          or key == "cold_opener" and fixed.get("cold_account_opener")
+                          and line != fixed["cold_account_opener"]):
+                role_used = True
     for sentence in SENTENCE.split(text):
         sentence = sentence.strip()
         if not sentence:
             continue
         normalized = f" {name_key(sentence)} "
-        if (title and f" {title} " in normalized
-                or any(f" {quote} " in normalized for quote in normalized_quotes)):
-            continue
-        generic.append(sentence)
-    return generic
+        matches_role = bool(title and f" {title} " in normalized)
+        matches_facts = {key for quote, ids in normalized_quotes if quote and f" {quote} " in normalized for key in ids}
+        role_used |= matches_role
+        matched_facts.update(matches_facts)
+        generic |= not (matches_role or matches_facts)
+    return generic, role_used, matched_facts
+
+
+def specificity_detail(roles, matched_facts, facts, company_name):
+    claims = [plain_fact_opener(facts[key], company_name).rstrip(".!?")
+              for key in matched_facts if key in facts and not key.startswith("f_proof_")]
+    titles = list(roles)
+    details = [*titles[:1], *claims[:1], *titles[1:], *claims[1:]]
+    details = list(dict.fromkeys(shorten(redact(detail), width=125, placeholder="…") for detail in details if detail))
+    if not details:
+        return "No account-specific detail found"
+    summary = "Tailored to: " + "; ".join(details[:2])
+    return summary + (f"; +{len(details) - 2} more" if len(details) > 2 else "")
 
 
 def mapped_line(line, quotes):
@@ -202,14 +227,18 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
     facts = {key: fact for key, fact in evidence_facts(trace).items()
              if public_url(fact["url"]) and iso_day(fact["event_date"])}
     role = [contacts[row["contact"]]["role_status"] for row in drafts]
-    claim_errors, number_errors, generic, long, long_blurbs, hard_errors = [], [], [], [], [], []
+    company_name = trace["input"].get("name", "")
+    claim_errors, number_errors, long, long_blurbs, hard_errors = [], [], [], [], []
+    generic = False
+    roles, matched_facts = {}, {}
     hard_rules = active_rules((ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8"))["hard"]
     limit = min((value for rule in hard_rules if (value := word_limit(rule)) is not None and value > 0), default=None)
     banned = [phrase.casefold() for rule in hard_rules for phrase in banned_phrases(rule)]
     for row in drafts:
-        quotes = supported_text(row, facts, trace["input"].get("name", ""))
+        quotes = supported_text(row, facts, company_name)
         text, subject = row["text"], row["subject"]
-        fixed = outreach_lines(trace, row)
+        grounded = {}
+        fixed = outreach_lines(trace, row, grounded=grounded)
         translated = [outreach_lines(trace, row, language=language) for language in LOCALIZED_LINES]
         body = [line for line in text.replace("\r\n", "\n").split("\n") if line.strip()]
         role_led = row.get("cold_template") == ROLE_LED_FIRST_EMAIL
@@ -268,9 +297,12 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
             claim_errors.append(row["id"])
         if unverified_numbers(text, subject, "\n".join(quotes), meeting_ask=fixed.get("cold_cta") if role_led else None):
             number_errors.append(row["id"])
-        if sentences := generic_sentences(row, contacts[row["contact"]], quotes, fixed):
-            detail = " / ".join(redact(sentence) for sentence in sentences)
-            generic.append(detail if single_email else f'{row["id"]}: {detail}')
+        contact = contacts[row["contact"]]
+        has_generic, role_used, used_facts = draft_specificity(row, contact, quotes, fixed, grounded)
+        generic |= has_generic
+        if role_used:
+            roles[f"{contact['name'].split()[0]}’s role ({contact['title']})"] = None
+        matched_facts.update(dict.fromkeys(sorted(used_facts)))
         first_email_words = len(text.split()) if row["kind"] == "first_email" else 0
         template_limit = email_word_limit(row)
         if (limit is not None and first_email_words > limit
@@ -310,8 +342,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
                "WhatsApp requires a confirmed warm path"),
         result("warm_path_checked", "pass" if trace["paths"]["warm_path_checked"] in {"found", "none_found", "public_only"} else "fail",
                "Warm-path research must be recorded"),
-        result("swap_the_name", "warn" if generic else "pass", "Generic sentences to review: " + "; ".join(generic)
-               if generic else "No generic sentences flagged"),
+        result("swap_the_name", "warn" if generic else "pass", specificity_detail(roles, matched_facts, facts, company_name)),
         result("length", "fail" if long_blurbs else "warn" if long else "pass",
                with_drafts("Forwardable blurb must be under 100 words", long_blurbs) if long_blurbs
                else with_drafts("Length limit exceeded", long) if long else "Within length limits"),

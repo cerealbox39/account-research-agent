@@ -917,21 +917,43 @@ def test_swap_the_name_recognizes_grounded_openers_and_still_flags_generic_copy(
     assert "payments platform migration" in fixed["cold_account_opener"]
     email["subject"] = fixed["cold_subject"]
     scope = {"contact_ids": ["c_mei"], "touch": 1}
-    for specific in (fixed["cold_opener"], fixed["cold_account_opener"],
-                     "I saw that you are Head, Strategy and Transformation.", trace["facts"][0]["claim"]):
+    role_line = "I saw that you are Head, Strategy and Transformation."
+    for specific, uses_role in (
+        (fixed["cold_opener"], True),
+        (fixed["cold_account_opener"], False),
+        (role_line, True),
+        (trace["facts"][0]["claim"], False),
+    ):
         lines = [fixed["greeting"], specific, fixed["cold_cta"], fixed["signoff"], fixed["cold_signature"]]
         email["text"] = "\n".join(lines)
         core.save_trace(trace)
         checks = {row["id"]: row for row in core.run_checks(compose_run, **scope)}
         assert checks["swap_the_name"]["result"] == "pass", checks["swap_the_name"]
+        detail = checks["swap_the_name"]["detail"]
+        assert ("Head, Strategy and Transformation" in detail) == uses_role
+        assert "payments platform migration" in detail
+
+    email["text"] = role_line
+    core.save_trace(trace)
+    checks = {row["id"]: row for row in core.run_checks(compose_run, **scope)}
+    assert checks["swap_the_name"]["detail"] == "Tailored to: Mei’s role (Head, Strategy and Transformation)"
 
     generic = "We help teams move faster."
     email["text"] = "\n".join([fixed["greeting"], fixed["cold_opener"], generic, fixed["signoff"], fixed["cold_signature"]])
     core.save_trace(trace)
     checks = {row["id"]: row for row in core.run_checks(compose_run, **scope)}
     assert checks["swap_the_name"]["result"] == "warn"
-    assert generic in checks["swap_the_name"]["detail"]
+    assert generic not in checks["swap_the_name"]["detail"]
     assert fixed["cold_opener"] not in checks["swap_the_name"]["detail"]
+    assert checks["swap_the_name"]["detail"] == (
+        "Tailored to: Mei’s role (Head, Strategy and Transformation); UOB announced a payments platform migration"
+    )
+
+    email["text"] = generic
+    core.save_trace(trace)
+    checks = {row["id"]: row for row in core.run_checks(compose_run, **scope)}
+    assert checks["swap_the_name"]["result"] == "warn"
+    assert checks["swap_the_name"]["detail"] == "No account-specific detail found"
 
 
 def test_swap_the_name_recognizes_grounded_opener_with_abbreviated_company_name(compose_run):
@@ -1074,7 +1096,9 @@ def test_web_checks_and_compose_scope_same_day_selection_to_email(compose_run, w
     assert by_id["length"]["result"] == "pass"
     assert by_id["whatsapp_warm"]["result"] == "pass"
     assert by_id["sourced_claims"]["detail"] == "Missing or unsupported claims"
-    assert by_id["swap_the_name"]["detail"] == "Generic sentences to review: Only the email needs reviewing."
+    assert by_id["swap_the_name"] == {
+        "id": "swap_the_name", "result": "warn", "detail": "Tailored to: UOB operates regional banking platforms",
+    }
     result = backend.action(compose_run, "send", dict(scope, send_mode="gmail_compose", approved=True))
     assert result["checks"] == checks
     assert [row["id"] for row in result["compose"]] == ["d_c_mei"]

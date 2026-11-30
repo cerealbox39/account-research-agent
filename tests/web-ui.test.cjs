@@ -1802,6 +1802,26 @@ test('recipient input rechecks automatically after a debounce and preserves appr
   assert.equal(run('canSend()'), true);
 });
 
+test('bulk and single-draft review show account-specific detail while loading and after checks', () => {
+  const run = browser();
+  run(`const draft={id:'d_mei',contact:'mei',touch:1,channel:'email',kind:'first_email'};
+    state.view={trace:{contacts:[{id:'mei',name:'Mei Tan'}],drafts:[draft]}};
+    state.approval={contact_ids:['mei'],touch:1};
+    const review={draft,subject:'Subject',text:'Draft text'};`);
+  for (const view of ['renderApprove()', 'reviewDialogHTML(review)']) {
+    run('state.checks=null');
+    assert.match(run(view), /Account-specific sentences: Checking…/);
+    run(`state.checks=[{id:'swap_the_name',result:'pass',detail:'Tailored to payments platform migration'}];`);
+    const passed = run(view);
+    assert.match(passed, /Account-specific sentences: Tailored to payments platform migration/);
+    assert.match(passed, /1 passed · 0 to look over/);
+    run(`state.checks=[{id:'swap_the_name',result:'warn',detail:'No account-specific detail found'}];`);
+    assert.match(run(view), /Account-specific sentences: No account-specific detail found/);
+    assert.doesNotMatch(run(view), /Generic sentences to review/);
+  }
+  assert.match(run('approvalChecksHTML([], false, true)'), /Account-specific sentences: Unavailable/);
+});
+
 test('approval displays just two categories by worst result and puts blocking reasons by Send', () => {
   const run = browser();
   run(`state.view={trace:{contacts:[{id:'mei',name:'Mei Tan'}],drafts:[
@@ -1927,13 +1947,13 @@ test('approval uses the same email scope for checks and compose, then refreshes 
     state.approval={contact_ids:['mei'],touch:1};
     state.recipients={mei:'mei@uob.example'};
     state.approved=true;
-    const emailCheck={id:'swap_the_name',result:'warn',detail:'Generic sentences to review: Only this email.'};
+    const emailCheck={id:'swap_the_name',result:'warn',detail:'Tailored to payments platform migration.'};
     action=async (name,data)=>{calls.push({name,data});return name==='send'
       ? {checks:[emailCheck],exports:{md:'outbox.md'},compose:[{id:'first'}]}
       : calls.length===1 ? [emailCheck] : [{id:'sequence',result:'fail',detail:'Only open steps can be sent'}];};`);
   await run('runChecks()');
   const html = run('renderApprove()');
-  assert.match(html, /Generic sentences to review: Only this email/);
+  assert.match(html, /Account-specific sentences: Tailored to payments platform migration/);
   assert.doesNotMatch(html, /step 2/i);
   await handlers.click({target:{closest:s=>s === '[data-action]' ? {dataset:{action:'send'}} : null}});
   assert.deepEqual(calls.map(({name})=>name), ['checks', 'send', 'checks']);
@@ -1942,7 +1962,7 @@ test('approval uses the same email scope for checks and compose, then refreshes 
     assert.equal(data.touch, 1);
     assert.equal(data.prefer_email, true);
   }
-  assert.doesNotMatch(run('renderApprove()'), /Only this email/);
+  assert.doesNotMatch(run('renderApprove()'), /Tailored to payments platform migration/);
   assert.equal(run('canSend()'), false);
 });
 

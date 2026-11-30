@@ -1479,7 +1479,7 @@ const checkNames = {
 };
 const checkName = check => checkNames[check.id] || label(check.id);
 function checkDetail(check) {
-  let detail = check.detail || '';
+  let detail = check.detail || (check.id === 'swap_the_name' ? 'Account-specific detail unavailable' : '');
   for (const draft of trace().drafts || []) {
     detail = detail.replaceAll(draft.id, `${person(contactId(draft))?.name || 'Contact'}, step ${draft.touch}`);
   }
@@ -1498,7 +1498,7 @@ function groupApprovalChecks(checks) {
     if (!rows.length) return [];
     const details = rows.filter(check => check.result !== 'pass');
     const result = details.some(check => check.result === 'fail') ? 'fail' : details.length ? 'warn' : 'pass';
-    return [{name, result, details}];
+    return [{name, result, details: rows.filter(check => check.result !== 'pass' || check.id === 'swap_the_name')}];
   });
 }
 
@@ -1519,7 +1519,10 @@ function approvalCheckSummary(groups, whatsappOnly, unavailable = false) {
   return `${passed} passed · ${review} to look over${blocked ? ` · ${blocked} blocked` : ''}`;
 }
 
-function approvalChecksHTML(groups, whatsappOnly) {
+function approvalChecksHTML(groups, whatsappOnly, unavailable = false) {
+  if (!groups.length) {
+    return `<p>Account-specific sentences: ${unavailable ? 'Unavailable' : 'Checking…'}</p>`;
+  }
   return groups.map(group => {
     const blocks = group.details.some(check => checkBlocksSend(check, whatsappOnly));
     return `<div class="row"><div class="row-body"><h3>${escape(group.name)}</h3>${group.details.map(check =>
@@ -1550,7 +1553,7 @@ function updateApprovalChecks(unavailable = false) {
   if (panel) {
     const groups = groupApprovalChecks(state.checks || []);
     const whatsappOnly = isWhatsAppApproval(approvalScope());
-    panel.innerHTML = approvalChecksHTML(groups, whatsappOnly);
+    panel.innerHTML = approvalChecksHTML(groups, whatsappOnly, unavailable);
     $('#approval-check-summary').textContent = approvalCheckSummary(groups, whatsappOnly, unavailable);
     $('#approval-blockers').innerHTML = approvalBlockersHTML(state.checks || [], whatsappOnly);
   }

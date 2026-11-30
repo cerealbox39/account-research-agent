@@ -87,7 +87,7 @@ def test_case_metric_requires_exact_dated_customer_page(monkeypatch):
         def fetch(self, *_):
             return {"status": "ok", "text": self.text, "url": self.url}
 
-    monkeypatch.setattr(drafts, "CompanySite", Site)
+    monkeypatch.setattr(drafts, "ResearchSite", lambda snapshots, spend=None: Site(snapshots))
     trace = {"sources": [], "facts": []}
     match = {
         "name": "Nubank", "url": Site.url, "label": crm.CASE_LABEL, "strength": "strong",

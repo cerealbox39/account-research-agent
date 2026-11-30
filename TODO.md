@@ -15,13 +15,13 @@ Source of truth for outstanding requests. Rules:
 The local implementation uses Company Research Agent to plan targeted inquiries, search Tavily, curate results and extract sources. OpenRouter's free model turns the evidence into cited bullets. AI Overview uses Imagine.ai where a profile matches and falls back to Account Cracker evidence elsewhere.
 
 - [ ] Run the pipeline with live Tavily and OpenRouter credentials. Use DBS or Deloitte to check the Imagine.ai path and Airwallex to check the fallback. Review source quality across all four Detailed Report cards, the top three Why Now reasons, the Devin recommendation and Recent Job Postings.
-- [ ] Update the Gemini mocks in the two live replay test files. Nine failures reproduced on the original branch because the fixtures do not handle the existing Gemini grounded company-brief request.
+- [x] Update the manual-source and live account test fixtures for Tavily and OpenRouter.
 - [ ] Open a PR from `account-cracker-source-preferences` and merge the changes.
 
 ### 12. Use Tavily for core company facts
 
-- [ ] Make Tavily the primary search provider for industry, headquarters, products, headcount, revenue, ARR, and funding. Use field-specific queries, prefer official sources, and use a free OpenRouter model to extract cited values into the core account fields.
-- [ ] Compare coverage and citation accuracy with Gemini's grounded search on DBS, Deloitte, and Airwallex before retiring the Gemini key requirement. Keep Exa available for contacts and reporting lines while Tavily's people search is evaluated separately.
+- [ ] Verify the implemented Tavily-first and OpenRouter Free pipeline with live credentials. Check company facts, contacts, reports, drafts, and Exa fallback.
+- [ ] Compare coverage and citation accuracy with saved Gemini-grounded runs on DBS, Deloitte, and Airwallex. Check that Tavily extraction preserves all eight Imagine.ai Snapshot fields.
 
 ### 13. Show progress during live research
 

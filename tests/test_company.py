@@ -22,7 +22,7 @@ def test_missing_source_or_model_snapshot_is_an_error(monkeypatch, tmp_path, cap
     assert f"Missing offline snapshot for {operation}:" in capsys.readouterr().err
 
 
-def test_first_party_is_read_before_discovery_and_linkedin_is_not_fetched(tmp_path, monkeypatch):
+def test_first_party_is_read_before_discovery_and_linkedin_is_not_fetched(fixture_page_transport, tmp_path, monkeypatch):
     called = []
 
     def request(url, *, headers=None, payload=None, public_only=False):
@@ -98,14 +98,14 @@ def test_model_requests_temperature_zero_and_caches_redacted_inputs(tmp_path, mo
     requests = []
 
     def request(url, *, headers, payload):
-        assert url == "https://api.openai.com/v1/chat/completions"
+        assert url == model.OPENROUTER_URL
         requests.append(payload)
         return {"data": {
             "choices": [{"message": {"content": '{"facts": [{"quote": "Private +65 8123 4567"}]}'}}],
             "usage": {"prompt_tokens": 50, "completion_tokens": 20},
         }}
 
-    monkeypatch.setenv("GEMINI_API_KEY", "test-only")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-only")
     monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
     monkeypatch.setattr(model, "json_request", request)
     snapshots = sources.Snapshots(False, tmp_path)
@@ -118,10 +118,8 @@ def test_model_requests_temperature_zero_and_caches_redacted_inputs(tmp_path, mo
     assert "2026-11-28" in requests[0]["messages"][1]["content"]
     assert "person@example.test" not in requests[0]["messages"][1]["content"]
     assert model.model_json(snapshots, sources.Spend(0), *args)
-    with pytest.raises(sources.ResearchError, match="spend cap"):
-        model.model_json(snapshots, sources.Spend(0), model.DEFAULT_MODEL, "different prompt", args[-1])
     monkeypatch.setenv("OPENAI_BASE_URL", "https://models.example/inference")
-    monkeypatch.delenv("GEMINI_API_KEY")
+    monkeypatch.delenv("OPENROUTER_API_KEY")
     replay_spend = sources.Spend(0)
     assert model.model_json(sources.Snapshots(True, tmp_path), replay_spend, *args)
     assert (replay_spend.tokens_in, replay_spend.tokens_out, replay_spend.cost) == (0, 0, 0)
@@ -129,30 +127,21 @@ def test_model_requests_temperature_zero_and_caches_redacted_inputs(tmp_path, mo
     assert "8123" not in next((tmp_path / "snapshots" / "model").glob("*.json")).read_text()
 
 
-@pytest.mark.parametrize("base_url, endpoint, model_id, cost", [
-    ("https://models.example/inference/?api-version=1",
-     "https://models.example/inference/chat/completions?api-version=1",
-     "openai/gpt-4o-mini", 0.000135),
-    ("https://generativelanguage.googleapis.com/v1beta/openai/",
-     "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-     "gemini-3.1-flash-lite", 0.000275),
-])
-def test_live_research_uses_custom_endpoint_and_model(tmp_path, monkeypatch, base_url, endpoint, model_id, cost):
-    monkeypatch.setenv("EXA_API_KEY", "test-only")
-    monkeypatch.setenv("GEMINI_API_KEY", "provider-token")
-    monkeypatch.setenv("OPENAI_BASE_URL", base_url)
-    monkeypatch.setenv("OPENAI_MODEL", model_id)
+@pytest.mark.parametrize("model_id", ["openrouter/free", "example/test-model:free"])
+def test_live_research_uses_openrouter_and_free_model(tmp_path, monkeypatch, model_id):
+    monkeypatch.setenv("TAVILY_API_KEY", "test-only")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "provider-token")
+    monkeypatch.setenv("ACCOUNT_REPORT_OPENROUTER_MODEL", model_id)
+    monkeypatch.setenv("GEMINI_API_KEY", "unused-old-token")
     monkeypatch.setattr(company, "account_domain", lambda *args: ("acme.example", None))
-    monkeypatch.setattr(company, "collect_profile", lambda *_: ([], {}))
     monkeypatch.setattr(company, "collect_company_sources", lambda *args, **kwargs: (
         [], {"https://acme.example/about": ("s1", "Example company")}, {}, [],
     ))
     monkeypatch.setattr(company, "collect_recent_news", lambda *args: ([], []))
-    monkeypatch.setattr(company, "collect_company_brief", lambda *args: None)
     monkeypatch.setattr(company, "enrich_missing_company_fields", lambda *args: None)
 
     def request(url, *, headers, payload):
-        assert url == endpoint
+        assert url == model.OPENROUTER_URL
         assert headers["Authorization"] == "Bearer provider-token"
         assert payload["model"] == model_id
         assert payload["temperature"] == 0
@@ -166,18 +155,14 @@ def test_live_research_uses_custom_endpoint_and_model(tmp_path, monkeypatch, bas
     trace = {"mode": "live", "input": {"name": "Acme"}, "versions": {}}
     company.research_company(trace, {"model": "gpt-4o-mini", "max_spend": 1}, root=tmp_path)
     assert trace["versions"]["model"] == model_id
-    assert trace["totals"] == {"tokens_in": 500, "tokens_out": 100, "cost_usd": cost}
+    assert trace["totals"] == {"tokens_in": 500, "tokens_out": 100, "cost_usd": 0}
 
 
-@pytest.mark.parametrize("base_url", [
-    "http://models.example/inference", "models.example/inference",
-    "https://models.example:bad/v1", "https://user@example.com/v1", "https://models.example/v1#fragment",
-])
-def test_model_rejects_invalid_endpoint_before_sending_data(tmp_path, monkeypatch, base_url):
-    monkeypatch.setenv("GEMINI_API_KEY", "test-only")
-    monkeypatch.setenv("OPENAI_BASE_URL", base_url)
+@pytest.mark.parametrize("model_id", ["provider/paid", "invalid", "gemini-3.1-flash-lite"])
+def test_live_model_rejects_paid_override_before_sending_data(tmp_path, monkeypatch, model_id):
+    monkeypatch.setenv("ACCOUNT_REPORT_OPENROUTER_MODEL", model_id)
     monkeypatch.setattr(model, "json_request", lambda *a, **kw: pytest.fail("Unexpected model request"))
-    with pytest.raises(sources.ResearchError, match="OPENAI_BASE_URL must be an absolute HTTPS URL"):
+    with pytest.raises(sources.ResearchError, match="ending in :free"):
         model.model_json(sources.Snapshots(False, tmp_path), sources.Spend(1), model.DEFAULT_MODEL, "prompt", {})
 
 
@@ -199,7 +184,7 @@ def test_model_json_schema_and_offline_non_default_model_replay(tmp_path, monkey
             "usage": {"prompt_tokens": 20, "completion_tokens": 5},
         }}
 
-    monkeypatch.setenv("GEMINI_API_KEY", "test-only")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-only")
     monkeypatch.setattr(model, "json_request", request)
     args = ("fixed prompt", {"account": "example.com"})
     live_out = model.model_json(
@@ -208,7 +193,7 @@ def test_model_json_schema_and_offline_non_default_model_replay(tmp_path, monkey
     assert live_out == {"contacts": []}
     assert captured[0]["response_format"] == {"type": "json_schema", "json_schema": schema}
 
-    monkeypatch.delenv("GEMINI_API_KEY")
+    monkeypatch.delenv("OPENROUTER_API_KEY")
     offline_out = model.model_json(
         sources.Snapshots(True, tmp_path), sources.Spend(1), model.DEFAULT_MODEL, *args, schema=schema,
     )
@@ -236,7 +221,7 @@ def test_model_retries_transient_server_failure_only_once(tmp_path, monkeypatch,
         requests.append(payload)
         return next(replies)
 
-    monkeypatch.setenv("GEMINI_API_KEY", "test-only")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-only")
     monkeypatch.setattr(model, "json_request", request)
     monkeypatch.setattr(model.time, "sleep", lambda _: None)
     snapshots = sources.Snapshots(False, tmp_path)
@@ -440,8 +425,8 @@ def test_live_company_candidates_use_sourced_names_or_keep_the_original(monkeypa
             return {"status": "ok", "text": "Copyright © 2026 United Overseas Bank Limited (UOB). All rights reserved."}
         return {"status": "blocked", "reason": "robots.txt"}
 
-    monkeypatch.setattr(sources.Exa, "search", search)
-    monkeypatch.setattr(sources.CompanySite, "fetch", fetch)
+    monkeypatch.setattr(sources.ResearchSearch, "search", search)
+    monkeypatch.setattr(sources.ResearchSite, "fetch", fetch)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Unexpected network request"))
     candidates = core.search_accounts("UOB")
     assert sorted(calls) == ["uob.com.sg", "uobgroup.com"]
@@ -463,10 +448,10 @@ def test_targeted_enrichment_searches_only_missing_fields(tmp_path, monkeypatch)
 
     def search(query, **options):
         queries.append(query)
-        assert options == {"count": 3, "prefer_serpapi": True}
+        assert options == {"count": 3}
         return {"status": "ok", "results": [{"url": url, "publishedDate": "2026-02-15"}]}
 
-    monkeypatch.setattr(sources.CompanySite, "fetch", lambda *args: {
+    monkeypatch.setattr(sources.ResearchSite, "fetch", lambda *args: {
         "status": "ok", "text": "Acme reported full-year FY2025 revenue of USD 120 million.",
     })
     trace = {
@@ -475,6 +460,7 @@ def test_targeted_enrichment_searches_only_missing_fields(tmp_path, monkeypatch)
         "company_brief": {"text": "Acme sells software.", "details": {
             "employee_count": {"value": 80},
             "industry": {"value": "Software", "url": "https://acme.example/about"},
+            "hq_location": {"value": "London"}, "funding_stage": {"value": "Public"},
         }},
     }
     company.enrich_missing_company_fields(
@@ -506,7 +492,7 @@ def test_missing_industry_uses_a_cited_company_profile(tmp_path, monkeypatch):
         assert requested == url
         return {"status": "ok", "url": url, "text": quote}
 
-    monkeypatch.setattr(sources.CompanySite, "fetch", fetch)
+    monkeypatch.setattr(sources.ResearchSite, "fetch", fetch)
     monkeypatch.setattr(company, "model_json", lambda *args: {"facts": [{
         "source_url": url, "section": "industry", "quote": quote, "value": "commercial insurance",
     }]})
@@ -522,7 +508,7 @@ def test_missing_industry_uses_a_cited_company_profile(tmp_path, monkeypatch):
     "UOB | Careers at United Overseas Bank Limited",
     "Careers at United Overseas Bank Limited (UOB)",
 ])
-def test_live_candidate_rejects_prefixed_legal_name_in_title(title, tmp_path, monkeypatch):
+def test_live_candidate_rejects_prefixed_legal_name_in_title(fixture_page_transport, title, tmp_path, monkeypatch):
     url = "https://uob.com.sg/careers"
     exa = sources.Exa(sources.Snapshots(False, tmp_path), sources.Spend(1))
     monkeypatch.setattr(exa, "search", lambda *a, **kw: {"results": [{"title": title, "url": url}]})
@@ -610,7 +596,7 @@ def test_live_candidate_search_survives_a_non_ascii_page_url(tmp_path, monkeypat
         HTTPConnection(domain).putrequest("GET", urlsplit(url).path)
         return {"status": "ok", "text": "Copyright © United Overseas Bank Limited (UOB)."}
 
-    monkeypatch.setattr(sources.CompanySite, "fetch", fetch)
+    monkeypatch.setattr(sources.ResearchSite, "fetch", fetch)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Unexpected network request"))
     rows, _ = company.search_company_candidates("UOB", exa)
     assert rows[0] == {"name": "UOB", "domain": "uob.com.sg", "url": bad_url}
@@ -624,7 +610,6 @@ def test_live_candidate_search_survives_a_non_ascii_page_url(tmp_path, monkeypat
 ])
 def test_live_company_research_saves_only_matching_first_party_names(monkeypatch, tmp_path, url, text, expected):
     monkeypatch.setattr(company, "_required_live_keys", lambda *_: None)
-    monkeypatch.setattr(company, "collect_profile", lambda *_: ([], {}))
     monkeypatch.setattr(company, "collect_company_sources", lambda *args, **kwargs: (
         [{"id": "s1", "url": url}], {url: ("s1", text)}, {}, [],
     ))
@@ -838,7 +823,6 @@ def test_domain_only_company_research_matches_the_quoted_domain_stem(monkeypatch
     url = f"https://{source_host}/about"
     day = "2025-12-31"
     _, trace = run.start_trace(raw, offline=True)
-    monkeypatch.setattr(company, "collect_profile", lambda *_: ([], {}))
     monkeypatch.setattr(company, "collect_company_sources", lambda *args, **kwargs: (
         [{"id": "s1", "url": url}], {url: ("s1", f"{day}. {quote}")}, {}, [],
     ))
@@ -915,7 +899,7 @@ def test_robots_percent_encoded_metacharacters_are_literal():
 
 @pytest.mark.parametrize("content, finish", [('{"cut":', "length"), ("{}", "length"), ("[]", "stop")])
 def test_bad_model_response_still_records_billed_usage(tmp_path, monkeypatch, content, finish):
-    monkeypatch.setenv("GEMINI_API_KEY", "test-only")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-only")
     monkeypatch.setattr(model, "json_request", lambda *args, **kwargs: {
         "data": {"choices": [{"message": {"content": content}, "finish_reason": finish}],
                  "usage": {"prompt_tokens": 500, "completion_tokens": 100}},
@@ -924,7 +908,7 @@ def test_bad_model_response_still_records_billed_usage(tmp_path, monkeypatch, co
     spend = sources.Spend(1.0)
     with pytest.raises(sources.ResearchError, match="complete JSON object"):
         model.model_json(snapshots, spend, model.DEFAULT_MODEL, "test prompt", {})
-    assert (spend.tokens_in, spend.tokens_out, spend.cost) == (500, 100, pytest.approx(0.000135))
+    assert (spend.tokens_in, spend.tokens_out, spend.cost) == (500, 100, 0)
     assert not (tmp_path / "snapshots" / "model").exists()
 
 

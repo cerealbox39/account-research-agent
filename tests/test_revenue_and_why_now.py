@@ -328,16 +328,13 @@ def test_live_company_research_extracts_annual_revenue_and_why_now_with_mocked_p
     news_url = f"{base}/newsroom"
     ir_url = f"{base}/investor-relations"
 
-    monkeypatch.setenv("EXA_API_KEY", "test-only")
-    monkeypatch.setenv("GEMINI_API_KEY", "test-only")
-    monkeypatch.setenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
-    monkeypatch.setenv("OPENAI_MODEL", "gpt-4o-mini")
+    monkeypatch.delenv("EXA_API_KEY", raising=False)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-only")
+    monkeypatch.setenv("TAVILY_API_KEY", "test-only")
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources.time, "sleep", lambda _: None)
 
-    def request(url, *, headers=None, payload=None, public_only=False):
-        if url == f"{base}/robots.txt":
-            return 200, {}, b"User-agent: *\nAllow: /\n"
+    def article(url):
         if url == ir_url:
             body = f"{recent_day} — NovaPay reported annual revenue of $310 million for FY2025."
             return 200, {"Content-Type": "text/plain"}, body.encode()
@@ -349,14 +346,22 @@ def test_live_company_research_extracts_annual_revenue_and_why_now_with_mocked_p
             return 200, {"Content-Type": "text/plain"}, body.encode()
         if url == f"{base}/":
             return 200, {"Content-Type": "text/plain"}, b"NovaPay builds payment infrastructure."
-        if url == "https://api.exa.ai/search":
-            return 200, {}, json.dumps({"results": [], "costDollars": {"total": 0.005}}).encode()
-        if url == "https://api.openai.com/v1/chat/completions":
+        return None
+
+    def request(url, *, headers=None, payload=None, public_only=False):
+        if url == "https://api.tavily.com/search":
+            return 200, {}, b'{"results": []}'
+        if url == "https://api.tavily.com/extract":
+            target = payload["urls"][0]
+            page = article(target)
+            rows = [{"url": target, "raw_content": page[2].decode()}] if page else []
+            return 200, {}, json.dumps({"results": rows}).encode()
+        if url == "https://openrouter.ai/api/v1/chat/completions":
             return 200, {}, json.dumps({
                 "choices": [{"message": {"content": json.dumps({"facts": []})}}],
                 "usage": {"prompt_tokens": 100, "completion_tokens": 20},
             }).encode()
-        return 404, {}, b""
+        pytest.fail(f"Unexpected research provider: {url}")
 
     monkeypatch.setattr(sources, "request", request)
     _, trace = run.start_trace("NovaPay", domain=domain, offline=False)

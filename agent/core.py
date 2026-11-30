@@ -21,7 +21,7 @@ from .drafts import (
 from .evidence import evidence_summary, research_evidence
 from .exports import render_export
 from .feedback import PANEL_ORDER, approve_research, comment, outcome_metrics, propose_rules, queue_research, research_items, write_panel_order
-from .model import DEFAULT_BASE_URL, DEFAULT_MODEL, _completions_url, _parse_openai_base_url, _validate_openai_model
+from .model import DEFAULT_BASE_URL, DEFAULT_MODEL, ModelUnavailable, _completions_url, _parse_openai_base_url, _validate_openai_model, free_model
 from .partner_evidence import PartnerEvidence
 from .positioning import apply_positioning, propose_positioning
 from .rep_rules import apply_candidate, clean_rule_text, enforceable, read_rulebook, update_rule
@@ -29,7 +29,7 @@ from .research_overview import report_sections_view, research_report_sections
 from .routing import research_route, write_connectors
 from .run import list_runs, load_trace, normalize_company, offline_company_name, save_trace, start_trace, trace_path
 from .sources import (
-    MAX_SOURCE_PDF_BYTES, CompanySite, Exa, MissingSnapshot, ResearchError, Snapshots, Spend,
+    MAX_SOURCE_PDF_BYTES, ResearchSearch, ResearchSite, MissingSnapshot, ResearchError, Snapshots, Spend,
     json_request, pdf_text, public_url, source_result,
 )
 
@@ -68,12 +68,12 @@ def search_accounts(query: str, *, offline: bool = False, max_spend: float | Non
         return []
     config = load_run_config()
     snapshots = Snapshots(offline or config["mode"] == "offline")
+    spend = Spend(config["max_spend"] if max_spend is None else max_spend)
     if domain:
         domain = normalize_domain(domain)
         row = {"name": domain, "domain": domain, "url": f"https://{domain}/"}
-        return [{**row, **candidate_page_name(row, name, CompanySite(snapshots))}]
-    spend = Spend(config["max_spend"] if max_spend is None else max_spend)
-    exa = Exa(snapshots, spend)
+        return [{**row, **candidate_page_name(row, name, ResearchSite(snapshots, spend))}]
+    exa = ResearchSearch(snapshots, spend)
     try:
         candidates, _ = search_company_candidates(name, exa)
     except MissingSnapshot:
@@ -113,15 +113,21 @@ def start_run(
                 if attempt != alias and isinstance(exc, MissingSnapshot):
                     break
                 trace["pipeline_status"][step] = str(exc)
+                if step == "drafts" and trace["mode"] == "live" and isinstance(exc, ModelUnavailable):
+                    # Drafts can be regenerated against this same run after the endpoint recovers.
+                    continue
                 save_trace(trace)
                 raise RunStepError(run_id, step, exc) from exc
             trace["pipeline_status"][step] = "complete"
         else:
             break
+    report_spend = Spend(config["max_spend"] if max_spend is None else max_spend)
+    report_spend.add(trace["totals"])
     try:
-        research_report_sections(trace)
+        research_report_sections(trace, spend=report_spend)
     except (ResearchError, OSError) as exc:
         trace.setdefault("business_report", {"sections": {}, "status": str(exc)})
+    trace["totals"]["cost_usd"] = round(report_spend.cost, 8)
     save_trace(trace)
     write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"], blocked_steps=blocked_steps)
     return run_id, load_trace(run_id)
@@ -252,6 +258,8 @@ def regenerate(
         drafts = [row for row in drafts if row["id"] not in history]
         blocked_steps = [row for row in blocked_steps if row["id"] not in history]
     trace["pipeline_status"]["drafts"] = "complete"
+    if trace["mode"] == "live":
+        trace["versions"]["model"] = free_model()
     save_trace(trace)
     write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"], blocked_steps=blocked_steps,
                    changed_copy_ids=changed_copy_ids)
@@ -625,6 +633,9 @@ def validate_provider_keys(keys: dict[str, str]) -> None:
     if key := keys.get("OPENROUTER_API_KEY"):
         reply = json_request("https://openrouter.ai/api/v1/key", headers={"Authorization": f"Bearer {key}"})
         _check_validation_reply(reply, "OpenRouter")
+    if key := keys.get("TAVILY_API_KEY"):
+        reply = json_request("https://api.tavily.com/usage", headers={"Authorization": f"Bearer {key}"})
+        _check_validation_reply(reply, "Tavily")
 
 
 def _check_validation_reply(reply: Record, provider: str) -> None:

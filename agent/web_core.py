@@ -263,8 +263,8 @@ class CoreBackend:
             settings = self.settings()
             if settings.get("provider_error"):
                 raise ValueError(settings["provider_error"])
-            if not all(settings["key_status"][name]["present"] for name in ("GEMINI_API_KEY", "EXA_API_KEY")):
-                raise ValueError("Save both Gemini and Exa API keys before starting live research.")
+            if not all(settings["key_status"].get(name, {}).get("present") for name in ("TAVILY_API_KEY", "OPENROUTER_API_KEY")):
+                raise ValueError("Save both Tavily and OpenRouter API keys before starting live research.")
             if settings.get("run", {}).get("mode") == "offline":
                 raise ValueError("Set mode to live in config/run.yml before starting live research.")
         if self.offline != offline:

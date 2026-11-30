@@ -21,7 +21,7 @@ from .report_facts import (
     tech_stack as detected_tech_stack,
 )
 from .run import normalize_company
-from .sources import CompanySite, Exa, MissingSnapshot, ResearchError, Snapshots, Spend, host, public_url, redact, scope, stable_key
+from .sources import ResearchSearch, ResearchSite, MissingSnapshot, ResearchError, Snapshots, Spend, host, public_url, redact, scope, stable_key
 
 LEGACY = re.compile(r"\b(?:cobol|mainframe|as/400|java\s*8|\.net framework|angularjs|oracle forms)\b", re.I)
 LEGACY_SYSTEM = re.compile(
@@ -188,12 +188,12 @@ def evidence_searches(name, domain, reference):
 def collect_documents(trace, snapshots, spend):
     domain = trace["input"]["domain"]
     name = trace["input"]["name"]
-    site = CompanySite(snapshots)
+    site = ResearchSite(snapshots, spend)
     careers = f"https://{domain}/careers"
     if not any(row.get("url") == careers for row in trace["sources"]):
         result = site.fetch(careers, domain)
         add_source(trace, "careers_site", result.get("url", careers), result)
-    exa = Exa(snapshots, spend)
+    exa = ResearchSearch(snapshots, spend)
     searches = []
     reference = recorded_research_date(trace) or date.today()
     for topic, query, options in evidence_searches(name, domain, reference):
@@ -247,7 +247,7 @@ def collect_documents(trace, snapshots, spend):
         else:
             docs.append((url, kind, None, text, source))
     links = set(linked_boards_and_repos(trace, snapshots))
-    for url, day, title, content in ats_jobs(trace, snapshots, links):
+    for url, day, title, content in (ats_jobs(trace, snapshots, links) if snapshots.offline else ()):
         parser = JobText()
         parser.feed(content)
         source = add_source(trace, "ats_job", url, {"status": "ok", "reason": "Dated public ATS record"})
@@ -355,7 +355,7 @@ def classify(trace, docs, reference):
 
 
 def append_context(trace, snapshots, links, docs, groups, reference):
-    for url, day, system, package, version, dependency in github_versions(trace, snapshots, links):
+    for url, day, system, package, version, dependency in (github_versions(trace, snapshots, links) if snapshots.offline else ()):
         if not isinstance(dependency, dict):
             continue
         if not (dependency.get("isDeprecated") or dependency.get("advisoryKeys")):
@@ -364,7 +364,7 @@ def append_context(trace, snapshots, links, docs, groups, reference):
         text = f"Public {system} manifest pins {package} {version}."
         groups["dependency_maintenance"].append((url, "manifest", day, text, source))
     for pattern, product, version in ((r"\bjava\s*8\b", "oracle-jdk", "8"), (r"\bangularjs\b", "angularjs", "1.8")):
-        if not any(row[2] and row[2] <= reference and re.search(pattern, row[3], re.I) for row in docs):
+        if not snapshots.offline or not any(row[2] and row[2] <= reference and re.search(pattern, row[3], re.I) for row in docs):
             continue
         url, release = lifecycle(trace, snapshots, product, version)
         day = iso_day(release.get("eolFrom"))

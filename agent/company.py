@@ -5,18 +5,16 @@ from datetime import date
 from urllib.parse import urlsplit
 
 from .crm import proprietary_context
-from .company_brief import collect_company_brief
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .news import collect_report_news as collect_recent_news
 from .model import configured_model, model_json, model_snapshot_identity
-from .forbes import collect_profile
 from .report_facts import (
     account_partners, annual_revenue, extract_account_partners, extract_annual_revenue, extract_why_now,
     recent_news, tech_stack, unresolved_partnership_reference, why_now,
 )
 from .run import normalize_company
 from .sources import (
-    CompanySite, Exa, MissingSnapshot, ResearchError, Snapshots, Spend, _required_live_keys, host, public_url, redact, scope,
+    Exa, ResearchSearch, ResearchSite, MissingSnapshot, ResearchError, Snapshots, Spend, _required_live_keys, host, public_url, redact, research_source, scope,
     stable_key,
 )
 
@@ -269,7 +267,7 @@ def cached_candidate_name(name, domain, exa):
         discovery = Exa(exa.snapshots, Spend(0)).search(DISCOVERY_QUERY.format(domain=domain))
     except MissingSnapshot:
         return {}
-    site = CompanySite(exa.snapshots)
+    site = ResearchSite(exa.snapshots, exa.spend)
     for hit in discovery.get("results", []):
         url = public_url(hit.get("url"))
         if not url or not scope(url, domain) or not FIRST_PARTY.search(urlsplit(url).path):
@@ -331,7 +329,7 @@ def search_company_candidates(name, exa):
     unresolved = [row for _, row in ranked if "legal_name" not in row]
     if not exa.snapshots.offline and unresolved:
         with ThreadPoolExecutor(max_workers=min(5, len(unresolved))) as pool:
-            identities = pool.map(lambda row: candidate_page_name(row, name, CompanySite(exa.snapshots)), unresolved)
+            identities = pool.map(lambda row: candidate_page_name(row, name, ResearchSite(exa.snapshots, exa.spend)), unresolved)
             for row, identity in zip(unresolved, identities):
                 row.update(identity)
     rows = []
@@ -423,15 +421,14 @@ def detail_document_links(links, domain):
 
 
 def collect_company_sources(domain, snapshots, exa, resolution, *, manual_sources=()):
-    site = CompanySite(snapshots)
+    site = ResearchSite(snapshots, exa.spend)
     rows, pages, publication_dates = {}, {}, {}
     detail_facts = []
     visited = set()
     links_found = set()
 
     def record(kind, url, result, text=None):
-        if result.get("provider") == "serpapi" and url == "https://api.exa.ai/search":
-            kind, url = kind.replace("exa_", "serpapi_", 1), "https://serpapi.com/search.json"
+        kind, url = research_source(kind, url, result)
         source_id = "s_" + stable_key(kind, url)[:12]
         row = {"id": source_id, "type": kind}
         if url and public_url(url):
@@ -861,15 +858,19 @@ def enrich_missing_company_fields(trace, pages, publication_dates, snapshots, ex
     if ("employees" not in fact_sections and not brief.get("details", {}).get("employee_count")
             and not trace.get("forbes_profile", {}).get("employee_count")):
         queries["employees"] = "latest global total employee count annual report company factsheet"
+    if "hq" not in fact_sections and not brief.get("details", {}).get("hq_location"):
+        queries["hq"] = "official headquarters city corporate profile"
+    if "funding" not in fact_sections and not brief.get("details", {}).get("funding_stage"):
+        queries["funding"] = "latest official financing round or stock exchange listing"
     if not annual_revenue(trace):
         queries["revenue"] = "latest full-year total revenue annual report audited financial results"
     if not queries:
         return
-    site = CompanySite(snapshots)
+    site = ResearchSite(snapshots, spend)
     profile_pages = {}
     for field, terms in queries.items():
         options = {"include_domains": [domain]} if field == "industry" else {}
-        result = exa.search(f"{company_name} {domain} {terms}", count=3, prefer_serpapi=True, **options)
+        result = exa.search(f"{company_name} {domain} {terms}", count=3, **options)
         add_source(trace, f"exa_profile_{field}_search", "https://api.exa.ai/search", result)
         for hit in result.get("results", []):
             url = public_url(hit.get("url"))
@@ -898,7 +899,7 @@ def enrich_missing_company_fields(trace, pages, publication_dates, snapshots, ex
             publication_dates=publication_dates,
         )
         existing = {row["id"] for row in trace["facts"]}
-        allowed = {"build", "founded", "services", "employees"}
+        allowed = {"build", "founded", "services", "employees", "hq", "funding"}
         official_sources = {source for url, (source, _) in profile_pages.items() if scope(url, domain)}
         for row in facts:
             category = row["id"].split("_", 2)[1]
@@ -911,21 +912,15 @@ def research_company(trace, config, max_spend=None, *, root=None):
     snapshots = Snapshots(trace["mode"] == "offline", **({"root": root} if root is not None else {}))
     spend = Spend(config["max_spend"] if max_spend is None else max_spend)
     if not snapshots.offline:
-        _required_live_keys("EXA_API_KEY", "GEMINI_API_KEY")
+        _required_live_keys("TAVILY_API_KEY", "OPENROUTER_API_KEY")
     model = configured_model(config.get("model"), offline=snapshots.offline)
     trace["versions"]["model"] = model
     try:
-        exa = Exa(snapshots, spend)
+        exa = ResearchSearch(snapshots, spend)
         domain, resolution = account_domain(trace, exa)
         trace["sources"], pages, publication_dates, detail_facts = collect_company_sources(
             domain, snapshots, exa, resolution, manual_sources=trace["input"].get("manual_sources", ()),
         )
-        profile_sources, profile = collect_profile(trace["input"]["name"], domain, snapshots)
-        for url, result in profile_sources:
-            trace["sources"].append({"id": "s_" + stable_key("forbes_profile", url)[:12], "type": "forbes_profile", "url": url,
-                                     **{key: result[key] for key in ("status", "reason", "fetched_at", "snapshot")}})
-        if profile:
-            trace["forbes_profile"] = profile
         trace["facts"] = extract_company_facts(
             domain, pages, snapshots, spend, model,
             account_name=trace["input"]["name"], publication_dates=publication_dates, versions=trace["versions"],
@@ -966,8 +961,6 @@ def research_company(trace, config, max_spend=None, *, root=None):
             pages, trace["sources"], publication_dates=publication_dates, reference=reference,
             company_name=company_name, domain=domain,
         )
-        if brief := collect_company_brief(snapshots, spend, company_name, domain):
-            trace["company_brief"] = brief
         if not snapshots.offline:
             try:
                 enrich_missing_company_fields(trace, pages, publication_dates, snapshots, exa, spend, model)

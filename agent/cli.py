@@ -493,9 +493,9 @@ def cmd_doctor(_args):
     for name, status in keys.items():
         source = {"env": "environment", "local": "local settings", "missing": "not set"}[status["source"]]
         print(f"{name}: {source}")
-    live_ready = all(keys.get(name, {}).get("present") for name in ("GEMINI_API_KEY", "EXA_API_KEY"))
+    live_ready = all(keys.get(name, {}).get("present") for name in ("TAVILY_API_KEY", "OPENROUTER_API_KEY"))
     print("Live research: required keys are set (not tested)." if live_ready
-          else "Live research: set an OpenAI-compatible provider key and an Exa key.")
+          else "Live research: set Tavily and OpenRouter keys.")
 
     snapshots = Snapshots(offline=True, root=ROOT)
     try:

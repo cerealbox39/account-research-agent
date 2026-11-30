@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from .contacts import clean_text, contact_record, hierarchy, name_key, rank_contacts, title_role
 from .model import model_json
-from .sources import CompanySite, Exa, MissingSnapshot, ResearchError, Snapshots, Spend, public_url, scope, stable_key
+from .sources import ResearchSearch, ResearchSite, MissingSnapshot, ResearchError, Snapshots, Spend, public_url, research_source, scope, stable_key
 
 PROMPT = (
     "Extract names and verbatim job titles of staff at the supplied account from these pages. "
@@ -96,8 +96,7 @@ def digest_pages(source_rows, snapshots, *, include_site_name=False, preserve_pa
 
 
 def add_source(trace, kind, url, result):
-    if result.get("provider") == "serpapi" and url == "https://api.exa.ai/search":
-        kind, url = kind.replace("exa_", "serpapi_", 1), "https://serpapi.com/search.json"
+    kind, url = research_source(kind, url, result)
     source_id = "s_" + stable_key(kind, url)[:12]
     fields = ("status", "reason", "fetched_at", "snapshot", "cost_usd")
     row = {"id": source_id, "url": url, "type": kind, **{key: result[key] for key in fields if key in result}}
@@ -107,8 +106,8 @@ def add_source(trace, kind, url, result):
 
 def collect_sources(trace, snapshots, spend):
     domain = trace["input"]["domain"]
-    exa = Exa(snapshots, spend)
-    site = CompanySite(snapshots)
+    exa = ResearchSearch(snapshots, spend)
+    site = ResearchSite(snapshots, spend)
     existing = {source.get("url") for source in trace["sources"]}
     leadership = f"https://{domain}/leadership"
     if leadership not in existing:
@@ -236,7 +235,7 @@ def metadata_contact(hit, account_keys, clues, config):
     if config.get("group_policy") and (COO_TITLE.search(title) or DIGITAL_STRATEGY_TITLE.search(title)):
         return None
     role = title_role(title, config)
-    reason = "Role predicted from the Exa people-search title; profile not fetched."
+    reason = "Role predicted from the people-search title; profile not fetched."
     if role and (clue := clues.get(role["id"])):
         clue_title, url, day = clue
         reason += f" Job posting reports to {clue_title} [{url} · {day}]."

@@ -102,7 +102,7 @@ def test_snapshot_preserves_value_context_and_badge_without_model():
     profile = {"url": url, **parser.metadata()}
     metrics = report.snapshot_metrics(profile)
     assert metrics[0] == {"label": "Employees", "value": "3,800 FTE", "badge": "",
-                          "context": "June 30, 2026", "url": url + "#snapshot"}
+                          "context": "June 30, 2026"}
     assert (metrics[1]["label"], metrics[1]["value"]) == ("Technology spend", "Not published")
     assert (metrics[2]["value"], metrics[2]["badge"]) == ("Not disclosed", "est.")
     excerpts = report.profile_excerpts(profile)
@@ -128,3 +128,160 @@ def test_tavily_planner_uses_focused_fallback_when_provider_fails():
     assert result[-1]["count"] == 2
     assert 'site:acme.example' in result[-1]["queries"][0]
     assert 'revenue' in result[-1]["queries"][0]
+
+
+def test_live_profile_uses_only_tavily_search_and_extract(tmp_path, monkeypatch):
+    from agent import sources
+
+    url = "https://imagine.ai/research/dbs"
+    markdown = """# DBS Bank
+
+DBS is a Singapore bank.
+
+## Snapshot
+
+**Employees**
+39,892 FTE
+Jun 30, 2026
+
+**Technology spend**
+SGD 1.36B
+2025 computerisation expenses
+
+**AI/ML headcount**
+Not disclosed (est.)
+
+**Who owns AI**
+Tan Su Shan, CEO
+
+**Platform**
+DBS-GPT
+
+**Models**
+US and Chinese models
+
+**Reach**
+70%+ of employees
+
+**Use cases**
+430+
+
+## How they deploy
+
+DBS builds its platforms in-house.
+"""
+    calls = []
+    monkeypatch.setenv("TAVILY_API_KEY", "test-only")
+    monkeypatch.setenv("EXA_API_KEY", "backup-test-only")
+
+    def request(endpoint, *, headers, payload):
+        assert headers["Authorization"] == "Bearer test-only"
+        calls.append(endpoint)
+        if endpoint.endswith("/search"):
+            assert payload["include_domains"] == ["imagine.ai"]
+            return {"data": {"results": [{"url": url, "title": "DBS Bank"}]}}
+        assert payload["urls"] == [url]
+        return {"data": {"results": [{"url": url, "raw_content": markdown}]}}
+
+    monkeypatch.setattr(sources, "json_request", request)
+    trace = {"input": {"name": "DBS", "domain": "dbs.com"}, "sources": []}
+    profile = report.locate_profile(trace, Snapshots(False, tmp_path))
+    metrics = report.snapshot_metrics(profile)
+    assert len(metrics) == 8
+    assert metrics[0]["value"] == "39,892 FTE"
+    assert metrics[2]["badge"] == "est."
+    assert metrics[-1]["value"] == "430+"
+    assert report.profile_excerpts(profile)["deploy"][0]["claim"] == "DBS builds its platforms in-house."
+    assert calls == ["https://api.tavily.com/search", "https://api.tavily.com/extract"]
+    assert trace["sources"][0]["type"] == "tavily_imagine_search"
+
+
+def test_exa_is_used_only_after_tavily_has_no_results(tmp_path, monkeypatch):
+    from agent import sources
+
+    monkeypatch.setenv("TAVILY_API_KEY", "test-only")
+    monkeypatch.setenv("EXA_API_KEY", "backup-test-only")
+    monkeypatch.setenv("SERPAPI_API_KEY", "unused-key")
+    monkeypatch.setenv("ACCOUNT_SEARCH_PROVIDER", "serpapi")
+    calls = []
+
+    def request(endpoint, **kwargs):
+        calls.append(endpoint)
+        if endpoint == "https://api.tavily.com/search":
+            return {"data": {"results": []}}
+        assert endpoint == "https://api.exa.ai/search"
+        return {"data": {"results": [{"url": "https://dbs.com", "title": "DBS"}]}}
+
+    monkeypatch.setattr(sources, "json_request", request)
+    provider = sources.ResearchSearch(Snapshots(False, tmp_path), sources.Spend(1))
+    assert provider.search("DBS")["results"][0]["url"] == "https://dbs.com"
+    assert calls == ["https://api.tavily.com/search", "https://api.exa.ai/search"]
+    monkeypatch.delenv("EXA_API_KEY")
+    monkeypatch.setattr(sources, "_live_keys", lambda *names: {name: None if name == "EXA_API_KEY" else "test-only"
+                                                              for name in names})
+    assert provider.search("DBS")["results"] == []
+    assert calls[-1] == "https://api.tavily.com/search"
+
+
+def test_markdown_outline_preserves_hierarchy_original_links_and_inference():
+    url = "https://imagine.ai/research/acme"
+    profile = report.parse_profile("""
+# Acme
+## AI Org Map
+### Reporting lines
+
+- **Chief Executive Officer** — [Sam Test](https://www.linkedin.com/in/sam-test/)
+  - **Group Technology** — [Rae Test](https://www.linkedin.com/in/rae-test/)
+    Applications and infrastructure.
+  - **Group Chief Operating Officer** — Finn Test
+    - **Transformation & Data** — [Kim Test](https://www.linkedin.com/in/kim-test/)
+      Placement inferred from the COO's remit.
+
+### Executive sponsors
+- [Sam Test](https://www.linkedin.com/in/sam-test/) — Leads AI strategy.
+### Data, transformation and analytics
+- [Kim Test](https://www.linkedin.com/in/kim-test/) — Runs the data organisation.
+
+## Sources
+- [Official annual report](https://acme.example/annual)
+""", url)
+    root, = profile["reporting_lines"]
+    assert root["person"] == "Sam Test"
+    assert root["children"][0]["person"] == "Rae Test"
+    data = root["children"][1]["children"][0]
+    assert data["role"] == "Transformation & Data"
+    assert data["inferred"]
+    assert data["url"] == "https://www.linkedin.com/in/kim-test/"
+    assert [row["title"] for row in profile["org_groups"]] == ["Executive sponsors", "Data, transformation and analytics"]
+    assert profile["original_sources"] == [{"label": "Official annual report", "url": "https://acme.example/annual"}]
+
+
+def test_short_report_excerpt_keeps_complete_prose():
+    sentence = "The technology team owns a shared data platform."
+    assert report.short_excerpt(sentence + " " + ("More details follow in another sentence. " * 12), 65) == sentence
+    assert report.short_excerpt("This is a long complete sentence without an early stop.", 20).endswith("stop.")
+
+
+def test_html_outline_preserves_reporting_children_roles_and_reference_links():
+    page = """
+      <main><section id="org">
+        <div><h3>Reporting lines</h3><ul><li><div><p>CEO</p><p>Sam Test</p></div>
+          <ul><li><div><p>Group Technology</p><p><a href="https://www.linkedin.com/in/rae-test/">Rae Test</a>, CIO</p>
+            <p>Oversees applications and infrastructure.</p></div></li></ul>
+        </li></ul></div>
+        <div data-slot="card">
+          <div data-slot="card-title">Group Technology</div>
+          <div data-slot="card-content"><ul><li><span>Rae Test</span><p>Chief Information Officer</p></li></ul></div>
+        </div>
+      </section><section id="leadership">
+        <div data-slot="card"><h4>Sam Test</h4><p>Chief Executive Officer</p><p>Sets the AI strategy.</p></div>
+      </section><section id="sources"><a href="https://acme.example/annual">Official annual report</a></section></main>
+    """
+    data = report.parse_profile(page, "https://imagine.ai/research/acme")
+    child, = data["reporting_lines"][0]["children"]
+    assert child["person"] == "Rae Test, CIO"
+    assert child["url"] == "https://www.linkedin.com/in/rae-test/"
+    assert child["detail"] == "Oversees applications and infrastructure."
+    assert data["org_groups"][0]["people"][0]["detail"] == "Chief Information Officer"
+    assert data["leadership_people"][0]["role"] == "Chief Executive Officer"
+    assert data["original_sources"][0]["url"] == "https://acme.example/annual"

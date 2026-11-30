@@ -12,6 +12,7 @@ import socket
 import subprocess
 import time
 import zlib
+from email.utils import parsedate_to_datetime
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from urllib.error import HTTPError, URLError
@@ -517,9 +518,10 @@ class Spend:
 
 
 class Exa:
-    def __init__(self, snapshots, spend):
+    def __init__(self, snapshots, spend, *, allow_serpapi=True):
         self.snapshots = snapshots
         self.spend = spend
+        self.allow_serpapi = allow_serpapi
 
     def _run(self, endpoint, payload, estimate, *, people=False):
         def live():
@@ -561,7 +563,7 @@ class Exa:
 
     def search(self, query, *, category=None, count=8, start_published_date=None, text_chars=None,
                include_domains=None, prefer_serpapi=False):
-        if (not self.snapshots.offline and (prefer_serpapi or os.environ.get("ACCOUNT_SEARCH_PROVIDER") == "serpapi")
+        if (self.allow_serpapi and not self.snapshots.offline and (prefer_serpapi or os.environ.get("ACCOUNT_SEARCH_PROVIDER") == "serpapi")
                 and (key := _live_keys("SERPAPI_API_KEY")["SERPAPI_API_KEY"])):
             google = self._google_search(key, query, category, count, start_published_date, text_chars, include_domains)
             if google.get("results"):
@@ -651,3 +653,128 @@ class Exa:
     def people(self, query):
         payload = {"query": query, "type": "auto", "category": "people", "numResults": 6}
         return self._run("search", payload, 0.007, people=True)
+
+
+def research_source(kind, url, result):
+    provider = result.get("provider")
+    if provider in ("tavily", "serpapi") and url == "https://api.exa.ai/search":
+        endpoint = "https://api.tavily.com/search" if provider == "tavily" else "https://serpapi.com/search.json"
+        return kind.replace("exa_", f"{provider}_", 1), endpoint
+    if provider == "tavily" and kind == "exa_contents":
+        return "tavily_contents", url
+    return kind, url
+
+
+class ResearchSearch(Exa):
+    """Tavily for live acquisition, with indexed Exa backup and historical offline replay."""
+
+    def __init__(self, snapshots, spend):
+        super().__init__(snapshots, spend, allow_serpapi=False)
+
+    def _tavily(self, endpoint, payload, *, people=False, text_chars=None, preserve_markdown=False):
+        key = _live_keys("TAVILY_API_KEY")["TAVILY_API_KEY"]
+        if not key:
+            return source_result("skipped", "Tavily is not configured", results=[], provider="tavily")
+
+        def live():
+            reply = json_request(f"https://api.tavily.com/{endpoint}",
+                                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                                 payload=payload)
+            if "data" not in reply:
+                return source_result("blocked", reply["reason"], results=[], provider="tavily")
+            data = reply["data"]
+            if not isinstance(data, dict) or not isinstance(data.get("results"), list):
+                return source_result("blocked", "Tavily returned an invalid result", results=[], provider="tavily")
+            results = []
+            for hit in data["results"]:
+                if not isinstance(hit, dict):
+                    continue
+                url = (profile_url if people else public_url)(hit.get("url"))
+                if not url or (people and (not linkedin(url) or not re.match(r"^/(?:in|pub)/[^/]+", urlsplit(url).path))):
+                    continue
+                text = hit.get("raw_content") or (hit.get("content") if endpoint == "search" else None)
+                row = {"url": url, "title": hit.get("title") or ""}
+                if not people and isinstance(text, str) and text.strip():
+                    if endpoint == "extract" and not preserve_markdown:
+                        # Keep the original links for discovery, with readable prose for quote validation.
+                        row["links"] = list(dict.fromkeys(link for raw in re.findall(r"\]\(([^\s)]+)\)", text)
+                                                         if (link := join_public_url(url, raw))))
+                        text = re.sub(r"!?\[([^\]]+)\]\([^\s)]+\)", r"\1", text)
+                        text = re.sub(r"^\s{0,3}#{1,6}\s+|\*\*|__", "", text, flags=re.M)
+                    row["text"] = text[:text_chars or 12000]
+                if (endpoint == "extract" or text_chars) and "text" not in row:
+                    continue
+                if isinstance(day := hit.get("published_date"), str):
+                    if re.match(r"^\d{4}-\d{2}-\d{2}(?:\b|T)", day):
+                        row["publishedDate"] = day
+                    else:
+                        try:
+                            row["publishedDate"] = parsedate_to_datetime(day).date().isoformat()
+                        except (ValueError, TypeError):
+                            pass
+                results.append(row)
+            return source_result("ok" if results else "empty", "Tavily results" if results else "No Tavily results",
+                                 results=results, provider="tavily")
+
+        return self.snapshots.call(f"tavily-{endpoint}", (payload, text_chars, people, preserve_markdown), live)
+
+    def _backup(self, primary, acquire):
+        if primary.get("results") or not _live_keys("EXA_API_KEY")["EXA_API_KEY"]:
+            return primary
+        try:
+            backup = acquire()
+        except ResearchError:
+            return primary
+        return backup if backup.get("results") else primary
+
+    def search(self, query, *, category=None, count=8, start_published_date=None, text_chars=None,
+               include_domains=None, prefer_serpapi=False):
+        kwargs = {"category": category, "count": count, "start_published_date": start_published_date,
+                  "text_chars": text_chars, "include_domains": include_domains}
+        if self.snapshots.offline:
+            return super().search(query, **kwargs)
+        terms = query + (" official company website" if category == "company" else "")
+        payload = {"query": terms, "max_results": min(count, 20), "topic": "news" if category == "news" else "general",
+                   "include_raw_content": "markdown" if text_chars else False}
+        if include_domains:
+            payload["include_domains"] = list(include_domains)
+        else:
+            payload["exclude_domains"] = ["linkedin.com", "lnkd.in"]
+        if start_published_date:
+            payload["start_date"] = start_published_date
+        result = self._tavily("search", payload, text_chars=text_chars)
+        if include_domains:
+            result["results"] = [row for row in result["results"] if any(scope(row["url"], domain) for domain in include_domains)]
+        return self._backup(result, lambda: super(ResearchSearch, self).search(query, **kwargs))
+
+    def people(self, query):
+        if self.snapshots.offline:
+            return super().people(query)
+        result = self._tavily("search", {"query": query, "max_results": 6, "include_domains": ["linkedin.com"]}, people=True)
+        return self._backup(result, lambda: super(ResearchSearch, self).people(query))
+
+    def contents(self, url, *, text_chars=24000, preserve_markdown=False):
+        if self.snapshots.offline or not public_url(url):
+            return super().contents(url)
+        result = self._tavily("extract", {"urls": [url], "format": "markdown", "extract_depth": "advanced"},
+                              text_chars=text_chars, preserve_markdown=preserve_markdown)
+        return self._backup(result, lambda: super(ResearchSearch, self).contents(url))
+
+
+class ResearchSite(CompanySite):
+    def __init__(self, snapshots, spend=None):
+        super().__init__(snapshots)
+        self.search = ResearchSearch(snapshots, spend if spend is not None else Spend(0))
+
+    def fetch(self, url, domain, operation="company-http", *, parser_class=PageParser):
+        if self.snapshots.offline:
+            return super().fetch(url, domain, operation, parser_class=parser_class)
+        if not public_url(url) or not scope(url, domain):
+            return source_result("skipped", "URL outside the permitted domain", url=url)
+        result = self.search.contents(url, text_chars=100000 if operation == "imagine-profile" else 24000)
+        for row in result.get("results", []):
+            target = row["url"]
+            if not scope(target, domain) or not (text := row.get("text")):
+                continue
+            return {**result, "url": target, "text": text, "links": row.get("links", [])}
+        return {**result, "url": url, "status": result["status"] if result["status"] != "ok" else "empty"}

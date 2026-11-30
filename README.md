@@ -10,11 +10,9 @@ agent serve --offline
 
 Open **http://127.0.0.1:8000** and select **Open UOB demo**. The same light-only, responsive interface works on desktop and phone widths. No login, database, cloud service, frontend build or API keys are needed for offline replay. The server binds only to `127.0.0.1` or `localhost`. Use `--port 8173` to choose another local port.
 
-On the home screen, **Demo** opens the offline UOB replay. **Live** searches for any company. For live research, open **Settings → Research tools** and add your **Gemini API key** and **Exa API key**, then select **Live** or **Start live research**. Blank fields keep their saved settings. **Optional provider settings** contains the endpoint and model.
+On the home screen, **Demo** opens the offline UOB replay. Under **Settings → Research tools**, add **Tavily** and **OpenRouter** keys to enable **Live** account research. An **Exa** key enables backup search and indexed text when Tavily has no usable results.
 
-Live runs try Forbes company profiles and use labeled stats when the listed company website matches the account domain. Each value links to the profile. Open **Sources → Add source** on a live run to supply a public URL. If the page is unreadable, attach a public, text-based PDF up to 20 MB and use its public URL as the citation. The app starts a fresh run and keeps the original in History.
-
-Exa is the default for Live discovery. To try Google discovery, save your optional SerpAPI key under **Settings → Research tools**, restart with `ACCOUNT_SEARCH_PROVIDER=serpapi agent serve`, and start a fresh Live run. Empty or blocked SerpAPI searches fall back to Exa. Exa still handles people search and indexed page contents. An environment key set as `SERPAPI_API_KEY` takes priority over the locally saved key. Offline replay keeps its existing snapshots.
+Use **Sources → Add source** to supply a public URL to a live run. You can also attach a public, text-based PDF up to 20 MB and use its public URL as the citation. The app starts a fresh run and keeps the original in History.
 
 The UI and CLI call `agent.core` and share the saved trace. The research header shows sourced industry, HQ, employee count and funding details; missing values stay **Unknown**. Research includes linked sources, buying centres and contact verification. Highlight a passage, then choose **Add note** for a pinned comment or **Send feedback** to flag outdated, wrong or missing information, or suggest a change. Corrections and source URLs are optional. **View comments** opens the timestamped list and jumps back to each passage. On phones, the round notebook button opens **My notes** in a bottom sheet; desktop keeps the sidebar. Account-level notes, research feedback and top-bar **Bug feedback** persist through Core; bug reports stay in a local review queue and do not message anyone.
 
@@ -44,9 +42,9 @@ agent serve
 
 Add **Tavily** and **OpenRouter** keys under **Settings → Research tools**, then start a fresh Live run. Detailed Report uses the upstream Company Research Agent for query planning, Tavily search, relevance filtering and text extraction. Account Cracker turns that evidence into cited bullets under **Company**, **Industry**, **Financial**, and **News**. The adapter runs up to three Tavily searches per category, followed by extraction of curated pages. Tavily credits are separate from the free model's quota.
 
-The report uses OpenRouter's `openrouter/free` router for query planning and analysis. Set `ACCOUNT_REPORT_OPENROUTER_MODEL` to an explicit `:free` OpenRouter model ID if you want to pin a model. The existing Live company, contact, and outreach pipeline uses the credentials configured for those features. To reuse a compatible existing checkout with its own `.venv`, set `ACCOUNT_TAVILY_RESEARCH_ROOT`.
+The report uses OpenRouter's `openrouter/free` router for query planning and analysis. Set `ACCOUNT_REPORT_OPENROUTER_MODEL` to an explicit `:free` OpenRouter model ID if you want to pin a model. The same free model also handles company facts, contacts, evidence, and drafts. To reuse a compatible existing checkout with its own `.venv`, set `ACCOUNT_TAVILY_RESEARCH_ROOT`.
 
-AI Overview uses cited, condensed Imagine.ai findings where the company has a matching profile. For accounts without a profile, it draws on sourced findings from Account Cracker. Recent Job Postings uses the same dated engineering-hiring evidence as Account Cracker. Summary uses recent signals for up to three Why Now reasons and shows a potential Devin task when concrete engineering evidence supports it.
+AI Overview uses the matching Imagine.ai profile for its eight-metric Snapshot, deployment details, leadership, reporting lines, AI Org Map, use cases, signals, and questions. Profile links point to the external references or named people's profiles supplied by the report. Snapshot displays values and context without links. Inferred reporting lines retain their qualification. For accounts without a profile, AI Overview draws on sourced Account Cracker findings. Recent Job Postings uses dated engineering-hiring evidence.
 
 ## Company research
 
@@ -71,14 +69,11 @@ The **Existing partners** panel shows sourced technology, cloud, delivery and sy
 
 To set up live research, use **Settings** in the local web UI to save your API keys. Settings stores them in the gitignored `config/local-keys.yml`; keep that file private. For CLI-only setup, you can set the same names as environment variables instead or edit the local YAML file directly. Environment credentials take precedence over saved credentials.
 
-- `EXA_API_KEY` (required): key for search and indexed content.
-- `GEMINI_API_KEY` (required): bearer token for the provider you configure.
-- `OPENAI_BASE_URL` (optional): trusted HTTPS OpenAI-compatible API base, default `https://api.openai.com/v1`. The agent appends `/chat/completions` to the path.
-- `OPENAI_MODEL` (optional): model ID for new live runs, overriding `model` in `config/run.yml` (default `gpt-4o-mini`). The spend cap uses estimated rates for `gpt-4o-mini`, `openai/gpt-4o-mini`, and `gemini-3.1-flash-lite`; other model IDs need a configured rate. Provider charges may differ from the estimate.
+- `TAVILY_API_KEY` is required for live search and extraction.
+- `OPENROUTER_API_KEY` is required for live model calls. The default model is `openrouter/free`.
+- `EXA_API_KEY` is optional. The configured research spend cap applies to Exa usage. Tavily credits are billed separately.
 
-Keep your OpenAI settings together: an environment `GEMINI_API_KEY` uses only environment URL and model overrides; a saved key uses only saved overrides. Missing overrides fall back to the defaults above, not to the other source.
-
-Offline runs do not require keys and ignore both environment and local provider settings. Snapshots still match on model ID, prompt, and inputs, not the provider URL.
+Offline runs use saved snapshots without provider keys.
 
 ### Local CRM notes and lookalikes
 
@@ -94,26 +89,9 @@ Notes are matched by exact account domain and shown only in the local company su
 
 A domain can be supplied with `--domain` if the name does not resolve uniquely. Install Poppler's `pdftotext` for direct PDF extraction; it is not needed for replay. Outbound email defaults to dry run.
 
-### Free option: Gemini 3.1 Flash-Lite
-
-Create a [Gemini API key in Google AI Studio](https://aistudio.google.com/apikey) and save it in **Settings → Research tools → Gemini API key** (stored as `GEMINI_API_KEY`). The UI prefills the Gemini endpoint and model under **Optional provider settings**. Saving the key also saves `OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/` and `OPENAI_MODEL=gemini-3.1-flash-lite` locally in the same call, but only for values missing locally—even if environment values exist. Existing local values are preserved unless explicitly edited. Environment-owned API keys are disabled in the UI and replacement keys are not saved. Google documents the [OpenAI-compatible base URL](https://ai.google.dev/gemini-api/docs/openai) and the [model ID with free API quota](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite). If you use environment variables instead, set `GEMINI_API_KEY` in your shell environment and use:
-
-```sh
-export OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
-export OPENAI_MODEL=gemini-3.1-flash-lite
-```
-
-The agent sends `temperature: 0` and uses `response_format: {"type": "json_schema", ...}` for structured pipeline calls (company facts, contacts, evidence wording, drafts, and feedback), falling back to `{"type": "json_object"}` only for unschematized callers. Live testing against the [Gemini Developer endpoint](https://ai.google.dev/gemini-api/docs/openai#structured-output) confirmed `gemini-3.1-flash-lite` accepts `temperature: 0` without error, while `json_object` alone failed on Gemini (returning a top-level JSON array on contact extraction instead of `{"contacts": [...]}` and failing company fact extraction on large real-account runs); passing an explicit `json_schema` enforces the top-level object. Hosted inference is not guaranteed bit-identical across live calls even at `temperature: 0` (and free-tier capacity can return transient HTTP 503s), so reproducible replays rely on cached snapshots. Google's [newest free-tier Flash](https://ai.google.dev/gemini-api/docs/pricing), `gemini-3.8-flash`, is not supported here because it [drops temperature control](https://ai.google.dev/gemini-api/docs/changelog).
-
-Use only non-sensitive, non-confidential, non-personal data with the free tier; see [Google's data terms](https://ai.google.dev/gemini-api/terms). The agent estimates model spend using the published paid text rates even when inference is free.
-
-### GitHub Models (retired)
-
-GitHub [retired the free inference API on July 30, 2026](https://docs.github.com/en/rest/models/inference). The [former settings](https://github.com/github/codespaces-models/blob/main/samples/curl/basic.sh) (`https://models.github.ai/inference` and `openai/gpt-4o-mini`) are not a working setup; creating a GitHub personal access token will not restore access.
-
 ## Buying centres
 
-Use `agent show <run_id> --step contacts` for the ranked contacts. Role confirmation is separate from reporting lines, which are predicted from `config/contact_hierarchy.yml`. Exa people-search hits use only the result title and URL; the agent never opens LinkedIn.
+Use `agent show <run_id> --step contacts` for the ranked contacts. Role confirmation is separate from reporting lines, which are predicted from `config/contact_hierarchy.yml`. People-search hits use only the result title and URL; the agent never opens LinkedIn.
 
 The core library supports rep edits without changing the CLI:
 

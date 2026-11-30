@@ -212,3 +212,11 @@ if os.environ.get("RECORD_MODEL_SNAPSHOTS") == "1":
         return _orig_call(self, operation, inputs, live, reuse=reuse)
 
     sources.Snapshots.call = _recording_call
+
+
+@pytest.fixture
+def fixture_page_transport(monkeypatch):
+    """Exercise existing HTML fixtures with the same logical pages under the new pipeline."""
+    from agent import sources
+
+    monkeypatch.setattr(sources.ResearchSite, "fetch", sources.CompanySite.fetch)

@@ -93,7 +93,7 @@ def test_local_key_settings_prefill_only_saved_url_and_model(local_file, monkeyp
 
 def test_live_provider_clients_use_local_settings_with_environment_override(local_file, monkeypatch):
     core.set_local_keys(
-        GEMINI_API_KEY="fake-local-openai", OPENAI_BASE_URL="https://models.example/v1",
+        OPENROUTER_API_KEY="fake-local-openai", OPENAI_BASE_URL="https://models.example/v1",
         OPENAI_MODEL="openai/gpt-4o-mini", EXA_API_KEY="fake-local-exa",
     )
     monkeypatch.setenv("EXA_API_KEY", "fake-environment-exa")
@@ -106,9 +106,9 @@ def test_live_provider_clients_use_local_settings_with_environment_override(loca
         return {"data": {"results": []}}
 
     def model_request(url, *, headers, payload):
-        assert url == "https://models.example/v1/chat/completions"
+        assert url == "https://openrouter.ai/api/v1/chat/completions"
         assert headers["Authorization"] == "Bearer fake-local-openai"
-        assert payload["model"] == "openai/gpt-4o-mini"
+        assert payload["model"] == "openrouter/free"
         return {"data": {"choices": [{"message": {"content": "{}"}}],
                          "usage": {"prompt_tokens": 1, "completion_tokens": 1}}}
 
@@ -119,18 +119,18 @@ def test_live_provider_clients_use_local_settings_with_environment_override(loca
 
 
 @pytest.mark.parametrize("use_env_key", [True, False])
-def test_openai_request_uses_only_settings_from_its_keys_source(local_file, monkeypatch, use_env_key):
+def test_openrouter_uses_environment_key_before_local(local_file, monkeypatch, use_env_key):
     core.set_local_keys(
-        GEMINI_API_KEY="fake-local-key", OPENAI_BASE_URL="https://local.example/v1",
+        OPENROUTER_API_KEY="fake-local-key", OPENAI_BASE_URL="https://local.example/v1",
         OPENAI_MODEL="openai/gpt-4o-mini",
     )
     if use_env_key:
-        monkeypatch.setenv("GEMINI_API_KEY", "fake-env-key")
-        expected = ("https://api.openai.com/v1/chat/completions", "Bearer fake-env-key", "gpt-4o-mini")
+        monkeypatch.setenv("OPENROUTER_API_KEY", "fake-env-key")
+        expected = ("https://openrouter.ai/api/v1/chat/completions", "Bearer fake-env-key", "openrouter/free")
     else:
         monkeypatch.setenv("OPENAI_BASE_URL", "https://env.example/v1")
         monkeypatch.setenv("OPENAI_MODEL", "gemini-3.1-flash-lite")
-        expected = ("https://local.example/v1/chat/completions", "Bearer fake-local-key", "openai/gpt-4o-mini")
+        expected = ("https://openrouter.ai/api/v1/chat/completions", "Bearer fake-local-key", "openrouter/free")
 
     def request(url, *, headers, payload):
         assert (url, headers["Authorization"], payload["model"]) == expected
@@ -154,9 +154,9 @@ def test_offline_replay_never_reads_keys(local_file, monkeypatch, tmp_path, with
     assert trace["pipeline_status"]["drafts"] == "complete"
 
 
-@pytest.mark.parametrize("keys,missing", [({}, "EXA_API_KEY, GEMINI_API_KEY"),
-                                          ({"EXA_API_KEY": "fake-exa"}, "GEMINI_API_KEY"),
-                                          ({"GEMINI_API_KEY": "fake-openai"}, "EXA_API_KEY")])
+@pytest.mark.parametrize("keys,missing", [({}, "TAVILY_API_KEY, OPENROUTER_API_KEY"),
+                                          ({"TAVILY_API_KEY": "fake-tavily"}, "OPENROUTER_API_KEY"),
+                                          ({"OPENROUTER_API_KEY": "fake-router"}, "TAVILY_API_KEY")])
 def test_live_research_error_lists_only_missing_required_keys(local_file, keys, missing):
     core.set_local_keys(**keys)
     with pytest.raises(sources.ResearchError) as error:

@@ -5,6 +5,8 @@ snapshots/forbes-profile/
 snapshots/imagine-index/
 snapshots/imagine-profile/
 snapshots/free-report-analysis/
+snapshots/tavily-search/
+snapshots/tavily-extract/
 outbox/
 __pycache__/
 *.pyc

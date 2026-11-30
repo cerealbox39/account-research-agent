@@ -135,7 +135,8 @@ def collect_recent_news(trace, domain, exa, *, query=None, publishers=(), topics
         return [{"id": search_id, "type": "exa_news_search", "url": "https://api.exa.ai/search",
                  "status": "skipped", "reason": "No recorded news search for this offline replay"}], []
     provider = result.get("provider", "exa")
-    search_url = "https://serpapi.com/search.json" if provider == "serpapi" else "https://api.exa.ai/search"
+    search_url = {"serpapi": "https://serpapi.com/search.json", "tavily": "https://api.tavily.com/search"}.get(
+        provider, "https://api.exa.ai/search")
     sources = [{"id": search_id, "type": f"{provider}_news_search", "url": search_url,
                 **{k: result[k] for k in ("status", "reason", "fetched_at", "snapshot", "cost_usd") if k in result}}]
     facts, per_topic = {}, {}

@@ -3019,8 +3019,52 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   line-height: 1.45;
 }
 
-.snapshot-metric .snapshot-source {
-  margin-top: auto;
+.reporting-tree, .profile-people {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.reporting-tree .reporting-tree {
+  margin: .5rem 0 .75rem .55rem;
+  padding-inline-start: 1.25rem;
+  border-inline-start: 2px solid var(--line);
+}
+
+.reporting-tree li + li {
+  margin-top: .6rem;
+}
+
+.reporting-node {
+  display: inline-block;
+  max-width: 100%;
+  padding: .65rem .85rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.reporting-node p, .profile-people p {
+  margin: .22rem 0 0;
+}
+
+.profile-people, .profile-org-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: .75rem;
+}
+
+.profile-org-groups {
+  margin-top: 1rem;
+}
+
+.profile-people li, .profile-org-groups > section {
+  padding: .75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.profile-org-groups h4 {
+  margin-top: 0;
 }
 
 @container (max-width: 660px) {

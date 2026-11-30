@@ -1,10 +1,12 @@
 """Temperature-zero structured outputs with exact snapshot keys."""
 import json
+import os
+import re
 import time
 from urllib.parse import urlsplit, urlunsplit
 
 from ._keys import _KeyStoreError, _resolve_key_group
-from .sources import ResearchError, _check_required_live_keys, json_request, redact, source_result, stable_key
+from .sources import ResearchError, _required_live_keys, json_request, redact, source_result, stable_key
 
 DEFAULT_MODEL = "gpt-4o-mini"
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
@@ -18,6 +20,11 @@ INVALID_OPENAI_BASE_URL = "OPENAI_BASE_URL must be an absolute HTTPS URL without
 INVALID_OPENAI_MODEL = "OPENAI_MODEL must be one of: " + ", ".join(RATES)
 MAX_COMPLETION_TOKENS = 2400
 TRANSIENT_ERRORS = {"HTTP 500", "HTTP 502", "HTTP 503", "HTTP 504", "Request failed or timed out"}
+OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+
+
+class ModelUnavailable(ResearchError):
+    """The configured model endpoint still failed after retrying."""
 
 
 def _openai_connection():
@@ -28,13 +35,14 @@ def _openai_connection():
 
 
 def configured_model(config_model, *, offline):
-    if not offline and (override := _openai_connection()["OPENAI_MODEL"]):
-        try:
-            _validate_openai_model(override)
-        except ValueError as exc:
-            raise ResearchError(str(exc)) from None
-        return override
-    return config_model or DEFAULT_MODEL
+    return (config_model or DEFAULT_MODEL) if offline else free_model()
+
+
+def free_model():
+    model = os.environ.get("ACCOUNT_REPORT_OPENROUTER_MODEL") or "openrouter/free"
+    if model != "openrouter/free" and not re.fullmatch(r"[\w.-]+/[\w.-]+:free", model):
+        raise ResearchError("Use openrouter/free or an OpenRouter model ID ending in :free.")
+    return model
 
 
 def _validate_openai_model(model):
@@ -200,7 +208,7 @@ def model_snapshot_identity(snapshots, model, prompt, inputs):
     inputs = redact(inputs)
     key = stable_key(model, prompt, inputs)
     if snapshots is not None and snapshots.offline:
-        for candidate in (model, *(alt for alt in RATES if alt != model)):
+        for candidate in dict.fromkeys((model, *RATES, "openrouter/free")):
             candidate_key = stable_key(candidate, prompt, inputs)
             if (snapshots.root / "snapshots" / "model" / f"{candidate_key}.json").is_file():
                 return candidate, candidate_key
@@ -208,55 +216,60 @@ def model_snapshot_identity(snapshots, model, prompt, inputs):
 
 
 def model_json(snapshots, spend, model, prompt, inputs, *, schema=None):
+    if not snapshots.offline:
+        model = free_model()
     model, _ = model_snapshot_identity(snapshots, model, prompt, inputs)
     inputs = redact(inputs)
     response_format = response_format_for(prompt, inputs, schema)
 
     def live():
-        connection = _openai_connection()
-        _check_required_live_keys(connection, "GEMINI_API_KEY")
-        key = connection["GEMINI_API_KEY"]
-        try:
-            _validate_openai_model(model)
-        except ValueError as exc:
-            raise ResearchError(str(exc)) from None
-        input_rate, output_rate = RATES[model]
+        key = _required_live_keys("OPENROUTER_API_KEY")["OPENROUTER_API_KEY"]
         data = json.dumps(inputs, ensure_ascii=False, sort_keys=True)
-        max_input = len((prompt + data).encode("utf-8")) + 64
-        estimate = max_input * input_rate + MAX_COMPLETION_TOKENS * output_rate
-        url = _completions_url(connection["OPENAI_BASE_URL"])
         headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
         payload = {
             "model": model, "temperature": 0, "response_format": response_format,
-            "max_completion_tokens": MAX_COMPLETION_TOKENS,
+            "max_tokens": MAX_COMPLETION_TOKENS, "provider": {"require_parameters": True},
             "messages": [{"role": "system", "content": prompt}, {"role": "user", "content": data}],
         }
         try:
             for attempt in range(2):
-                spend.check(estimate)
-                reply = json_request(url, headers=headers, payload=payload)
+                reply = json_request(OPENROUTER_URL, headers=headers, payload=payload)
                 if attempt or "data" in reply or reply["reason"] not in TRANSIENT_ERRORS:
                     break
                 time.sleep(1)
+            if "data" not in reply and response_format["type"] == "json_schema" and reply["reason"] in {
+                "HTTP 400", "HTTP 404", "HTTP 422",
+            }:
+                # The free pool may not have a route that supports strict schemas.
+                reply = json_request(OPENROUTER_URL, headers=headers,
+                                     payload={**payload, "response_format": {"type": "json_object"}})
+            if "data" not in reply and reply["reason"] in {"HTTP 400", "HTTP 404", "HTTP 422"}:
+                plain = {k: v for k, v in payload.items() if k not in {"response_format", "provider", "temperature"}}
+                shape = json.dumps(response_format.get("json_schema", {}).get("schema", {}))
+                plain["messages"] = [{"role": "system", "content": f"{prompt}\nReturn only a JSON object. Schema: {shape}"},
+                                     payload["messages"][1]]
+                reply = json_request(OPENROUTER_URL, headers=headers, payload=plain)
         except ValueError:
-            raise ResearchError("Unable to send the model request; check OPENAI_BASE_URL and GEMINI_API_KEY.") from None
+            raise ResearchError("Unable to send the OpenRouter request.") from None
         if "data" not in reply:
-            raise ResearchError(f"OpenAI extraction failed: {reply['reason']}")
+            reason = reply["reason"]
+            error_type = ModelUnavailable if reason in TRANSIENT_ERRORS else ResearchError
+            raise error_type(f"OpenRouter request failed: {reason}")
         data = reply["data"]
         try:
             tokens_in, tokens_out = data["usage"]["prompt_tokens"], data["usage"]["completion_tokens"]
-            cost = round(tokens_in * input_rate + tokens_out * output_rate, 8)
         except (KeyError, TypeError, ValueError):
-            raise ResearchError("OpenAI did not return valid token usage") from None
-        usage = {"tokens_in": tokens_in, "tokens_out": tokens_out, "cost_usd": cost}
+            raise ResearchError("OpenRouter did not return valid token usage") from None
+        usage = {"tokens_in": tokens_in, "tokens_out": tokens_out, "cost_usd": 0}
         try:
             choice = data["choices"][0]
-            result = json.loads(choice["message"]["content"])
+            content = choice["message"]["content"].strip()
+            result = json.loads(re.sub(r"^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$", "", content, flags=re.I))
             if not isinstance(result, dict) or choice.get("finish_reason") == "length":
                 raise ValueError
-        except (KeyError, IndexError, TypeError, ValueError):
+        except (AttributeError, KeyError, IndexError, TypeError, ValueError):
             spend.add(usage)
-            raise ResearchError("OpenAI did not return a complete JSON object") from None
+            raise ResearchError("OpenRouter did not return a complete JSON object") from None
         return source_result("ok", "Structured model response", data=result, **usage)
 
     record = snapshots.call("model", (model, prompt, inputs), live, reuse=True)

@@ -114,7 +114,7 @@ def test_signals_on_one_page_use_their_nearby_dates(monkeypatch):
         calls.append((query, options))
         return {"status": "empty"}
 
-    monkeypatch.setattr(evidence.Exa, "search", search)
+    monkeypatch.setattr(evidence.ResearchSearch, "search", search)
     trace = {"input": {"domain": "acme.test", "name": "Acme"}, "research_date": "2026-11-30",
              "sources": [source], "facts": []}
     documents, _ = evidence.collect_documents(trace, sources.Snapshots(False), None)
@@ -134,9 +134,9 @@ def tool_footprint(monkeypatch, text, *, url="https://acme.test/engineering"):
     monkeypatch.setattr(evidence, "digest_pages", lambda rows, *a, **kw: {
         url: (source, text) for source in rows if source["url"] == url and source["status"] == "ok"
     })
-    monkeypatch.setattr(evidence.Exa, "search", lambda *a, **kw: {"status": "ok", "results": [{"url": url}]})
-    monkeypatch.setattr(evidence.Exa, "contents", lambda *a: {"status": "ok"})
-    monkeypatch.setattr(evidence.CompanySite, "fetch", lambda _, page, domain: {
+    monkeypatch.setattr(evidence.ResearchSearch, "search", lambda *a, **kw: {"status": "ok", "results": [{"url": url}]})
+    monkeypatch.setattr(evidence.ResearchSearch, "contents", lambda *a: {"status": "ok"})
+    monkeypatch.setattr(evidence.ResearchSite, "fetch", lambda _, page, domain: {
         "status": "ok" if page == url else "empty",
     })
     trace = {

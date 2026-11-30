@@ -1,3 +1,4 @@
+import json
 import gzip
 from functools import partial
 
@@ -47,20 +48,18 @@ def test_live_added_source_reaches_extraction_and_preserves_old_run(tmp_path, mo
     monkeypatch.setattr(core, "Snapshots", partial(sources.Snapshots, root=tmp_path))
     monkeypatch.setattr(core, "research_company", partial(company.research_company, root=tmp_path))
     monkeypatch.setattr(core, "pdf_text", lambda _pdf: QUOTE)
-    for stage in ("research_contacts", "research_evidence", "research_route", "research_drafts"):
+    for stage in ("research_contacts", "research_evidence", "research_route", "research_drafts", "research_report_sections"):
         monkeypatch.setattr(core, stage, lambda *args, **kwargs: None)
-    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    monkeypatch.setenv("EXA_API_KEY", "test-key")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setenv("TAVILY_API_KEY", "test-key")
     monkeypatch.setattr(sources.time, "sleep", lambda _: None)
 
     def request(url, *, headers=None, payload=None, public_only=False):
-        if url == "https://api.exa.ai/search":
-            return 200, {}, b'{"results": []}'
-        assert public_only
-        if url == FILING:
+        assert url in {"https://api.tavily.com/search", "https://api.tavily.com/extract", "https://api.exa.ai/search"}
+        if payload.get("urls") == [FILING]:
             assert not upload
-            return 200, {"Content-Type": "text/plain"}, QUOTE.encode()
-        return 404, {}, b""
+            return 200, {}, json.dumps({"results": [{"url": FILING, "raw_content": QUOTE}]}).encode()
+        return 200, {}, b'{"results": []}'
 
     def extract(_snapshots, _spend, _model, _prompt, inputs):
         assert {page["url"]: page["text"] for page in inputs["pages"]} == {FILING: QUOTE}

@@ -32,6 +32,46 @@ def test_public_search_and_start_run_reuse_the_offline_company_and_contact_core(
     assert len(core.contact_summary(trace)["missing_roles"]) == 3
 
 
+def test_live_run_preserves_report_after_draft_provider_outage_and_can_retry(tmp_path, monkeypatch):
+    from agent import model
+    from fastapi.testclient import TestClient
+    from agent.web import create_app
+
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-only")
+    monkeypatch.setattr(model.time, "sleep", lambda _: None)
+    responses = iter([
+        {"reason": "HTTP 503"}, {"reason": "HTTP 503"},
+        {"data": {"choices": [{"message": {"content": "{}"}}],
+                  "usage": {"prompt_tokens": 1, "completion_tokens": 1}}},
+    ])
+    monkeypatch.setattr(model, "json_request", lambda *args, **kwargs: next(responses))
+    for step in ("company", "contacts", "evidence", "route"):
+        monkeypatch.setattr(core, f"research_{step}", lambda *args: None)
+
+    def drafts(trace, config, *args, **kwargs):
+        model.model_json(sources.Snapshots(False, tmp_path), sources.Spend(1),
+                         model.DEFAULT_MODEL, "draft test", {})
+        return []
+
+    snapshot = {"imagine_url": "https://imagine.ai/research/dbs", "sections": {},
+                "snapshot_metrics": [{"label": "Employees", "value": "39,892 FTE"}]}
+    monkeypatch.setattr(core, "research_drafts", drafts)
+    monkeypatch.setattr(core, "research_report_sections", lambda trace, **kwargs: trace.update(ai_overview=snapshot))
+
+    with TestClient(create_app(), base_url="http://localhost") as client:
+        response = client.post("/api/runs", json={"company": "DBS", "domain": "dbs.com"})
+        assert response.status_code == 200, response.text
+        view = response.json()
+        run_id = view["trace"]["run_id"]
+        assert "HTTP 503" in view["trace"]["pipeline_status"]["drafts"]
+        assert view["ai_overview"] == snapshot
+        assert view["sequence"] == []
+        assert core.regenerate(run_id) == []
+        assert core.load_trace(run_id)["pipeline_status"]["drafts"] == "complete"
+        assert core.load_trace(run_id)["ai_overview"] == snapshot
+
+
 @pytest.mark.parametrize(("query", "name", "domain"), [
     ("uob", "UOB", "uob.com.sg"),
     ("  uob  ", "UOB", "uob.com.sg"),

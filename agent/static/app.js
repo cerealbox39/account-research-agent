@@ -387,23 +387,6 @@ function accountDetailValue(key, fallback, prefix = '', suffix = '') {
   return `<span data-commentable data-section="account-details:${escape(key)}">${escape(prefix)}${prefix ? escape(text) : researchProse(text)}${escape(suffix)}${detail?.url ? source(detail.url,day,day ? undefined : 'undated') : ''}</span>`;
 }
 
-function accountDetailsHTML() {
-  const details = state.view?.company?.account_details || {};
-  const fact = (key, name) => {
-    const detail = details[key];
-    const value = detail?.value ?? 'Unknown';
-    return `<div><dt>${name}</dt><dd data-commentable data-section="account-details:${key}"><span class="detail-value">${researchProse(typeof value === 'number' ? value.toLocaleString('en-US') : value)}</span>${detail?.url ? link(detail.url, detail.event_date || 'Source', 'source') : ''}</dd></div>`;
-  };
-  const core = [['industry','Industry'], ['hq_location','Headquarters'], ['employee_count','Employees'], ['funding_stage','Funding']];
-  const extra = [['founded','Founded'], ['country_territory','Country / territory'], ['ceo','CEO']];
-  return `<dl class="account-details" aria-label="Account details">
-    ${core.map(([key, name]) => fact(key, name)).join('')}
-    <div><dt>Annual revenue</dt><dd>${renderAnnualRevenue(true)}</dd></div>
-    ${fact('market_position','Market position')}
-    ${extra.filter(([key]) => details[key]).map(([key, name]) => fact(key, name)).join('')}
-  </dl>`;
-}
-
 function renderHeaderSearchResults() {
   if (state.headerSearchStatus === 'loading') {
     return '<div class="header-search-status progress">Finding accounts…</div>';
@@ -553,7 +536,7 @@ function renderStart() {
     : `<form id="search-form" class="search-form" role="search"><input id="company-search" name="query" aria-label="Company name or domain" autocomplete="off" maxlength="300" placeholder="Company name or domain" value="${escape(state.query)}" required><button class="primary" type="submit">Search</button></form><div id="search-results" class="search-results" aria-live="polite">${renderCandidates()}</div>`;
   return `<section class="start"><div class="eyebrow">Your next account</div><h1>Find the work.<br>Find the way in.</h1><p class="intro">Research, buying centres and a grounded outreach plan.</p>
     <div class="research-mode" role="group" aria-label="Research mode"><button type="button" data-action="start-demo-research" aria-pressed="${demo}">Demo</button><button type="button" data-action="start-live-research" aria-pressed="${!demo}">Live</button></div>
-    ${research}<button type="button" data-action="navigate" data-screen="history">View history</button>${needsSetup ? `<article class="panel first-run-setup"><h2>Ready to research live accounts?</h2><p>Add your Gemini and Exa keys in Settings. The offline demo doesn’t need keys.</p><button type="button" data-action="navigate" data-screen="settings">Set up live research ↗</button></article>` : ''}</section>`;
+    ${research}<button type="button" data-action="navigate" data-screen="history">View history</button>${needsSetup ? `<article class="panel first-run-setup"><h2>Ready to research live accounts?</h2><p>Add your Tavily and OpenRouter keys in Settings. The offline demo doesn’t need keys.</p><button type="button" data-action="navigate" data-screen="settings">Set up live research ↗</button></article>` : ''}</section>`;
 }
 
 function renderCandidates() {
@@ -1035,13 +1018,15 @@ function renderAccountOverview() {
 
 function reportBullets(rows, section, empty = '') {
   const items = (rows || []).filter(row => row.claim).map(row => {
-    const citation = row.source_kind?.startsWith('Imagine.ai profile')
-      ? link(row.url, `Imagine.ai profile${row.event_date ? ` · ${row.event_date}` : ''}`, 'source')
-      : source(row.url, row.event_date, row.source_kind === 'Tavily search excerpt' ? 'search excerpt' : null);
-    const reportedSource = row.linked_url ? link(row.linked_url, 'Source cited by Imagine.ai', 'source') : '';
+    const profile = row.source_kind?.startsWith('Imagine.ai profile');
+    const linked = safeURL(row.linked_url);
+    const original = linked && !/(^|\.)imagine\.ai$/i.test(new URL(linked).hostname) ? linked : '';
+    const citation = source(original || (profile ? '' : row.url), row.event_date,
+      row.source_kind === 'Tavily search excerpt' ? 'search excerpt' : null);
+    const when = !citation && datedDay(row.event_date) ? `<time datetime="${escape(row.event_date)}">${escape(row.event_date)}</time>` : '';
     const id = findSummaryFact(row)?.id;
     return `<li class="report-bullet" data-commentable data-section="${escape(section)}"${id ? ` data-fact-id="${escape(id)}"` : ''}>
-      <p>${researchText(row.claim, section)}</p>${citation}${reportedSource}</li>`;
+      <p>${researchText(row.claim, section)}</p>${citation}${when}</li>`;
   });
   return items.length ? `<ul class="report-bullets">${items.join('')}</ul>` : empty ? `<p class="muted">${escape(empty)}</p>` : '';
 }
@@ -1153,11 +1138,19 @@ function renderCRMRelationships() {
     ${rows.map(row => `<tr><td>${escape(row.name)}</td><td>${researchProse(row.role)}</td><td>${escape(label(row.status))}</td><td>${escape(row.owner)}</td></tr>`).join('') || '<tr><td colspan="4">No CRM relationships supplied for this research.</td></tr>'}</tbody></table></div>`;
 }
 
+function draftFailureNotice(onOutreach = false) {
+  const status = trace().pipeline_status?.drafts;
+  if (!status || status === 'complete' || status === 'pending') return '';
+  return `<p class="panel" role="status">Outreach drafts are unavailable. Your account research is saved.
+    Choose <strong>Generate / refresh drafts</strong>${onOutreach ? '' : ' in Outreach'} to retry.</p>`;
+}
+
 function renderResearch() {
   const previous = researchClaims;
   researchClaims = new Map();
   try {
     return `${accountHeading({showRoute:true, displayName:state.view?.company?.display_name})}<div class="layout">${railHTML()}<section id="research-content">
+    ${draftFailureNotice()}
     ${renderResearchMetrics()}
     ${renderSummarySection()}
     ${reportPanel('detail','2. Detailed report',renderDetailedReport())}
@@ -1177,12 +1170,11 @@ function reportDetailTable(title, columns, rows, empty) {
     <tbody>${rows.join('') || `<tr><td colspan="${columns.length}">${escape(empty)}</td></tr>`}</tbody></table></div>`;
 }
 
-function reportCard(title, rows, section, empty) {
-  return `<section class="detail-card"><h3>${escape(title)}</h3>${reportBullets(rows, section, empty)}</section>`;
+function reportCard(title, rows, section, empty, extra = '') {
+  return `<section class="detail-card"><h3>${escape(title)}</h3>${reportBullets(rows, section, extra ? '' : empty)}${extra}</section>`;
 }
 
 const snapshotLabels = ['Employees', 'Technology spend', 'AI/ML headcount', 'Who owns AI', 'Platform', 'Models', 'Reach', 'Use cases'];
-const profileDetailHeadings = [['deploy', 'How They Deploy'], ['leadership', 'Leadership'], ['org', 'AI Org Map'], ['use-cases', 'Use Cases']];
 
 function renderReportSnapshot(rows) {
   const byLabel = new Map(rows.map(row => [row.label, row]));
@@ -1193,55 +1185,98 @@ function renderReportSnapshot(rows) {
       return `<div class="snapshot-metric"><dt>${escape(label)}</dt>
         <dd class="snapshot-value">${escape(row?.value || 'No sourced value')}${row?.badge ? tag(row.badge) : ''}</dd>
         ${row?.context ? `<dd class="snapshot-context">${escape(row.context)}</dd>` : ''}
-        ${safeURL(row?.url) ? `<dd class="snapshot-source">${link(row.url, 'Source', 'source', `Source for ${label}`)}</dd>` : ''}</div>`;
+      </div>`;
     }).join('')}</dl></section>`;
 }
 
 function renderDetailedReport() {
   const report = state.view?.business_report;
-  const overview = state.view?.ai_overview;
   const headings = [['company', 'Company'], ['industry', 'Industry'], ['financial', 'Financial'], ['news', 'News']];
-  const employeeCount = state.view?.company?.account_details?.employee_count;
-  const employee = safeURL(employeeCount?.url) && employeeCount.value != null
-    ? [{label: 'Employees', value: typeof employeeCount.value === 'number' ? employeeCount.value.toLocaleString() : employeeCount.value,
-      context: employeeCount.event_date, url: employeeCount.url}] : [];
-  const metrics = overview?.snapshot_metrics?.length ? overview.snapshot_metrics : employee;
-  const profileSections = overview?.snapshot_metrics
-    ? profileDetailHeadings.filter(([id]) => overview.sections?.[id]?.length) : [];
-  const detail = profileSections.map(([id, title]) => reportCard(title, overview.sections[id], `ai-${id}`, '')).join('');
-  const hasBusiness = headings.some(([id]) => report?.sections?.[id]?.length);
-  const status = report?.status || (!report ? 'Re-run in Live mode to generate the Tavily report.' :
-    !hasBusiness ? 'No supported findings from Tavily for this run.' : '');
-  const business = headings.filter(([id]) => report?.sections?.[id]?.length)
-    .map(([id, title]) => reportCard(title, report.sections[id], `detailed-${id}`, '')).join('');
-  return `<div class="detail-report-grid">${renderReportSnapshot(metrics)}${detail}
-    ${hasBusiness || status ? `<details class="detail-card detail-disclosure"${detail ? '' : ' open'}>
-      <summary>Company research</summary><div class="detail-body">
-      ${status ? `<p class="muted">${escape(status)}</p>` : ''}${business ? `<div class="detail-card-pair">${business}</div>` : ''}</div></details>` : ''}
-    </div>`;
+  const status = report?.status || (!report ? 'Re-run in Live mode to generate the Tavily report.' : '');
+  const details = state.view?.company?.account_details || {};
+  const coreFacts = (fields) => fields.flatMap(([key, title]) => {
+    const row = details[key];
+    if (!safeURL(row?.url) || row.value == null) return [];
+    const value = typeof row.value === 'number' ? row.value.toLocaleString() : row.value;
+    return [{...row, claim: `${title}: ${value}`}];
+  });
+  const fallback = {
+    company: coreFacts([['hq_location', 'Headquarters'], ['employee_count', 'Employees'], ['founded', 'Founded'], ['ceo', 'CEO']]),
+    industry: coreFacts([['industry', 'Industry'], ['market_position', 'Market position']]),
+    financial: coreFacts([['funding_stage', 'Funding stage']]),
+  };
+  return `<div class="detail-report-grid">${status ? `<p class="muted">${escape(status)}</p>` : ''}
+    <div class="detail-card-pair">${headings.map(([id, title]) =>
+      reportCard(title, report?.sections?.[id]?.length ? report.sections[id] : fallback[id], `detailed-${id}`,
+        'No sourced findings for this section.', id === 'financial' && !report?.sections?.financial?.length && annualRevenueRow()
+          ? renderAnnualRevenue() : '')).join('')}</div></div>`;
+}
+
+function renderReportingTree(nodes) {
+  return `<ul class="reporting-tree">${nodes.map(node => `<li>
+    <div class="reporting-node"><strong>${escape(node.role)}</strong>
+      ${node.person ? `<p>${link(node.url, node.person)}</p>` : ''}
+      ${node.inferred ? tag('Inferred reporting line', 'amber') : ''}
+      ${node.detail ? `<p class="muted">${researchProse(node.detail)}</p>` : ''}
+    </div>${node.children?.length ? renderReportingTree(node.children) : ''}
+  </li>`).join('')}</ul>`;
+}
+
+function renderProfilePeople(people) {
+  return `<ul class="profile-people">${people.map(person => `<li>
+    <strong>${link(person.url, person.name)}</strong>
+    ${person.role ? `<p>${researchProse(person.role)}</p>` : ''}
+    ${person.detail ? `<p class="muted">${researchProse(person.detail)}</p>` : ''}
+  </li>`).join('')}</ul>`;
+}
+
+function renderProfileLeadership(overview, sections) {
+  const hierarchy = overview?.reporting_lines || [];
+  const people = overview?.leadership_people || [];
+  return `<section class="detail-card"><h3>Leadership</h3>
+    ${hierarchy.length ? `<h4>Reporting lines</h4>${renderReportingTree(hierarchy)}` : ''}
+    ${people.length ? `<h4>Leadership and people changes</h4>${renderProfilePeople(people)}`
+      : reportBullets(sections.leadership, 'ai-leadership', hierarchy.length ? '' : 'No sourced leadership findings.')}</section>`;
+}
+
+function renderAIOrgMap(overview, sections) {
+  const groups = overview?.org_groups || [];
+  return `<section class="detail-card"><h3>AI Org Map</h3>
+    ${reportBullets(sections.org, 'ai-org', groups.length ? '' : 'No sourced organisation details.')}
+    ${groups.length ? `<div class="profile-org-groups">${groups.map(group => `<section>
+      <h4>${escape(group.title)}</h4>${group.context ? `<p class="muted">${researchProse(group.context)}</p>` : ''}
+      ${group.people?.length ? renderProfilePeople(group.people) : ''}
+    </section>`).join('')}</div>` : ''}</section>`;
 }
 
 function renderAIOverview() {
   const overview = state.view?.ai_overview;
   const sections = overview?.sections || {};
+  const employee = state.view?.company?.account_details?.employee_count;
+  const metrics = overview?.snapshot_metrics?.length ? overview.snapshot_metrics
+    : (employee?.url && employee.value != null ? [{label: 'Employees',
+      value: typeof employee.value === 'number' ? employee.value.toLocaleString() : employee.value, context: employee.event_date}] : []);
   const headings = [
-    ['intro', 'Introduction'], ['snapshot', 'Snapshot'], ['deploy', 'How They Deploy'],
-    ['leadership', 'Leadership'], ['org', 'AI Org Map'], ['use-cases', 'Use Cases'],
-    ['signals', 'Recent Signals'], ['answers', 'Quick Answers'], ['questions', 'Open Questions'],
+    ['use-cases', 'Use Cases'], ['signals', 'Recent Signals'], ['answers', 'Quick Answers'], ['questions', 'Open Questions'],
   ];
-  const profile = overview?.imagine_url
-    ? link(overview.imagine_url, 'Imagine.ai profile ↗', 'source')
-    : '<p class="muted">Based on available account research.</p>';
-  const visible = overview?.snapshot_metrics
-    ? headings.filter(([id]) => id !== 'snapshot' && !profileDetailHeadings.some(([moved]) => moved === id))
-    : headings;
-  return `<div class="detail-report-grid">${profile}${overview?.snapshot_metrics ? '<p><button type="button" data-action="report-section" data-section="detail">View Snapshot and deployment details</button></p>' : ''}${overview?.status ? `<p class="muted">${escape(overview.status)}</p>` : ''}<div class="detail-card-pair">
-    ${visible.map(([id, title]) => id === 'snapshot' && !overview && Object.values(state.view?.company?.account_details || {}).some(row => row?.url)
-      ? `<section class="detail-card"><h3>Snapshot</h3>${accountDetailsHTML()}</section>`
-      : reportCard(title, sections[id], `ai-${id}`, 'No sourced findings for this section.')).join('')}
-    ${reportCard('Recent Job Postings', state.view?.report_jobs, 'ai-jobs', 'No recent engineering job postings matched the research rules.')}
-    </div>${!overview?.imagine_url && (state.view?.company?.tech_stack || []).length
-      ? `<details class="detail-card detail-disclosure"><summary>Tech stack sources</summary><div class="detail-body">${renderTechStack()}</div></details>` : ''}</div>`;
+  const externalSources = [...new Map((overview?.original_sources || []).filter(row => safeURL(row.url))
+    .map(row => [row.url, row])).values()];
+  return `<div class="detail-report-grid">
+    ${!overview?.imagine_url ? '<p class="muted">Based on available account research.</p>' : ''}
+    ${overview?.status ? `<p class="muted">${escape(overview.status)}</p>` : ''}
+    ${sections.intro?.length ? reportCard('Introduction', sections.intro, 'ai-intro', '') : ''}
+    ${renderReportSnapshot(metrics)}
+    ${reportCard('How They Deploy', sections.deploy, 'ai-deploy', 'No sourced deployment details.')}
+    ${renderProfileLeadership(overview, sections)}
+    ${renderAIOrgMap(overview, sections)}
+    <div class="detail-card-pair">${headings.map(([id, title]) =>
+      reportCard(title, sections[id], `ai-${id}`, 'No sourced findings for this section.')).join('')}
+    ${reportCard('Recent Job Postings', state.view?.report_jobs, 'ai-jobs', 'No recent engineering job postings matched the research rules.')}</div>
+    ${externalSources.length ? `<details class="detail-card detail-disclosure"><summary>Original sources</summary>
+      <div class="detail-body"><ul>${externalSources.map(row => `<li>${link(row.url, row.label || new URL(row.url).hostname)}</li>`).join('')}</ul></div></details>` : ''}
+    ${!overview?.imagine_url && (state.view?.company?.tech_stack || []).length
+      ? `<details class="detail-card detail-disclosure"><summary>Tech stack sources</summary><div class="detail-body">${renderTechStack()}</div></details>` : ''}
+  </div>`;
 }
 
 function existingPartners() {
@@ -1507,7 +1542,7 @@ function signalStrengthTag(draft) {
 }
 
 function renderOutreach() {
-  return `${accountHeading({action:outreachHistoryButton()})}${routeBanner()}<section class="compact plan-list">${selected().length ? selected().map(contact => {
+  return `${accountHeading({action:outreachHistoryButton()})}${routeBanner()}${draftFailureNotice(true)}<section class="compact plan-list">${selected().length ? selected().map(contact => {
     const step = nextStep(contact.id);
     const connector = contact.centre === 'connector';
     const drafts = connector ? draftsFor(outreachTarget(contact)?.id).filter(draft => draft.id === step?.id) : draftsFor(contact.id);
@@ -2117,34 +2152,20 @@ function connectorFields() {
   });
 }
 
-const providerDefaults = {
-  OPENAI_BASE_URL: 'https://generativelanguage.googleapis.com/v1beta/openai/',
-  OPENAI_MODEL: 'gemini-3.1-flash-lite',
-};
-
-function providerValue(name) {
-  return state.settings.local_key_settings?.[name] || providerDefaults[name] || '';
-}
-
 function providerKeys(data) {
-  return Object.fromEntries([...data.entries()].filter(([name, value]) => {
-    return String(value).trim() && (!Object.hasOwn(providerDefaults, name) || value !== providerValue(name));
-  }));
+  return Object.fromEntries([...data.entries()].filter(([name, value]) =>
+    ['TAVILY_API_KEY', 'OPENROUTER_API_KEY', 'EXA_API_KEY'].includes(name) && String(value).trim()));
 }
 
-function providerField(name, text, placeholder, type = 'password') {
+function providerField(name, text, placeholder) {
   const status = state.settings.key_status?.[name];
-  const localProvider = Object.hasOwn(providerDefaults, name);
-  const badge = localProvider ? (status?.local ? 'Saved on this computer' : 'Not saved locally') :
-    ({env:'Set in environment', local:'Saved on this computer', missing:'Not added'}[status?.source] || 'Not added');
-  const environmentKey = type === 'password' && status?.source === 'env';
-  const value = localProvider ? ` value="${escape(providerValue(name))}"` : '';
-  const environmentNote = localProvider && status?.source === 'env' ? '<span class="note-hint">An environment value is also set. The value shown here is for a local key.</span>' : '';
-  return `<label class="field"><span class="provider-label">${escape(text)} ${tag(badge, (localProvider ? status?.local : status?.present) ? 'green' : '')}</span><input name="${name}" type="${type}" autocomplete="off" spellcheck="false" placeholder="${escape(environmentKey ? 'Managed by your environment' : placeholder)}"${value} ${environmentKey ? 'disabled' : ''}>${environmentKey ? '<span class="note-hint">The environment key takes priority. No replacement is saved here.</span>' : ''}${environmentNote}</label>`;
+  const badge = {env:'Set in environment', local:'Saved on this computer', missing:'Not added'}[status?.source] || 'Not added';
+  const environmentKey = status?.source === 'env';
+  return `<label class="field"><span class="provider-label">${escape(text)} ${tag(badge, status?.present ? 'green' : '')}</span><input name="${name}" type="password" autocomplete="off" spellcheck="false" placeholder="${escape(environmentKey ? 'Managed by your environment' : placeholder)}" ${environmentKey ? 'disabled' : ''}>${environmentKey ? '<span class="note-hint">The environment key takes priority. No replacement is saved here.</span>' : ''}</label>`;
 }
 
 function liveResearchReady() {
-  return ['GEMINI_API_KEY', 'EXA_API_KEY'].every(name => state.settings.key_status?.[name]?.present);
+  return ['TAVILY_API_KEY', 'OPENROUTER_API_KEY'].every(name => state.settings.key_status?.[name]?.present);
 }
 
 function renderProviderSettings() {
@@ -2153,29 +2174,18 @@ function renderProviderSettings() {
     return `<article class="panel provider-setup"><h2>Research tools</h2><p class="note-hint" role="alert">${escape(state.settings.provider_error)} Check config/local-keys.yml, then reload. ${offlineHint}</p></article>`;
   }
   return `<article class="panel provider-setup"><div class="panel-head"><h2>Research tools</h2><button type="button" class="key-instructions-toggle" data-action="toggle-key-instructions" aria-expanded="${state.keyInstructionsOpen ? 'true' : 'false'}">How to get your keys</button></div>
-    ${state.keyInstructionsOpen ? `<div class="key-instructions"><h3>Gemini API key</h3><ol>
-      <li>Go to ${link('https://aistudio.google.com/apikey', 'Google AI Studio', 'source')} and sign in with your Google account.</li>
-      <li>Click “Create API key”.</li>
-      <li>Copy the key and paste it into the Gemini field below.</li>
-    </ol><h3>Exa API key</h3><ol>
-      <li>Go to ${link('https://dashboard.exa.ai/api-keys', 'the Exa dashboard', 'source')} and sign up or sign in.</li>
-      <li>Click “Create API key”.</li>
-      <li>Copy the key and paste it into the Exa field below.</li>
-    </ol><h3>SerpAPI key (optional)</h3><p>Copy your key from ${link('https://serpapi.com/manage-api-key', 'the SerpAPI dashboard', 'source')}.</p></div>` : ''}
+    ${state.keyInstructionsOpen ? `<div class="key-instructions">
+      <p>Create keys in ${link('https://app.tavily.com', 'Tavily', 'source')} and
+      ${link('https://openrouter.ai/keys', 'OpenRouter', 'source')}. Paste both keys below.</p>
+      <p>For optional backup search, create a key in the ${link('https://dashboard.exa.ai/api-keys', 'Exa dashboard', 'source')}.</p>
+    </div>` : ''}
     <p class="small muted">Add your keys for live account research. They’re saved on this computer.</p>
     ${state.settings.offline ? '<p class="note-hint">This session is using the offline demo.</p>' : ''}
     <form id="provider-keys-form" class="detail-body">
-      ${providerField('GEMINI_API_KEY', 'Gemini API key', 'Paste your Gemini API key')}
-      ${providerField('EXA_API_KEY', 'Exa API key', 'Paste your Exa API key')}
-      ${providerField('SERPAPI_API_KEY', 'SerpAPI key (optional)', 'Paste your SerpAPI key')}
-      ${providerField('TAVILY_API_KEY', 'Tavily key (Detailed Report)', 'Paste your Tavily key')}
-      ${providerField('OPENROUTER_API_KEY', 'OpenRouter key (free report analysis)', 'Paste your OpenRouter key')}
-      <p class="note-hint">Exa is the default. To test Google discovery with a saved SerpAPI key, start the server with ACCOUNT_SEARCH_PROVIDER=serpapi.</p>
-      <details><summary>Optional provider settings</summary><div class="detail-body">
-        <p class="note-hint">The endpoint and model shown here belong to a local key. An environment key uses its environment settings instead.</p>
-        ${providerField('OPENAI_BASE_URL', 'Provider endpoint', 'https://generativelanguage.googleapis.com/v1beta/openai/', 'url')}
-        ${providerField('OPENAI_MODEL', 'Model', 'gemini-3.1-flash-lite', 'text')}
-      </div></details>
+      ${providerField('TAVILY_API_KEY', 'Tavily API key', 'Paste your Tavily key')}
+      ${providerField('OPENROUTER_API_KEY', 'OpenRouter API key', 'Paste your OpenRouter key')}
+      ${providerField('EXA_API_KEY', 'Exa API key (optional backup)', 'Paste your Exa API key')}
+      <p class="note-hint">Live research uses Tavily and OpenRouter Free. An Exa key enables backup search.</p>
       <div class="form-actions"><button class="primary" type="submit">Save keys</button>${liveResearchReady() ? '<button type="button" data-action="start-live-research">Start live research</button>' : ''}</div>
     </form></article>`;
 }

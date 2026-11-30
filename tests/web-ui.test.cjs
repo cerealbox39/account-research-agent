@@ -252,31 +252,38 @@ test('key contacts show named minus ones with unverified reporting lines', () =>
   assert.match(html, /reporting line unverified/);
 });
 
-test('Detailed Report puts the Snapshot first and keeps available Tavily findings', () => {
+test('Detailed Report has only the four Tavily lanes and AI Overview shows the full profile', () => {
   const run = browser();
   run(`const item={claim:'Acme published its results.',url:'https://example.test/results',event_date:'2026-10-31'};
+    const profileLink='https://imagine.ai/research/acme';
     state.view={trace:{},company:{},contacts:{},business_report:{sections:{financial:[item]}},
-      ai_overview:{imagine_url:'https://imagine.ai/research/acme',
-        snapshot_metrics:[{label:'Employees',value:'39,892 FTE',context:'Jun 30, 2026',url:'https://imagine.ai/research/acme#snapshot'}],
-        sections:{deploy:[{...item,claim:'Acme runs an in-house platform.'}],signals:[{...item,
-        url:'https://imagine.ai/research/acme#signals',source_kind:'Imagine.ai profile',linked_url:item.url}]}},
+      ai_overview:{imagine_url:profileLink,
+        snapshot_metrics:[{label:'Employees',value:'39,892 FTE',context:'Jun 30, 2026',url:'https://example.test/snapshot'}],
+        reporting_lines:[{role:'CEO',person:'Chief Test',children:[{role:'Group Technology',person:'CIO Test',
+          url:'https://www.linkedin.com/in/cio-test/',inferred:true}]}],
+        org_groups:[{title:'Executive sponsors',people:[{name:'Chief Test',detail:'Leads the company AI strategy.'}]}],
+        original_sources:[{label:'Annual report',url:'https://example.test/annual'}],
+        sections:{intro:[{claim:'Acme develops software.'}],deploy:[{...item,claim:'Acme runs an in-house platform.'}],
+          signals:[{...item,url:profileLink+'#signals',source_kind:'Imagine.ai profile',linked_url:item.url}]}},
       report_jobs:[{claim:'Platform engineer',url:'https://example.test/jobs',event_date:'2026-10-20'}]};`);
   const html = run('renderResearch()');
   const boundaries = [...html.matchAll(/class="panel report-section" id="report-([^"]+)"/g)].map(match=>match[1]);
   assert.deepEqual(boundaries, ['summary', 'detail', 'ai-overview', 'news', 'internal']);
-  assert.match(html, /id="report-sources">\s*<summary>Sources and research notes<\/summary>/);
   const detail = run('renderDetailedReport()');
-  assert.deepEqual([...detail.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map(match=>match[1]), ['Snapshot','How They Deploy','Financial']);
-  assert.equal((detail.match(/class="snapshot-metric"/g) || []).length, 8);
-  assert.match(detail, /39,892 FTE[\s\S]*Jun 30, 2026[\s\S]*Source for Employees/);
-  assert.doesNotMatch(detail, /No supported findings for this section/);
+  assert.deepEqual([...detail.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map(match=>match[1]), ['Company','Industry','Financial','News']);
   assert.match(detail, /Acme published its results\.[\s\S]*href="https:\/\/example.test\/results"/);
-  assert.doesNotMatch(detail, /Account information and market position|Deal band inputs|Key contacts/);
   const overview = run('renderAIOverview()');
-  assert.deepEqual([...overview.matchAll(/<h3>([^<]+)<\/h3>/g)].map(match=>match[1]), [
-    'Introduction', 'Recent Signals', 'Quick Answers', 'Open Questions', 'Recent Job Postings']);
-  assert.match(overview, /Imagine.ai profile · 2026-10-31/);
-  assert.match(overview, /href="https:\/\/example.test\/results"[^>]*>Source cited by Imagine.ai/);
+  assert.deepEqual([...overview.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map(match=>match[1]), [
+    'Introduction', 'Snapshot', 'How They Deploy', 'Leadership', 'AI Org Map', 'Use Cases',
+    'Recent Signals', 'Quick Answers', 'Open Questions', 'Recent Job Postings']);
+  assert.equal((overview.match(/class="snapshot-metric"/g) || []).length, 8);
+  assert.match(overview, /39,892 FTE[\s\S]*Jun 30, 2026/);
+  assert.doesNotMatch(overview, /href="https:\/\/(?:imagine\.ai|example.test\/snapshot)/);
+  assert.match(overview, /Reporting lines[\s\S]*Chief Test[\s\S]*Group Technology[\s\S]*Inferred reporting line/);
+  assert.match(overview, /href="https:\/\/www.linkedin.com\/in\/cio-test\/"/);
+  assert.match(overview, /Executive sponsors/);
+  assert.match(overview, /href="https:\/\/example.test\/results"/);
+  assert.match(overview, /href="https:\/\/example.test\/annual"/);
   assert.match(overview, /Platform engineer[\s\S]*href="https:\/\/example.test\/jobs"/);
 });
 
@@ -690,7 +697,7 @@ test('Summary uses slim sizing cards and Detailed report awaits Tavily on older 
   assert.doesNotMatch(metrics, /<a\s|href=|Engineers|Series|Large deal band|8 points|inputs known/i);
   const detail = run('renderDetailedReport()');
   assert.match(detail, /Re-run in Live mode to generate the Tavily report/);
-  assert.doesNotMatch(detail, /Deal band inputs|Series/);
+  assert.doesNotMatch(detail, /Deal band inputs/);
   const html = run('renderSummarySection()');
   for (const text of ['They build &lt;payments&gt;.','A named &lt;capacity&gt; gap.','Try a &lt;pilot&gt;.','Who owns &lt;pilot&gt;?']) {
     assert.ok(html.includes(text), text);
@@ -1604,18 +1611,18 @@ test('missing metadata and unsafe source URLs never become fabricated links or d
 
 test('provider setup shows presence and source but never credential values', () => {
   const run = browser();
-  run(`state.settings = {key_status:{GEMINI_API_KEY:{present:true,source:'env'},EXA_API_KEY:{present:true,source:'local'}}};`);
+  run(`state.settings = {key_status:{TAVILY_API_KEY:{present:true,source:'env'},OPENROUTER_API_KEY:{present:true,source:'local'}}};`);
   const html = run('renderSettings()');
-  assert.match(html, /Gemini API key/);
+  assert.match(html, /Tavily API key/);
   assert.doesNotMatch(html, /OpenAI API key/);
   assert.match(html, /Set in environment/);
   assert.match(html, /Saved on this computer/);
-  assert.match(html, /name="GEMINI_API_KEY" type="password"[^>]+disabled/);
+  assert.match(html, /name="TAVILY_API_KEY" type="password"[^>]+disabled/);
   assert.match(html, /No replacement is saved here/);
   assert.doesNotMatch(html, /type="password"[^>]*\bvalue=/);
-  assert.match(html, /Optional provider settings/);
+  assert.match(html, /Exa API key \(optional backup\)/);
   assert.match(html, /data-action="start-live-research">Start live research/);
-  run('state.settings.key_status.EXA_API_KEY.present = false');
+  run('state.settings.key_status.OPENROUTER_API_KEY.present = false');
   assert.doesNotMatch(run('renderProviderSettings()'), /start-live-research/);
 });
 
@@ -1638,27 +1645,16 @@ test('first-run setup is optional and disappears once both required keys are pre
   assert.match(run('renderStart()'), /Ready to research live accounts/);
   assert.match(run('renderStart()'), /offline demo doesn’t need keys/);
   assert.match(run('renderStart()'), /id="search-form"/);
-  run(`state.settings.key_status = {GEMINI_API_KEY:{present:true,source:'local'},EXA_API_KEY:{present:true,source:'env'}};`);
+  run(`state.settings.key_status = {TAVILY_API_KEY:{present:true,source:'local'},OPENROUTER_API_KEY:{present:true,source:'env'}};`);
   assert.doesNotMatch(run('renderStart()'), /Ready to research live accounts/);
 });
 
-test('provider prefill includes only non-secret local settings and unchanged defaults are not posted', () => {
+test('provider form posts only new active credentials', () => {
   const run = browser();
-  let html = run('renderProviderSettings()');
-  assert.match(html, /name="OPENAI_BASE_URL"[^>]*value="https:\/\/generativelanguage.googleapis.com\/v1beta\/openai\/"/);
-  assert.match(html, /name="OPENAI_MODEL"[^>]*value="gemini-3.1-flash-lite"/);
   assert.equal(run(`JSON.stringify(providerKeys(new Map([
-    ['GEMINI_API_KEY','dummy-key'],['EXA_API_KEY',''],
-    ['OPENAI_BASE_URL',providerValue('OPENAI_BASE_URL')],['OPENAI_MODEL',providerValue('OPENAI_MODEL')]
-  ])))`), '{"GEMINI_API_KEY":"dummy-key"}');
-  run(`state.settings = {local_key_settings:{OPENAI_BASE_URL:'https://local.example/v1',OPENAI_MODEL:'saved-model'},
-    key_status:{OPENAI_BASE_URL:{present:true,source:'env',local:true}}};`);
-  html = run('renderProviderSettings()');
-  assert.match(html, /name="OPENAI_BASE_URL"[^>]*value="https:\/\/local.example\/v1"/);
-  assert.match(html, /name="OPENAI_MODEL"[^>]*value="saved-model"/);
-  assert.doesNotMatch(html, /name="(?:GEMINI_API_KEY|EXA_API_KEY|SEC_USER_AGENT)"[^>]*\bvalue=/);
-  assert.equal(run(`JSON.stringify(providerKeys(new Map([['OPENAI_MODEL','edited-model'],['OPENAI_BASE_URL','']])))`),
-    '{"OPENAI_MODEL":"edited-model"}');
+    ['TAVILY_API_KEY','test-key'],['EXA_API_KEY',''],['OPENAI_MODEL','legacy-model']
+  ])))`), '{"TAVILY_API_KEY":"test-key"}');
+  assert.doesNotMatch(run('renderProviderSettings()'), /name="(?:GEMINI_API_KEY|OPENAI_MODEL|SERPAPI_API_KEY)"/);
 });
 
 test('all dynamic choice labels are capitalized without changing stored values', () => {
@@ -2351,22 +2347,21 @@ test('evidence headlines and related signals use the same plain sentences', () =
   }
 });
 
-test('key instructions toggle reveals three steps each with links', () => {
+test('key instructions show Tavily, OpenRouter, and optional Exa links', () => {
   const run = browser();
   run(`state.settings = {connectors:{connectors:[{}]},key_status:{}};`);
   const closed = run('renderSettings()');
   assert.match(closed, /How to get your keys/);
-  assert.doesNotMatch(closed, /aistudio\.google\.com/);
+  assert.doesNotMatch(closed, /app\.tavily\.com/);
   run(`state.keyInstructionsOpen = true;`);
   const open = run('renderSettings()');
   for (const snippet of [
-    'href="https://aistudio.google.com/apikey"',
+    'href="https://app.tavily.com/"',
+    'href="https://openrouter.ai/keys"',
     'href="https://dashboard.exa.ai/api-keys"',
-    'Gemini API key',
+    'Tavily API key',
     'Exa API key',
   ]) assert.ok(open.includes(snippet), snippet);
-  const steps = open.match(/<li>/g) || [];
-  assert.equal(steps.length, 6, 'three steps for each of the two keys');
 });
 
 test('rejected candidates are read-only while pending ones remain actionable', () => {
@@ -2495,41 +2490,17 @@ test('historical WhatsApp cannot hide the current connector’s new intro', asyn
   assert.equal(run('state.touch'), 8);
 });
 
-test('account header uses sourced Core values and never guesses missing details', () => {
-  const run = browser();
-  run(`state.view={company:{account_details:{
-    industry:{value:'Banking',url:'https://example.com/report',event_date:'2026-11-01'},
-    employee_count:{value:14200,url:'https://example.com/report',event_date:'2026-11-01'},
-    hq_location:null,funding_stage:null
-  }}}`);
-  const details = run('accountDetailsHTML()');
-  assert.match(details, /Banking/);
-  assert.match(details, /14,200/);
-  assert.match(details, /href="https:\/\/example.com\/report"/);
-  assert.match(details, /2026-11-01/);
-  assert.equal((details.match(/Unknown/g) || []).length, 4);
-  run('state.view.company = {}');
-  assert.equal((run('accountDetailsHTML()').match(/Unknown/g) || []).length, 6);
-});
-
-test('Legacy UOB metadata keeps citations in AI Overview and out of the slim cards', () => {
+test('Legacy account figures appear in the Snapshot without source links', () => {
   const run=browser();
   run(`state.view={trace:{input:{name:'UOB'}},contacts:{},company:{account_details:{
-    industry:{value:'Banking',url:'https://www.uob.com.sg/industry',event_date:'2026-05-29'},
-    employee_count:{value:30000,url:'https://www.uob.com.sg/employees',event_date:'2026-05-29'},
-    hq_location:{value:'Singapore',url:'https://www.uob.com.sg/hq',event_date:'2026-05-29'}}}};`);
-  const html=run('renderResearch()');
-  const metrics=html.slice(html.indexOf('class="metrics report-metrics"'),html.indexOf('id="report-summary"'));
-  assert.match(metrics,/<strong>Employee(?:s| count)?:<\/strong> 30,000<\/p><p><strong>Annual revenue:<\/strong> Unknown<\/p>/);
-  assert.doesNotMatch(metrics,/<a\s|href=|Banking|Singapore|Industry|Funding|Engineers/);
-  const detail=html.split('id="report-ai-overview"')[1].split('id="report-news"')[0];
-  for (const [key,path,value] of [['industry','industry','Banking'],['employee_count','employees','30,000'],['hq_location','hq','Singapore']]) {
-    assert.equal(html.split(`data-section="account-details:${key}"`).length - 1,1,key);
-    assert.equal(detail.split(`href="https://www.uob.com.sg/${path}"`).length - 1,1,path);
-    assert.ok(detail.includes(value),value);
-  }
-  assert.match(detail,/<dt>Industry<\/dt><dd data-commentable data-section="account-details:industry"><span class="detail-value">Banking<\/span>/);
-  assert.match(detail,/<dt>Employees<\/dt><dd data-commentable data-section="account-details:employee_count"><span class="detail-value">30,000<\/span>/);
+    employee_count:{value:30000,url:'https://www.uob.com.sg/employees',event_date:'2026-05-29'}
+  }}};`);
+  const overview = run('renderAIOverview()');
+  assert.match(overview, /<dt>Employees<\/dt>[\s\S]*30,000[\s\S]*2026-05-29/);
+  assert.doesNotMatch(overview, /href=/);
+  assert.match(run('renderDetailedReport()'), /href="https:\/\/www.uob.com.sg\/employees"/);
+  run('state.view.company = {}');
+  assert.equal((run('renderAIOverview()').match(/No sourced value/g) || []).length, 8);
 });
 
 test('notepad renders an unsaved draft across comments without leaking it to another run', () => {
@@ -2865,7 +2836,7 @@ test('research normalizes displayed facts, claims and roles while retaining orig
       tech_stack:[{name:'iOS',claim:'runs payment workloads.',usage_status:'confirmed_engineering_use',url}]
     }};`);
   const html = run('renderResearch()+renderReportingLines()');
-  for (const text of ['Expands APIs!', 'Hiring continues.', 'Financial services', 'Regional policy changed.',
+  for (const text of ['Expands APIs!', 'Hiring continues.', 'Industry: financial services', 'Regional policy changed.',
     'Group Chief Information Officer', 'The Deputy CIO leads AI adoption', 'iVan Example', 'iOS', 'Runs payment workloads.']) {
     assert.ok(html.includes(text), text);
   }
@@ -2908,4 +2879,13 @@ test('copying Why now keeps each number, label and bullet on its own line', () =
       element('P','points',element('SPAN','point',text('UOB signed an MoU on 29 May 2026')),text(' '),element('SPAN','point',text('to advance AI.')))));`);
   assert.equal(run('reportCopyText(item).replace(/[ \\t]*\\n[ \\t]*/g,"\\n")'),
     '1. AI investment\n- UOB signed an MoU on 29 May 2026\n- to advance AI.\n\n\n\n');
+});
+
+test('a saved draft outage tells the user how to retry without rerunning research', () => {
+  const run = browser();
+  run(`state.view={trace:{pipeline_status:{drafts:'OpenAI extraction failed: HTTP 503'}},company:{},contacts:{}};`);
+  assert.match(run('renderResearch()'), /Your account research is saved[\s\S]*Generate \/ refresh drafts[\s\S]*in Outreach/);
+  assert.match(run('renderOutreach()'), /Outreach drafts are unavailable/);
+  run("state.view.trace.pipeline_status.drafts='complete'");
+  assert.doesNotMatch(run('renderResearch()'), /Outreach drafts are unavailable/);
 });

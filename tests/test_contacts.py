@@ -45,7 +45,7 @@ def test_event_date_accepts_iso_timestamp():
     assert contact_research.event_date("Appointed 2026-03-01T09:00, began 2026-04-01T08:30Z") is None
 
 
-def test_official_roster_fallback_and_verified_employer_aliases(tmp_path, monkeypatch):
+def test_official_roster_fallback_and_verified_employer_aliases(fixture_page_transport, tmp_path, monkeypatch):
     roster = "https://www.dbs.com/about-us/our-leadership/group-management-committee.page"
     trace = {"input": {"name": "DBS", "domain": "dbs.com"}, "sources": [],
              "company_identity": {"legal_name": "DBS Bank Ltd", "legal_name_url": roster}}
@@ -64,8 +64,8 @@ def test_official_roster_fallback_and_verified_employer_aliases(tmp_path, monkey
             return 200, {"Content-Type": "text/html"}, b"<p>Eugene Huang</p><p>Chief Information Officer</p>"
         return 404, {}, b""
 
-    monkeypatch.setattr(sources.Exa, "search", search)
-    monkeypatch.setattr(sources.Exa, "people", lambda *args: {"status": "empty"})
+    monkeypatch.setattr(sources.ResearchSearch, "search", search)
+    monkeypatch.setattr(sources.ResearchSearch, "people", lambda *args: {"status": "empty"})
     monkeypatch.setattr(sources, "request", request)
     pages, _ = contact_research.collect_sources(trace, sources.Snapshots(False, tmp_path), sources.Spend(1))
     assert pages[roster][1] == "Eugene Huang Chief Information Officer"
@@ -121,7 +121,7 @@ def test_rep_can_include_verify_and_add_contacts_without_enrichment(warm_sequenc
     assert next(row for row in restored["contacts"] if row["id"] == "c_james")["include_in_plan"]
 
 
-def test_live_source_paths_then_offline_replay_use_only_people_title_and_url(tmp_path, monkeypatch):
+def test_live_source_paths_then_offline_replay_use_only_people_title_and_url(fixture_page_transport, tmp_path, monkeypatch):
     leader = "https://acme.example/leadership"
     job = "https://acme.example/jobs/platform"
     annual = "https://acme.example/annual-report"
@@ -164,7 +164,7 @@ def test_live_source_paths_then_offline_replay_use_only_people_title_and_url(tmp
         if url == "https://api.exa.ai/contents":
             assert payload["urls"][0] in (filing, talk)
             return reply({"results": [{"url": payload["urls"][0], "text": documents[payload["urls"][0]]}]})
-        assert url == "https://api.openai.com/v1/chat/completions"
+        assert url == "https://openrouter.ai/api/v1/chat/completions"
         assert payload["temperature"] == 0
         assert "Do not keep" not in payload["messages"][1]["content"]
         return reply({
@@ -173,7 +173,7 @@ def test_live_source_paths_then_offline_replay_use_only_people_title_and_url(tmp
         })
 
     monkeypatch.setenv("EXA_API_KEY", "test-only")
-    monkeypatch.setenv("GEMINI_API_KEY", "test-only")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-only")
     monkeypatch.setattr(sources, "request", request)
     monkeypatch.setattr(sources.time, "sleep", lambda _: None)
 

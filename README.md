@@ -8,9 +8,9 @@ python -m pip install -e '.[serve]'
 agent serve --offline
 ```
 
-Open **http://127.0.0.1:8000** and search for **UOB** (the cached real Singapore bank offline demo, `uob.com.sg`). The same light-only, responsive interface works on desktop and phone widths. No login, database, cloud service, frontend build or API keys are needed for offline replay. The server binds only to `127.0.0.1` or `localhost`. Use `--port 8173` to choose another local port.
+Open **http://127.0.0.1:8000** and select **Open UOB demo**. The same light-only, responsive interface works on desktop and phone widths. No login, database, cloud service, frontend build or API keys are needed for offline replay. The server binds only to `127.0.0.1` or `localhost`. Use `--port 8173` to choose another local port.
 
-For live research, open **Settings → Research tools** and add your **Gemini API key** and **Exa API key**. API keys are never prefilled or returned by the UI. Blank fields keep their saved settings. **Optional provider settings** contains the endpoint and model. An offline server stays offline after saving keys; start `agent serve` without `--offline` to use live research.
+On the home screen, **Demo** opens the offline UOB replay. **Live** searches for any company. For live research, open **Settings → Research tools** and add your **Gemini API key** and **Exa API key**, then select **Live** or **Start live research**. Blank fields keep their saved settings. **Optional provider settings** contains the endpoint and model.
 
 The UI and CLI call `agent.core` and share the saved trace. The research header shows sourced industry, HQ, employee count and funding details; missing values stay **Unknown**. Research includes linked sources, buying centres and contact verification. Highlight a passage, then choose **Add note** for a pinned comment or **Send feedback** to flag outdated, wrong or missing information, or suggest a change. Corrections and source URLs are optional. **View comments** opens the timestamped list and jumps back to each passage. On phones, the round notebook button opens **My notes** in a bottom sheet; desktop keeps the sidebar. Account-level notes, research feedback and top-bar **Bug feedback** persist through Core; bug reports stay in a local review queue and do not message anyone.
 

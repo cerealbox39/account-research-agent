@@ -1421,6 +1421,15 @@ form .field+.field {
   margin-bottom: 30px
 }
 
+.research-mode {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 20px;
+}
+.research-mode button[aria-pressed="true"] {
+  background: var(--ink);
+  color: #fff;
+}
 .search-form {
   display: flex;
   gap: 10px;

@@ -390,7 +390,7 @@ function headerSearchDropdownVisible() {
 }
 
 function renderHeaderSearch() {
-  if (!state.view || ['start', 'history'].includes(state.screen)) return '';
+  if (state.settings.offline || !state.view || ['start', 'history'].includes(state.screen)) return '';
   const visible = headerSearchDropdownVisible();
   const classes = ['header-search'];
   if (state.headerSearchOpen) classes.push('mobile-expanded');
@@ -479,7 +479,7 @@ async function startCandidateRun(candidate, accountView = 'ae') {
 
 function renderChrome() {
   const active = ['sequence', 'approve', 'outreach-history'].includes(state.screen) ? 'outreach' : state.screen;
-  const showHeaderSearch = Boolean(state.view && !['start', 'history'].includes(state.screen));
+  const showHeaderSearch = Boolean(!state.settings.offline && state.view && !['start', 'history'].includes(state.screen));
   $('#header').innerHTML =
     `<button class="brand" data-action="new-search" aria-label="Account Cracker, new search"><img class="logo" src="/static/cracker.svg" alt="" width="29" height="29">Account Cracker <span class="local">LOCAL</span></button>${state.view ? `<nav class="nav" aria-label="Main navigation">${['research','contacts','outreach','history'].map(screen => `<button data-action="navigate" data-screen="${screen}" class="${active === screen ? 'active' : ''}" ${active === screen ? 'aria-current="page"' : ''}>${label(screen)[0].toUpperCase() + label(screen).slice(1)}</button>`).join('')}</nav>` : ''}<div class="spacer"></div>${renderHeaderSearch()}<div class="tools">${showHeaderSearch ? `<button type="button" class="mobile-search-toggle${state.headerSearchOpen ? ' active' : ''}" data-action="toggle-header-search" aria-label="Search another company" aria-expanded="${state.headerSearchOpen ? 'true' : 'false'}">${searchIcon}</button>` : ''}${state.view ? '<button data-action="navigate" data-screen="feedback">Feedback</button><button class="hide-mobile" data-action="navigate" data-screen="sources">Sources</button>' : ''}<button data-action="navigate" data-screen="settings">Settings</button></div>`;
   if (typeof window !== 'undefined') $('#header').classList.toggle('scrolled', window.scrollY > 4);
@@ -512,8 +512,14 @@ function render() {
 }
 
 function renderStart() {
+  const demo = Boolean(state.settings.offline);
   const needsSetup = !liveResearchReady();
-  return `<section class="start"><div class="eyebrow">Your next account</div><h1>Find the work.<br>Find the way in.</h1><p class="intro">Research, buying centres and a grounded outreach plan.</p><form id="search-form" class="search-form" role="search"><input id="company-search" name="query" aria-label="Company name or domain" autocomplete="off" maxlength="300" placeholder="Company name or domain" value="${escape(state.query)}" required><button class="primary" type="submit">Search</button></form><div id="search-results" class="search-results" aria-live="polite">${renderCandidates()}</div><p class="search-hint">Try UOB for an offline replay.</p><button type="button" data-action="navigate" data-screen="history">View history</button>${needsSetup ? `<article class="panel first-run-setup"><h2>Ready to research live accounts?</h2><p>Add your Gemini and Exa keys in Settings. The offline demo doesn’t need keys.</p><button type="button" data-action="navigate" data-screen="settings">Set up live research ↗</button></article>` : ''}</section>`;
+  const research = demo
+    ? `<p class="search-hint">Replay the UOB account offline.</p><button type="button" class="primary" data-action="open-uob-demo">Open UOB demo</button>`
+    : `<form id="search-form" class="search-form" role="search"><input id="company-search" name="query" aria-label="Company name or domain" autocomplete="off" maxlength="300" placeholder="Company name or domain" value="${escape(state.query)}" required><button class="primary" type="submit">Search</button></form><div id="search-results" class="search-results" aria-live="polite">${renderCandidates()}</div>`;
+  return `<section class="start"><div class="eyebrow">Your next account</div><h1>Find the work.<br>Find the way in.</h1><p class="intro">Research, buying centres and a grounded outreach plan.</p>
+    <div class="research-mode" role="group" aria-label="Research mode"><button type="button" data-action="start-demo-research" aria-pressed="${demo}">Demo</button><button type="button" data-action="start-live-research" aria-pressed="${!demo}">Live</button></div>
+    ${research}<button type="button" data-action="navigate" data-screen="history">View history</button>${needsSetup ? `<article class="panel first-run-setup"><h2>Ready to research live accounts?</h2><p>Add your Gemini and Exa keys in Settings. The offline demo doesn’t need keys.</p><button type="button" data-action="navigate" data-screen="settings">Set up live research ↗</button></article>` : ''}</section>`;
 }
 
 function renderCandidates() {
@@ -2031,8 +2037,7 @@ function liveResearchReady() {
 
 function renderProviderSettings() {
   if (state.settings.provider_error) {
-    const offlineHint = state.settings.offline ? 'You can still use the offline demo.' :
-      'To use the offline demo, restart with agent serve --offline.';
+    const offlineHint = 'The UOB demo is available from the home screen.';
     return `<article class="panel provider-setup"><h2>Research tools</h2><p class="note-hint" role="alert">${escape(state.settings.provider_error)} Check config/local-keys.yml, then reload. ${offlineHint}</p></article>`;
   }
   return `<article class="panel provider-setup"><div class="panel-head"><h2>Research tools</h2><button type="button" class="key-instructions-toggle" data-action="toggle-key-instructions" aria-expanded="${state.keyInstructionsOpen ? 'true' : 'false'}">How to get your keys</button></div>
@@ -2409,7 +2414,8 @@ document.addEventListener('click', async event => {
   const control = event.target.closest('[data-action]');
   if (!control || control.disabled) return;
   const name = control.dataset.action;
-  await work(name, async () => {
+  const busyKey = ['start-demo-research', 'start-live-research'].includes(name) ? 'research-mode' : name;
+  await work(busyKey, async () => {
     switch (name) {
       case 'dismiss-notice':
         $('#notice').hidden = true;
@@ -2418,8 +2424,15 @@ document.addEventListener('click', async event => {
         closeDialog();
         break;
       case 'start-live-research':
+      case 'start-demo-research':
       case 'new-search':
-        if (name === 'start-live-research') await setting({operation:'enable-live-research'});
+        if (name === 'start-live-research' && !liveResearchReady()) {
+          navigate('settings');
+          break;
+        }
+        if (name !== 'new-search') {
+          await setting({operation: name === 'start-demo-research' ? 'enable-demo-research' : 'enable-live-research'});
+        }
         resetRunState();
         state.searchVersion += 1;
         state.searchController?.abort();
@@ -2427,7 +2440,10 @@ document.addEventListener('click', async event => {
         state.query = '';
         state.candidates = [];
         navigate('start');
-        $('#company-search').focus();
+        $(state.settings.offline ? '[data-action="open-uob-demo"]' : '#company-search')?.focus();
+        break;
+      case 'open-uob-demo':
+        await startCandidateRun({name:'UOB'});
         break;
       case 'navigate':
         navigate(control.dataset.screen, state.contact, {

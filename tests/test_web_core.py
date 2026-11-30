@@ -201,7 +201,7 @@ def test_saved_failure_retains_recoverable_run_id(backend):
 
     backend.core.start_run = fail
     with pytest.raises(CoreRequestError) as failure:
-        backend.start("Missing account")
+        backend.start("UOB")
     assert failure.value.run_id == "r_failed"
     assert failure.value.step == "company"
 
@@ -214,7 +214,7 @@ def test_settings_returns_only_key_presence_and_source(backend):
     assert "fake-secret" not in str(result)
 
 
-def test_saved_provider_keys_enable_live_search_and_runs_without_restart(backend):
+def test_switching_between_live_and_uob_demo_controls_search_and_runs(backend):
     enable = {"operation": "enable-live-research"}
     backend.save_settings({"operation": "local-keys", "keys": {"GEMINI_API_KEY": "dummy-gemini"}})
     with pytest.raises(ValueError, match="both Gemini and Exa"):
@@ -224,10 +224,18 @@ def test_saved_provider_keys_enable_live_search_and_runs_without_restart(backend
     backend.save_settings({"operation": "local-keys", "keys": {"EXA_API_KEY": "dummy-exa"}})
     assert backend.settings()["offline"] is True
     assert backend.save_settings(enable) == {"offline": False}
-    backend.search("UOB")
-    backend.start("UOB", domain="uob.com.sg")
-    assert ("search", "UOB", False) in backend.core.calls
-    assert ("start", "UOB", "uob.com.sg", False, "ae") in backend.core.calls
+    backend.search("Other account")
+    backend.start("Other account", domain="example.com")
+    assert ("search", "Other account", False) in backend.core.calls
+    assert ("start", "Other account", "example.com", False, "ae") in backend.core.calls
+
+    assert backend.save_settings({"operation": "enable-demo-research"}) == {"offline": True}
+    with pytest.raises(ValueError, match="Demo mode only includes UOB"):
+        backend.search("Other account")
+    with pytest.raises(ValueError, match="Demo mode only includes UOB"):
+        backend.start("UOB", domain="example.com")
+    backend.start("UOB")
+    assert ("start", "UOB", None, True, "ae") in backend.core.calls
 
 
 def test_unreadable_provider_settings_do_not_block_offline_startup(backend, monkeypatch):

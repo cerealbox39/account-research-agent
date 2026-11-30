@@ -7,7 +7,14 @@ from inspect import signature
 from threading import RLock
 
 
-from .company import COMPANY_IDENTITY_FIELDS, preferred_company_identity
+from .company import COMPANY_IDENTITY_FIELDS, UOB_OFFLINE_DOMAINS, preferred_company_identity
+
+
+def _require_demo_account(company, domain=None):
+    name = company.strip().casefold()
+    selected_domain = domain.strip().casefold().rstrip(".").removeprefix("www.") if domain else None
+    if name not in ("uob", *UOB_OFFLINE_DOMAINS) or (domain and selected_domain not in UOB_OFFLINE_DOMAINS):
+        raise ValueError("Demo mode only includes UOB. Switch to Live to research another company.")
 
 
 class CoreRequestError(RuntimeError):
@@ -69,6 +76,8 @@ class CoreBackend:
         if not query.strip():
             return []
         offline = self.offline
+        if offline:
+            _require_demo_account(query)
         candidates = self._call(self.core.search_accounts, query.strip(), offline=offline)
         with self._lock:
             if offline != self.offline:
@@ -86,6 +95,8 @@ class CoreBackend:
         with self._lock:
             offline = self.offline
             identity = self._searched_company_names.get((company, domain))
+        if offline:
+            _require_demo_account(company, domain)
         run_id, trace = self._call(
             self.core.start_run, company, domain=domain, view=view, offline=offline,
         )
@@ -223,8 +234,8 @@ class CoreBackend:
             operation = data.pop("operation", "update")
             if operation == "local-keys":
                 return self._call(self._save_local_keys, **data)
-            if operation == "enable-live-research":
-                return self._call(self._enable_live_research, **data)
+            if operation in ("enable-live-research", "enable-demo-research"):
+                return self._call(self._set_research_mode, operation == "enable-demo-research", **data)
             if operation == "update":
                 return self._call(self.core.update_settings, **data)
             if operation == "panel-order":
@@ -239,17 +250,18 @@ class CoreBackend:
                 return self._call(self.core.approve_positioning, **data)
             raise ValueError("Unknown settings action")
 
-    def _enable_live_research(self):
-        settings = self.settings()
-        if settings.get("provider_error"):
-            raise ValueError(settings["provider_error"])
-        if not all(settings["key_status"][name]["present"] for name in ("GEMINI_API_KEY", "EXA_API_KEY")):
-            raise ValueError("Save both Gemini and Exa API keys before starting live research.")
-        if settings.get("run", {}).get("mode") == "offline":
-            raise ValueError("Set mode to live in config/run.yml before starting live research.")
-        if self.offline:
+    def _set_research_mode(self, offline, /):
+        if not offline:
+            settings = self.settings()
+            if settings.get("provider_error"):
+                raise ValueError(settings["provider_error"])
+            if not all(settings["key_status"][name]["present"] for name in ("GEMINI_API_KEY", "EXA_API_KEY")):
+                raise ValueError("Save both Gemini and Exa API keys before starting live research.")
+            if settings.get("run", {}).get("mode") == "offline":
+                raise ValueError("Set mode to live in config/run.yml before starting live research.")
+        if self.offline != offline:
             self._searched_company_names.clear()
-            self.offline = False
+            self.offline = offline
         return {"offline": self.offline}
 
     def export(self, run_id, format):

@@ -14,11 +14,17 @@ function browser(data = {}) {
   return code => vm.runInContext(code, context);
 }
 
-test('the landing screen offers UOB replay and saved history without a run', () => {
+test('the landing screen offers UOB only in Demo and company search only in Live', () => {
   const run = browser();
-  const html = run('renderStart()');
-  assert.match(html, /Try UOB for an offline replay/);
+  const html = run('state.settings.offline=true; renderStart()');
+  assert.match(html, /aria-pressed="true">Demo/);
+  assert.match(html, /data-action="open-uob-demo">Open UOB demo/);
+  assert.doesNotMatch(html, /id="search-form"/);
   assert.match(html, /data-action="navigate" data-screen="history">View history/);
+  const live = run('state.settings.offline=false; renderStart()');
+  assert.match(live, /aria-pressed="true">Live/);
+  assert.match(live, /id="search-form"/);
+  assert.doesNotMatch(live, /open-uob-demo/);
 });
 
 test('account outreach history groups recipients and distinguishes prepared and sent copy', () => {
@@ -1611,16 +1617,15 @@ test('provider setup shows presence and source but never credential values', () 
 test('unreadable provider settings leave the offline start screen available without fake missing statuses', () => {
   const run = browser();
   run(`state.settings = {provider_error:'Saved provider settings could not be read.',offline:true};`);
-  assert.match(run('renderStart()'), /id="search-form"/);
+  assert.match(run('renderStart()'), /open-uob-demo/);
   const html = run('renderProviderSettings()');
   assert.match(html, /role="alert"/);
   assert.match(html, /Saved provider settings could not be read/);
-  assert.match(html, /offline demo/);
+  assert.match(html, /UOB demo is available/);
   assert.doesNotMatch(html, /type="password"|Not added/);
   run('state.settings.offline = false');
   const liveHTML = run('renderProviderSettings()');
-  assert.match(liveHTML, /restart with agent serve --offline/);
-  assert.doesNotMatch(liveHTML, /You can still use the offline demo/);
+  assert.match(liveHTML, /UOB demo is available/);
 });
 
 test('first-run setup is optional and disappears once both required keys are present', () => {

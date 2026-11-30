@@ -11,8 +11,10 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .sources import MAX_SOURCE_PDF_BYTES
 from .web_core import CoreRequestError
 
 STATIC = Path(__file__).with_name("static")
@@ -58,7 +60,8 @@ def create_app(backend=None, *, offline=False):
             if origin and origin.rstrip("/") != str(request.base_url).rstrip("/"):
                 return JSONResponse({"detail": "Cross-origin request denied"}, status_code=403)
             length = request.headers.get("content-length", "0")
-            if not length.isdigit() or int(length) > 1_000_000:
+            limit = MAX_SOURCE_PDF_BYTES if request.url.path.endswith("/research-source") else 1_000_000
+            if not length.isdigit() or int(length) > limit:
                 return JSONResponse({"detail": "Request is too large"}, status_code=413)
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -123,6 +126,18 @@ def create_app(backend=None, *, offline=False):
     def outreach_history(run_id: str):
         validate_run_id(run_id)
         return backend.outreach_history(run_id)
+
+    @app.post("/api/runs/{run_id}/research-source")
+    async def add_research_source(run_id: str, request: Request, url: str = Query(min_length=1, max_length=2048)):
+        validate_run_id(run_id)
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > MAX_SOURCE_PDF_BYTES:
+                raise HTTPException(413, "Choose a PDF file up to 20 MB.")
+            body.extend(chunk)
+        if body and request.headers.get("content-type") != "application/pdf":
+            raise HTTPException(415, "Choose a PDF file.")
+        return await run_in_threadpool(backend.rerun_with_source, run_id, url=url, pdf=bytes(body) if body else None)
 
     @app.post("/api/runs/{run_id}/outreach-history/{outcome_id}")
     def update_outreach_history(run_id: str, outcome_id: str, body: OutreachHistoryUpdate):

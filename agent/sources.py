@@ -1,4 +1,5 @@
 """Replayable public-source clients."""
+import gzip
 import hashlib
 import http.client
 import io
@@ -9,6 +10,7 @@ import re
 import socket
 import subprocess
 import time
+import zlib
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from urllib.error import HTTPError, URLError
@@ -23,6 +25,7 @@ from .config import ROOT, load_run_config
 
 USER_AGENT = "AccountResearchAgent/0.1"
 MAX_BYTES = 25_000_000
+MAX_SOURCE_PDF_BYTES = 20_000_000
 EMAIL = re.compile(r"[\w.+%'-]+@[\w.-]+\.[a-z]{2,}", re.I)
 PHONE = re.compile(
     r"(?<![\w./-])(?:\+\d{1,3}[ .-]?)?"
@@ -405,7 +408,14 @@ class CompanySite:
         origin = urlsplit(url).netloc
         time.sleep(max(0, self.next_request.get(origin, 0) - time.monotonic()))
         try:
-            return request(url, headers={"User-Agent": self.user_agent}, public_only=True)
+            code, headers, body = request(url, headers={"User-Agent": self.user_agent, "Accept-Encoding": "identity"}, public_only=True)
+            if code == 200 and headers.get("Content-Encoding", "").lower() == "gzip" and len(body) <= MAX_BYTES:
+                try:
+                    with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
+                        body = stream.read(MAX_BYTES + 1)
+                except (OSError, EOFError, zlib.error):
+                    return 0, {}, b""
+            return code, headers, body
         finally:
             self.next_request[origin] = time.monotonic() + 1
 
@@ -423,7 +433,7 @@ class CompanySite:
                     break
                 target = redirect
             parser = Robots(robots_url)
-            if code == 200:
+            if code == 200 and len(body) <= MAX_BYTES:
                 parser.parse(body.decode("utf-8", errors="replace").splitlines())
             elif code in (404, 410):
                 parser.allow_all = True
@@ -432,7 +442,7 @@ class CompanySite:
             self.robots[robots_url] = parser
         return self.robots[robots_url]
 
-    def _fetch(self, url, domain):
+    def _fetch(self, url, domain, parser_class=PageParser):
         homepage = bool(public_url(url) and host(url).removeprefix("www.") == domain and urlsplit(url).path in {"", "/"})
         for _ in range(6):
             if not public_url(url) or not scope(url, domain):
@@ -467,8 +477,11 @@ class CompanySite:
             elif "json" in content_type or content_type.startswith("text/plain"):
                 text = body.decode("utf-8", errors="replace").strip()
             else:
-                parser = PageParser(url)
+                parser = parser_class(url)
                 parser.feed(body.decode("utf-8", errors="replace"))
+                parser.close()
+                if parser_class is not PageParser:
+                    metadata.update(parser.metadata())
                 text = re.sub(r"[ \t]*(?:\n\n[ \t]*)+", "\n\n", " ".join(parser.text)).strip()
                 links = sorted(parser.links | {u for u in robots.site_maps() or [] if public_url(u)})
                 if homepage and host(url).removeprefix("www.") == domain and len(parser.site_names) == 1:
@@ -477,8 +490,8 @@ class CompanySite:
             return source_result(status, reason, url=url, text=text, links=links, **metadata)
         return source_result("blocked", "Redirect limit reached")
 
-    def fetch(self, url, domain, operation="company-http"):
-        return self.snapshots.call(operation, (url, domain), lambda: self._fetch(url, domain))
+    def fetch(self, url, domain, operation="company-http", *, parser_class=PageParser):
+        return self.snapshots.call(operation, (url, domain), lambda: self._fetch(url, domain, parser_class))
 
 
 class Spend:

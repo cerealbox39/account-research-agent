@@ -140,7 +140,8 @@ def test_live_research_uses_custom_endpoint_and_model(tmp_path, monkeypatch, bas
     monkeypatch.setenv("OPENAI_BASE_URL", base_url)
     monkeypatch.setenv("OPENAI_MODEL", model_id)
     monkeypatch.setattr(company, "account_domain", lambda *args: ("acme.example", None))
-    monkeypatch.setattr(company, "collect_company_sources", lambda *args: (
+    monkeypatch.setattr(company, "collect_profile", lambda *_: ([], {}))
+    monkeypatch.setattr(company, "collect_company_sources", lambda *args, **kwargs: (
         [], {"https://acme.example/about": ("s1", "Example company")}, {}, [],
     ))
     monkeypatch.setattr(company, "collect_recent_news", lambda *args: ([], []))
@@ -552,7 +553,8 @@ def test_live_candidate_search_survives_a_non_ascii_page_url(tmp_path, monkeypat
 ])
 def test_live_company_research_saves_only_matching_first_party_names(monkeypatch, tmp_path, url, text, expected):
     monkeypatch.setattr(company, "_required_live_keys", lambda *_: None)
-    monkeypatch.setattr(company, "collect_company_sources", lambda *_: (
+    monkeypatch.setattr(company, "collect_profile", lambda *_: ([], {}))
+    monkeypatch.setattr(company, "collect_company_sources", lambda *args, **kwargs: (
         [{"id": "s1", "url": url}], {url: ("s1", text)}, {}, [],
     ))
     monkeypatch.setattr(company, "extract_company_facts", lambda *a, **kw: [])
@@ -765,7 +767,8 @@ def test_domain_only_company_research_matches_the_quoted_domain_stem(monkeypatch
     url = f"https://{source_host}/about"
     day = "2025-12-31"
     _, trace = run.start_trace(raw, offline=True)
-    monkeypatch.setattr(company, "collect_company_sources", lambda *args: (
+    monkeypatch.setattr(company, "collect_profile", lambda *_: ([], {}))
+    monkeypatch.setattr(company, "collect_company_sources", lambda *args, **kwargs: (
         [{"id": "s1", "url": url}], {url: ("s1", f"{day}. {quote}")}, {}, [],
     ))
     monkeypatch.setattr(company, "model_json", lambda *args: {"facts": [

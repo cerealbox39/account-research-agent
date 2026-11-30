@@ -1,4 +1,7 @@
 runs/
+snapshots/manual-source/
+snapshots/manual-source-pdf/
+snapshots/forbes-profile/
 outbox/
 __pycache__/
 *.pyc

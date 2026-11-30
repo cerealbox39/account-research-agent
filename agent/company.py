@@ -8,6 +8,7 @@ from .crm import proprietary_context
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .news import collect_recent_news
 from .model import configured_model, model_json, model_snapshot_identity
+from .forbes import collect_profile
 from .report_facts import (
     account_partners, annual_revenue, extract_account_partners, extract_annual_revenue, extract_why_now,
     recent_news, tech_stack, unresolved_partnership_reference, why_now,
@@ -373,7 +374,7 @@ def detail_document_links(links, domain):
     )
 
 
-def collect_company_sources(domain, snapshots, exa, resolution):
+def collect_company_sources(domain, snapshots, exa, resolution, *, manual_sources=()):
     site = CompanySite(snapshots)
     rows, pages, publication_dates = {}, {}, {}
     detail_facts = []
@@ -388,10 +389,21 @@ def collect_company_sources(domain, snapshots, exa, resolution):
         row.update({k: result[k] for k in ("status", "reason", "fetched_at", "snapshot", "cost_usd") if k in result})
         rows[source_id] = row
         if row["status"] == "ok" and text and row.get("url"):
-            pages.setdefault(url, (source_id, " ".join(text.split())[:6000]))
+            limit = 12000 if kind == "manual_source" else 6000
+            pages.setdefault(url, (source_id, " ".join(text.split())[:limit]))
 
     if resolution:
         record("exa_company", "https://api.exa.ai/search", resolution)
+
+    for entry in manual_sources:
+        url = entry["url"]
+        if snapshot := entry.get("snapshot"):
+            result = {**snapshots.read_source(snapshot), "snapshot": snapshot}
+        else:
+            result = site.fetch(url, host(url).removeprefix("www."), operation="manual-source")
+        if result["status"] == "ok" and not result.get("text"):
+            result = {**result, "status": "empty", "reason": "The added source has no readable text"}
+        record("manual_source", url, result, result.get("text"))
 
     def direct(url, kind="company_site", *, model_input=True):
         if url in visited:
@@ -750,7 +762,15 @@ def research_company(trace, config, max_spend=None, *, root=None):
     try:
         exa = Exa(snapshots, spend)
         domain, resolution = account_domain(trace, exa)
-        trace["sources"], pages, publication_dates, detail_facts = collect_company_sources(domain, snapshots, exa, resolution)
+        trace["sources"], pages, publication_dates, detail_facts = collect_company_sources(
+            domain, snapshots, exa, resolution, manual_sources=trace["input"].get("manual_sources", ()),
+        )
+        profile_sources, profile = collect_profile(trace["input"]["name"], domain, snapshots)
+        for url, result in profile_sources:
+            trace["sources"].append({"id": "s_" + stable_key("forbes_profile", url)[:12], "type": "forbes_profile", "url": url,
+                                     **{key: result[key] for key in ("status", "reason", "fetched_at", "snapshot")}})
+        if profile:
+            trace["forbes_profile"] = profile
         trace["facts"] = extract_company_facts(
             domain, pages, snapshots, spend, model,
             account_name=trace["input"]["name"], publication_dates=publication_dates, versions=trace["versions"],
@@ -930,6 +950,7 @@ def company_summary(trace):
             if details[key] is None or (fact["event_date"] or "") > (details[key]["event_date"] or ""):
                 details[key] = {"value": fact["value"], "claim": fact["claim"], "url": source["url"],
                                 "event_date": fact["event_date"]}
+    details.update(trace.get("forbes_profile", {}))
     why_now_rows = why_now(trace)
     why_now_claims = {" ".join(re.findall(r"\w+", (row.get("claim") or row.get("text") or "").casefold())) for row in why_now_rows}
     distinct_hooks = [

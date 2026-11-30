@@ -171,6 +171,7 @@ const timestamp = value => value && !Number.isNaN(Date.parse(value)) ? new Date(
 async function api(path, {
   method = 'GET',
   data,
+  pdf,
   signal,
   asText = false
 } = {}) {
@@ -178,10 +179,10 @@ async function api(path, {
     method,
     signal,
     credentials: 'same-origin',
-    headers: data === undefined ? {} : {
+    headers: pdf ? {'Content-Type': 'application/pdf'} : data === undefined ? {} : {
       'Content-Type': 'application/json'
     },
-    body: data === undefined ? undefined : JSON.stringify(data),
+    body: pdf || (data === undefined ? undefined : JSON.stringify(data)),
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
@@ -362,7 +363,8 @@ function accountDetailValue(key, fallback, prefix = '', suffix = '') {
 function accountDetailsHTML(omit = []) {
   const details = state.view?.company?.account_details || {};
   return `<dl class="account-details" aria-label="Account details">${[
-    ['industry', 'Industry'], ['hq_location', 'HQ'], ['employee_count', 'Employees'], ['funding_stage', 'Funding']
+    ['industry', 'Industry'], ['hq_location', 'HQ'], ['employee_count', 'Employees'], ['funding_stage', 'Funding'],
+    ...[['founded','Founded'], ['country_territory','Country / territory'], ['ceo','CEO']].filter(([key]) => details[key])
   ].filter(([key]) => !omit.includes(key)).map(([key, name]) => {
     const detail = details[key];
     const value = detail?.value ?? 'Unknown';
@@ -1992,7 +1994,12 @@ function sourcesTable(inReport = false) {
 }
 
 function renderSources() {
-  return `${accountHeading()}${sourcesTable()}`;
+  const canAdd = !state.settings.offline && trace().mode === 'live' && trace().input?.domain;
+  return `${accountHeading()}${canAdd ? `<section class="panel"><h2>Add source</h2>
+    <form id="add-source-form"><label class="field">Public source URL<input name="url" type="url" required maxlength="2048" placeholder="https://example.com/annual-report.pdf"></label>
+    <label class="field">Public PDF (optional, up to 20 MB)<input name="pdf" type="file" accept="application/pdf,.pdf"></label>
+    <p class="note-hint">Attach a PDF if the URL can’t be read automatically. The app uses the URL as a citation and creates a new research run.</p>
+    <div class="form-actions"><button type="submit" class="primary">Add source and rerun</button></div></form></section>` : ''}${sourcesTable()}`;
 }
 
 function connectorFields() {
@@ -2838,6 +2845,24 @@ document.addEventListener('submit', async event => {
   const name = form.dataset?.form || form.id;
   await work(name, async () => {
     switch (name) {
+      case 'add-source-form': {
+        const current = runID();
+        const url = String(data.get('url') || '').trim();
+        const file = data.get('pdf');
+        if (file?.size > 20_000_000) throw new Error('Choose a PDF file up to 20 MB.');
+        notice('Running research with the added source…', 'info', true);
+        const view = await api(`/api/runs/${encodeURIComponent(current)}/research-source?${new URLSearchParams({url})}`, {
+          method: 'POST', pdf: file?.size ? file : undefined,
+        });
+        if (runID() !== current) break;
+        resetRunState();
+        state.view = view;
+        navigate('sources');
+        const sourceRow = trace().sources.find(row => row.type === 'manual_source' && row.url === url.split('#')[0]);
+        if (sourceRow?.status === 'ok') notice('Source added. The updated report is under Research.');
+        else notice(sourceRow?.reason || 'The added source could not be read. Try attaching a public PDF.', 'error', true);
+        break;
+      }
       case 'confirm-review-sent': {
         const review = state.review;
         if (!review?.composeOutcome || !form.reportValidity()) break;

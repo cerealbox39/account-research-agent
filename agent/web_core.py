@@ -113,6 +113,12 @@ class CoreBackend:
         with self._lock:
             return self.core.load_trace(run_id)
 
+    def rerun_with_source(self, run_id, *, url, pdf=None):
+        if self.offline:
+            raise ValueError("Switch to Live before adding a source.")
+        new_run_id, _ = self._call(self.core.rerun_with_source, run_id, url=url, pdf=pdf)
+        return self.get(new_run_id)
+
     def runs(self, *, limit=None):
         with self._lock:
             return self._call(self.core.list_runs, limit=limit)

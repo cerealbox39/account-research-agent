@@ -1,5 +1,6 @@
 """Shared application API for the CLI and local UI."""
 from functools import partial
+from hashlib import sha256
 from typing import Any, Iterable, Literal, TypedDict
 
 from ._keys import _NAMES, _read_local_keys, _resolve_keys, _write_local_keys
@@ -25,7 +26,10 @@ from .positioning import apply_positioning, propose_positioning
 from .rep_rules import apply_candidate, clean_rule_text, enforceable, read_rulebook, update_rule
 from .routing import research_route, write_connectors
 from .run import list_runs, load_trace, normalize_company, offline_company_name, save_trace, start_trace, trace_path
-from .sources import CompanySite, Exa, MissingSnapshot, ResearchError, Snapshots, Spend, json_request
+from .sources import (
+    MAX_SOURCE_PDF_BYTES, CompanySite, Exa, MissingSnapshot, ResearchError, Snapshots, Spend,
+    json_request, pdf_text, public_url, source_result,
+)
 
 Record = dict[str, Any]
 
@@ -37,7 +41,7 @@ class KeyStatus(TypedDict):
 
 
 __all__ = [
-    "RunStepError", "search_accounts", "start_run", "list_runs", "load_trace", "save_trace", "company_summary",
+    "RunStepError", "search_accounts", "start_run", "rerun_with_source", "list_runs", "load_trace", "save_trace", "company_summary",
     "PartnerEvidence", "contact_summary", "add_contact", "set_included", "verify_contact", "evidence_summary", "export_run",
     "reroute", "whatsapp_eligibility", "prepare_whatsapp_draft", "edit_draft", "regenerate",
     "refresh_positioning", "approve_positioning",
@@ -81,9 +85,14 @@ def search_accounts(query: str, *, offline: bool = False, max_spend: float | Non
 def start_run(
     company: str, *, domain: str | None = None, offline: bool = False,
     max_spend: float | None = None, view: str = "ae",
+    manual_sources: tuple[Record, ...] = (),
 ) -> tuple[str, Record]:
     config = load_run_config()
+    if manual_sources and (offline or config["mode"] == "offline"):
+        raise ValueError("Adding a source requires Live mode.")
     run_id, trace = start_trace(company, domain=domain, offline=offline, max_spend=max_spend, view=view)
+    if manual_sources:
+        trace["input"]["manual_sources"] = list(manual_sources)
     name = trace["input"]["name"]
     alias = offline_company_name(name) if trace["mode"] == "offline" else name
     for attempt in dict.fromkeys((name, alias)):
@@ -110,6 +119,35 @@ def start_run(
     save_trace(trace)
     write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"], blocked_steps=blocked_steps)
     return run_id, load_trace(run_id)
+
+
+def rerun_with_source(run_id: str, *, url: str, pdf: bytes | None = None) -> tuple[str, Record]:
+    previous = load_trace(run_id)
+    account = previous["input"]
+    if previous["mode"] != "live" or load_run_config()["mode"] == "offline" or not account.get("domain"):
+        raise ValueError("Add a source to a Live run with a resolved company domain.")
+    url = public_url(url.strip())
+    if not url:
+        raise ValueError("Enter a public HTTP or HTTPS source URL.")
+    entries = {item["url"]: item for item in account.get("manual_sources", ())}
+    if url not in entries and len(entries) >= 5:
+        raise ValueError("A run can use up to five added sources.")
+    entry = {"url": url}
+    if pdf is not None:
+        if len(pdf) > MAX_SOURCE_PDF_BYTES or not pdf.startswith(b"%PDF-"):
+            raise ValueError("Choose a PDF file up to 20 MB.")
+
+        def extract():
+            text = pdf_text(pdf)
+            if not text:
+                raise ValueError("This PDF has no readable text. Try a text-based copy.")
+            return source_result("ok", "Read from an uploaded PDF", url=url, text=text)
+
+        result = Snapshots(False).call("manual-source-pdf", (url, sha256(pdf).hexdigest()), extract, reuse=True)
+        entry["snapshot"] = result["snapshot"]
+    entries[url] = entry
+    return start_run(account["name"], domain=account["domain"], view=account.get("view", "ae"),
+                     manual_sources=tuple(entries.values()))
 
 
 def reroute(run_id: str, *, band: str | None = None, reason: str | None = None) -> Record:

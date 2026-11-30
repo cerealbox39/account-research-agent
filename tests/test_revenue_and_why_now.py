@@ -388,8 +388,8 @@ def test_connectors_can_be_selected_as_outreach_targets(tmp_path, monkeypatch, w
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline replay accessed the network"))
     client = TestClient(web.create_app(CoreBackend(offline=True)), base_url="http://localhost")
-    created = client.post("/api/runs", json={"company": "Sequence test"}).json()
-    run_id = created["trace"]["run_id"]
+    run_id, _ = warm_sequence()
+    created = client.get(f"/api/runs/{run_id}").json()
     connector = next(row for row in created["contacts"]["buying_centres"]["Connectors"] if row["centre"] == "connector")
     assert connector["linked_intro"] is not None
     assert connector["linked_intro"]["target_contact_id"] == "c_linh"

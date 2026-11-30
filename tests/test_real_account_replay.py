@@ -64,6 +64,8 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
         return 200, {}, json.dumps(data).encode()
 
     def request(url, *, headers=None, payload=None, public_only=False):
+        if url.startswith("https://www.forbes.com/"):
+            return 404, {}, b""
         if domain_homepage == "/about" and url in {f"{base}/newsroom", f"{base}/"}:
             return 301, {"Location": domain_homepage}, b""
         if domain_only and url == f"{base}{domain_homepage}":

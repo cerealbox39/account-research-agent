@@ -48,7 +48,7 @@ def contact_record(name, title, status, reason, url=None, *, connector=False, co
     }
 
 
-def rank_contacts(contacts, config, *, select_defaults=False):
+def rank_contacts(contacts, config, *, select_defaults=False, manual_order=False):
     by_name = {}
     for contact in sorted(contacts, key=lambda row: (ROLE_STATUS_ORDER[row["role_status"]], row["id"], row["reason"])):
         by_name.setdefault(name_key(contact["name"]), contact)
@@ -62,6 +62,8 @@ def rank_contacts(contacts, config, *, select_defaults=False):
         return role_for(row)["priority"]
 
     ranked = sorted(by_name.values(), key=lambda row: (priority(row), ROLE_STATUS_ORDER[row["role_status"]], row["id"]))
+    if manual_order:
+        ranked.sort(key=lambda row: row["rank"] if row["rank"] is not None else float("inf"))
     by_role = {}
     for rank, row in enumerate(ranked, 1):
         if role := role_for(row):
@@ -118,12 +120,29 @@ def restore_contact(trace, contact_id):
     return set_included(trace, contact_id, True)
 
 
+def rank_contact(trace, contact_id, rank):
+    if type(rank) is not int or not 1 <= rank <= len(trace["contacts"]):
+        raise ValueError("Choose an existing reach-out rank")
+    row = find_contact(trace, contact_id)
+    if row["rank"] == rank:
+        return row
+    rows = sorted((other for other in trace["contacts"] if other["id"] != contact_id),
+                  key=lambda other: (other["rank"], other["id"]))
+    rows.insert(rank - 1, row)
+    for position, contact in enumerate(rows, 1):
+        contact["rank"] = position
+    trace["contacts"] = rows
+    trace["manual_contact_ranking"] = True
+    return row
+
+
 def verify_contact(trace, contact_id):
     row = find_contact(trace, contact_id)
     if row["role_status"] != "rep-confirmed":
         row["role_status"] = "rep-confirmed"
         row["reason"] = f"Role verified by rep. {row['reason']}"
-        trace["contacts"] = rank_contacts(trace["contacts"], hierarchy())
+        trace["contacts"] = rank_contacts(trace["contacts"], hierarchy(),
+                                          manual_order=trace.get("manual_contact_ranking", False))
     return row
 
 
@@ -143,5 +162,6 @@ def add_contact(trace, name, title, url=None, *, connector=False):
         raise ValueError("Provide a name, a buying-centre title, and only an optional public profile URL")
     if any(name_key(row["name"]) == name_key(other["name"]) for other in trace["contacts"]):
         raise ValueError("A contact with that name is already on this run")
-    trace["contacts"] = rank_contacts([*trace["contacts"], row], config)
+    trace["contacts"] = rank_contacts([*trace["contacts"], row], config,
+                                      manual_order=trace.get("manual_contact_ranking", False))
     return row

@@ -11,7 +11,7 @@ import subprocess
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import approval, core, crm, run, sources
+from agent import approval, core, crm, routing, run, sources
 from agent.web import create_app
 
 
@@ -118,9 +118,9 @@ def test_offline_research_claims_have_one_home_and_contact_cards_are_compact(tmp
             const card = run('renderContactCard(person(contactID))');
             const [glance,detail] = card.split('<details class="contact-card-details">');
             assert.ok(glance.includes(run('escape(person(contactID).name)')));
-            assert.ok(glance.includes('Reach-out rank:'));
+            assert.ok(glance.includes('data-action="rank-contact"'));
             assert.ok(detail.startsWith('<summary>Details</summary>'));
-            assert.ok(detail.includes('Predicted direct reports:'));
+            assert.ok(detail.includes('<summary>Direct reports'));
             for (const label of ['Relationship:','Channel:','Last touch:','Email: not enriched']) {
                 assert.ok(detail.includes(label),label);
                 assert.ok(!glance.includes(label),label);
@@ -283,6 +283,37 @@ def test_contact_channel_follows_current_route_after_reroute(sequence_workspace)
     assert channels(rerouted)["c_maya"] is None
 
 
+def test_manual_contact_rank_survives_reload_verify_and_add(workspace):
+    client, view, _ = workspace
+    run_url = f"/api/runs/{view['trace']['run_id']}"
+    original = sorted(view["trace"]["contacts"], key=lambda row: row["rank"])
+    lead, manager, *others = original
+    assert (lead["name"], manager["name"]) == ("Federico Burgoni", "Lawrence Goh")
+
+    def saved_order():
+        return sorted(client.get(run_url).json()["trace"]["contacts"], key=lambda row: row["rank"])
+
+    for invalid in (0, True, 1.5, len(original) + 1):
+        response = client.post(f"{run_url}/rank-contact",
+                               json={"data": {"contact_id": manager["id"], "rank": invalid}})
+        assert response.status_code == 400
+    assert saved_order() == original
+
+    post(client, view, "rank-contact", contact_id=manager["id"], rank=1)
+    expected = [manager["id"], lead["id"], *(row["id"] for row in others)]
+    ranked = saved_order()
+    assert [row["id"] for row in ranked] == expected
+    assert [row["rank"] for row in ranked] == list(range(1, len(original) + 1))
+    assert {row["id"]: row["include_in_plan"] for row in ranked} == {
+        row["id"]: row["include_in_plan"] for row in original
+    }
+    assert lead["id"] in client.get(run_url).json()["contacts"]["direct_reports"][manager["id"]]
+
+    post(client, view, "verify-contact", contact_id=manager["id"])
+    added = post(client, view, "add-contact", name="New Test Rep", title="Chief Information Officer")
+    assert [row["id"] for row in saved_order()] == [*expected, added["id"]]
+
+
 def test_deprioritised_connector_cannot_route_or_approve_intro(sequence_workspace):
     client, view, _ = sequence_workspace
     run_id = view["trace"]["run_id"]
@@ -298,6 +329,50 @@ def test_deprioritised_connector_cannot_route_or_approve_intro(sequence_workspac
     post(client, view, "restore-contact", contact_id="c_maya")
     post(client, view, "reroute")
     assert approval.current_route(core.load_trace(run_id), intro)
+
+
+def test_reranking_and_reroute_preserve_the_existing_warm_intro(sequence_workspace):
+    client, view, _ = sequence_workspace
+    run_id = view["trace"]["run_id"]
+    drafts = view["trace"]["drafts"]
+    intro = next(row for row in drafts if row["kind"] == "intro_note")
+    assert intro["contact"] == "c_linh"
+
+    post(client, view, "rank-contact", contact_id="c_james", rank=1)
+    ranked = core.load_trace(run_id)
+    assert next(row["rank"] for row in ranked["contacts"] if row["id"] == "c_james") == 1
+    assert ranked["drafts"] == drafts
+    post(client, view, "reroute")
+    rerouted = core.load_trace(run_id)
+    assert rerouted["drafts"] == drafts
+    assert {path["target_id"] for path in rerouted["paths"]["connectors"] if path["intro_gate"]} == {"c_linh"}
+    checks = post(client, view, "checks", contact_ids=["c_linh"], touch=intro["touch"])
+    assert next(row["result"] for row in checks if row["id"] == "route_current") == "pass"
+
+    post(client, view, "deprioritise-contact", contact_id="c_linh", reason="Buyer not pursuing this")
+    post(client, view, "reroute")
+    assert {path["target_id"] for path in core.load_trace(run_id)["paths"]["connectors"] if path["intro_gate"]} == {"c_james"}
+
+
+def test_reroute_falls_back_to_top_buyer_when_saved_target_has_no_valid_connector(sequence_workspace, monkeypatch):
+    client, view, _ = sequence_workspace
+    run_id = view["trace"]["run_id"]
+    load_yaml = routing.load_yaml
+
+    def replace_connector(path):
+        config = load_yaml(path)
+        if path == "config/connectors.yml":
+            config = {**config, "connectors": [{**config["connectors"][0], "name": "Linh Tran"}]}
+        return config
+
+    monkeypatch.setattr(routing, "load_yaml", replace_connector)
+    post(client, view, "rank-contact", contact_id="c_james", rank=1)
+    post(client, view, "reroute")
+    trace = core.load_trace(run_id)
+    assert trace["drafts"] == view["trace"]["drafts"]
+    assert [(path["name"], path["target_id"]) for path in trace["paths"]["connectors"] if path["intro_gate"]] == [
+        ("Linh Tran", "c_james")
+    ]
 
 
 def test_saved_uob_history_and_private_context_through_http(workspace, monkeypatch):

@@ -40,6 +40,7 @@ class CoreBackend:
         "verify-contact": "verify_contact",
         "deprioritise-contact": "deprioritise_contact",
         "restore-contact": "restore_contact",
+        "rank-contact": "rank_contact",
     }
     operations = frozenset(RUN_ACTIONS) | frozenset(CONTACT_ACTIONS) | {
         "rules", "approve-rule", "edit-rule", "bug-feedback",

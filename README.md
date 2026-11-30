@@ -10,7 +10,7 @@ agent serve --offline
 
 Open **http://127.0.0.1:8000** and select **Open UOB demo**. The same light-only, responsive interface works on desktop and phone widths. No login, database, cloud service, frontend build or API keys are needed for offline replay. The server binds only to `127.0.0.1` or `localhost`. Use `--port 8173` to choose another local port.
 
-On the home screen, **Demo** opens the offline UOB replay. Save **Tavily** and **OpenRouter** under **API keys**, return to the home screen, and choose **Live**. Type a company name and select a suggested domain. An **Exa** key enables backup search and indexed text when Tavily has no usable results.
+On the home screen, **Demo** opens the offline UOB replay. Save **Tavily** and **OpenAI** under **API keys**, return to the home screen, and choose **Live**. Type a company name and select a suggested domain. An **Exa** key enables backup search and indexed text when Tavily has no usable results.
 
 Use **Sources → Add source** to supply a public URL to a live run. You can also attach a public, text-based PDF up to 20 MB and use its public URL as the citation. The app starts a fresh run and keeps the original in History.
 
@@ -42,11 +42,11 @@ bash scripts/install-tavily-research.sh
 agent serve
 ```
 
-Add **Tavily** and **OpenRouter** keys under **API keys**, then start a fresh Live run. Detailed Report uses the upstream Company Research Agent for query planning, Tavily search, relevance filtering and text extraction. Account Cracker turns that evidence into cited bullets under **Company**, **Industry**, **Financial**, and **News**. The adapter runs up to three Tavily searches per category, followed by extraction of curated pages. Tavily credits are separate from the free model's quota.
+Add **Tavily** and **OpenAI** keys under **API keys**, then start a fresh Live run. Detailed Report uses the upstream Company Research Agent for query planning, Tavily search, relevance filtering and text extraction. Account Cracker turns that evidence into cited bullets under **Company**, **Industry**, **Financial**, and **News**. The adapter runs up to three Tavily searches per category, followed by extraction of curated pages. Tavily credits are billed separately from OpenAI usage.
 
-The report uses OpenRouter's `openrouter/free` router for query planning and analysis. Set `ACCOUNT_REPORT_OPENROUTER_MODEL` to an explicit `:free` OpenRouter model ID if you want to pin a model. The same free model also handles company facts, contacts, evidence, and drafts. To reuse a compatible existing checkout with its own `.venv`, set `ACCOUNT_TAVILY_RESEARCH_ROOT`.
+When an OpenAI key is set, GPT-6.1 Terra handles query planning, company facts, contacts, evidence, report writing, drafts, and feedback analysis. The app uses low reasoning effort, bounded output, and the run’s spend cap. With an OpenRouter key alone, the app uses `openrouter/free` or the `:free` model set in `ACCOUNT_REPORT_OPENROUTER_MODEL`. To reuse a compatible Company Research Agent checkout with its own `.venv`, set `ACCOUNT_TAVILY_RESEARCH_ROOT`.
 
-AI Overview uses the matching Imagine.ai profile for its eight-metric Snapshot, deployment details, leadership, reporting lines, AI Org Map, use cases, signals, and questions. Profile links point to the external references or named people's profiles supplied by the report. Snapshot displays values and context without links. Inferred reporting lines retain their qualification. When no profile is available, the optional OpenAI key enables cited web search for this section. Available Account Cracker findings fill any gaps. Recent Job Postings links to supported postings and the company’s careers page when available.
+AI Overview uses the matching Imagine.ai profile for its eight-metric Snapshot, deployment details, leadership, reporting lines, AI Org Map, use cases, signals, and questions. Profile links point to the external references or named people's profiles supplied by the report. Snapshot displays values and context without links. Inferred reporting lines retain their qualification. When no profile is available and an OpenAI key is set, Terra uses cited web search for this section. Available Account Cracker findings fill any gaps. Recent Job Postings links to supported postings and the company’s careers page when available.
 
 ## Company research
 
@@ -72,9 +72,9 @@ The **Existing partners** panel shows sourced technology, cloud, delivery and sy
 To set up live research, use **API keys** in the local web UI. The app stores keys in the gitignored `config/local-keys.yml`; keep that file private. For CLI-only setup, you can set the same names as environment variables instead or edit the local YAML file directly. Environment credentials take precedence over saved credentials. **Feedback** contains draft preferences and feedback on saved runs.
 
 - `TAVILY_API_KEY` is required for live search and extraction.
-- `OPENROUTER_API_KEY` is required for live model calls. The default model is `openrouter/free`.
-- `OPENAI_API_KEY` is optional. Set it under **API keys** to use OpenAI web search for the AI Overview on Live runs without an Imagine.ai profile. Those searches are billed to your OpenAI API project and count toward the research spend cap.
-- `GEMINI_API_KEY` is optional. If OpenRouter returns HTTP 429 or 402, the app uses Gemini 3.1 Flash-Lite for model analysis within the run’s spend cap. Tavily still handles search.
+- `OPENAI_API_KEY` selects GPT-6.1 Terra as the primary model for Live runs, including AI Overview web search when the profile is missing. Model and web search usage are billed to your OpenAI API project.
+- `OPENROUTER_API_KEY` is an alternative for Live runs without an OpenAI key. The default OpenRouter model is `openrouter/free`.
+- `GEMINI_API_KEY` is optional on the OpenRouter path. Gemini 3.1 Flash-Lite can continue analysis when OpenRouter fails.
 - `EXA_API_KEY` is optional. The configured research spend cap applies to Exa usage. Tavily credits are billed separately.
 
 Offline runs use saved snapshots without provider keys.

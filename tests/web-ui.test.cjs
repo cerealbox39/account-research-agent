@@ -1619,7 +1619,7 @@ test('provider setup shows presence and source but never credential values', () 
   run(`state.settings = {key_status:{TAVILY_API_KEY:{present:true,source:'env'},OPENROUTER_API_KEY:{present:true,source:'local'}}};`);
   const html = run('renderSettings()');
   assert.match(html, /Tavily API key/);
-  assert.match(html, /OpenAI API key \(optional AI Overview search\)/);
+  assert.match(html, /OpenAI API key \(primary model\)/);
   assert.match(html, /Set in environment/);
   assert.match(html, /Saved on this computer/);
   assert.match(html, /name="TAVILY_API_KEY" type="password"[^>]+disabled/);

@@ -23,7 +23,7 @@ from .exports import render_export
 from .feedback import PANEL_ORDER, approve_research, comment, outcome_metrics, propose_rules, queue_research, research_items, write_panel_order
 from .model import (
     FALLBACK, GEMINI_FALLBACK_MODEL, GEMINI_FALLBACK_URL, ModelUnavailable, _parse_openai_base_url,
-    _validate_openai_model, free_model, model_fallback_scope,
+    _validate_openai_model, live_model, model_fallback_scope,
 )
 from .partner_evidence import PartnerEvidence
 from .positioning import apply_positioning, propose_positioning
@@ -254,6 +254,8 @@ def regenerate(
 ) -> list[Record]:
     trace = load_trace(run_id)
     config = load_run_config()
+    if trace["mode"] == "live":
+        trace["versions"]["model"] = live_model()
     steps = [row for row in load_sequence(run_id)
              if row["kind"] != "forwardable" or row["status"] in DELIVERED_STATES]
     delivered = {row["id"] for row in steps if row["status"] in DELIVERED_STATES}
@@ -280,8 +282,6 @@ def regenerate(
     trace["pipeline_status"]["drafts"] = "complete"
     if FALLBACK.get().used:
         trace["model_fallback"] = GEMINI_FALLBACK_MODEL
-    if trace["mode"] == "live":
-        trace["versions"]["model"] = free_model()
     save_trace(trace)
     write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"], blocked_steps=blocked_steps,
                    changed_copy_ids=changed_copy_ids)

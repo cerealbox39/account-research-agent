@@ -13,4 +13,4 @@ if [ "$(git -C "$upstream" rev-parse HEAD)" != "$revision" ]; then
 fi
 python3 -m venv "$upstream/.venv"
 "$upstream/.venv/bin/python" -m pip install -r "$upstream/requirements.txt"
-printf 'Tavily research backend installed. Add Tavily and OpenRouter keys in Account Cracker Settings.\n'
+printf 'Tavily research backend installed. Add Tavily and OpenAI keys under API keys in Account Cracker.\n'

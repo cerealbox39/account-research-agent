@@ -29,7 +29,7 @@ class Core:
                        "source": "env" if name in self.env_keys else "local" if name in self.keys else "missing",
                        "local": name in self.keys}
                 for name in ("GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SERPAPI_API_KEY",
-                             "TAVILY_API_KEY", "OPENROUTER_API_KEY")}
+                             "TAVILY_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY")}
 
     def local_key_settings(self):
         return {name: self.keys.get(name) for name in ("OPENAI_BASE_URL", "OPENAI_MODEL")}
@@ -218,11 +218,11 @@ def test_settings_returns_only_key_presence_and_source(backend):
 def test_switching_between_live_and_uob_demo_controls_search_and_runs(backend):
     enable = {"operation": "enable-live-research"}
     backend.save_settings({"operation": "local-keys", "keys": {"TAVILY_API_KEY": "dummy-tavily"}})
-    with pytest.raises(ValueError, match="both Tavily and OpenRouter"):
+    with pytest.raises(ValueError, match="a Tavily key and an OpenAI or OpenRouter key"):
         backend.save_settings(enable)
     assert backend.settings()["offline"] is True
 
-    backend.save_settings({"operation": "local-keys", "keys": {"OPENROUTER_API_KEY": "dummy-openrouter"}})
+    backend.save_settings({"operation": "local-keys", "keys": {"OPENAI_API_KEY": "dummy-openai"}})
     assert backend.settings()["offline"] is True
     assert backend.save_settings(enable) == {"offline": False}
     backend.search("Other account")

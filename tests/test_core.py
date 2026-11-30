@@ -274,7 +274,11 @@ def test_company_model_failure_keeps_source_report_and_snapshot(tmp_path, monkey
     attempts = []
     monkeypatch.setattr(model, "json_request", lambda *a, **k: (attempts.append(1) or reply))
     monkeypatch.setattr(report, "free_json", lambda *a, **k: pytest.fail("Retried model during the same run"))
-    monkeypatch.setattr(report, "run_tavily", lambda *a, **k: pytest.fail("Started model-based query planning"))
+    def retrieve_only(trace, *args):
+        assert trace.get("research_model_unavailable")
+        return {}, ""
+
+    monkeypatch.setattr(report, "run_tavily", retrieve_only)
     monkeypatch.setattr(core, "research_contacts", lambda *a: pytest.fail("Started model-based contact extraction"))
     url = "https://dbs.com/newsroom/results"
     quote = "DBS reported annual revenue of SGD 310 million for FY2025."
@@ -296,7 +300,7 @@ def test_company_model_failure_keeps_source_report_and_snapshot(tmp_path, monkey
         response = client.post("/api/runs", json={"company": "DBS", "domain": "dbs.com"})
         assert response.status_code == 200, response.text
         view = response.json()
-    assert attempts == [1]
+    assert attempts == [1] * (2 if "data" in reply else 1)
     assert view["trace"]["pipeline_status"]["drafts"] == "deferred"
     assert view["business_report"]["sections"]["financial"][0]["url"] == url
     assert view["company"]["annual_revenue"]["value"] == 310_000_000

@@ -1,4 +1,4 @@
-"""Temperature-zero structured outputs with exact snapshot keys."""
+"""Structured model outputs with exact snapshot keys."""
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -10,6 +10,7 @@ from threading import Lock
 from urllib.parse import urlsplit, urlunsplit
 
 from ._keys import _KeyStoreError, _resolve_key_group
+from .openai_pricing import OPENAI_PRIMARY_MODEL, OPENAI_REASONING_EFFORT, OPENAI_TOKEN_RATES, terra_cost, terra_reserve
 from .sources import ResearchError, Spend, _live_keys, _required_live_keys, json_request, redact, source_result, stable_key
 
 DEFAULT_MODEL = "gpt-4o-mini"
@@ -18,6 +19,7 @@ GPT_4O_MINI_RATES = (0.15 / 1_000_000, 0.60 / 1_000_000)
 RATES = {
     DEFAULT_MODEL: GPT_4O_MINI_RATES,
     "openai/gpt-4o-mini": GPT_4O_MINI_RATES,
+    OPENAI_PRIMARY_MODEL: OPENAI_TOKEN_RATES,
     "gemini-3.1-flash-lite": (0.25 / 1_000_000, 1.50 / 1_000_000),
 }
 INVALID_OPENAI_BASE_URL = "OPENAI_BASE_URL must be an absolute HTTPS URL without credentials or a fragment"
@@ -36,6 +38,7 @@ class ModelFallback:
     openrouter_unavailable: bool = False
     used: bool = False
     report_spend: Spend | None = None
+    reserved_cost: float = 0.0
     lock: Lock = field(default_factory=Lock)
 
 
@@ -125,7 +128,12 @@ def _openai_connection():
 
 
 def configured_model(config_model, *, offline):
-    return (config_model or DEFAULT_MODEL) if offline else free_model()
+    return (config_model or DEFAULT_MODEL) if offline else live_model()
+
+
+def live_model(keys=None):
+    keys = _live_keys("OPENAI_API_KEY") if keys is None else keys
+    return OPENAI_PRIMARY_MODEL if keys.get("OPENAI_API_KEY") else free_model()
 
 
 def free_model():
@@ -325,8 +333,70 @@ def structured_object(data, response_format=None):
     return value
 
 
+def openai_json(snapshots, spend, key, prompt, inputs, *, schema=None):
+    state = FALLBACK.get()
+    spend = spend if spend is not None else (state.report_spend if state and state.report_spend else Spend(0))
+    inputs = redact(inputs)
+    response_format = response_format_for(prompt, inputs, schema)
+    schema_fields = response_format.get("json_schema", {}).get("schema")
+    system = prompt + "\nReturn exactly one complete JSON object."
+    if schema_fields:
+        system += "\nExpected JSON structure: " + json.dumps(schema_fields, ensure_ascii=False)
+    user = {"role": "user", "content": json.dumps(inputs, ensure_ascii=False, sort_keys=True)}
+    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+    lock = state.lock if state else Lock()
+
+    def live():
+        for attempt, max_tokens in enumerate((MAX_COMPLETION_TOKENS, RECOVERY_COMPLETION_TOKENS)):
+            instruction = system + (" Keep the answer concise enough to finish." if attempt else "")
+            payload = {
+                "model": OPENAI_PRIMARY_MODEL, "reasoning_effort": OPENAI_REASONING_EFFORT,
+                "max_completion_tokens": max_tokens, "store": False, "service_tier": "default",
+                "response_format": {"type": "json_object"},
+                "messages": [{"role": "system", "content": instruction}, user],
+            }
+            estimate = terra_reserve(len(json.dumps(payload, ensure_ascii=False).encode("utf-8")) + 64, max_tokens)
+            with lock:
+                try:
+                    spend.check(estimate + (state.reserved_cost if state else 0))
+                except ResearchError:
+                    raise ModelUnavailable("The run’s spend cap prevents OpenAI analysis.") from None
+                if state:
+                    state.reserved_cost += estimate
+            usage = {}
+            try:
+                reply = json_request(f"{DEFAULT_BASE_URL}/chat/completions", headers=headers, payload=payload)
+                data = reply.get("data")
+                usage = chat_completion_usage(data)
+                billed = data.get("usage") if isinstance(data, dict) else None
+                details = billed.get("prompt_tokens_details") if isinstance(billed, dict) else None
+                details = details if isinstance(details, dict) else {}
+                usage["cost_usd"] = terra_cost(usage.get("tokens_in", 0), usage.get("tokens_out", 0),
+                                              cached=details.get("cached_tokens"), cache_write=details.get("cache_write_tokens"))
+            except ValueError:
+                raise ModelUnavailable("Unable to send the OpenAI request.") from None
+            finally:
+                with lock:
+                    spend.add(usage)
+                    if state:
+                        state.reserved_cost = max(0.0, state.reserved_cost - estimate)
+            if "data" not in reply:
+                reason = reply.get("reason") or "no response"
+                if not attempt and reason in TRANSIENT_ERRORS | {"Invalid JSON response"}:
+                    continue
+                raise ModelUnavailable(f"OpenAI analysis could not complete ({reason}).")
+            if (result := structured_object(data, response_format)) is not None:
+                return source_result("ok", "Structured OpenAI response", data=result, **usage)
+        raise ModelUnavailable("OpenAI did not return a complete JSON object.")
+
+    record = snapshots.call("model", (OPENAI_PRIMARY_MODEL, prompt, inputs), live, reuse=True)
+    return record["data"]
+
+
 def model_json(snapshots, spend, model, prompt, inputs, *, schema=None):
     if not snapshots.offline:
+        if key := _live_keys("OPENAI_API_KEY").get("OPENAI_API_KEY"):
+            return openai_json(snapshots, spend, key, prompt, inputs, schema=schema)
         if using_gemini_fallback():
             return gemini_fallback_json(snapshots, spend, prompt, inputs, schema=schema)
         model = free_model()
@@ -366,7 +436,7 @@ def model_json(snapshots, spend, model, prompt, inputs, *, schema=None):
                 if "data" not in reply and reply["reason"] != "Invalid JSON response":
                     break
                 data = reply.get("data")
-                usage = openrouter_usage(data)
+                usage = chat_completion_usage(data)
                 if (result := structured_object(data, response_format)) is not None:
                     return source_result("ok", "Structured model response", data=result, **usage)
                 spend.add(usage)
@@ -395,7 +465,7 @@ def model_json(snapshots, spend, model, prompt, inputs, *, schema=None):
     return record["data"]
 
 
-def openrouter_usage(data):
+def chat_completion_usage(data):
     usage = data.get("usage") if isinstance(data, dict) else None
     totals = {"cost_usd": 0}
     if isinstance(usage, dict):

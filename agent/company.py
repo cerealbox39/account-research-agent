@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from .crm import proprietary_context
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .news import collect_report_news as collect_recent_news
-from .model import ModelUnavailable, configured_model, model_json, model_snapshot_identity
+from .model import OPENAI_PRIMARY_MODEL, ModelUnavailable, configured_model, model_json, model_snapshot_identity
 from .report_facts import (
     account_partners, annual_revenue, extract_account_partners, extract_annual_revenue, extract_why_now,
     recent_news, tech_stack, unresolved_partnership_reference, why_now,
@@ -926,9 +926,9 @@ def enrich_missing_company_fields(trace, pages, publication_dates, snapshots, ex
 def research_company(trace, config, max_spend=None, *, root=None):
     snapshots = Snapshots(trace["mode"] == "offline", **({"root": root} if root is not None else {}))
     spend = Spend(config["max_spend"] if max_spend is None else max_spend)
-    if not snapshots.offline:
-        _required_live_keys("TAVILY_API_KEY", "OPENROUTER_API_KEY")
     model = configured_model(config.get("model"), offline=snapshots.offline)
+    if not snapshots.offline:
+        _required_live_keys("TAVILY_API_KEY", "OPENAI_API_KEY" if model == OPENAI_PRIMARY_MODEL else "OPENROUTER_API_KEY")
     trace["versions"]["model"] = model
     try:
         exa = ResearchSearch(snapshots, spend)

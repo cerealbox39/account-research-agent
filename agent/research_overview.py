@@ -15,8 +15,8 @@ from .config import ROOT
 from .contact_research import add_source
 from .imagine_leadership import html_outline, markdown_outline
 from .model import (
-    OPENROUTER_LIMITS, OPENROUTER_URL, TRANSIENT_ERRORS, ModelUnavailable, free_model, gemini_fallback_json,
-    note_openrouter_failure, structured_object, using_gemini_fallback,
+    FALLBACK, OPENAI_PRIMARY_MODEL, OPENROUTER_LIMITS, OPENROUTER_URL, TRANSIENT_ERRORS, ModelUnavailable,
+    gemini_fallback_json, live_model, note_openrouter_failure, openai_json, structured_object, using_gemini_fallback,
 )
 from .evidence_sources import company_careers_url, iso_day, recorded_research_date, recency_cutoff, report_job_links, signal_recency
 from .openai_research import search_overview
@@ -271,6 +271,11 @@ def locate_profile(trace, snapshots, *, search=None):
 def free_json(snapshots, key, model, prompt, inputs):
     if not key:
         return {}
+    if model == OPENAI_PRIMARY_MODEL:
+        try:
+            return openai_json(snapshots, None, key, prompt, inputs)
+        except ModelUnavailable:
+            return {}
     inputs = redact(inputs)
 
     def fallback():
@@ -417,21 +422,31 @@ def summarize(snapshots, key, model, account, pools, labels, limits=None, guidan
     return checked_sections(free_json(snapshots, key, model, prompt, inputs), pools, limits=limits) if inputs["sections"] else {}
 
 
+def report_model_key(keys, model):
+    return keys.get("OPENAI_API_KEY" if model == OPENAI_PRIMARY_MODEL else "OPENROUTER_API_KEY")
+
+
 def run_tavily(trace, keys, model):
-    if not keys["TAVILY_API_KEY"] or not keys["OPENROUTER_API_KEY"]:
-        return {}, "Add Tavily and OpenRouter keys under API keys to generate this report."
+    key = report_model_key(keys, model)
+    if not keys["TAVILY_API_KEY"] or not key:
+        return {}, "Add Tavily and an OpenAI or OpenRouter key to generate this report."
     upstream = Path(os.environ.get("ACCOUNT_TAVILY_RESEARCH_ROOT") or ROOT / ".company-research-agent").expanduser().resolve()
     interpreter = upstream / ".venv/bin/python"
     if not interpreter.is_file():
         return {}, "Install the Company Research Agent backend with scripts/install-tavily-research.sh."
-    from .company import company_account_details
+    from .company import account_display_name, company_account_details
     details = company_account_details(trace)
     account = trace["input"]
-    company_name = trace.get("company_identity", {}).get("legal_name") or account["name"]
-    payload = {"model": model, "openrouter_key": keys["OPENROUTER_API_KEY"], "tavily_key": keys["TAVILY_API_KEY"],
-               "retrieval_only": using_gemini_fallback() or bool(trace.get("research_model_unavailable")),
+    paid = model == OPENAI_PRIMARY_MODEL
+    context = FALLBACK.get()
+    spend = context.report_spend if context else None
+    budget = max(0.0, spend.maximum - spend.cost) if spend is not None else 0.0
+    payload = {"model": model, "provider": "openai" if paid else "openrouter",
+               "model_key": key, "tavily_key": keys["TAVILY_API_KEY"],
+               "model_budget": budget,
+               "retrieval_only": using_gemini_fallback() or bool(trace.get("research_model_unavailable")) or (paid and not budget),
                "research_date": trace.get("research_date"),
-               "account": {"company": company_name, "company_url": "https://" + account["domain"],
+               "account": {"company": account_display_name(trace), "company_url": "https://" + account["domain"],
                            "industry": (details.get("industry") or {}).get("value") or "Unknown",
                            "hq_location": (details.get("hq_location") or {}).get("value") or "Unknown"}}
     try:
@@ -440,9 +455,11 @@ def run_tavily(trace, keys, model):
                                 timeout=190, check=True)
         data = json.loads(result.stdout)
     except (OSError, subprocess.SubprocessError, ValueError):
-        return {}, "Company Research Agent could not finish. Check Tavily and free OpenRouter availability."
+        return {}, "Company Research Agent could not finish. Check Tavily and your model provider."
     if not isinstance(data, dict) or not isinstance(data.get("categories"), dict):
         return {}, "Company Research Agent did not return usable results."
+    if paid and spend is not None and isinstance(usage := data.get("model_usage"), dict):
+        spend.add(usage)
     failed = [section.capitalize() for section in BUSINESS_SECTIONS if section in (data.get("failed") or [])]
     return data, f"Tavily could not retrieve results for {', '.join(failed)}." if failed else ""
 
@@ -600,7 +617,7 @@ def business_report(trace, snapshots, keys, model, *, search=None):
             guidance = "\nDetailed Report requirements: " + SECTION_GUIDANCE[section]
             if reference:
                 guidance += f" Research date: {reference}."
-            summarized = summarize(snapshots, keys["OPENROUTER_API_KEY"], model, account, {section: pools[section]},
+            summarized = summarize(snapshots, report_model_key(keys, model), model, account, {section: pools[section]},
                                    {section: section.capitalize()}, limits={section: 6}, guidance=guidance)
             by_url = {doc["url"]: doc for doc in pools[section]}
             supported = []
@@ -839,13 +856,13 @@ def research_report_sections(trace, *, spend):
     snapshots = Snapshots(False)
     site = ResearchSite(snapshots, spend)
     keys = _live_keys("TAVILY_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY")
-    model = free_model()
+    model = live_model(keys)
     fallback = fallback_overview(trace)
     try:
         trace["business_report"] = business_report(trace, snapshots, keys, model, search=site.search)
     except (ResearchError, OSError):
         trace["business_report"] = {"sections": {}, "status": "Company Research Agent could not save the Detailed Report."}
-    key = None if trace.get("research_model_unavailable") else keys["OPENROUTER_API_KEY"]
+    key = None if trace.get("research_model_unavailable") else report_model_key(keys, model)
     try:
         profile = locate_profile(trace, snapshots, search=site.search)
     except (ResearchError, OSError):

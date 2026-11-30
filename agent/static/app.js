@@ -537,7 +537,7 @@ function renderStart() {
     : `<form id="search-form" class="search-form" role="search"><input id="company-search" name="query" type="search" aria-label="Company name or domain" aria-describedby="company-search-hint" autocomplete="off" maxlength="300" placeholder="Company name, e.g. Airwallex" value="${escape(state.query)}" required><button class="primary" type="submit">Search</button></form><p id="company-search-hint" class="search-hint">Type a company name to see suggested domains.</p><div id="search-results" class="search-results" aria-live="polite">${renderCandidates()}</div>`;
   return `<section class="start"><div class="eyebrow">Account Cracker</div><h1>Crack your next account</h1><p class="intro">Research, draft comms and send them</p>
     <div class="research-mode" role="group" aria-label="Research mode"><button type="button" data-action="start-demo-research" aria-pressed="${demo}">Demo</button><button type="button" data-action="start-live-research" aria-pressed="${!demo}">Live</button></div>
-    ${research}<button type="button" data-action="navigate" data-screen="history">View history</button>${needsSetup ? `<article class="panel first-run-setup"><h2>Ready to research live accounts?</h2><p>Save your Tavily and OpenRouter keys, then choose Live to look up companies. The offline demo doesn’t need keys.</p><button type="button" data-action="navigate" data-screen="settings">Add API keys</button></article>` : ''}</section>`;
+    ${research}<button type="button" data-action="navigate" data-screen="history">View history</button>${needsSetup ? `<article class="panel first-run-setup"><h2>Ready to research live accounts?</h2><p>Save your Tavily and OpenAI keys, then choose Live to look up companies. The offline demo doesn’t need keys.</p><button type="button" data-action="navigate" data-screen="settings">Add API keys</button></article>` : ''}</section>`;
 }
 
 function renderCandidates() {
@@ -2144,7 +2144,8 @@ function renderFeedback() {
 }
 
 function sourcesTable(inReport = false) {
-  const analysis = trace().model_fallback ? '<p class="note-hint">Gemini was used as the analysis fallback.</p>' : '';
+  const analysis = trace().model_fallback ? '<p class="note-hint">Gemini was used as the analysis fallback.</p>'
+    : trace().versions?.model === 'gpt-6.1-terra' ? '<p class="note-hint">Analysis model · GPT-6.1 Terra</p>' : '';
   const table = `<div class="table-wrap" role="region" aria-label="Source health">
     <table class="source-table" role="table">
       <thead><tr role="row"><th scope="col">Source</th><th scope="col">Status</th><th scope="col">Notes</th><th scope="col">Fetched</th></tr></thead>
@@ -2196,7 +2197,8 @@ function providerField(name, text, placeholder) {
 }
 
 function liveResearchReady() {
-  return ['TAVILY_API_KEY', 'OPENROUTER_API_KEY'].every(name => state.settings.key_status?.[name]?.present);
+  const keys = state.settings.key_status;
+  return Boolean(keys?.TAVILY_API_KEY?.present && (keys.OPENAI_API_KEY?.present || keys.OPENROUTER_API_KEY?.present));
 }
 
 function renderProviderSettings() {
@@ -2207,19 +2209,19 @@ function renderProviderSettings() {
   return `<article class="panel provider-setup"><div class="panel-head"><h2>Research tools</h2><button type="button" class="key-instructions-toggle" data-action="toggle-key-instructions" aria-expanded="${state.keyInstructionsOpen ? 'true' : 'false'}">How to get your keys</button></div>
     ${state.keyInstructionsOpen ? `<div class="key-instructions">
       <p>Create keys in ${link('https://app.tavily.com', 'Tavily', 'source')} and
-      ${link('https://openrouter.ai/keys', 'OpenRouter', 'source')}. Paste both keys below.</p>
+      ${link('https://platform.openai.com/api-keys', 'OpenAI', 'source')}. Paste both keys below.</p>
       <p>For optional backup search, create a key in the ${link('https://dashboard.exa.ai/api-keys', 'Exa dashboard', 'source')}.</p>
-      <p>For AI Overview web search, create a key in ${link('https://platform.openai.com/api-keys', 'OpenAI API settings', 'source')}.</p>
+      <p>You can use ${link('https://openrouter.ai/keys', 'OpenRouter', 'source')} if you do not have an OpenAI key.</p>
     </div>` : ''}
     <p class="small muted">Add your keys for live account research. They’re saved on this computer.</p>
     ${state.settings.offline ? '<p class="note-hint">This session is using the offline demo.</p>' : ''}
     <form id="provider-keys-form" class="detail-body">
       ${providerField('TAVILY_API_KEY', 'Tavily API key', 'Paste your Tavily key')}
-      ${providerField('OPENROUTER_API_KEY', 'OpenRouter API key', 'Paste your OpenRouter key')}
-      ${providerField('OPENAI_API_KEY', 'OpenAI API key (optional AI Overview search)', 'Paste your OpenAI key')}
+      ${providerField('OPENAI_API_KEY', 'OpenAI API key (primary model)', 'Paste your OpenAI key')}
+      ${providerField('OPENROUTER_API_KEY', 'OpenRouter API key (alternative)', 'Paste your OpenRouter key')}
       ${providerField('GEMINI_API_KEY', 'Gemini API key (optional fallback)', 'Paste your Gemini key')}
       ${providerField('EXA_API_KEY', 'Exa API key (optional backup)', 'Paste your Exa API key')}
-      <p class="note-hint">OpenAI searches the web for the AI Overview when no Imagine.ai profile is available. Gemini can continue model analysis when OpenRouter reaches its limit. Exa can back up Tavily search.</p>
+      <p class="note-hint">OpenAI powers research analysis and drafts when its key is set. It also searches the web for the AI Overview if there’s no Imagine.ai profile. Exa can back up Tavily search.</p>
       <div class="form-actions"><button class="primary" type="submit">Save keys</button></div>
     </form></article>`;
 }

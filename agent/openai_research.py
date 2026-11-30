@@ -2,14 +2,12 @@
 import json
 
 from .evidence_sources import iso_day, signal_recency
+from .openai_pricing import OPENAI_PRIMARY_MODEL, OPENAI_REASONING_EFFORT, terra_cost, terra_reserve
 from .sources import ResearchError, json_request, public_url, redact
 
-MODEL = "gpt-5-mini"
 URL = "https://api.openai.com/v1/responses"
 MAX_SEARCH_CALLS = 4
 MAX_OUTPUT_TOKENS = 4800
-INPUT_RATE = 0.25 / 1_000_000
-OUTPUT_RATE = 2 / 1_000_000
 SEARCH_RATE = 0.01
 
 
@@ -33,8 +31,11 @@ def findings_from_response(response, spend, sections, snapshot_labels, reference
     tokens_in, tokens_out = (usage.get(key) for key in ("input_tokens", "output_tokens"))
     tokens_in = tokens_in if type(tokens_in) is int and tokens_in >= 0 else 0
     tokens_out = tokens_out if type(tokens_out) is int and tokens_out >= 0 else 0
-    spend.add({"tokens_in": tokens_in, "tokens_out": tokens_out,
-               "cost_usd": tokens_in * INPUT_RATE + tokens_out * OUTPUT_RATE + len(searches) * SEARCH_RATE})
+    details = usage.get("input_tokens_details")
+    details = details if isinstance(details, dict) else {}
+    tokens_cost = terra_cost(tokens_in, tokens_out, cached=details.get("cached_tokens"),
+                             cache_write=details.get("cache_write_tokens"))
+    spend.add({"tokens_in": tokens_in, "tokens_out": tokens_out, "cost_usd": tokens_cost + len(searches) * SEARCH_RATE})
     if not searches or response.get("status") != "completed":
         return {}
 
@@ -91,7 +92,7 @@ def search_overview(key, *, name, domain, reference, sections, snapshot_labels, 
         return {}, "Add an OpenAI API key to research this overview when there’s no Imagine.ai profile."
     # Allow for the output, four searches, and roughly 200k retrieved input tokens.
     try:
-        spend.check(0.10)
+        spend.check(terra_reserve(200_000, MAX_OUTPUT_TOKENS) + MAX_SEARCH_CALLS * SEARCH_RATE)
     except ResearchError:
         return {}, "The run’s spend cap prevents OpenAI web search."
 
@@ -117,8 +118,9 @@ def search_overview(key, *, name, domain, reference, sections, snapshot_labels, 
         "Omit unsupported claims, guessed URLs, email addresses and telephone numbers."
     )
     reply = json_request(URL, headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"}, payload={
-        "model": MODEL, "store": False, "reasoning": {"effort": "low"},
-        "tools": [{"type": "web_search", "search_context_size": "medium"}], "tool_choice": "required",
+        "model": OPENAI_PRIMARY_MODEL, "store": False, "service_tier": "default",
+        "reasoning": {"effort": OPENAI_REASONING_EFFORT},
+        "tools": [{"type": "web_search", "search_context_size": "low"}], "tool_choice": "required",
         "max_tool_calls": MAX_SEARCH_CALLS, "max_output_tokens": MAX_OUTPUT_TOKENS,
         "include": ["web_search_call.action.sources"],
         "instructions": guidance,

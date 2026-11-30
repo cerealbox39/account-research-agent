@@ -15,7 +15,8 @@ def test_private_notes_and_uob_lookalike(tmp_path, monkeypatch):
     assert summary["lookalike"]["url"] == "https://devin.ai/customers/nubank"
     assert summary["lookalike"]["strength"] == summary["icp_strength"] == "strong"
     assert "not evidence of a relationship" in summary["lookalike"]["why"]
-    assert all(row["proof"] is None for row in trace["drafts"])
+    assert {row["proof"]["name"] for row in trace["drafts"] if row["proof"]} == {"Itaú Unibanco", "Nubank"}
+    assert all(row["proof"]["published_metric"] is None for row in trace["drafts"] if row["proof"])
     assert core.company_summary(trace)["proprietary_info"] == "Ask which platform team owns the JBoss/WebSphere modernisation pilot."
     crm_view = core.company_summary(trace)["crm"]
     assert crm_view["notes_label"] == "Mock fixture"

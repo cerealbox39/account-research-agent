@@ -102,6 +102,18 @@ class CoreBackend:
         with self._lock:
             return self._call(self.core.list_runs, limit=limit)
 
+    def outreach_history(self, run_id):
+        from .outreach_history import load_history
+
+        with self._lock:
+            return load_history(run_id)
+
+    def update_outreach_history(self, run_id, outcome_id, **data):
+        from .outreach_history import update_history
+
+        with self._lock:
+            update_history(run_id, outcome_id, **data)
+
     def get(self, run_id):
         with self._lock:
             trace = self.trace(run_id)

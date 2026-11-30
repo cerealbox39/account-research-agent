@@ -905,6 +905,83 @@ def compose_run(tmp_path, monkeypatch):
     return run_id
 
 
+def test_swap_the_name_recognizes_grounded_openers_and_still_flags_generic_copy(compose_run):
+    trace = core.load_trace(compose_run)
+    trace["facts"][0]["claim"] = "UOB announced a payments platform migration."
+    mei = next(row for row in trace["contacts"] if row["id"] == "c_mei")
+    mei.update(title="Head, Strategy and Transformation", role_status="confirmed")
+    email = next(row for row in trace["drafts"] if row["contact"] == "c_mei")
+    email["cold_template"] = approval.ROLE_LED_FIRST_EMAIL
+    fixed = outreach_lines(trace, email)
+    assert "leading Strategy and Transformation" in fixed["cold_opener"]
+    assert "payments platform migration" in fixed["cold_account_opener"]
+    email["subject"] = fixed["cold_subject"]
+    scope = {"contact_ids": ["c_mei"], "touch": 1}
+    for specific in (fixed["cold_opener"], fixed["cold_account_opener"],
+                     "I saw that you are Head, Strategy and Transformation.", trace["facts"][0]["claim"]):
+        lines = [fixed["greeting"], specific, fixed["cold_cta"], fixed["signoff"], fixed["cold_signature"]]
+        email["text"] = "\n".join(lines)
+        core.save_trace(trace)
+        checks = {row["id"]: row for row in core.run_checks(compose_run, **scope)}
+        assert checks["swap_the_name"]["result"] == "pass", checks["swap_the_name"]
+
+    generic = "We help teams move faster."
+    email["text"] = "\n".join([fixed["greeting"], fixed["cold_opener"], generic, fixed["signoff"], fixed["cold_signature"]])
+    core.save_trace(trace)
+    checks = {row["id"]: row for row in core.run_checks(compose_run, **scope)}
+    assert checks["swap_the_name"]["result"] == "warn"
+    assert generic in checks["swap_the_name"]["detail"]
+    assert fixed["cold_opener"] not in checks["swap_the_name"]["detail"]
+
+
+def test_swap_the_name_recognizes_grounded_opener_with_abbreviated_company_name(compose_run):
+    trace = core.load_trace(compose_run)
+    trace["input"]["name"] = "Acme Pte. Ltd."
+    trace["facts"][0]["claim"] = "Acme Pte. Ltd. announced a payments platform migration."
+    email = next(row for row in trace["drafts"] if row["contact"] == "c_mei")
+    email["cold_template"] = approval.ROLE_LED_FIRST_EMAIL
+    fixed = outreach_lines(trace, email)
+    opener = fixed["cold_account_opener"]
+    assert "Acme Pte. Ltd." in opener
+    email["subject"] = fixed["cold_subject"]
+    email["text"] = "\n".join([fixed["greeting"], f"  {opener}  ", "", fixed["signoff"], fixed["cold_signature"]])
+    core.save_trace(trace)
+
+    checks = {row["id"]: row for row in core.run_checks(compose_run, contact_ids=["c_mei"], touch=1)}
+    assert checks["swap_the_name"]["result"] == "pass", checks["swap_the_name"]
+
+
+def test_swap_the_name_recognizes_grounded_opener_on_same_line_as_sourced_sentence(compose_run):
+    trace = core.load_trace(compose_run)
+    claim = "UOB announced a payments platform migration."
+    trace["facts"][0]["claim"] = claim
+    email = next(row for row in trace["drafts"] if row["contact"] == "c_mei")
+    email["cold_template"] = approval.ROLE_LED_FIRST_EMAIL
+    fixed = outreach_lines(trace, email)
+    email["subject"] = fixed["cold_subject"]
+    email["text"] = "\n".join([fixed["greeting"], f'{fixed["cold_account_opener"]} {claim}',
+                              fixed["signoff"], fixed["cold_signature"]])
+    core.save_trace(trace)
+
+    checks = {row["id"]: row for row in core.run_checks(compose_run, contact_ids=["c_mei"], touch=1)}
+    assert checks["swap_the_name"]["result"] == "pass", checks["swap_the_name"]
+
+
+def test_swap_the_name_preserves_sourced_fact_containing_signature_as_substring(compose_run):
+    trace = core.load_trace(compose_run)
+    claim = "UOB announced a payments platform migration in its Briefing."
+    trace["facts"][0]["claim"] = claim
+    email = next(row for row in trace["drafts"] if row["contact"] == "c_mei")
+    email["cold_template"] = approval.ROLE_LED_FIRST_EMAIL
+    fixed = outreach_lines(trace, email)
+    email["subject"] = fixed["cold_subject"]
+    email["text"] = "\n".join([fixed["greeting"], claim, fixed["signoff"], fixed["cold_signature"]])
+    core.save_trace(trace)
+
+    checks = {row["id"]: row for row in core.run_checks(compose_run, contact_ids=["c_mei"], touch=1)}
+    assert checks["swap_the_name"]["result"] == "pass", checks["swap_the_name"]
+
+
 def test_gmail_compose_url_encodes_compose_fields():
     url = gmail.compose_url("rep+uob@example.test", "UOB & #1", "Hi Mei,\n\nCafé + tea?")
     assert url == ("https://mail.google.com/mail/?view=cm&fs=1&to=rep%2Buob%40example.test"
@@ -973,6 +1050,88 @@ def test_bulk_gmail_compose_blocks_whatsapp_without_a_warm_path(compose_run, wit
     assert not result.get("compose") and not result["outcomes"] and not result["exports"]
     assert not core.load_trace(compose_run)["outcomes"]
     assert not path.with_name("sent-log.yml").exists()
+
+
+def test_web_checks_and_compose_scope_same_day_selection_to_email(compose_run, without_gmail_api):
+    trace = core.load_trace(compose_run)
+    email = next(row for row in trace["drafts"] if row["contact"] == "c_mei")
+    email["text"] += "\nOnly the email needs reviewing."
+    trace["drafts"].append(dict(email, id="d_mei_02", touch=2, channel="linkedin", kind="follow_up",
+                                text="Do not review the LinkedIn draft. " * 25))
+    trace["drafts"].append(dict(email, id="d_mei_03", touch=3, channel="whatsapp", kind="intro_note"))
+    core.save_trace(trace)
+    drafts.write_sequence(run.trace_path(compose_run).with_name("sequence.yml"), trace, "dry_run")
+    backend = CoreBackend(offline=True)
+    scope = {"contact_ids": ["c_mei"], "recipient_emails": {"c_mei": "mei@uob.example"}}
+    cli_checks = {row["id"]: row for row in core.run_checks(compose_run, **scope)}
+    assert "d_mei_02" in cli_checks["length"]["detail"]
+    assert cli_checks["whatsapp_warm"]["result"] == "fail"
+
+    scope["prefer_email"] = True
+    checks = backend.action(compose_run, "checks", scope)
+    by_id = {row["id"]: row for row in checks}
+    assert by_id["hard_rules"]["result"] == "pass"
+    assert by_id["length"]["result"] == "pass"
+    assert by_id["whatsapp_warm"]["result"] == "pass"
+    assert by_id["sourced_claims"]["detail"] == "Missing or unsupported claims"
+    assert by_id["swap_the_name"]["detail"] == "Generic sentences to review: Only the email needs reviewing."
+    result = backend.action(compose_run, "send", dict(scope, send_mode="gmail_compose", approved=True))
+    assert result["checks"] == checks
+    assert [row["id"] for row in result["compose"]] == ["d_c_mei"]
+    assert [(row["channel"], row["touch"]) for row in result["outcomes"]] == [("email", 1)]
+    assert next(row for row in core.load_sequence(compose_run) if row["id"] == "d_mei_02")["status"] == "draft"
+
+
+@pytest.mark.parametrize("other_contact", ["draftless", "linkedin"])
+def test_web_email_approval_requires_draft_coverage_for_all_selected_contacts(
+    compose_run, without_gmail_api, other_contact,
+):
+    trace = core.load_trace(compose_run)
+    if other_contact == "draftless":
+        trace["drafts"] = [row for row in trace["drafts"] if row["contact"] != "c_jon"]
+        core.save_trace(trace)
+        drafts.write_sequence(run.trace_path(compose_run).with_name("sequence.yml"), trace, "dry_run")
+
+    backend = CoreBackend(offline=True)
+    scope = {"contact_ids": ["c_mei", "c_jon"], "prefer_email": True,
+             "recipient_emails": {"c_mei": "mei@uob.example"}}
+    checks = backend.action(compose_run, "checks", scope)
+    sequence = next(row for row in checks if row["id"] == "sequence")
+    result = backend.action(compose_run, "send", dict(scope, send_mode="gmail_compose", approved=True))
+    assert result["checks"] == checks
+    if other_contact == "draftless":
+        assert sequence["result"] == "fail"
+        assert not result.get("compose") and not result["outcomes"] and not result["exports"]
+        assert not core.load_trace(compose_run)["outcomes"]
+    else:
+        assert sequence["result"] == "pass"
+        assert [row["id"] for row in result["compose"]] == ["d_c_mei"]
+        assert [row["channel"] for row in result["outcomes"]] == ["email"]
+
+
+def test_gmail_compose_blocks_draft_above_hard_word_limit(compose_run, without_gmail_api):
+    trace = core.load_trace(compose_run)
+    next(row for row in trace["drafts"] if row["contact"] == "c_mei")["text"] = "word " * 100
+    core.save_trace(trace)
+    result = core.send(compose_run, contact_ids=["c_mei"], touch=1, approved=True,
+                       send_mode="gmail_compose", recipient_emails={"c_mei": "mei@uob.example"})
+    checks = {row["id"]: row["result"] for row in result["checks"]}
+    assert checks["hard_rules"] == "fail"
+    assert checks["sequence"] == "pass"
+    assert not result.get("compose") and not result["outcomes"] and not result["exports"]
+    assert not run.trace_path(compose_run).with_name("sent-log.yml").exists()
+
+
+def test_gmail_compose_allows_advisory_length_warning(compose_run, without_gmail_api):
+    trace = core.load_trace(compose_run)
+    next(row for row in trace["drafts"] if row["contact"] == "c_jon")["text"] = "word " * 70
+    core.save_trace(trace)
+    result = core.send(compose_run, contact_ids=["c_mei", "c_jon"], touch=1, approved=True,
+                       send_mode="gmail_compose", recipient_emails={"c_mei": "mei@uob.example"})
+    checks = {row["id"]: row["result"] for row in result["checks"]}
+    assert checks["length"] == "warn"
+    assert checks["hard_rules"] == "pass"
+    assert [row["to"] for row in result["compose"]] == ["mei@uob.example"]
 
 
 def test_gmail_compose_returns_email_links_and_records_sequence_and_log(compose_run, without_gmail_api):
@@ -1049,7 +1208,7 @@ def test_gmail_compose_intros_never_fall_back_to_buyer_email(compose_run, withou
 
 
 def test_gmail_compose_keeps_linkedin_copy_only(compose_run, without_gmail_api):
-    scope = {"contact_ids": ["c_jon"], "touch": 1}
+    scope = {"contact_ids": ["c_jon"], "touch": 1, "prefer_email": True}
     checks = core.run_checks(compose_run, **scope)
     result = core.send(compose_run, **scope, send_mode="gmail_compose", approved=True,
                        acknowledged_warnings=warnings(checks))

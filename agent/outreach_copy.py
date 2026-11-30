@@ -39,6 +39,7 @@ LOCALIZED_LINES = {
 FIRST_EMAIL_OFFER = "Devin's an AI engineer that takes legacy migration work off your team's plate."
 FIRST_EMAIL_CTA = "Would you be open to a quick intro call?"
 ROLE_LED_FIRST_EMAIL = "role_led_first_email"
+MIGRATION_FOLLOW_UP = "migration_follow_up"
 MODERNISATION_VALUE = "Devin is an AI software engineer that helps take legacy migration work off your team’s plate, from updating code to running tests."
 FIRST_EMAIL_SIGNATURE = "Brie"
 FOLLOW_UP_OPENER = ("Hey {first_name} - I'm not sure if you've ever looked into autonomous AI engineering workflows "
@@ -177,9 +178,17 @@ JOB_MODERNISATION_CUE = re.compile(
 )
 
 
+PHOTO_POSITION_NOTE = re.compile(
+    r"\s*\((?=[^()]*\b(?:seated|standing|pictured|left|right|centre|center|middle)\b)"
+    r"(?:(?:seated|standing|pictured|photo|far|second|third|fourth|from|the|front|back|row|"
+    r"left|right|centre|center|middle|top|bottom|above|below)[\s,–-]*)+\)",
+    re.I,
+)
+
+
 def plain_fact_opener(fact, company_name=""):
     raw = DATE_PREFIX.sub("", (fact or {}).get("claim", "")).strip()
-    claim = re.sub(r"^[-•*]\s*", "", raw).replace("**", "").strip()
+    claim = PHOTO_POSITION_NOTE.sub("", re.sub(r"^[-•*]\s*", "", raw).replace("**", "")).strip()
     if not claim:
         return ""
     if JOB_HEADING_DUTY.match(claim) and JOB_MODERNISATION_CUE.search(claim) and company_name:
@@ -256,6 +265,8 @@ def _modernisation_email_lines(trace, draft, target):
         return {}
     facts = evidence_facts(trace)
     for key in draft["facts_used"]:
+        if key.startswith("f_proof_"):
+            continue
         fact = facts.get(key)
         if not fact or not (public_url(fact["url"]) and iso_day(fact["event_date"])):
             continue
@@ -291,6 +302,16 @@ def _modernisation_email_lines(trace, draft, target):
             break
     else:
         return {}
+
+    if draft.get("cold_template") == MIGRATION_FOLLOW_UP:
+        return {
+            "cold_subject": f"A small Devin pilot at {company}",
+            "cold_opener": f"For {roadmap}, Devin could start with one small change and open a pull request for your engineers to review.",
+            "cold_cta": (TEMPLATE_LINES["T06_last_touch_referral"]["offer"]
+                         if draft.get("template_id") == "T06_last_touch_referral"
+                         else "Would it help if I sent a short pilot scope for your team?"),
+            "cold_signature": FIRST_EMAIL_SIGNATURE,
+        }
 
     account_opener = f"I thought Devin might be relevant to {company}’s {plans}."
     opener = account_opener
@@ -466,8 +487,8 @@ def outreach_lines(trace, draft, *, language="en"):
         lines["forward_ask"] = templates["forward_ask"]
         lines["easy_out"] = templates["easy_out"]
     cold = draft.get("cold_template")
-    if (cold == ROLE_LED_FIRST_EMAIL and language == "en" and direct and recipient_sourced
-            and draft.get("kind") == "first_email" and draft.get("channel") == "email" and angle == "pilot"):
+    if ((cold, draft.get("kind")) in {(ROLE_LED_FIRST_EMAIL, "first_email"), (MIGRATION_FOLLOW_UP, "follow_up")}
+            and language == "en" and direct and recipient_sourced and draft.get("channel") == "email" and angle == "pilot"):
         lines.update(_modernisation_email_lines(trace, draft, target))
     elif cold in {"first_email", "follow_up"} and language == "en" and recipient.split():
         first = recipient.split()[0]

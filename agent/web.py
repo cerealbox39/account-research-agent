@@ -34,6 +34,12 @@ class CompanySearch(BaseModel):
     q: str = Field(default="", max_length=300)
 
 
+class OutreachHistoryUpdate(BaseModel):
+    operation: Literal["confirm", "reply"]
+    reply_tag: str | None = Field(default=None, max_length=50)
+    text: str | None = Field(default=None, max_length=10000)
+
+
 def create_app(backend=None, *, offline=False):
     if backend is None:
         from .web_core import CoreBackend
@@ -112,6 +118,19 @@ def create_app(backend=None, *, offline=False):
             backend.trace(run_id),
             headers={"Content-Disposition": f'attachment; filename="{run_id}-trace.json"'},
         )
+
+    @app.get("/api/runs/{run_id}/outreach-history")
+    def outreach_history(run_id: str):
+        validate_run_id(run_id)
+        return backend.outreach_history(run_id)
+
+    @app.post("/api/runs/{run_id}/outreach-history/{outcome_id}")
+    def update_outreach_history(run_id: str, outcome_id: str, body: OutreachHistoryUpdate):
+        validate_run_id(run_id)
+        backend.update_outreach_history(
+            run_id, outcome_id, operation=body.operation, reply_tag=body.reply_tag, text=body.text,
+        )
+        return {"saved": True}
 
     @app.post("/api/runs/{run_id}/{operation}")
     def action(run_id: str, operation: str, body: Action):

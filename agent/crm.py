@@ -242,6 +242,14 @@ def ranked_customers(trace, cards):
     return [customer["name"] for _, customer in ranked_customer_rows(trace, cards)]
 
 
+def migration_cases(trace):
+    """Only hand-checked migration examples from dated public customer stories."""
+    for _, customer in ranked_customer_rows(trace, [{"signal": "named_migration"}]):
+        if (customer.get("work") == "bounded_migration" and text_value(customer.get("migration_case"))
+                and iso_day(customer.get("event_date")) and customer["source"].startswith("https://devin.ai/customers/")):
+            yield customer
+
+
 def social_proof_line(trace, cards):
     """One plain sentence naming the two most relevant verified customers."""
     names = ranked_customers(trace, cards)
@@ -253,18 +261,10 @@ def social_proof_line(trace, cards):
 
 
 def customer_case_line(trace, cards):
-    """The second-email customer paragraph: a verified client, the work, and the result.
-
-    Only fixture detail that itself comes from verified customer entries is used;
-    without detail, relevant customers are named without inventing a result."""
+    """Legacy second-email copy names relevant public clients without asserting results."""
     relevant = [customer for rank, customer in ranked_customer_rows(trace, cards) if rank >= 2]
     if not relevant:
         return None
-    detailed = next((row for row in relevant
-                     if text_value(row.get("outreach_do")) and text_value(row.get("outreach_result"))), None)
-    if detailed:
-        return (f"We worked with {detailed['name']} to {detailed['outreach_do'].strip()}, "
-                f"and {detailed['outreach_result'].strip()}.")
     names = [row["name"] for row in relevant[:2]]
     if len(names) == 1:
         return f"Teams at {names[0]} already use Devin."

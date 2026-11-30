@@ -1704,6 +1704,142 @@ test('approval shows only Open in Gmail for email and removes manual review acti
   assert.doesNotMatch(compose, /Open in Gmail ↗/);
 });
 
+test('Review step opens a single email dialog and saves edits before rechecking and preparing', async () => {
+  const handlers = {};
+  const calls = [];
+  const elements = {
+    '#human-approval': {checked:false},
+    '#dialog-notice': {},
+    '#review-draft': {},
+  };
+  const run = browser({document:{
+    addEventListener:(type,handler)=>{handlers[type]=handler;},
+    querySelector:selector=>elements[selector],
+  },calls});
+  const start = source.indexOf("document.addEventListener('click'");
+  run(source.slice(start, source.indexOf("\ndocument.addEventListener(", start + 1)));
+  const input = source.indexOf("document.addEventListener('input'");
+  run(source.slice(input, source.indexOf('// Keep the chosen excerpt', input)));
+  run(`render=()=>{};updateApprovalChecks=()=>{};updateSendGate=()=>{};
+    openDialog=(title,html)=>calls.push({title,html});
+    const draft={id:'email',contact:'mei',touch:1,channel:'email',kind:'first_email',subject:'Original',text:'Draft copy'};
+    state.screen='sequence';state.contact='mei';state.touch=1;
+    state.view={trace:{contacts:[{id:'mei',name:'Mei Tan'},{id:'wei',name:'Wei Lim'}],
+      drafts:[draft,{id:'later',contact:'mei',touch:2,channel:'linkedin'},
+        {id:'other',contact:'wei',touch:1,channel:'email'}]}};
+    action=async (name,data)=>{calls.push({name,data});
+      if (name==='edit-draft') return {...draft,text:data.text,subject:data.subject};
+      if (name==='send') return {exports:{md:'outbox.md'},compose:[{id:'email',to:'mei@uob.example',
+        url:'https://mail.google.com/mail/?view=cm&fs=1&to=mei%40uob.example&su=Edited'}]};
+      return [{id:'sequence',result:'pass'}];};`);
+  const click = (action, control = {}) => handlers.click({target:{closest:s=>
+    s === '[data-action]' ? {dataset:{action},...control} : null}});
+  await click('approve-contact');
+  assert.equal(run('state.screen'), 'sequence');
+  assert.equal(calls[0].title, 'Review Step 1 · Mei Tan');
+  const html = calls[0].html;
+  assert.match(html, /data-recipient="mei"[\s\S]*name="subject"[\s\S]*<textarea name="text"[\s\S]*I've reviewed the draft[\s\S]*Pre-send checks[\s\S]*Open in Gmail/);
+  assert.doesNotMatch(html, /Wei Lim|id="later"/);
+  assert.equal(run('canSend()'), false);
+  elements['#human-approval'].checked = true;
+  await click('human-approval', elements['#human-approval']);
+  assert.equal(run('canSend()'), false);
+  run("state.recipients.mei='not-an-email'");
+  assert.equal(run('canSend()'), false);
+  run("state.recipients.mei='mei@uob.example'");
+  assert.equal(run('canSend()'), true);
+  handlers.input({target:{matches:s=>s.startsWith('#review-draft'),dataset:{},name:'subject',value:'Edited'}});
+  handlers.input({target:{matches:s=>s.startsWith('#review-draft'),dataset:{},name:'text',value:'Edited message'}});
+  assert.equal(elements['#human-approval'].checked, false);
+  assert.equal(run('canSend()'), false);
+  elements['#human-approval'].checked = true;
+  await click('human-approval', elements['#human-approval']);
+  assert.equal(run('canSend()'), true);
+  await click('send');
+  assert.match(elements['#review-draft'].innerHTML, /target="_blank"[^>]*>Open in Gmail ↗/);
+  assert.match(elements['#review-draft'].innerHTML, /can't confirm delivery/);
+  assert.equal(run('canSend()'), false);
+  assert.deepEqual(calls.slice(1).map(call=>call.name), ['checks','checks','edit-draft','checks','send']);
+  for (const {data} of calls.filter(call=>['checks','send'].includes(call.name))) {
+    assert.deepEqual(Array.from(data.contact_ids), ['mei']);
+    assert.equal(data.touch, 1);
+    assert.equal(data.prefer_email, true);
+  }
+  assert.deepEqual({...calls[3].data}, {contact_id:'mei',channel:'email',touch:1,text:'Edited message',subject:'Edited'});
+});
+
+test('switching saved runs dismisses stale draft review without preparing any email', async () => {
+  const handlers = {};
+  const requests = [];
+  const dialog = {
+    open:false,
+    showModal(){this.open = true;},
+    close(){this.open = false;},
+  };
+  const location = {hash:'#screen=sequence&run=previous&contact=mei'};
+  const contact = {id:'mei',name:'Mei Tan',include_in_plan:true};
+  const saved = id => ({trace:{run_id:id,contacts:[contact],drafts:[
+    {id:'email',contact:'mei',touch:1,channel:'email',kind:'first_email',subject:id,text:'Draft copy'},
+  ]}});
+  const run = browser({location,saved,document:{
+    addEventListener:(type,handler)=>{handlers[type]=handler;},
+    querySelector:selector=>selector === '#dialog' ? dialog :
+      selector === '#review-draft' && dialog.innerHTML?.includes('id="review-draft"') ? {} : null,
+  },fetch:async(path,options)=>{
+    requests.push({path,method:options.method});
+    return {ok:true,json:async()=>options.method === 'GET' ? saved(path.split('/').at(-1)) : []};
+  }});
+  const start = source.indexOf("document.addEventListener('click'");
+  run(source.slice(start, source.indexOf("\ndocument.addEventListener(", start + 1)));
+  run("render=()=>{}; notice=()=>{}; state.view=saved('previous'); state.contact='mei';");
+  await run("openReviewDialog('mei',1)");
+  assert.equal(dialog.open, true);
+  await run("loadRun('previous')");
+  assert.equal(dialog.open, true);
+
+  location.hash = '#screen=sequence&run=next&contact=mei';
+  await run('readRoute()');
+  assert.equal(run('runID()'), 'next');
+  assert.equal(run('state.contact'), 'mei');
+  if (dialog.open) {
+    run("state.recipients.mei='mei@uob.example'");
+    for (const action of ['human-approval', 'send']) {
+      await handlers.click({target:{closest:s=>s === '[data-action]' ? {dataset:{action},checked:true} : null}});
+    }
+  }
+  assert.equal(requests.some(({path})=>path.endsWith('/send')), false);
+  assert.equal(dialog.open, false);
+
+  run("openDialog('Other dialog', '')");
+  location.hash = '#screen=sequence&run=previous&contact=mei';
+  await run('readRoute()');
+  assert.equal(dialog.open, true);
+});
+
+test('Contacts can open a warm intro review with the matching connector email', async () => {
+  const calls = [];
+  const run = browser({calls,window:{}});
+  run(`state.screen='contacts';
+    state.view={trace:{contacts:[{id:'mei',name:'Mei Tan'},{id:'wei',name:'Wei Lim',email:'wei@uob.example'}],
+      paths:{connectors:[{id:'wei',name:'Wei Lim',target_id:'mei',intro_gate:true}]},
+      drafts:[{id:'direct',contact:'mei',touch:1,channel:'email',kind:'first_email'},
+        {id:'warm',contact:'mei',touch:2,channel:'email',kind:'intro_note',route:'warm_intro',recipient:'Wei Lim'}]}};
+    openDialog=(title,html)=>calls.push({title,html});updateApprovalChecks=()=>{};
+    action=async (name,data)=>{calls.push({name,data});return [];};`);
+  await assert.rejects(run('window.openReviewDialog("mei",1,{via:"wei"})'), /No open introduction/);
+  await run('window.openReviewDialog("mei",2,{via:"wei"})');
+  assert.equal(run('state.screen'), 'contacts');
+  assert.match(calls[0].html, /Wei Lim<input[^>]*data-recipient="wei"[^>]*value="wei@uob.example"/);
+  assert.doesNotMatch(calls[0].html, /data-recipient="mei"/);
+  assert.deepEqual({...calls[1].data.recipient_emails}, {wei:'wei@uob.example'});
+  assert.equal(calls[1].data.touch, 2);
+  run(`state.view.trace.drafts[1].channel='whatsapp';`);
+  await run('window.openReviewDialog("mei",2,{via:"wei"})');
+  assert.match(calls[2].html, /Prepare WhatsApp copy/);
+  assert.doesNotMatch(calls[2].html, /data-recipient|Open in Gmail/);
+  assert.equal(calls[3].data.prefer_email, false);
+});
+
 test('WhatsApp-only approval still prepares copy without Gmail or a recipient address', async () => {
   const handlers = {};
   const calls = [];
@@ -1827,6 +1963,30 @@ test('recipient input rechecks automatically after a debounce and preserves appr
   await run('runChecks()');
   assert.equal(calls[1], true);
   assert.equal(run('canSend()'), true);
+});
+
+test('bulk and single-draft review show account-specific detail while loading and after checks', () => {
+  const run = browser();
+  run(`const draft={id:'d_mei',contact:'mei',touch:1,channel:'email',kind:'first_email'};
+    state.view={trace:{contacts:[{id:'mei',name:'Mei Tan'}],drafts:[draft]}};
+    state.approval={contact_ids:['mei'],touch:1};
+    const review={draft,subject:'Subject',text:'Draft text'};`);
+  for (const view of ['renderApprove()', 'reviewDialogHTML(review)']) {
+    run('state.checks=null');
+    assert.match(run(view), /Account-specific sentences: Checking…/);
+    run(`state.checks=[{id:'sourced_claims',result:'pass'},{id:'verified_numbers',result:'pass'},
+      {id:'swap_the_name',result:'pass',detail:'Tailored to payments platform migration'}];`);
+    const passed = run(view);
+    assert.match(passed, /Account-specific sentences: Tailored to payments platform migration/);
+    assert.match(passed, /class="tag green">Passed<\/span>/);
+    assert.match(passed, /1 passed · 0 to look over/);
+    run(`state.checks[0]={id:'sourced_claims',result:'fail',detail:'Missing or unsupported claims'};`);
+    assert.match(run(view), /class="tag amber">Look over<\/span>/);
+    run(`state.checks=[{id:'swap_the_name',result:'warn',detail:'No account-specific detail found'}];`);
+    assert.match(run(view), /Account-specific sentences: No account-specific detail found/);
+    assert.doesNotMatch(run(view), /Generic sentences to review/);
+  }
+  assert.match(run('approvalChecksHTML([], false, true)'), /Account-specific sentences: Unavailable/);
 });
 
 test('approval displays just two categories by worst result and puts blocking reasons by Send', () => {
@@ -1954,13 +2114,13 @@ test('approval uses the same email scope for checks and compose, then refreshes 
     state.approval={contact_ids:['mei'],touch:1};
     state.recipients={mei:'mei@uob.example'};
     state.approved=true;
-    const emailCheck={id:'swap_the_name',result:'warn',detail:'Generic sentences to review: Only this email.'};
+    const emailCheck={id:'swap_the_name',result:'pass',detail:'Tailored to payments platform migration.'};
     action=async (name,data)=>{calls.push({name,data});return name==='send'
       ? {checks:[emailCheck],exports:{md:'outbox.md'},compose:[{id:'first'}]}
       : calls.length===1 ? [emailCheck] : [{id:'sequence',result:'fail',detail:'Only open steps can be sent'}];};`);
   await run('runChecks()');
   const html = run('renderApprove()');
-  assert.match(html, /Generic sentences to review: Only this email/);
+  assert.match(html, /Account-specific sentences: Tailored to payments platform migration/);
   assert.doesNotMatch(html, /step 2/i);
   await handlers.click({target:{closest:s=>s === '[data-action]' ? {dataset:{action:'send'}} : null}});
   assert.deepEqual(calls.map(({name})=>name), ['checks', 'send', 'checks']);
@@ -1969,7 +2129,7 @@ test('approval uses the same email scope for checks and compose, then refreshes 
     assert.equal(data.touch, 1);
     assert.equal(data.prefer_email, true);
   }
-  assert.doesNotMatch(run('renderApprove()'), /Only this email/);
+  assert.doesNotMatch(run('renderApprove()'), /Tailored to payments platform migration/);
   assert.equal(run('canSend()'), false);
 });
 

@@ -57,6 +57,7 @@ const state = {
   channel: null,
   checks: null,
   approval: {},
+  review: null,
   approved: false,
   recipients: {},
   selection: null,
@@ -249,6 +250,9 @@ function resetRunState() {
   state.outreachHistoryRecipient = '';
   state.outreachHistoryVersion += 1;
   state.approval = {};
+  const review = state.review;
+  state.review = null;
+  if (review && $('#dialog')?.open && $('#review-draft')) closeDialog();
   state.checks = null;
   state.approved = false;
   state.recipients = {};
@@ -1569,7 +1573,7 @@ const checkNames = {
 };
 const checkName = check => checkNames[check.id] || label(check.id);
 function checkDetail(check) {
-  let detail = check.detail || '';
+  let detail = check.detail || (check.id === 'swap_the_name' ? 'Account-specific detail unavailable' : '');
   for (const draft of trace().drafts || []) {
     detail = detail.replaceAll(draft.id, `${person(contactId(draft))?.name || 'Contact'}, step ${draft.touch}`);
   }
@@ -1588,7 +1592,7 @@ function groupApprovalChecks(checks) {
     if (!rows.length) return [];
     const details = rows.filter(check => check.result !== 'pass');
     const result = details.some(check => check.result === 'fail') ? 'fail' : details.length ? 'warn' : 'pass';
-    return [{name, result, details}];
+    return [{name, result, details: rows.filter(check => check.result !== 'pass' || check.id === 'swap_the_name')}];
   });
 }
 
@@ -1609,7 +1613,10 @@ function approvalCheckSummary(groups, whatsappOnly, unavailable = false) {
   return `${passed} passed · ${review} to look over${blocked ? ` · ${blocked} blocked` : ''}`;
 }
 
-function approvalChecksHTML(groups, whatsappOnly) {
+function approvalChecksHTML(groups, whatsappOnly, unavailable = false) {
+  if (!groups.length) {
+    return `<p>Account-specific sentences: ${unavailable ? 'Unavailable' : 'Checking…'}</p>`;
+  }
   return groups.map(group => {
     const blocks = group.details.some(check => checkBlocksSend(check, whatsappOnly));
     return `<div class="row"><div class="row-body"><h3>${escape(group.name)}</h3>${group.details.map(check =>
@@ -1620,10 +1627,14 @@ function approvalChecksHTML(groups, whatsappOnly) {
 function canSend(ignorePending = false) {
   const scope = approvalScope();
   const whatsappOnly = isWhatsAppApproval(scope);
+  const recipients = approvalRecipientFields(scope);
+  const review = state.review;
   return scope.length > 0 && state.approved && (ignorePending || !state.busy.has('send')) &&
+    (!review || (!review.result && state.checks && !reviewHasEdits(review) &&
+      (review.draft.channel !== 'email' || recipients.length === 1))) &&
     (!whatsappOnly || Boolean(state.checks)) &&
     !state.checks?.some(check => checkBlocksSend(check, whatsappOnly)) &&
-    approvalRecipientFields(scope).every(({id}) => /^[^\s@]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i.test(state.recipients[id] || ''));
+    recipients.every(({id}) => /^[^\s@]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i.test(state.recipients[id] || ''));
 }
 
 function updateSendGate() {
@@ -1636,7 +1647,7 @@ function updateApprovalChecks(unavailable = false) {
   if (panel) {
     const groups = groupApprovalChecks(state.checks || []);
     const whatsappOnly = isWhatsAppApproval(approvalScope());
-    panel.innerHTML = approvalChecksHTML(groups, whatsappOnly);
+    panel.innerHTML = approvalChecksHTML(groups, whatsappOnly, unavailable);
     $('#approval-check-summary').textContent = approvalCheckSummary(groups, whatsappOnly, unavailable);
     $('#approval-blockers').innerHTML = approvalBlockersHTML(state.checks || [], whatsappOnly);
   }
@@ -1648,7 +1659,8 @@ async function runChecks(version = ++checksVersion, afterSend = false) {
   const id = runID();
   const current = () => checksVersion === version && state.approval === approval && runID() === id;
   if (checksRequest) await checksRequest.catch(() => {});
-  if (!current() || (!afterSend && state.busy.has('send'))) return;
+  if (!current() || (!afterSend && state.busy.has('send')) ||
+      (state.review && (state.review.result || reviewHasEdits(state.review)))) return;
   const request = action('checks', approvalPayload(), false);
   checksRequest = request;
   try {
@@ -1662,13 +1674,8 @@ async function runChecks(version = ++checksVersion, afterSend = false) {
     if (checksRequest === request) checksRequest = null;
   }
 }
-async function enterApproval(contactOnly = false) {
-  state.approval = contactOnly ? {
-    contact_ids: [state.contact],
-    touch: activeDraft()?.touch || 1
-  } : {
-    contact_ids: approvalContactIDs()
-  };
+async function enterApproval() {
+  state.approval = {contact_ids: approvalContactIDs()};
   state.checks = null;
   state.approved = false;
   state.recipients = {};
@@ -1700,6 +1707,95 @@ function approvalRecipientPayload() {
 function approvalPayload() {
   return {contact_ids: approvalContactIDs(), ...state.approval, prefer_email: !isWhatsAppApproval(approvalScope()),
     ...approvalRecipientPayload()};
+}
+
+function reviewHasEdits({draft, subject, text}) {
+  return subject !== (draft.subject || '') || text !== (draft.text || draft.body || '');
+}
+
+function reviewDialogHTML(review) {
+  const {draft, subject, text} = review;
+  const scope = approvalScope();
+  const whatsappOnly = isWhatsAppApproval(scope);
+  const recipients = approvalRecipientFields(scope, whatsappOnly);
+  const groups = groupApprovalChecks(state.checks || []);
+  const fields = recipients.map(contact => `<label class="field">Recipient email · ${escape(contact.name)}<input type="email" data-recipient="${escape(contact.id)}" value="${escape(state.recipients[contact.id] || '')}" autocomplete="off" placeholder="Enter email address" required></label>`).join('');
+  const action = whatsappOnly ? 'Prepare WhatsApp copy' : draft.channel === 'linkedin' ? 'Prepare LinkedIn copy' : 'Open in Gmail';
+  return `<div id="review-draft" class="review-draft">
+    ${fields || (draft.channel === 'email' ? '<p class="note-hint">This draft has no available recipient. Check its route before preparing it.</p>' : '')}
+    ${draft.channel === 'email' ? `<label class="field">Subject<input name="subject" maxlength="500" value="${escape(subject)}"></label>` : ''}
+    <label class="field">Draft<textarea name="text" required maxlength="30000" rows="8">${escape(text)}</textarea></label>
+    <label class="check-label"><input id="human-approval" type="checkbox" data-action="human-approval">I've reviewed the draft</label>
+    <details open><summary>Pre-send checks · <span id="approval-check-summary" aria-live="polite">${escape(approvalCheckSummary(groups, whatsappOnly))}</span></summary><div id="approval-checks" class="detail-body">${approvalChecksHTML(groups, whatsappOnly)}</div></details>
+    <div class="sendbar"><button id="send-button" class="primary" data-action="send" disabled>${action}</button></div>
+    <div id="approval-blockers" role="status">${approvalBlockersHTML(state.checks || [], whatsappOnly)}</div>
+  </div>`;
+}
+
+async function openReviewDialog(id, touch, {via} = {}) {
+  const contact = person(id);
+  const path = via && (trace().paths?.connectors || []).find(row =>
+    row.id === via && row.target_id === id && row.intro_gate);
+  const candidates = draftsFor(id).filter(draft =>
+    draft.kind !== 'forwardable' && ['email', 'linkedin', 'whatsapp'].includes(draft.channel) &&
+    Number(draft.touch) === Number(touch) && (!via || (path?.name === draft.recipient &&
+      draft.kind === 'intro_note' && draft.route === 'warm_intro')));
+  const active = state.contact === id && activeDraft();
+  const draft = candidates.find(row => row.id === active?.id) || candidates[0];
+  const step = (state.view?.sequence || []).find(row => row.id === draft?.id);
+  if (!contact || !draft || (step && !['draft', 'scheduled'].includes(step.status))) {
+    throw new Error(via ? 'No open introduction is available for this connector.' : 'No open draft is available for this step.');
+  }
+  state.approval = {contact_ids: [contactId(draft)], touch: draft.touch};
+  state.checks = null;
+  state.approved = false;
+  state.recipients = {};
+  const review = {draft, subject: draft.subject || '', text: draft.text || draft.body || '', run: runID()};
+  state.review = review;
+  if (via) {
+    const recipient = approvalRecipientFields(approvalScope()).find(row => row.id === via);
+    const email = (person(via)?.email || path?.email || '').trim();
+    if (recipient && email) state.recipients[recipient.id] = email;
+  }
+  openDialog(`Review Step ${draft.touch} · ${contact.name}`, reviewDialogHTML(review), true);
+  await runChecks();
+}
+
+if (globalThis.window) window.openReviewDialog = openReviewDialog;
+
+function saveDraft(draft, text, subject) {
+  return action('edit-draft', {contact_id: contactId(draft) || state.contact, channel: draft.channel,
+    touch: draft.touch, text, subject});
+}
+
+async function approveReviewDraft(review) {
+  if (reviewHasEdits(review)) {
+    const {text, subject} = review;
+    if (!text.trim()) throw new Error('Enter a draft before approving it.');
+    review.draft = await saveDraft(review.draft, text, review.draft.channel === 'email' ? subject : null);
+    if (state.review !== review || reviewHasEdits(review)) return;
+  }
+  await runChecks();
+  if (state.review === review && !reviewHasEdits(review)) {
+    state.approved = $('#human-approval').checked;
+    updateSendGate();
+  }
+}
+
+function showReviewResult(review, result) {
+  const compose = result.compose?.find(row => row.id === review.draft.id);
+  if (!compose && !result.outcomes?.length) return false;
+  review.result = result;
+  $('#dialog-notice').hidden = true;
+  const recipient = contacts().find(row => row.name === review.draft.recipient);
+  $('#review-draft').innerHTML = compose
+    ? `<p>Ready for ${escape(compose.to)}.</p><p class="note-hint">Click Send in Gmail. The app can't confirm delivery.</p>
+      <div class="form-actions">${link(compose.url, 'Open in Gmail ↗', 'secondary-link')}<button data-action="close-dialog">Done</button></div>`
+    : `<p class="note-hint">Copy the approved draft. Nothing was delivered.</p>
+      <label class="field">Draft<textarea rows="8" readonly>${escape(review.text)}</textarea></label>
+      <div class="form-actions"><button data-action="copy-review">Copy</button>${review.draft.channel === 'linkedin' && recipient?.profile_url ? link(recipient.profile_url, 'Open profile ↗', 'secondary-link') : ''}<button data-action="close-dialog">Done</button></div>`;
+  $('#review-draft .form-actions a, #review-draft .form-actions button')?.focus();
+  return true;
 }
 
 function renderApprove() {
@@ -2520,15 +2616,25 @@ document.addEventListener('click', async event => {
         await enterApproval();
         break;
       case 'approve-contact':
-        await enterApproval(true);
+        if (activeDraft()) await openReviewDialog(state.contact, activeDraft().touch);
         break;
       case 'human-approval':
+        if (state.review) {
+          state.approved = false;
+          updateSendGate();
+          if (control.checked) await approveReviewDraft(state.review);
+          break;
+        }
         state.approved = control.checked;
         updateSendGate();
+        break;
+      case 'copy-review':
+        if (state.review?.result) await copyText(state.review.text);
         break;
       case 'send': {
         if (!canSend(true)) return;
         const approval = state.approval;
+        const review = state.review;
         const whatsappOnly = isWhatsAppApproval(approvalScope());
         const data = {
           ...approvalPayload(),
@@ -2539,11 +2645,29 @@ document.addEventListener('click', async event => {
         ++checksVersion;
         if (checksRequest) await checksRequest.catch(() => {});
         if (state.approval !== approval) return;
-        const result = await action('send', data);
-        if (state.approval !== approval) return;
+        const editor = review && $('#review-draft');
+        if (editor) editor.inert = true;
+        let result;
+        try {
+          result = await action('send', data);
+        } finally {
+          if (editor) editor.inert = false;
+        }
+        if (state.approval !== approval) {
+          if (review && runID() === review.run) render();
+          return;
+        }
         state.approved = false;
         state.checks = Object.keys(result.exports || {}).length ? null : result.checks || null;
         render();
+        if (review) {
+          if (!showReviewResult(review, result)) {
+            $('#human-approval').checked = false;
+            updateApprovalChecks();
+            notice('Preparation blocked. See the reasons by the send button.', 'error', true);
+          }
+          break;
+        }
         const ready = result.compose?.length || 0;
         if (ready) {
           notice(`${ready} email${ready === 1 ? '' : 's'} ready to open in Gmail. Use the links in the After-send log, then click Send in Gmail.`);
@@ -2698,13 +2822,7 @@ document.addEventListener('submit', async event => {
         break;
       case 'edit-draft-form': {
         const draft = activeDraft();
-        await action('edit-draft', {
-          contact_id: contactId(draft) || state.contact,
-          channel: draft.channel,
-          touch: draft.touch,
-          text: data.get('text'),
-          subject: data.get('subject')
-        });
+        await saveDraft(draft, data.get('text'), data.get('subject'));
         stopEditingDraft();
         state.checks = null;
         render();
@@ -2800,6 +2918,14 @@ document.addEventListener('input', event => {
   if (event.target.matches('#notes-form textarea, #mobile-notes-form textarea')) state.notesDraft = event.target.value;
   if (event.target.matches('#notes-form select, #mobile-notes-form select')) state.interestDraft = event.target.value;
   if (event.target.matches('#edit-draft-form [name]')) state.draftEdit[event.target.name] = event.target.value;
+  if (state.review && event.target.matches('#review-draft [name]:not([readonly])')) {
+    state.review[event.target.name] = event.target.value;
+    state.approved = false;
+    state.checks = null;
+    ++checksVersion;
+    $('#human-approval').checked = false;
+    updateApprovalChecks();
+  }
   if (event.target.id === 'company-search') {
     state.query = event.target.value;
     clearTimeout(searchTimer);
@@ -2838,7 +2964,17 @@ $('#dialog').addEventListener('click', event => {
     closeDialog();
 });
 $('#dialog').addEventListener('close', () => {
-  if ($('#dialog').open || !$('#dialog').classList.contains('selection-dialog')) return;
+  if ($('#dialog').open) return;
+  if (state.review) {
+    state.review = null;
+    state.approval = {};
+    state.checks = null;
+    state.approved = false;
+    state.recipients = {};
+    ++checksVersion;
+    render();
+  }
+  if (!$('#dialog').classList.contains('selection-dialog')) return;
   state.selection = null;
   selectionAnchor = null;
   window.getSelection()?.removeAllRanges();

@@ -191,12 +191,12 @@ def test_predicted_role_blocks_then_reply_pauses_james_and_suggests_linh(warm_ru
     scope = {"contact_ids": ["c_james"], "touch": 1}
     checks = core.run_checks(warm_run_id, **scope)
     assert [row["id"] for row in checks if row["result"] == "fail"] == []
-    assert set(warnings(checks)) == {"role_status", "swap_the_name"}
-    assert not core.send(warm_run_id, **scope, acknowledged_warnings=["swap_the_name"])["exports"]
+    assert warnings(checks) == ["role_status"]
+    assert not core.send(warm_run_id, **scope)["exports"]
     assert not (tmp_path / "outbox").exists()
     assert not (tmp_path / "runs" / warm_run_id / "sent-log.yml").exists()
     send_args = ["approve", warm_run_id, "--contact", "c_james", "--touch", "1", "--send"]
-    assert cli.main(send_args + ["--ack", "swap_the_name", "--ack", "role_status"]) == 0
+    assert cli.main(send_args + ["--ack", "role_status"]) == 0
     assert '"send_mode": "dry_run"' in capsys.readouterr().out
     trace = core.load_trace(warm_run_id)
     exports = trace["exports"][0]["formats"]
@@ -905,7 +905,7 @@ def compose_run(tmp_path, monkeypatch):
     return run_id
 
 
-def test_swap_the_name_recognizes_grounded_openers_and_still_flags_generic_copy(compose_run):
+def test_swap_the_name_passes_with_account_specific_detail_even_alongside_generic_copy(compose_run):
     trace = core.load_trace(compose_run)
     trace["facts"][0]["claim"] = "UOB announced a payments platform migration."
     mei = next(row for row in trace["contacts"] if row["id"] == "c_mei")
@@ -917,21 +917,66 @@ def test_swap_the_name_recognizes_grounded_openers_and_still_flags_generic_copy(
     assert "payments platform migration" in fixed["cold_account_opener"]
     email["subject"] = fixed["cold_subject"]
     scope = {"contact_ids": ["c_mei"], "touch": 1}
-    for specific in (fixed["cold_opener"], fixed["cold_account_opener"],
-                     "I saw that you are Head, Strategy and Transformation.", trace["facts"][0]["claim"]):
+    role_line = "I saw that you are Head, Strategy and Transformation."
+    for specific, uses_role in (
+        (fixed["cold_opener"], True),
+        (fixed["cold_account_opener"], False),
+        (role_line, True),
+        (trace["facts"][0]["claim"], False),
+    ):
         lines = [fixed["greeting"], specific, fixed["cold_cta"], fixed["signoff"], fixed["cold_signature"]]
         email["text"] = "\n".join(lines)
         core.save_trace(trace)
         checks = {row["id"]: row for row in core.run_checks(compose_run, **scope)}
         assert checks["swap_the_name"]["result"] == "pass", checks["swap_the_name"]
+        detail = checks["swap_the_name"]["detail"]
+        assert ("Head, Strategy and Transformation" in detail) == uses_role
+        assert "payments platform migration" in detail
+
+    email["text"] = role_line
+    core.save_trace(trace)
+    checks = {row["id"]: row for row in core.run_checks(compose_run, **scope)}
+    assert checks["swap_the_name"]["detail"] == "Tailored to: Mei’s role (Head, Strategy and Transformation)"
 
     generic = "We help teams move faster."
     email["text"] = "\n".join([fixed["greeting"], fixed["cold_opener"], generic, fixed["signoff"], fixed["cold_signature"]])
     core.save_trace(trace)
     checks = {row["id"]: row for row in core.run_checks(compose_run, **scope)}
-    assert checks["swap_the_name"]["result"] == "warn"
-    assert generic in checks["swap_the_name"]["detail"]
+    assert checks["swap_the_name"]["result"] == "pass"
+    assert generic not in checks["swap_the_name"]["detail"]
     assert fixed["cold_opener"] not in checks["swap_the_name"]["detail"]
+    assert checks["swap_the_name"]["detail"] == (
+        "Tailored to: Mei’s role (Head, Strategy and Transformation); UOB announced a payments platform migration"
+    )
+
+    email["text"] = generic
+    core.save_trace(trace)
+    checks = {row["id"]: row for row in core.run_checks(compose_run, **scope)}
+    assert checks["swap_the_name"]["result"] == "warn"
+    assert checks["swap_the_name"]["detail"] == "No account-specific detail found"
+
+
+@pytest.mark.parametrize("prefer_email", [False, True])
+def test_swap_the_name_warns_for_the_untailored_recipient_in_a_mixed_batch(compose_run, prefer_email):
+    trace = core.load_trace(compose_run)
+    for contact in trace["contacts"]:
+        contact["role_status"] = "confirmed"
+    wei = next(row for row in trace["drafts"] if row["contact"] == "c_wei")
+    wei.update(outreach_angle="generic_opener", facts_used=[], subject="")
+    fixed = outreach_lines(trace, wei)
+    wei["text"] = "\n".join([fixed["greeting"], fixed["offer"], fixed["signoff"]])
+    core.save_trace(trace)
+
+    scope = {"contact_ids": ["c_mei", "c_wei"], "touch": 1}
+    checks = core.run_checks(compose_run, **scope, prefer_email=prefer_email)
+    assert next(row for row in checks if row["id"] == "swap_the_name") == {
+        "id": "swap_the_name", "result": "warn", "detail": "No account-specific detail found for Wei Lim",
+    }
+    if not prefer_email:
+        assert not [row for row in checks if row["result"] == "fail"]
+        assert warnings(checks) == ["swap_the_name"]
+        assert not core.send(compose_run, **scope)["exports"]
+        assert core.send(compose_run, **scope, acknowledged_warnings=["swap_the_name"])["exports"]
 
 
 def test_swap_the_name_recognizes_grounded_opener_with_abbreviated_company_name(compose_run):
@@ -1074,7 +1119,9 @@ def test_web_checks_and_compose_scope_same_day_selection_to_email(compose_run, w
     assert by_id["length"]["result"] == "pass"
     assert by_id["whatsapp_warm"]["result"] == "pass"
     assert by_id["sourced_claims"]["detail"] == "Missing or unsupported claims"
-    assert by_id["swap_the_name"]["detail"] == "Generic sentences to review: Only the email needs reviewing."
+    assert by_id["swap_the_name"] == {
+        "id": "swap_the_name", "result": "pass", "detail": "Tailored to: UOB operates regional banking platforms",
+    }
     result = backend.action(compose_run, "send", dict(scope, send_mode="gmail_compose", approved=True))
     assert result["checks"] == checks
     assert [row["id"] for row in result["compose"]] == ["d_c_mei"]

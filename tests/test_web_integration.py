@@ -97,18 +97,16 @@ def test_offline_research_claims_have_one_home_and_contact_cards_are_compact(tmp
             assert.ok(research.includes(`id="${id}"`),`Missing anchor ${id}`);
         }
         const table = run('renderExistingPartners()');
-        const partners = run('state.view.company.partners || []');
+        const partners = run('(state.view.company.partners || []).slice(0, 3)');
         for (const partner of partners) {
             context.partner=partner;
             assert.ok(table.includes(run('escape(partner.name)')));
-            assert.ok(table.includes(run('escape(partner.role)')));
             assert.ok(table.includes(run('safeURL(partner.url)')));
-            assert.ok(table.includes(`<td>${partner.on_devin_partner_list ? 'Yes' : 'No'}</td>`));
             if (partner.event_date) assert.ok(table.includes(partner.event_date));
         }
         if (partners.length) {
             assert.ok(partners.some(row=>row.name === 'FPT'));
-        } else assert.ok(table.includes('No sourced existing partners supplied'));
+        } else assert.ok(table.includes('No sourced existing partner found'));
         if (context.payload.trace.input.name === 'UOB') {
             assert.ok(table.includes('FPT'));
             assert.ok(!table.includes('OurCrowd'));
@@ -177,7 +175,8 @@ def test_offline_report_payload_runs_through_actual_ui(workspace):
         const research = run('renderResearch()');
         assert.ok(research.includes(run('state.view.company.annual_revenue.display')));
         assert.ok(research.includes('(SGD)'));
-        assert.equal((research.match(/class="panel report-section"/g) || []).length,6);
+        assert.equal((research.match(/class="panel report-section"/g) || []).length,5);
+        assert.ok(research.includes('AI Overview'));
         assert.ok(run('renderWhyNow().replace(/<[^>]+>/g, "").includes(escape(state.view.company.why_now[0].text))'));
     """, str(Path(__file__).resolve().parents[1] / "agent/static/app.js")],
         input=json.dumps(view), text=True, capture_output=True, check=False, timeout=15)

@@ -25,6 +25,7 @@ from .model import DEFAULT_BASE_URL, DEFAULT_MODEL, _completions_url, _parse_ope
 from .partner_evidence import PartnerEvidence
 from .positioning import apply_positioning, propose_positioning
 from .rep_rules import apply_candidate, clean_rule_text, enforceable, read_rulebook, update_rule
+from .research_overview import report_sections_view, research_report_sections
 from .routing import research_route, write_connectors
 from .run import list_runs, load_trace, normalize_company, offline_company_name, save_trace, start_trace, trace_path
 from .sources import (
@@ -117,6 +118,10 @@ def start_run(
             trace["pipeline_status"][step] = "complete"
         else:
             break
+    try:
+        research_report_sections(trace)
+    except (ResearchError, OSError) as exc:
+        trace.setdefault("business_report", {"sections": {}, "status": str(exc)})
     save_trace(trace)
     write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"], blocked_steps=blocked_steps)
     return run_id, load_trace(run_id)
@@ -617,6 +622,9 @@ def validate_provider_keys(keys: dict[str, str]) -> None:
         if reply.get("status") == "ok" and (not isinstance(reply.get("data"), dict) or reply["data"].get("error")):
             raise ValueError("SerpAPI could not validate this API key. Check that you pasted the whole key.")
         _check_validation_reply(reply, "SerpAPI")
+    if key := keys.get("OPENROUTER_API_KEY"):
+        reply = json_request("https://openrouter.ai/api/v1/key", headers={"Authorization": f"Bearer {key}"})
+        _check_validation_reply(reply, "OpenRouter")
 
 
 def _check_validation_reply(reply: Record, provider: str) -> None:

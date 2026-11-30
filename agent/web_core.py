@@ -151,6 +151,7 @@ class CoreBackend:
             return {
                 "trace": trace,
                 "company": self.core.company_summary(trace),
+                **(self.core.report_sections_view(trace) if hasattr(self.core, "report_sections_view") else {}),
                 "contacts": self.core.contact_summary(trace),
                 "evidence": self.core.evidence_summary(trace) if hasattr(self.core, "evidence_summary") else {},
                 "panel_order": self.core.load_panel_order(),
@@ -217,8 +218,8 @@ class CoreBackend:
         keys = {name: value.strip() for name, value in keys.items() if value.strip()}
         status = self.core.key_status()
         # Do not store a replacement for a credential owned by the environment.
-        for name in ("GEMINI_API_KEY", "EXA_API_KEY", "SERPAPI_API_KEY"):
-            if status[name]["source"] == "env":
+        for name in ("GEMINI_API_KEY", "EXA_API_KEY", "SERPAPI_API_KEY", "TAVILY_API_KEY", "OPENROUTER_API_KEY"):
+            if status.get(name, {}).get("source") == "env":
                 keys.pop(name, None)
         if "GEMINI_API_KEY" in keys:
             defaults = {

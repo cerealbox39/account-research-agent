@@ -2960,6 +2960,19 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   border-bottom: 1px solid var(--line);
 }
 
+.report-bullets {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+
+.report-bullet + .report-bullet {
+  margin-top: .65rem;
+}
+
+.report-bullet p {
+  margin: 0;
+}
+
 .detail-card .account-details {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;

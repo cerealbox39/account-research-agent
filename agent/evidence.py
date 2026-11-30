@@ -616,6 +616,16 @@ def research_evidence(trace, config, max_spend=None, *, root=None):
         docs, links = collect_documents(trace, snapshots, spend)
         profile = profile_for([row for row in docs if signal_recency(row[2], reference) == "current"])
         groups, dropped = classify(trace, docs, reference)
+        if not snapshots.offline:
+            jobs = {}
+            for signal in ("named_migration", "legacy_stack_hiring", "missing_role", "eng_hiring"):
+                for url, kind, day, description, _ in groups.get(signal, ()):
+                    if kind != "jobs" or not public_url(url) or signal_recency(day, reference) != "current":
+                        continue
+                    if not (claim := _clean_inactive_claim(description, url)):
+                        continue
+                    jobs.setdefault(url, {"url": url, "event_date": day.isoformat(), "claim": claim})
+            trace["report_jobs"] = sorted(jobs.values(), key=lambda row: row["event_date"], reverse=True)[:6]
         append_context(trace, snapshots, links, docs, groups, reference)
         trace["inactive_evidence"] = inactive_signals(groups, reference)
         all_pages = {

@@ -137,42 +137,28 @@ test('research references share sentences, not whole paragraphs, and never turn 
   run(`researchClaims=null;`);
 });
 
-test('UOB existing partners uses sourced Core rows and explicit Yes/No membership', () => {
+test('Summary lists sourced account partners with dates', () => {
   const run = browser();
   run(`state.view={company:{partners:[{name:'FPT',role:'Technology delivery partner',
-    claim:'UOB and FPT signed a memorandum of understanding.',
-    url:'https://www.uob.com.sg/uobgroup/newsroom/news-releases/2026/uob-fpt-mou.page',
-    event_date:'2026-05-29',on_devin_partner_list:false,devin_partner_id:null}]}};`);
+    claim:'UOB and FPT signed a technology partnership.',url:'https://uob.com.sg/fpt',event_date:'2026-05-29'}]}};`);
   const html = run('renderExistingPartners()');
-  for (const heading of ['Partner','What they do for the company','Source + date','On Devin&#39;s partner list']) {
-    assert.ok(html.includes(`<th scope="col">${heading}</th>`),heading);
-  }
-  assert.match(html,/<td>FPT<\/td>/);
-  assert.match(html,/Technology delivery partner/);
-  assert.match(html,/UOB and FPT signed/);
-  assert.match(html,/2026-05-29/);
-  assert.match(html,/<td>No<\/td>/);
-  run('state.view.company.partners[0].on_devin_partner_list=true');
-  assert.match(run('renderExistingPartners()'),/<td>Yes<\/td>/);
-  run('delete state.view.company.partners[0].on_devin_partner_list');
-  assert.match(run('renderExistingPartners()'),/<td>Not supplied<\/td>/);
+  assert.match(html, /<h3>Existing partners<\/h3>/);
+  assert.match(html, /<p>FPT<\/p>/);
+  assert.match(html, /href="https:\/\/uob.com.sg\/fpt"[^>]*>uob.com.sg · 2026-05-29/);
   run('state.view.company.partners=[]');
-  assert.match(run('renderExistingPartners()'),/No sourced existing partners supplied/);
+  assert.match(run('renderExistingPartners()'), /No sourced existing partner found/);
 });
 
-test('partner rows escape text, reject unsafe sources and label missing or invalid dates', () => {
+test('partner rows escape names and reject unsafe sources and invalid dates', () => {
   const run = browser();
-  run(`state.view={company:{partners:[{name:'Partner <script>',role:'SI & cloud',claim:'Sourced <img> claim.',
-    url:'https://example.test/partnership',event_date:'2026-02-30',on_devin_partner_list:false},
+  run(`state.view={company:{partners:[{name:'Partner <script>',claim:'Sourced claim.',
+    url:'https://example.test/partnership',event_date:'2026-02-30'},
     {name:'Unsafe',claim:'Bad source.',url:'javascript:alert(1)'},
     {name:'Credentials',claim:'Private source.',url:'https://user:password@example.test'},
     {name:'Protocol relative',claim:'No scheme.',url:'//example.test'}]}};`);
   const html = run('renderExistingPartners()');
   assert.match(html,/Partner &lt;script&gt;/);
-  assert.match(html,/SI &amp; cloud/);
-  assert.match(html,/Sourced &lt;img&gt; claim/);
-  assert.match(html,/Undated/i);
-  assert.doesNotMatch(html,/<script>|<img>|Unsafe|Credentials|Protocol relative|password|2026-02-30/);
+  assert.doesNotMatch(html,/<script>|Unsafe|Credentials|Protocol relative|password|2026-02-30/);
 });
 
 test('the real click handler lets native card Details toggle without re-rendering', async () => {
@@ -208,7 +194,7 @@ test('research links open a collapsed home and focus it without changing the run
   assert.deepEqual(calls,['prevent','scroll','focus'],'Modified clicks keep native open-in-new-tab behavior');
 });
 
-test('Detailed report shows named buying-centre contacts and predicted reports with roles', () => {
+test('The contact reporting view shows buying-centre contacts and predicted reports with roles', () => {
   const run = browser();
   run(`state.report='detail'; state.view={company:{sections:{}}, trace:{contacts:[
     {id:'lead',name:'Priya Example',title:'Chief Technology Officer'},
@@ -216,7 +202,7 @@ test('Detailed report shows named buying-centre contacts and predicted reports w
   ]},contacts:{buying_centres:{'Executive sponsor':[{id:'lead',name:'Priya Example',title:'Chief Technology Officer'}],
     'Modernisation programme':[{id:'report',name:'Linh Example',title:'Head of Modernisation',reports_to:'lead',role_status:'confirmed'}]},
     direct_reports:{lead:['report'],report:[]}}};`);
-  const html = run('renderResearch()');
+  const html = run('renderReportingLines()');
   assert.match(html, /Key contacts · Who to reach first/);
   assert.doesNotMatch(html, /Buying-centre leads and reporting lines/);
   assert.match(html, /Executive sponsor/);
@@ -227,8 +213,8 @@ test('Detailed report shows named buying-centre contacts and predicted reports w
   assert.match(html, /No named direct reports in this research/);
   assert.match(html, /Reach out first/);
   assert.match(html, /<span class="tag ">Confirmed<\/span>/);
-  run("state.report='summary'");
-  assert.match(run('renderResearch()'), /Key contacts · Who to reach first/);
+  assert.match(run('renderContacts()'), /View minus-one contacts/);
+  assert.doesNotMatch(run('renderDetailedReport()'), /Key contacts/);
 });
 
 test('reporting lines escape names and roles and never invent missing reports', () => {
@@ -266,55 +252,40 @@ test('key contacts show named minus ones with unverified reporting lines', () =>
   assert.match(html, /reporting line unverified/);
 });
 
-test('Research groups detailed cards and disclosures in reading order', () => {
+test('Research shows four Tavily cards and a separate AI Overview', () => {
   const run = browser();
-  run('state.view={trace:{},company:{account_details:{funding_stage:{value:"Public"}}},contacts:{},evidence:{cards:[{suggested_pilot:"Try a bounded pilot."}]}}');
+  run(`const item={claim:'Acme published its results.',url:'https://example.test/results',event_date:'2026-10-31'};
+    state.view={trace:{},company:{},contacts:{},business_report:{sections:{financial:[item]}},
+      ai_overview:{imagine_url:'https://imagine.ai/research/acme',sections:{signals:[{...item,
+        url:'https://imagine.ai/research/acme#signals',source_kind:'Imagine.ai profile',linked_url:item.url}]}},
+      report_jobs:[{claim:'Platform engineer',url:'https://example.test/jobs',event_date:'2026-10-20'}]};`);
   const html = run('renderResearch()');
-  const titles = ['1. Summary','2. Detailed report','3. Recent news and activity','Tech stack','4. Internal proprietary info'];
-  for (const title of titles) assert.ok(html.includes(title), title);
-  assert.equal((html.match(/class="panel report-section"/g) || []).length, 5);
-  assert.match(html, /id="report-sources">\s*<summary>Sources and research notes<\/summary>[\s\S]*Source health/);
-  const detail = html.split('id="report-detail-body"')[1].split('id="report-news"')[0];
-  const cards = ['Account information and market position','How engineering is organised','Current pressure',
-    'Key contacts · Who to reach first','Minus-one contacts','Tech stack','Existing partners','Macro News',
-    'Latest sourced financing','Deal band inputs','Sources and research notes'];
-  let previous = -1;
-  for (const card of cards) {
-    const index = detail.indexOf(card);
-    assert.ok(index > previous, card);
-    previous = index;
-  }
-  for (const id of ['summary','detail','contacts','news','tech','internal','sources']) {
-    if (id !== 'sources') assert.ok(html.includes(`data-section="${id}"`), id);
-    assert.ok(html.includes(`id="report-${id}"`), id);
-  }
-  for (const title of ['Brief description','Why now','Top pain points and signals',
-    'Similarity to current clients','What we don’t know','Account information and market position',
-    'Key contacts · Who to reach first','Missing roles',
-    'Prior touches','Reason for interest','Notepad']) assert.ok(html.includes(title), title);
-  assert.ok(!html.includes('Competitive intel — AI coding tools'), 'empty competitive intel stays hidden');
-  assert.match(html, /<section class="key-insight"[\s\S]*Key insight/);
-  assert.doesNotMatch(html, /Suggested play for Cognition/);
-  assert.match(html, /No won-account records available/);
-  assert.match(html, /No prior-touch records supplied/);
-  assert.match(html, /Technology<\/th>[\s\S]*Status<\/th>[\s\S]*Details<\/th>/);
-  assert.doesNotMatch(html, /How we know/);
-  assert.match(html, /Date<\/th>[\s\S]*Type<\/th>[\s\S]*Owner<\/th>[\s\S]*What<\/th>[\s\S]*Outcome/);
+  const boundaries = [...html.matchAll(/class="panel report-section" id="report-([^"]+)"/g)].map(match=>match[1]);
+  assert.deepEqual(boundaries, ['summary', 'detail', 'ai-overview', 'news', 'internal']);
+  assert.match(html, /id="report-sources">\s*<summary>Sources and research notes<\/summary>/);
+  const detail = run('renderDetailedReport()');
+  assert.deepEqual([...detail.matchAll(/<h3>([^<]+)<\/h3>/g)].map(match=>match[1]), ['Company','Industry','Financial','News']);
+  assert.match(detail, /Acme published its results\.[\s\S]*href="https:\/\/example.test\/results"/);
+  assert.doesNotMatch(detail, /Account information and market position|Deal band inputs|Key contacts/);
+  const overview = run('renderAIOverview()');
+  assert.deepEqual([...overview.matchAll(/<h3>([^<]+)<\/h3>/g)].map(match=>match[1]), [
+    'Introduction', 'Snapshot', 'How They Deploy', 'Leadership', 'AI Org Map', 'Use Cases',
+    'Recent Signals', 'Quick Answers', 'Open Questions', 'Recent Job Postings']);
+  assert.match(overview, /Imagine.ai profile · 2026-10-31/);
+  assert.match(overview, /href="https:\/\/example.test\/results"[^>]*>Source cited by Imagine.ai/);
+  assert.match(overview, /Platform engineer[\s\S]*href="https:\/\/example.test\/jobs"/);
 });
 
-test('report sections have distinct semantic boundaries and the opening angle uses plain language', () => {
+test('AI Overview gives sourced fallback findings and identifies missing coverage', () => {
   const run = browser();
-  run(`state.view={company:{sections:{'Non-obvious hook':[
-    {claim:'A batch job runs at <night>.',url:'https://example.test/engineering',event_date:'2026-05-01'}]}},trace:{}};`);
-  const html = run('renderResearch()');
-  const boundaries = [...html.matchAll(/<section class="panel report-section" id="report-([^"]+)" aria-labelledby="heading-\1" data-collapsed="(?:true|false)">/g)].map(match => match[1]);
-  assert.deepEqual(boundaries,['summary','detail','tech','news','internal']);
-  assert.match(html, /id="report-sources">\s*<summary>Sources and research notes/);
-  assert.equal((html.match(/<h3>A less obvious angle<\/h3>/g) || []).length,1);
-  assert.doesNotMatch(html, /A sourced detail to help start the conversation/);
+  run(`state.view={ai_overview:{sections:{deploy:[{claim:'A batch job runs at <night>.',
+    url:'https://example.test/engineering'}]}},trace:{}};`);
+  const html = run('renderAIOverview()');
+  assert.match(html, /Based on available account research/);
   assert.match(html, /A batch job runs at &lt;night&gt;/);
   assert.match(html, /href="https:\/\/example.test\/engineering"/);
-  assert.doesNotMatch(html, /Non-obvious hook|<night>/);
+  assert.match(html, /No sourced findings for this section/);
+  assert.doesNotMatch(html, /<night>/);
 });
 
 test('report sections collapse accessibly and remember the preference', () => {
@@ -343,35 +314,21 @@ test('report sections collapse accessibly and remember the preference', () => {
   assert.doesNotMatch(run('renderResearch()'),/id="report-detail-body" hidden/);
 });
 
-test('Research follows the key-insight, stat-card, rail and report hierarchy', () => {
+test('Summary concludes with one Devin task after the top pain points', () => {
   const run = browser();
-  run(`state.view={trace:{},company:{},contacts:{},panel_order:['section_nav','my_notes','source_health'],
-    evidence:{cards:[{id:'play',signal:'eng_hiring',tier:'top',why_it_matters:'A hiring gap.',suggested_pilot:'Propose a <bounded> pilot.'}]}};`);
-  const html = run('renderResearch()');
-  const keyIndex = html.indexOf('class="key-insight"');
-  const metricsIndex = html.indexOf('class="metrics report-metrics"');
-  const summaryIndex = html.indexOf('id="report-summary"');
-  assert.ok(keyIndex > -1 && keyIndex < metricsIndex && metricsIndex < summaryIndex,'Key insight must lead the report before the slim cards and Summary');
-  const keyInsight = html.slice(keyIndex,metricsIndex);
-  assert.match(keyInsight, /Key insight/);
-  assert.match(keyInsight, /Propose a &lt;bounded&gt; pilot\./);
-  assert.doesNotMatch(keyInsight, /<bounded>|report-section|data-action="copy-report-section"/);
-  const summary = html.slice(summaryIndex,html.indexOf('id="report-detail"'));
-  const headings = ['Brief description','Why now','Top pain points and signals',
-    'Similarity to current clients','What we don’t know'];
-  for (let i=1;i<headings.length;i++) assert.ok(summary.indexOf(headings[i-1]) < summary.indexOf(headings[i]),headings[i]);
-  assert.doesNotMatch(summary, /Suggested play for Cognition/);
-  assert.doesNotMatch(summary, /See Key insight ↗/);
-  // The deduplicated reference names the pilot itself instead of repeating the claim as prose.
-  assert.match(summary, /class="report-reference"[^>]*>Propose a &lt;bounded&gt; pilot\. ↗/);
-  assert.equal((html.match(/id="evidence"/g) || []).length,1);
-  assert.equal((html.match(/data-action="copy-report-section"/g) || []).length,5);
-  const rail = run('railHTML()');
-  assert.match(rail, /In this report[\s\S]*My notes[\s\S]*Reason for interest[\s\S]*Notepad/);
-  assert.doesNotMatch(rail, /Source health/);
-  const internal = run('renderInternalInfo()');
-  const crmHeadings = ['Prior touches','Existing CRM relationships'];
-  for (let i=1;i<crmHeadings.length;i++) assert.ok(internal.indexOf(crmHeadings[i-1]) < internal.indexOf(crmHeadings[i]),crmHeadings[i]);
+  run(`state.view={trace:{},company:{},contacts:{},
+    ai_overview:{sections:{intro:[{claim:'Acme processes payments.',quote:'Acme processes payments.',
+      url:'https://imagine.ai/research/acme',source_kind:'Imagine.ai profile'}]}},
+    report_summary:{why_now:[1,2,3,4].map(n=>({reason:'Signal '+n,url:'https://example.test/events'})),
+      devin_use_case:{task:'Test the <bounded> ledger module.',url:'https://example.test/build'}},
+    evidence:{cards:[]}};`);
+  const html = run('renderSummarySection()');
+  const headings = ['Brief description','Why now','Top pain points and signals','Top Devin use case','Existing partners'];
+  for (let i=1;i<headings.length;i++) assert.ok(html.indexOf(headings[i-1]) < html.indexOf(headings[i]),headings[i]);
+  for (const text of ['Acme processes payments.', 'Signal 1', 'Signal 2', 'Signal 3', 'Test the &lt;bounded&gt; ledger module.'])
+    assert.ok(html.includes(text), text);
+  assert.doesNotMatch(html, /Signal 4|<bounded>|Top Devin use cases/);
+  assert.match(html, /href="https:\/\/example.test\/build"/);
 });
 
 test('sidebar arrangement hides the standalone Source health but preserves its shared preference slot', () => {
@@ -707,7 +664,7 @@ test('Route header shows the plain-language route and never the unknown band', (
   assert.match(run(`accountHeading({showRoute:true})`),/Route:<\/strong> Cold outreach/);
 });
 
-test('Summary uses slim sizing cards and Detailed report keeps sizing inputs and sources', () => {
+test('Summary uses slim sizing cards and Detailed report awaits Tavily on older runs', () => {
   const run = browser();
   run(`state.view={trace:{deal_size:{band:'large',total:8,known_inputs:2,inputs:[
       {name:'employees',value:12000,pts:2,url:'https://example.test/employees',event_date:'2026-05-28'},
@@ -728,14 +685,8 @@ test('Summary uses slim sizing cards and Detailed report keeps sizing inputs and
   for (const text of ['1 top · 1 mid','Comparable &lt;bank&gt;','Similarity heuristic']) assert.ok(metrics.includes(text), text);
   assert.doesNotMatch(metrics, /<a\s|href=|Engineers|Series|Large deal band|8 points|inputs known/i);
   const detail = run('renderDetailedReport()');
-  for (const text of ['Account information and market position','Series &lt;C&gt;','US$500 million (USD) for FY2026',
-    'Deal band inputs','Employees','12,000','Engineers','3,000','Estimated']) assert.ok(detail.includes(text), text);
-  assert.doesNotMatch(detail, /deal band\.|inputs known|placeholder model/i);
-  assert.match(detail, /href="https:\/\/example.test\/employees"/);
-  assert.match(detail, /href="https:\/\/example.test\/stage"/);
-  assert.match(detail, /href="https:\/\/example.test\/revenue"/);
-  assert.match(detail, /href="https:\/\/example.test\/news"[\s\S]*2026-05-29/);
-  assert.doesNotMatch(detail, /Series <C>/);
+  assert.match(detail, /Re-run in Live mode to generate the Tavily report/);
+  assert.doesNotMatch(detail, /Deal band inputs|Series/);
   const html = run('renderSummarySection()');
   for (const text of ['They build &lt;payments&gt;.','A named &lt;capacity&gt; gap.','Try a &lt;pilot&gt;.','Who owns &lt;pilot&gt;?']) {
     assert.ok(html.includes(text), text);
@@ -1218,7 +1169,6 @@ test('report navigation scrolls and focuses the selected heading instead of hidi
   const target = {scrollIntoView:options=>calls.push(['scroll',options]),querySelector:()=>heading};
   let expected = '#report-news';
   const run = browser({CSS:{escape:value=>value},document:{querySelector:selector=>{
-    if (expected === '#report-tech' && selector === '#report-detail') return null;
     assert.equal(selector, expected); return target;
   }}});
   run('render=()=>{}; showReportSection("news")');
@@ -1226,11 +1176,11 @@ test('report navigation scrolls and focuses the selected heading instead of hidi
   assert.equal(heading.tabIndex, -1);
   assert.equal(calls[0][0], 'scroll');
   assert.equal(calls[1][0], 'focus');
-  expected = '#report-tech';
+  expected = '#report-ai-overview';
   calls.length = 0;
-  run(`state.collapsedReportSections = new Set(['detail','tech']);
-    updateReportSectionCollapse = () => {}; showReportSection('tech')`);
-  assert.equal(run('state.collapsedReportSections.size'), 0);
+  run(`state.collapsedReportSections = new Set(['detail','ai-overview']);
+    updateReportSectionCollapse = () => {}; showReportSection('ai-overview')`);
+  assert.deepEqual([...run('state.collapsedReportSections')], ['detail']);
   assert.deepEqual(calls.map(([action]) => action), ['scroll','focus']);
 });
 
@@ -1571,7 +1521,7 @@ test('UOB Contacts links to sourced existing partners instead of denying their r
     })};`);
     const html = run('renderContacts()');
     assert.match(html, /href="#run=r_uob&amp;screen=research&amp;fact=report-partners"/);
-    assert.match(html, /Existing partners table ↗/);
+    assert.match(html, /Existing partners summary ↗/);
     assert.doesNotMatch(html, /No public sources|Partner evidence is not available/);
     if (partner_evidence[0]?.status === 'possible-unconfirmed') assert.match(html,/Another partner/);
     const report = run('renderExistingPartners()');
@@ -2558,7 +2508,7 @@ test('account header uses sourced Core values and never guesses missing details'
   assert.equal((run('accountDetailsHTML()').match(/Unknown/g) || []).length, 6);
 });
 
-test('UOB metadata keeps citations in Detailed report and out of the slim cards', () => {
+test('Legacy UOB metadata keeps citations in AI Overview and out of the slim cards', () => {
   const run=browser();
   run(`state.view={trace:{input:{name:'UOB'}},contacts:{},company:{account_details:{
     industry:{value:'Banking',url:'https://www.uob.com.sg/industry',event_date:'2026-05-29'},
@@ -2568,7 +2518,7 @@ test('UOB metadata keeps citations in Detailed report and out of the slim cards'
   const metrics=html.slice(html.indexOf('class="metrics report-metrics"'),html.indexOf('id="report-summary"'));
   assert.match(metrics,/<strong>Employee(?:s| count)?:<\/strong> 30,000<\/p><p><strong>Annual revenue:<\/strong> Unknown<\/p>/);
   assert.doesNotMatch(metrics,/<a\s|href=|Banking|Singapore|Industry|Funding|Engineers/);
-  const detail=html.split('id="report-detail"')[1].split('id="report-news"')[0];
+  const detail=html.split('id="report-ai-overview"')[1].split('id="report-news"')[0];
   for (const [key,path,value] of [['industry','industry','Banking'],['employee_count','employees','30,000'],['hq_location','hq','Singapore']]) {
     assert.equal(html.split(`data-section="account-details:${key}"`).length - 1,1,key);
     assert.equal(detail.split(`href="https://www.uob.com.sg/${path}"`).length - 1,1,path);
@@ -2611,23 +2561,17 @@ test('saved evidence notes follow unchanged UOB prose to a derived trigger home'
   assert.equal(run('anchorFor({section:"evidence:old",fact_id:"original-fact",quote:"UOB announced its regional platform programme."})'),undefined);
 });
 
-test('partner news keeps a commentable claim home and saved news pins follow it', () => {
+test('partner claims in the AI Overview are commentable and shared with news', () => {
   const claim='UOB and FPT signed a technology partnership.';
-  const targets=[];
-  const home={dataset:{section:'partners'},querySelectorAll:()=>[{textContent:claim}]};
-  const news={dataset:{section:'recent-news',factId:'uob-partner'},querySelectorAll:()=>[]};
-  const run=browser({document:{querySelectorAll:()=>targets},home});
+  const run=browser();
   run(`const partner={name:'FPT',role:'Technology partner',claim:${JSON.stringify(claim)},
       url:'https://uob.com.sg/fpt',event_date:'2026-05-29'};
     state.view={trace:{run_id:'uob-notes',research_date:'2026-11-29',contacts:[],facts:[{...partner,id:'uob-partner'}]},
+      ai_overview:{sections:{deploy:[partner]}},
       company:{partners:[partner],recent_news:[{...partner,fact_id:'uob-partner'}]},contacts:{},evidence:{}};`);
   const html=run('renderResearch()');
-  assert.match(html,/<p data-commentable data-section="partners"><span id="research-claim-\d+" tabindex="-1">UOB and FPT signed a technology partnership\.<\/span><\/p>/);
+  assert.match(html, /class="report-bullet" data-commentable data-section="ai-deploy" data-fact-id="uob-partner"/);
   assert.equal(html.split(claim).length-1,1);
-  assert.match(html,/See Existing partners ↗/);
-  targets.push(news,home);
-  run('quoteRange=(target,quote)=>target===home && quote===partner.claim ? {} : null');
-  assert.equal(run('anchorFor({section:"recent-news",fact_id:"uob-partner",quote:partner.claim})'),home);
 });
 
 test('Why now preserves its original evidence identity without restoring display-date prefixes', () => {
@@ -2821,90 +2765,15 @@ test('Competitive intel stays hidden when no tools or sources exist', () => {
   assert.match(run('renderCompetitiveIntel()'), /Competitive intel — AI coding tools/);
 });
 
-function withFit(run, rows) {
-  run(`state.view={trace:{run_id:'fit-test',research_date:'2026-11-29',facts:[],contacts:[]},
-    company:{sections:{}},contacts:{},
-    evidence:{cards:[],use_case_fit:${JSON.stringify(rows)}}};`);
-}
-
-test('top Devin use cases render the three highest scores without an SVG radar', () => {
+test('Summary shows the Devin evidence gap when the analysis has no supported task', () => {
   const run = browser();
-  withFit(run, [
-    {axis:'pr_review',label:'First-pass PR review',score:4,evidence_ids:[],evidence:[]},
-    {axis:'backlog_features',label:'Backlog tickets and features',score:4,evidence_ids:['f4'],
-     evidence:[{id:'f4',claim:'Jira backlog is growing.',url:'https://acme.example/eng',event_date:'2026-10-01'}]},
-    {axis:'test_coverage_qa',label:'Test coverage and QA',score:5,evidence_ids:['f5'],
-     evidence:[{id:'f5',claim:'Regression test coverage is falling behind.',url:'https://acme.example/tests',event_date:'2026-10-11'}]},
-    {axis:'codebase_documentation',label:'Codebase documentation',score:1,evidence_ids:[],evidence:[]},
-    {axis:'vulnerability_tech_debt',label:'Vulnerability and tech-debt fixes',score:3,evidence_ids:[],evidence:[]},
-    {axis:'legacy_modernization',label:'Legacy code modernization',score:5,evidence_ids:['f1','f2','f3'],
-     evidence:[{id:'f2',claim:'Hiring COBOL developers for the ledger migration.',url:'https://acme.example/jobs',event_date:'2026-11-08'},
-               {id:'f1',claim:'Core migration is a multi-year programme.',url:'https://acme.example/annual',event_date:'2026-09-03'},
-               {id:'f3',claim:'A third migration detail stays folded out of the compact list.',url:'https://acme.example/third',event_date:'2026-08-01'}]},
-  ]);
-  const html = run('renderSummarySection()');
-  assert.match(html, /Top Devin use cases/);
-  assert.doesNotMatch(html, /<svg|fit-chart|Use-case fit radar chart|Use-case fit/);
-  assert.equal((html.match(/<details class="fit-row">/g) || []).length,3);
-  assert.doesNotMatch(html, /<details class="fit-row" open/);
-  const expected = ['Legacy code modernization','Test coverage and QA','Backlog tickets and features'];
-  const order = expected.map(labelText => html.indexOf(`<span>${labelText}</span>`));
-  assert.deepEqual(order, [...order].sort((a,b) => a-b),'ties keep the canonical axis order after score ordering');
-  for (const labelText of expected) assert.ok(html.includes(labelText),labelText);
-  for (const excluded of ['First-pass PR review','Vulnerability and tech-debt fixes','Codebase documentation']) {
-    assert.ok(!html.includes(excluded),`only the top three render: ${excluded}`);
-  }
-  assert.match(html, /<span>Legacy code modernization<\/span><span>5 of 5<\/span>/);
-  assert.match(html, /Hiring COBOL developers for the ledger migration\./);
-  assert.match(html, /Core migration is a multi-year programme\./);
-  assert.doesNotMatch(html, /A third migration detail stays folded out of the compact list/);
-  const legacyRow = html.split('<span>Legacy code modernization</span>')[1].split('</details>')[0];
-  assert.equal((legacyRow.match(/<li>/g) || []).length,2,'compact evidence shows at most two claims per use case');
-  assert.match(html, /href="https:\/\/acme\.example\/jobs"/);
-  assert.match(html, /Source, 2026-11-08/);
-  assert.match(html, /<span>Test coverage and QA<\/span><span>5 of 5<\/span>/);
-  assert.match(html, /Regression test coverage is falling behind\./);
+  run(`state.view={trace:{}, report_summary:{why_now:[],devin_use_case:null}, evidence:{cards:[]}};`);
+  assert.match(run('renderSummarySection()'), /No concrete coding task supported by the current research/);
 });
 
-test('top Devin use cases escape labels and evidence and reject unsafe links', () => {
+test('The saved-run Devin suggestion requires a yes-relevance rating', () => {
   const run = browser();
-  withFit(run, [
-    {axis:'custom_axis',label:'Custom <use>',score:5,evidence_ids:['f1'],
-     evidence:[{id:'f1',claim:'Migration with <script>alert(1)</script> inside.',url:'javascript:alert(1)',event_date:'2026-01-01'}]},
-  ]);
-  const html = run('renderSummarySection()');
-  assert.doesNotMatch(html, /<svg|fit-chart|<script>alert|href="javascript:|Custom <use>/);
-  assert.match(html, /Custom &lt;use&gt;/);
-  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
-  assert.match(html, /<span class="">Source, 2026-01-01<\/span>/);
-});
-
-test('use-case fit stays empty when the run has no scored fit rows', () => {
-  const run = browser();
-  run(`state.view={trace:{run_id:'no-fit',facts:[],contacts:[]},company:{sections:{}},evidence:{cards:[]},contacts:{}};`);
-  assert.doesNotMatch(run('renderSummarySection()'), /use-case-fit|Top Devin use cases/);
-  withFit(run, [
-    {axis:'legacy_modernization',label:'Legacy code modernization',score:1,evidence_ids:[],evidence:[]},
-    {axis:'test_coverage_qa',label:'Test coverage and QA',score:1,evidence_ids:[],evidence:[]},
-  ]);
-  assert.doesNotMatch(run('renderSummarySection()'), /use-case-fit|Top Devin use cases/);
-});
-
-test('use-case fit falls back to trace rows and hydrates evidence from trace facts', () => {
-  const run = browser();
-  run(`state.view={trace:{run_id:'trace-fit',facts:[{id:'f1',claim:'The ledger migration is active.',source:'s1',event_date:'2026-10-01'}],
-    sources:[{id:'s1',url:'https://acme.example/source'}],contacts:[],
-    use_case_fit:[{axis:'legacy_modernization',label:'Legacy code modernization',score:2,evidence_ids:['f1']}]},
-    company:{sections:{}},contacts:{},evidence:{cards:[]}};`);
-  const html = run('renderSummarySection()');
-  assert.match(html, /Legacy code modernization/);
-  assert.match(html, /The ledger migration is active\./);
-  assert.match(html, /href="https:\/\/acme\.example\/source"/);
-});
-
-test('key insight uses the first available pilot and stays hidden without one', () => {
-  const run = browser();
-  run(`state.view={trace:{},company:{},contacts:{},evidence:{cards:[{id:'empty',signal:'eng_hiring'},{id:'play',signal:'funding',suggested_pilot:'Try the later pilot.'}]}};`);
+  run(`state.view={trace:{},company:{},contacts:{},evidence:{cards:[{id:'empty',signal:'eng_hiring'},{id:'play',signal:'eng_hiring',devin_relevance:'yes',suggested_pilot:'Try the later pilot.'}]}};`);
   assert.match(run('renderKeyInsight()'), /Try the later pilot\./);
   run(`state.view.evidence.cards=[{id:'empty',signal:'eng_hiring'}]`);
   assert.equal(run('renderKeyInsight()'), '');
@@ -2985,13 +2854,13 @@ test('research normalizes displayed facts, claims and roles while retaining orig
   run(`const note = 'expands APIs! hiring continues.';
     const url = 'https://example.test/CaseSensitive';
     const contact = {id:'lead', name:'iVan Example', title:'group chief information officer', reason:'the deputy cio leads ai adoption'};
-    state.view = {trace:{contacts:[contact]}, company:{
+    state.view = {trace:{contacts:[contact]}, business_report:{sections:{news:[{claim:'regional policy changed.',url}]}}, company:{
       account_details:{industry:{value:'financial services',url}},
       account_overview:{text:note},
       macro_news:[{claim:'regional policy changed.',event_date:'2026-11-01',url}],
       tech_stack:[{name:'iOS',claim:'runs payment workloads.',usage_status:'confirmed_engineering_use',url}]
     }};`);
-  const html = run('renderResearch()');
+  const html = run('renderResearch()+renderReportingLines()');
   for (const text of ['Expands APIs!', 'Hiring continues.', 'Financial services', 'Regional policy changed.',
     'Group Chief Information Officer', 'The Deputy CIO leads AI adoption', 'iVan Example', 'iOS', 'Runs payment workloads.']) {
     assert.ok(html.includes(text), text);

@@ -33,6 +33,21 @@ python -m pytest -q
 
 Optional presentation regression checks (Node 18+, no packages or build): `node --test tests/web-ui.test.cjs`.
 
+### Tavily report and AI Overview
+
+Run these commands from the Account Cracker repository root to install the pinned [Company Research Agent](https://github.com/guy-hartstein/company-research-agent) backend and start the app.
+
+```sh
+bash scripts/install-tavily-research.sh
+agent serve
+```
+
+Add **Tavily** and **OpenRouter** keys under **Settings → Research tools**, then start a fresh Live run. Detailed Report uses the upstream Company Research Agent for query planning, Tavily search, relevance filtering and text extraction. Account Cracker turns that evidence into cited bullets under **Company**, **Industry**, **Financial**, and **News**. The adapter runs up to three Tavily searches per category, followed by extraction of curated pages. Tavily credits are separate from the free model's quota.
+
+The report uses OpenRouter's `openrouter/free` router for query planning and analysis. Set `ACCOUNT_REPORT_OPENROUTER_MODEL` to an explicit `:free` OpenRouter model ID if you want to pin a model. The existing Live company, contact, and outreach pipeline uses the credentials configured for those features. To reuse a compatible existing checkout with its own `.venv`, set `ACCOUNT_TAVILY_RESEARCH_ROOT`.
+
+AI Overview uses cited, condensed Imagine.ai findings where the company has a matching profile. For accounts without a profile, it draws on sourced findings from Account Cracker. Recent Job Postings uses the same dated engineering-hiring evidence as Account Cracker. Summary uses recent signals for up to three Why Now reasons and shows a potential Devin task when concrete engineering evidence supports it.
+
 ## Company research
 
 Run `agent doctor` to check Python, local replay fixtures, optional web dependencies and where provider settings come from. It works without network access and exits successfully when the offline CLI is ready. For shell-based live setup, use `.env.example` as a reference for the gitignored `.env`; export its variables before starting the agent.

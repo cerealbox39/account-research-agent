@@ -2,6 +2,9 @@ runs/
 snapshots/manual-source/
 snapshots/manual-source-pdf/
 snapshots/forbes-profile/
+snapshots/imagine-index/
+snapshots/imagine-profile/
+snapshots/free-report-analysis/
 outbox/
 __pycache__/
 *.pyc
@@ -16,3 +19,5 @@ __pycache__/
 # Gmail OAuth client secrets and tokens must never be committed
 credentials.json
 token.json
+
+/.company-research-agent/

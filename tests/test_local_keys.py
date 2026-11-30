@@ -7,7 +7,8 @@ import yaml
 
 from agent import _keys, company, core, model, run, sources
 
-NAMES = ("GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SERPAPI_API_KEY")
+NAMES = ("GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SERPAPI_API_KEY",
+         "TAVILY_API_KEY", "OPENROUTER_API_KEY")
 
 
 @pytest.fixture
@@ -25,8 +26,10 @@ def test_local_keys_save_partial_updates_and_return_status_only(local_file, monk
     assert not local_file.exists()
     assert core.set_local_keys(GEMINI_API_KEY="fake-local-openai") is None
     assert core.set_local_keys(EXA_API_KEY="fake-local-exa", OPENAI_MODEL="gpt-4o-mini") is None
+    assert core.set_local_keys(TAVILY_API_KEY="fake-local-tavily", OPENROUTER_API_KEY="fake-local-openrouter") is None
     assert yaml.safe_load(local_file.read_text()) == {
         "GEMINI_API_KEY": "fake-local-openai", "EXA_API_KEY": "fake-local-exa", "OPENAI_MODEL": "gpt-4o-mini",
+        "TAVILY_API_KEY": "fake-local-tavily", "OPENROUTER_API_KEY": "fake-local-openrouter",
     }
     if os.name == "posix":
         assert stat.S_IMODE(local_file.stat().st_mode) == 0o600
@@ -39,6 +42,8 @@ def test_local_keys_save_partial_updates_and_return_status_only(local_file, monk
         "OPENAI_MODEL": {"present": True, "source": "local", "local": True},
         "EXA_API_KEY": {"present": True, "source": "local", "local": True},
         "SERPAPI_API_KEY": {"present": False, "source": "missing", "local": False},
+        "TAVILY_API_KEY": {"present": True, "source": "local", "local": True},
+        "OPENROUTER_API_KEY": {"present": True, "source": "local", "local": True},
     }
     assert "fake-" not in json.dumps(status)
 

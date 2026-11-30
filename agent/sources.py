@@ -240,7 +240,7 @@ def request(url, *, headers=None, payload=None, public_only=False):
         context = ssl.create_default_context()
         try:
             import certifi
-            context = ssl.create_default_context(cafile=certifi.where())
+            context.load_verify_locations(cafile=certifi.where())
         except ImportError:
             pass
         with build_opener(NoRedirect(), HTTPSHandler(context=context)).open(req, timeout=60 if payload is not None else 15) as reply:
@@ -405,11 +405,14 @@ class CompanySite:
         self.robots = {}
         self.next_request = {}
 
+    def _request(self, url, headers):
+        return request(url, headers=headers, public_only=True)
+
     def _get(self, url):
         origin = urlsplit(url).netloc
         time.sleep(max(0, self.next_request.get(origin, 0) - time.monotonic()))
         try:
-            code, headers, body = request(url, headers={"User-Agent": self.user_agent, "Accept-Encoding": "identity"}, public_only=True)
+            code, headers, body = self._request(url, {"User-Agent": self.user_agent, "Accept-Encoding": "identity"})
             if code == 200 and headers.get("Content-Encoding", "").lower() == "gzip" and len(body) <= MAX_BYTES:
                 try:
                     with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:

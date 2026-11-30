@@ -6,8 +6,17 @@ Source of truth for outstanding requests. Rules:
 - New requests are inserted where they make sense by priority; reorder when needed.
 - Work proceeds from the top item down.
 - When asked "where are you at", answer from this list.
+- When the remaining Codex credit reaches 5%, save the current work, push the working branch, and record any open items here.
 
 ## Queue
+
+### 11. Verify and ship the Tavily report and AI Overview
+
+The local implementation uses Company Research Agent to plan targeted inquiries, search Tavily, curate results and extract sources. OpenRouter's free model turns the evidence into cited bullets. AI Overview uses Imagine.ai where a profile matches and falls back to Account Cracker evidence elsewhere.
+
+- [ ] Run the pipeline with live Tavily and OpenRouter credentials. Use DBS or Deloitte to check the Imagine.ai path and Airwallex to check the fallback. Review source quality across all four Detailed Report cards, the top three Why Now reasons, the Devin recommendation and Recent Job Postings.
+- [ ] Update the Gemini mocks in the two live replay test files. Nine failures reproduced on the original branch because the fixtures do not handle the existing Gemini grounded company-brief request.
+- [ ] Open a PR from `account-cracker-source-preferences` and merge the changes.
 
 ### 7. Search rules
 

@@ -1779,6 +1779,49 @@ test('Review step opens a single email dialog and saves edits before rechecking 
   assert.deepEqual({...calls[3].data}, {contact_id:'mei',channel:'email',touch:1,text:'Edited message',subject:'Edited'});
 });
 
+test('closing a prepared Contacts review leaves its saved Gmail link on the sequence step', async () => {
+  const handlers = {};
+  const dialog = {
+    open:false,
+    showModal(){this.open = true;},
+    close(){this.open = false; handlers.close();},
+    classList:{contains:()=>false},
+    addEventListener:(type,handler)=>{handlers[type]=handler;},
+  };
+  const elements = {'#dialog':dialog,'#review-draft':{},'#dialog-notice':{}};
+  const run = browser({document:{
+    addEventListener:(type,handler)=>{handlers[type]=handler;},
+    querySelector:selector=>elements[selector],
+  }});
+  run(source.match(/^\$\('#dialog'\)\.addEventListener\('close',[\s\S]*?^\}\);/m)[0]);
+  run(`render=()=>{}; navigate=(screen,contact)=>{state.screen=screen;state.contact=contact;};
+    const draft={id:'email',contact:'mei',touch:2,channel:'email',kind:'first_email'};
+    const step={...draft,day:4,status:'draft'};
+    const url='https://mail.google.com/mail/?view=cm&fs=1&to=mei%40uob.example';
+    state.screen='contacts';
+    state.view={trace:{run_id:'uob',contacts:[{id:'mei',name:'Mei Tan'}],
+      drafts:[{id:'earlier',contact:'mei',touch:1,channel:'email',kind:'first_email'},draft],outcomes:[]},
+      sequence:[{id:'earlier',contact:'mei',touch:1,channel:'email',day:1,status:'sent'},step]};
+    action=async ()=>[];`);
+  await run("openSendFlow('mei',2)");
+  run('closeDialog()');
+  assert.equal(run('state.screen'), 'contacts');
+  await run("openSendFlow('mei',2)");
+  run(`step.status='sent';
+    trace().outcomes.push({contact:'mei',touch:2,channel:'email',status:'sent',send_mode:'gmail_compose',compose_url:url},
+      {contact:'other',touch:2,channel:'email',status:'sent',send_mode:'gmail_compose',compose_url:url+'&su=Other'});
+    showReviewResult(state.review,{compose:[{id:'email',to:'mei@uob.example',url}]});
+    closeDialog();`);
+  assert.equal(run('state.screen'), 'sequence');
+  assert.equal(run('state.contact'), 'mei');
+  assert.equal(run('state.review'), null);
+  const html = run('renderSequence()');
+  assert.match(html, /href="https:\/\/mail\.google\.com\/mail\/\?view=cm&amp;fs=1&amp;to=mei%40uob\.example"[^>]*>Open in Gmail ↗/);
+  assert.match(html, /can't confirm delivery/);
+  assert.doesNotMatch(html, /su=Other/);
+  assert.doesNotMatch(run("state.touch=1; renderSequence()"), /Open in Gmail ↗/);
+});
+
 test('switching saved runs dismisses stale draft review without preparing any email', async () => {
   const handlers = {};
   const requests = [];

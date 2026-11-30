@@ -2,6 +2,7 @@
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+from unicodedata import normalize
 from urllib.parse import urlsplit
 
 from .crm import proprietary_context
@@ -14,8 +15,8 @@ from .report_facts import (
 )
 from .run import normalize_company
 from .sources import (
-    Exa, ResearchSearch, ResearchSite, MissingSnapshot, ResearchError, Snapshots, Spend, _required_live_keys, host, public_url, redact, research_source, scope,
-    stable_key,
+    DOMAIN, CompanySite, Exa, ResearchSearch, ResearchSite, MissingSnapshot, ResearchError, Snapshots, Spend,
+    _required_live_keys, ascii_hostname, host, public_url, redact, research_source, scope, stable_key,
 )
 
 SECTIONS = {
@@ -67,10 +68,14 @@ PUBLICATION_DATE_PROMPT = (
     "made in that article, even if the text omits the date. Do not use it to date historical events or replace "
     "an explicit event date."
 )
-DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", re.I)
 FIRST_PARTY = re.compile(r"news|investor|annual.report|financial.results|press|engineering|about|careers", re.I)
 COMPANY_LANDING = re.compile(r"/?(?:global|[a-z]{2}(?:[-_][a-z]{2})?)(?:/[a-z]{2}(?:[-_][a-z]{2})?)?/?", re.I)
+COMPANY_HOME_DOCUMENT = re.compile(
+    r"/(?:[a-z]{2}(?:[-_][a-z]{2})?/)?(?:(?:home|group|corporate|personal)/)?"
+    r"(?:default|index|home)\.(?:page|html?|aspx?|php)", re.I,
+)
 TITLE_SEPARATOR = re.compile(r"\s*[|–—:]\s*|\s+-\s+")
+NON_COMPANY_TITLE = re.compile(r"\b(?:plaza|shopping mall|office tower|hotel|atm|branch locator)\b")
 FEED = re.compile(r"(?:sitemap|rss|feed)[^/]*$", re.I)
 SENTENCE_START = r"(?:^|[.!?]\s+)"
 HQ_LOCATION = (
@@ -147,14 +152,14 @@ COMPANY_IDENTITY_FIELDS = ("legal_name", "abbreviation", "display_name", "legal_
 
 
 def normalize_domain(value):
-    domain = value.strip().lower().rstrip(".")
+    domain = ascii_hostname(value.strip())
     if not DOMAIN.fullmatch(domain):
         raise ResearchError("Provide a company domain such as example.com with --domain")
     return domain.removeprefix("www.")
 
 
 def name_key(name):
-    return " ".join(re.findall(r"\w+", name.casefold()))
+    return " ".join(re.findall(r"\w+", normalize("NFKC", name).casefold()))
 
 
 def brand_form(legal_name):
@@ -286,8 +291,48 @@ def cached_candidate_name(name, domain, exa):
 
 def search_company_candidates(name, exa):
     search = exa.search(name, category="company", count=5)
+    rows = company_candidates_from_results(name, exa, search)
+    if rows or exa.snapshots.offline or not isinstance(exa, ResearchSearch):
+        return rows, search
+    if search.get("status") in {"blocked", "skipped"}:
+        return rows, search
+    exact_name = re.sub(r'["“”]+', " ", name).strip()
+    retry = exa.search(f'"{exact_name}" corporate homepage about contact', category="company", count=8)
+    if rows := company_candidates_from_results(name, exa, retry):
+        return rows, retry
+    if all(result.get("provider") == "tavily" and result.get("results") for result in (search, retry)):
+        backup = exa.backup_company_search(name, count=8)
+        if rows := company_candidates_from_results(name, exa, backup):
+            return rows, backup
+    return rows, search
+
+
+def alternate_company_homepage(row, query, site):
+    """Verify a differently named domain against its own homepage."""
+    domain = row["domain"]
+    url = f"https://{domain}/"
+    try:
+        page = site.fetch(url, domain, operation="company-search-http")
+    except (ResearchError, OSError, UnicodeError, ValueError):
+        return None
+    if page.get("status") != "ok" or not scope(page.get("url", url), domain):
+        return None
+    target = name_key(brand_form(query))
+    text = page.get("text") or ""
+    owner_lines = "\n".join(line for line in text.splitlines() if re.search(r"©|\bcopyright\b|\blegal name:", line, re.I))
+    identity = sourced_legal_name(owner_lines, (query,), page.get("url", url))
+    site_name = page.get("homepage_site_name") or ""
+    if identity or (target and name_key(brand_form(site_name)) == target):
+        return {**row, "name": query, "url": url, "display_name": site_name or query, **identity}
+    return None
+
+
+def company_candidates_from_results(name, exa, search):
     candidates = {}
+    alternate_domains = {}
     target = name_key(name)
+    brand = name_key(brand_form(name))
+    brand_keys = {compact_name(brand), "".join(word[0] for word in brand.split())} - {""}
     for result in search.get("results", []):
         url = public_url(result.get("url"))
         title = result.get("title")
@@ -303,25 +348,24 @@ def search_company_candidates(name, exa):
             sourced_legal_name(result.get("text"), (*aliases, title), url),
         ))
         if not exa.snapshots.offline:
-            brand = name_key(brand_form(name))
-            brand_keys = {compact_name(brand), "".join(word[0] for word in brand.split())}
-            brand_keys.discard("")
             stem = compact_name(domain.split(".")[0])
             title_key = name_key(title)
-            if re.search(r"\b(?:plaza|shopping mall|office tower|hotel|atm|branch locator)\b", title_key) and title_key != target:
-                continue
             path = urlsplit(url).path
-            root_page = path in {"", "/"}
+            root_page = path in {"", "/"} or bool(COMPANY_HOME_DOCUMENT.fullmatch(path))
             brand_home = stem == compact_name(brand) and (root_page or COMPANY_LANDING.fullmatch(path))
             named_title = any(
-                name_key(part) in {target, brand} for part in TITLE_SEPARATOR.split(title)
+                name_key(brand_form(part.strip())) in {target, brand} for part in TITLE_SEPARATOR.split(title)
             )
+            if NON_COMPANY_TITLE.search(title_key) and title_key != target and not (brand_home and named_title):
+                continue
             excerpt = result.get("text")
             named_excerpt = isinstance(excerpt, str) and f" {brand} " in f" {name_key(excerpt)} "
             if (root_page and named_title) or (brand_home and (named_title or named_excerpt)):
                 row["name"] = name
                 title_key = target
             if not any(stem.startswith(key) for key in brand_keys if len(key) > 1):
+                if named_title and (root_page or COMPANY_LANDING.fullmatch(path) or FIRST_PARTY.search(path)):
+                    alternate_domains.setdefault(domain, row)
                 continue
             if not row.get("legal_name") and not (
                 title_key == target or title_key == f"{target} group"
@@ -336,7 +380,7 @@ def search_company_candidates(name, exa):
         return [
             {"name": "UOB", "domain": domain, "url": f"https://{domain}/", **cached_candidate_name(name, domain, exa)}
             for domain in UOB_OFFLINE_DOMAINS if domain in candidates
-        ], search
+        ]
     ranked = sorted(candidates.values(), key=lambda candidate: candidate[0])
     unresolved = [row for _, row in ranked if "legal_name" not in row]
     if not exa.snapshots.offline and unresolved:
@@ -357,7 +401,13 @@ def search_company_candidates(name, exa):
                 continue
             seen.add(identity)
         rows.append(row)
-    return rows, search
+    if not rows and alternate_domains:
+        site = CompanySite(exa.snapshots)
+        shortlist = list(alternate_domains.values())[:3]
+        with ThreadPoolExecutor(max_workers=len(shortlist)) as pool:
+            rows = [row for row in pool.map(lambda candidate: alternate_company_homepage(candidate, name, site), shortlist)
+                    if row is not None]
+    return rows
 
 
 def account_domain(trace, exa):

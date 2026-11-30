@@ -9,6 +9,7 @@ import time
 from datetime import date, datetime, timezone
 
 from .config import ROOT, load_run_config, load_routing_config, rules_version, positioning_version
+from .sources import DOMAIN, ascii_hostname
 from .trace import write_trace, read_trace
 
 OFFLINE_COMPANY_NAMES = {
@@ -23,11 +24,9 @@ def offline_company_name(name):
 def normalize_company(raw):
     """RULES: name/domain normalisation for step 0. No AI."""
     name = raw.strip()
-    domain = None
-    m = re.match(r"^(?:https?://)?([a-z0-9.-]+\.[a-z]{2,})/?$", name, re.I)
-    if m and " " not in name:
-        domain = m.group(1).lower()
-    return name, domain
+    match = re.fullmatch(r"(?:https?://)?([^\s/:?#@]+?)/?", name, re.I)
+    domain = ascii_hostname(match[1]) if match else ""
+    return name, domain if DOMAIN.fullmatch(domain) else None
 
 
 def new_run_id():

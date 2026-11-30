@@ -28,6 +28,7 @@ from .config import ROOT, load_run_config
 USER_AGENT = "AccountResearchAgent/0.1"
 MAX_BYTES = 25_000_000
 MAX_SOURCE_PDF_BYTES = 20_000_000
+DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})", re.I)
 EMAIL = re.compile(r"[\w.+%'-]+@[\w.-]+\.[a-z]{2,}", re.I)
 PHONE = re.compile(
     r"(?<![\w./-])(?:\+\d{1,3}[ .-]?)?"
@@ -130,8 +131,15 @@ class Snapshots:
             raise ResearchError(f"Invalid source snapshot: {relative}") from None
 
 
+def ascii_hostname(value):
+    try:
+        return value.lower().rstrip(".").encode("idna").decode("ascii")
+    except UnicodeError:
+        return ""
+
+
 def host(url):
-    return (urlsplit(url).hostname or "").lower().rstrip(".")
+    return ascii_hostname(urlsplit(url).hostname or "")
 
 
 def linkedin(url):
@@ -746,6 +754,10 @@ class ResearchSearch(Exa):
         if include_domains:
             result["results"] = [row for row in result["results"] if any(scope(row["url"], domain) for domain in include_domains)]
         return self._backup(result, lambda: super(ResearchSearch, self).search(query, **kwargs))
+
+    def backup_company_search(self, query, *, count):
+        return self._backup(source_result("empty", "No usable Tavily company matches", results=[]),
+                            lambda: super(ResearchSearch, self).search(query, category="company", count=count))
 
     def people(self, query):
         if self.snapshots.offline:

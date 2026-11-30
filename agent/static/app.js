@@ -1343,14 +1343,7 @@ async function openSendFlow(contactId, touch = 1, {via} = {}) {
   state.contact = contactId;
   state.touch = draft.touch;
   state.channel = draft.channel;
-  const email = via && draft.channel === 'email' && (person(via)?.email || connectorPath(contactId, via)?.email);
-  await enterApproval(true);
-  if (email && state.screen === 'approve' &&
-      state.approval.touch === touch && state.approval.contact_ids?.[0] === contactId && !state.recipients[via]) {
-    state.recipients[via] = email;
-    render();
-    await runChecks();
-  }
+  await openReviewDialog(contactId, touch, {via});
 }
 
 async function prepareContactSend(id, via) {
@@ -1734,12 +1727,9 @@ function reviewDialogHTML(review) {
 
 async function openReviewDialog(id, touch, {via} = {}) {
   const contact = person(id);
-  const path = via && (trace().paths?.connectors || []).find(row =>
-    row.id === via && row.target_id === id && row.intro_gate);
-  const candidates = draftsFor(id).filter(draft =>
+  const candidates = (via ? outreachDrafts(id, via) : draftsFor(id)).filter(draft =>
     draft.kind !== 'forwardable' && ['email', 'linkedin', 'whatsapp'].includes(draft.channel) &&
-    Number(draft.touch) === Number(touch) && (!via || (path?.name === draft.recipient &&
-      draft.kind === 'intro_note' && draft.route === 'warm_intro')));
+    Number(draft.touch) === Number(touch));
   const active = state.contact === id && activeDraft();
   const draft = candidates.find(row => row.id === active?.id) || candidates[0];
   const step = (state.view?.sequence || []).find(row => row.id === draft?.id);
@@ -1754,7 +1744,7 @@ async function openReviewDialog(id, touch, {via} = {}) {
   state.review = review;
   if (via) {
     const recipient = approvalRecipientFields(approvalScope()).find(row => row.id === via);
-    const email = (person(via)?.email || path?.email || '').trim();
+    const email = (person(via)?.email || connectorPath(id, via)?.email || '').trim();
     if (recipient && email) state.recipients[recipient.id] = email;
   }
   openDialog(`Review Step ${draft.touch} · ${contact.name}`, reviewDialogHTML(review), true);

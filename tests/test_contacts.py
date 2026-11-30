@@ -3,7 +3,36 @@ import json
 import pytest
 
 from agent import contact_research, run, sources
-from agent.contacts import add_contact, contact_summary, set_included, verify_contact
+from agent.contacts import add_contact, contact_record, contact_summary, hierarchy, rank_contacts, set_included, verify_contact
+
+
+def test_live_ranking_puts_engineering_owners_before_sponsors_and_champions():
+    rules = hierarchy(live=True)
+    titles = [
+        "Head of Platform Engineering", "Modernisation Programme Lead", "CTO",
+        "Head, Group Strategy and Transformation", "Head of Enterprise Technologies",
+        "Head of Applications Technology and Operations", "Group Chief Information Officer",
+    ]
+    contacts = [contact_record(f"Person {index}", title, "confirmed", "Official leadership page", config=rules)
+                for index, title in enumerate(titles)]
+    ranked = rank_contacts(contacts, rules, live=True, select_defaults=True)
+    assert ranked[0]["centre"] == "engineering_platform"
+    ordered = [row["title"] for row in ranked]
+    assert ordered.index("Head of Enterprise Technologies") < ordered.index("Group Chief Information Officer")
+    assert ordered.index("Group Chief Information Officer") < ordered.index("Head, Group Strategy and Transformation")
+
+
+def test_live_gatekeepers_are_not_selected_and_reporting_requires_explicit_source():
+    rules = hierarchy(live=True)
+    sponsor = contact_record("Avery Sponsor", "Group CIO", "confirmed", "Official leadership page", config=rules)
+    owner = contact_record("Avery Owner", "Head of Engineering", "confirmed", "Official leadership page", config=rules)
+    manager = contact_record("Avery Manager", "SVP Engineering", "confirmed", "Official leadership page", config=rules)
+    gatekeeper = contact_record("Avery Risk", "CISO", "confirmed", "Official leadership page", config=rules)
+    manager["reporting_evidence"] = {"target": "Head of Engineering", "url": "https://example.com/appointment"}
+    rank_contacts([gatekeeper, manager, sponsor, owner], rules, live=True, select_defaults=True)
+    assert owner["reports_to"] is None and owner["possible_reports_to"] == sponsor["id"]
+    assert manager["reports_to"] == owner["id"]
+    assert not gatekeeper["include_in_plan"]
 
 
 def test_event_date_accepts_iso_timestamp():
@@ -130,6 +159,7 @@ def test_live_source_paths_then_offline_replay_use_only_people_title_and_url(tmp
     assert roles["Pat Test"]["role_status"] == "predicted"
     assert roles["Pat Test"]["profile_url"] == profile
     assert job in roles["Pat Test"]["reason"] and "2026-11-15" in roles["Pat Test"]["reason"]
-    assert roles["Pat Test"]["reports_to"] == roles["Amelia Test"]["id"]
+    assert roles["Pat Test"]["reports_to"] is None
+    assert roles["Pat Test"]["possible_reports_to"] == roles["Amelia Test"]["id"]
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline contacted the network"))
     assert research("offline")["contacts"] == live["contacts"]

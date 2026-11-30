@@ -3,7 +3,7 @@ import re
 from datetime import datetime, timezone
 
 from .config import load_yaml
-from .sources import profile_url, redact, stable_key
+from .sources import profile_url, public_url, redact, stable_key
 
 CENTRES = {
     "executive_sponsor": "Executive sponsor",
@@ -15,12 +15,17 @@ CENTRES = {
 ROLE_STATUS_ORDER = {"rep-confirmed": 0, "confirmed": 1, "predicted": 2}
 
 
-def hierarchy():
-    return load_yaml("config/contact_hierarchy.yml")
+def hierarchy(*, live=False):
+    config = load_yaml("config/contact_hierarchy.yml")
+    if live:
+        config["roles"] = [*config["live_roles"], *[role for role in config["roles"] if not role.get("live_only")]]
+        config["group_policy"] = True
+    return config
 
 
 def title_role(title, config):
-    return next((role for role in config["roles"] if re.search(role["pattern"], title, re.I)), None)
+    return next((role for role in config["roles"] if re.search(role["pattern"], title, re.I)
+                 and not (role.get("exclude_pattern") and re.search(role["exclude_pattern"], title, re.I))), None)
 
 
 def clean_text(value):
@@ -48,7 +53,9 @@ def contact_record(name, title, status, reason, url=None, *, connector=False, co
     }
 
 
-def rank_contacts(contacts, config, *, select_defaults=False, manual_order=False):
+def rank_contacts(contacts, config, *, select_defaults=False, manual_order=False, live=False):
+    if live and config.get("live_roles") and not config.get("group_policy"):
+        config = {**config, "roles": [*config["live_roles"], *[role for role in config["roles"] if not role.get("live_only")]]}
     by_name = {}
     for contact in sorted(contacts, key=lambda row: (ROLE_STATUS_ORDER[row["role_status"]], row["id"], row["reason"])):
         by_name.setdefault(name_key(contact["name"]), contact)
@@ -59,21 +66,44 @@ def rank_contacts(contacts, config, *, select_defaults=False, manual_order=False
     def priority(row):
         if row["centre"] == "connector":
             return config["connector_priority"]
-        return role_for(row)["priority"]
+        role = role_for(row)
+        if live and row["centre"] == "security_risk":
+            return 90
+        return role["priority"] if role else 100
 
-    ranked = sorted(by_name.values(), key=lambda row: (priority(row), ROLE_STATUS_ORDER[row["role_status"]], row["id"]))
+    ranked = sorted(by_name.values(), key=lambda row: (
+        priority(row), bool(live and not re.search(r"\bgroup\b", row["title"], re.I)),
+        ROLE_STATUS_ORDER[row["role_status"]], row["id"],
+    ))
     if manual_order:
         ranked.sort(key=lambda row: row["rank"] if row["rank"] is not None else float("inf"))
     by_role = {}
+    selected = 0
     for rank, row in enumerate(ranked, 1):
         if role := role_for(row):
             by_role.setdefault(role["id"], []).append(row["id"])
         row["rank"] = rank
         if select_defaults:
-            row["include_in_plan"] = rank <= config["default_selected"]
+            row["include_in_plan"] = selected < config["default_selected"] and not (live and row["centre"] == "security_risk")
+            selected += int(row["include_in_plan"])
     for row in ranked:
         role = role_for(row)
         row["reports_to"] = None
+        if live:
+            row.pop("possible_reports_to", None)
+            proof = row.get("reporting_evidence") or {}
+            target = name_key(proof.get("target", "")) if public_url(proof.get("url")) else ""
+            exact = [parent["id"] for parent in ranked if parent["id"] != row["id"] and target
+                     and target in {name_key(parent["name"]), name_key(parent["title"])}]
+            if len(exact) == 1:
+                row["reports_to"] = exact[0]
+            elif not target:
+                for parent in role["reports_to"] if role else []:
+                    options = [candidate for candidate in by_role.get(parent, []) if candidate != row["id"]]
+                    if len(options) == 1:
+                        row["possible_reports_to"] = options[0]
+                        break
+            continue
         for parent in role["reports_to"] if role else []:
             options = [contact_id for contact_id in by_role.get(parent, []) if contact_id != row["id"]]
             if options:
@@ -84,7 +114,7 @@ def rank_contacts(contacts, config, *, select_defaults=False, manual_order=False
 
 
 def contact_summary(trace):
-    config = hierarchy()
+    config = hierarchy(live=trace.get("group_contact_priority", False))
     rows = sorted(trace["contacts"], key=lambda row: (row["rank"], row["id"]))
     groups = {label: [row for row in rows if row["centre"] == centre] for centre, label in CENTRES.items()}
     roles = {role["id"] for row in rows if row["centre"] != "connector" and (role := title_role(row["title"], config))}
@@ -92,6 +122,8 @@ def contact_summary(trace):
     return {
         "buying_centres": groups, "missing_roles": missing,
         "direct_reports": {row["id"]: [child["id"] for child in rows if child["reports_to"] == row["id"]] for row in rows},
+        **({"possible_reports": {row["id"]: [child["id"] for child in rows if child.get("possible_reports_to") == row["id"]]
+                                 for row in rows}} if trace.get("group_contact_priority") else {}),
         "partner_evidence": trace.get("partner_evidence", []),
     }
 
@@ -142,6 +174,7 @@ def verify_contact(trace, contact_id):
         row["role_status"] = "rep-confirmed"
         row["reason"] = f"Role verified by rep. {row['reason']}"
         trace["contacts"] = rank_contacts(trace["contacts"], hierarchy(),
+                                          live=trace.get("group_contact_priority", False),
                                           manual_order=trace.get("manual_contact_ranking", False))
     return row
 
@@ -154,7 +187,7 @@ def find_contact(trace, contact_id):
 
 
 def add_contact(trace, name, title, url=None, *, connector=False):
-    config = hierarchy()
+    config = hierarchy(live=trace.get("group_contact_priority", False))
     row = contact_record(
         name, title, "predicted", "Rep-added role, not yet verified.", url, connector=connector, config=config,
     )
@@ -163,5 +196,6 @@ def add_contact(trace, name, title, url=None, *, connector=False):
     if any(name_key(row["name"]) == name_key(other["name"]) for other in trace["contacts"]):
         raise ValueError("A contact with that name is already on this run")
     trace["contacts"] = rank_contacts([*trace["contacts"], row], config,
+                                      live=trace.get("group_contact_priority", False),
                                       manual_order=trace.get("manual_contact_ranking", False))
     return row

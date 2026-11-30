@@ -725,7 +725,7 @@ function renderLookalike() {
 function renderReportingLines() {
   const rows = orderedContacts();
   const summary = state.view?.contacts || {};
-  const firstTarget = rows.find(row => row.centre !== 'connector');
+  const firstTarget = rows.find(row => row.centre !== 'connector' && (!summary.possible_reports || row.centre !== 'security_risk'));
   const visited = new Set();
   const named = row => `${escape(row.name)} — ${escape(row.title || 'Role not supplied')}`;
   const centreName = row => Object.entries(summary.buying_centres || {}).find(([,items]) => items.some(item => item.id === row.id))?.[0];
@@ -735,13 +735,15 @@ function renderReportingLines() {
     const next = new Set([...ancestors, row.id]);
     const ids = summary.direct_reports?.[row.id];
     const children = (ids || []).map(person).filter(child => child && !next.has(child.id));
+    const possible = (summary.possible_reports?.[row.id] || []).map(person).filter(Boolean);
     return `<li><article class="hierarchy-person ${firstTarget?.id === row.id ? 'first-target' : ''}">
       ${centreName(row) ? `<div class="eyebrow">${escape(centreName(row))}</div>` : ''}
       <header class="contact-card-head"><div><h4>${escape(row.name)}</h4><p class="hierarchy-title">${escape(row.title || 'Role not supplied')}</p></div>
       <div class="tags">${contactBadges(row)}${row.relationship_label ? tag(row.relationship_label,'amber') : ''}</div></header>
       <p>${researchText(row.reason,'detail') || 'No selection reason supplied.'}</p>${source(row.profile_url)}
-      ${row.reports_to && person(row.reports_to) ? `<p class="small muted">Reports to: ${named(person(row.reports_to))} (predicted from title hierarchy).</p>` : ''}
-      ${children.length ? '<p class="small muted">Direct reports (predicted from title hierarchy):</p>' :
+      ${row.reports_to && person(row.reports_to) ? `<p class="small muted">Reports to: ${named(person(row.reports_to))}${row.reporting_evidence ? '.' : ' (predicted from title hierarchy).'}</p>${source(row.reporting_evidence?.url, row.reporting_evidence?.event_date)}` : ''}
+      ${possible.length ? `<p class="small muted">Possible next-level contacts (title match): ${possible.map(named).join(', ')}</p>` : ''}
+      ${children.length ? `<p class="small muted">${summary.possible_reports ? 'Source-backed direct reports:' : 'Direct reports (predicted from title hierarchy):'}</p>` :
         `<p class="small muted">${ids?.length === 0 ? 'No named direct reports in this research.' : 'Direct-report names are not available in this research.'}</p>`}
       </article>${children.length ? `<ul class="report-children">${children.map(child => branch(child,next)).join('')}</ul>` : ''}</li>`;
   }
@@ -1234,10 +1236,13 @@ function contactCardBadges(contact) {
 function renderDirectReports(contact) {
   const ids = state.view?.contacts?.direct_reports?.[contact.id];
   const rows = (ids || []).map(person).filter(Boolean);
+  const possible = (state.view?.contacts?.possible_reports?.[contact.id] || []).map(person).filter(Boolean);
+  const named = row => `${escape(row.name)} — ${escape(row.title)}`;
   return `<details class="contact-card-details contact-direct-reports"><summary>Direct reports${ids ? ` (${rows.length})` : ''}</summary>
-    <div class="detail-body">${rows.length ? `<p>Predicted from title hierarchy.</p>
-      <ul class="plain-list">${rows.map(row => `<li>${escape(row.name)} — ${escape(row.title)}</li>`).join('')}</ul>` :
-      `<p>${!ids || ids.length ? 'Direct-report names are not available in this research.' : 'No named direct reports in this research.'}</p>`}</div></details>`;
+    <div class="detail-body">${rows.length ? `<p>${state.view?.contacts?.possible_reports ? 'Source-backed reporting lines.' : 'Predicted from title hierarchy.'}</p>
+      <ul class="plain-list">${rows.map(row => `<li>${named(row)} ${source(row.reporting_evidence?.url, row.reporting_evidence?.event_date)}</li>`).join('')}</ul>` :
+      `<p>${!ids || ids.length ? 'Direct-report names are not available in this research.' : 'No named direct reports in this research.'}</p>`}
+      ${possible.length ? `<p>Possible next-level contacts (title match)</p><ul class="plain-list">${possible.map(row => `<li>${named(row)}</li>`).join('')}</ul>` : ''}</div></details>`;
 }
 
 function renderContactCard(contact, {id: group, hidden} = {}) {

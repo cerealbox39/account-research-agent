@@ -3,9 +3,9 @@ import re
 from datetime import date, datetime
 from urllib.parse import urlsplit
 
-from .contacts import clean_text, contact_record, hierarchy, rank_contacts, title_role
+from .contacts import clean_text, contact_record, hierarchy, name_key, rank_contacts, title_role
 from .model import model_json
-from .sources import CompanySite, Exa, ResearchError, Snapshots, Spend, public_url, scope, stable_key
+from .sources import CompanySite, Exa, MissingSnapshot, ResearchError, Snapshots, Spend, public_url, scope, stable_key
 
 PROMPT = (
     "Extract names and verbatim job titles of staff at the supplied account from these pages. "
@@ -14,12 +14,25 @@ PROMPT = (
     "name, title, and the exact source_url. Never return emails or phones, infer reporting lines, or guess names."
 )
 TARGETED_TERMS = "leadership executives officers annual report core modernisation engineering platform talks jobs"
+GROUP_LEADERS = (
+    "Group Head Managing Director Group Technology CIO CTO Technology and Operations Applications "
+    "Enterprise Technologies Platform Engineering Developer Experience Core Banking Cloud Digital Strategy "
+    "Transformation AI CISO Technology Risk Enterprise Architect Vendor Management Singapore Indonesia Vietnam"
+)
+NEXT_LEVEL = (
+    "Deputy CIO Executive Director technology Director of Engineering Engineering Manager SVP VP "
+    "Application Development Tribe Lead Chapter Lead Platform Lead Core Banking Mainframe Lead "
+    "Programme Director migration AI Engineering Lead Head of MLOps Transformation Lead digital Programme Manager"
+)
+TECHNOLOGY_REMIT = re.compile(r"\b(?:oversees?|leads?|responsible for|remit includes)\b.{0,80}\b(?:engineering|technology|platforms?|AI)\b", re.I)
+COO_TITLE = re.compile(r"\b(?:chief operating officer|coo)\b", re.I)
+DIGITAL_STRATEGY_TITLE = re.compile(r"\bdigital strategy\b", re.I)
 CAREERS = re.compile(r"career|(?:^|/)jobs?(?:/|$)|greenhouse|lever\.co|ashby", re.I)
 ROLE_TEXT = re.compile(
     r"\b(?:chief information officer|chief technology officer|chief digital officer|chief information security officer"
     r"|CIO|CTO|CISO|reports? to|head of|director of|vice president|leadership|moderni[sz]ation lead)\b", re.I,
 )
-REPORTS = re.compile(r"\breports? to\s+(?:the\s+)?([^.;,]{2,100}?)(?=\s+(?:and|who)\b|[.;,]|$)", re.I)
+REPORTS = re.compile(r"\b(?:reports?|reporting) to\s+(?:the\s+)?([^.;,]{2,100}?)(?=\s+(?:and|who)\b|[.;,]|$)", re.I)
 DATES = re.compile(
     r"\b(?:\d{4}-\d{2}-\d{2}(?:\b|(?=T\d{2}:\d{2}))"
     r"|(?:\d{1,2} [A-Z][a-z]+ \d{4}|[A-Z][a-z]+ \d{1,2},? \d{4})\b)", re.I,
@@ -86,7 +99,13 @@ def collect_sources(trace, snapshots, spend):
         result = site.fetch(leadership, domain)
         add_source(trace, "leadership", result.get("url", leadership), result)
         existing.update((leadership, result.get("url", leadership)))
-    search = exa.search(f"{domain} {TARGETED_TERMS}")
+    try:
+        search = exa.search(f"{domain} group management committee {GROUP_LEADERS} {TARGETED_TERMS} conference speakers appointments")
+        trace["group_contact_priority"] = True
+    except MissingSnapshot:
+        if not snapshots.offline:
+            raise
+        search = exa.search(f"{domain} {TARGETED_TERMS}")
     add_source(trace, "exa_contact_search", "https://api.exa.ai/search", search)
     for result in search.get("results", []):
         url = public_url(result.get("url"))
@@ -103,7 +122,10 @@ def collect_sources(trace, snapshots, spend):
             continue
         add_source(trace, kind, result.get("url", url), result)
         existing.update((url, result.get("url", url)))
-    people = exa.people(f"{domain} CIO CTO head of platform engineering core modernisation lead CISO")
+    people_terms = "CIO CTO head of platform engineering core modernisation lead CISO"
+    if trace.get("group_contact_priority"):
+        people_terms = f"{GROUP_LEADERS} {NEXT_LEVEL}"
+    people = exa.people(f"{domain} {people_terms}")
     add_source(trace, "exa_people", "https://api.exa.ai/search", people)
     return digest_pages(trace["sources"], snapshots), people.get("results", [])
 
@@ -152,6 +174,8 @@ def metadata_contact(hit, account_keys, clues, config):
     if not matched or employer_key(matched[3]) not in account_keys:
         return None
     title = matched[2].strip()
+    if config.get("group_policy") and (COO_TITLE.search(title) or DIGITAL_STRATEGY_TITLE.search(title)):
+        return None
     role = title_role(title, config)
     reason = "Role predicted from the Exa people-search title; profile not fetched."
     if role and (clue := clues.get(role["id"])):
@@ -197,10 +221,28 @@ def document_contacts(pages, domain, account_keys, snapshots, spend, model, conf
             continue
         day = role_claim_date(text, start, end)
         careers = source["type"] == "careers_site" or CAREERS.search(url)
+        remit = TECHNOLOGY_REMIT.search(evidence) if config.get("group_policy") else None
+        if config.get("group_policy") and DIGITAL_STRATEGY_TITLE.search(title) and not remit:
+            continue
         confirmed = bool(day and not careers)
         reason = f"{'Listed by source' if confirmed else 'Role clue only'} [{url} · {day or 'event date not published'}]."
         if row := contact_record(name, title, "confirmed" if confirmed else "predicted", reason, url, config=config):
+            if config.get("group_policy") and not careers:
+                trailing = re.split(CLAIM_BREAK, text[end:end + 160], maxsplit=1)[0]
+                if (report := REPORTS.search(trailing)) and clean_text(report[1]):
+                    row["reporting_evidence"] = {"target": report[1], "url": url, "event_date": day}
+            if config.get("group_policy") and COO_TITLE.search(title) and not remit:
+                row["_needs_technology_reporting_line"] = True
             rows.append(row)
+    technology_targets = {
+        name_key(row["reporting_evidence"]["target"]) for row in rows
+        if row.get("reporting_evidence")
+        and re.search(r"\b(?:CIO|CTO|chief information officer|technology|engineering)\b", row["title"], re.I)
+    }
+    rows = [
+        row for row in rows if not row.pop("_needs_technology_reporting_line", False)
+        or technology_targets.intersection({name_key(row["name"]), name_key(row["title"])})
+    ]
     return rows
 
 
@@ -213,6 +255,10 @@ def research_contacts(trace, config, max_spend=None, *, root=None):
     account_keys = {employer_key(domain.split(".")[0]), employer_key(trace["input"]["name"])} - {""}
     try:
         pages, hits = collect_sources(trace, snapshots, spend)
+        if trace.get("group_contact_priority"):
+            rules = hierarchy(live=True)
+        else:
+            rules = {**rules, "roles": [role for role in rules["roles"] if not role.get("live_only")]}
         clues = reporting_clues(pages, rules, domain, trace["input"]["name"])
         candidates = document_contacts(pages, domain, account_keys, snapshots, spend, trace["versions"]["model"], rules)
         candidates += [row for hit in hits if (row := metadata_contact(hit, account_keys, clues, rules))]
@@ -220,4 +266,4 @@ def research_contacts(trace, config, max_spend=None, *, root=None):
         trace["totals"] = {
             "tokens_in": spend.tokens_in, "tokens_out": spend.tokens_out, "cost_usd": round(spend.cost, 8),
         }
-    trace["contacts"] = rank_contacts(candidates, rules, select_defaults=True)
+    trace["contacts"] = rank_contacts(candidates, rules, select_defaults=True, live=trace.get("group_contact_priority", False))

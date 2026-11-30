@@ -1,5 +1,55 @@
 default_selected: 2
+live_roles:
+  - id: gatekeeper
+    pattern: '\b(?:ciso|chief information security officer|technology risk|head of architecture|enterprise architect|technology procurement|vendor management|procurement|general counsel)\b'
+    centre: security_risk
+    priority: 90
+    reports_to: []
+  - id: budget_owner
+    exclude_pattern: '\b(?:deputy|applications?|enterprise technolog(?:y|ies)|platform engineering|developer experience|developer productivity)\b'
+    pattern: '\b(?:group (?:cio|cto)|chief (?:information|technology|digital|data (?:and|&) ai|operating) officer|coo|cio|cto)\b|\b(?:head|managing director)\b.*\b(?:group technology|technology (?:and|&) operations)\b'
+    centre: executive_sponsor
+    priority: 20
+    reports_to: []
+  - id: engineering_owner
+    exclude_pattern: '\b(?:engineering excellence|technology productivity|deputy)\b'
+    pattern: '\b(?:head|managing director)\b.*\b(?:applications? (?:technology|development|engineering)|enterprise technolog(?:ies|y)|engineering|developer (?:experience|productivity)|delivery|core banking|core systems|mainframe|legacy moderni[sz]ation|cloud)\b'
+    centre: engineering_platform
+    priority: 10
+    reports_to: [budget_owner]
+  - id: change_champion
+    pattern: '\b(?:head|managing director)\b.*\b(?:group strategy (?:and|&) transformation|digital transformation|digital strategy|ai|genai|innovation|engineering excellence|technology productivity)\b'
+    centre: modernisation_programme
+    priority: 30
+    reports_to: [budget_owner]
+  - id: engineering_manager
+    pattern: '\b(?:engineering manager|director of engineering|tribe lead|chapter lead|platform lead|mainframe lead|lead[, ]+core banking|core banking lead|programme director.*(?:moderni[sz]ation|migration)|(?:s\.?v\.?p\.?|v\.?p\.?|(?:senior )?vice president).*\b(?:engineering|application development))\b'
+    centre: engineering_platform
+    priority: 40
+    reports_to: [engineering_owner, budget_owner]
+  - id: technology_deputy
+    pattern: '\b(?:deputy (?:cio|cto)|(?:deputy head|managing director|executive director|(?:senior )?vice president|svp|vp).*\btechnology)\b'
+    centre: engineering_platform
+    priority: 41
+    reports_to: [budget_owner]
+  - id: change_manager
+    pattern: '\b(?:ai engineering lead|head of mlops|transformation lead|programme manager.*digital)\b'
+    centre: modernisation_programme
+    priority: 42
+    reports_to: [change_champion, engineering_owner]
 roles:
+  - id: group_transformation_executive
+    live_only: true
+    pattern: '\b(head|chief|director|managing director|vp|vice president)\b.*\bgroup (?:strategy\s*(?:and|&)\s*transformation|transformation\s*(?:and|&)\s*strategy)\b|\bgroup (?:strategy\s*(?:and|&)\s*transformation|transformation\s*(?:and|&)\s*strategy)\b.*\b(head|chief|director|vp|vice president)\b'
+    centre: executive_sponsor
+    priority: 8
+    reports_to: []
+  - id: enterprise_technology_executive
+    live_only: true
+    pattern: '\b(head|chief|director|managing director|svp|vp|vice president)\b.*\b(?:enterprise technolog(?:y|ies)|applications? (?:development|technology|engineering)|technology\s*(?:and|&)\s*operations)\b|\b(?:enterprise technolog(?:y|ies)|applications? (?:development|technology|engineering)|technology\s*(?:and|&)\s*operations)\b.*\b(head|chief|director|svp|vp|vice president)\b'
+    centre: executive_sponsor
+    priority: 7
+    reports_to: []
   - id: programme_lead
     pattern: '\b(moderni[sz]ation|migration|transformation|core (ledger|programme|program))\b.*\b(lead|head|director|vp|owner)\b|\b(lead|head|director|vp)\b.*\b(moderni[sz]ation|migration|transformation)\b'
     centre: modernisation_programme
@@ -24,6 +74,7 @@ roles:
     pattern: '\b(cio|cto|chief (information|technology|digital) officer)\b|\b(head|svp|vp|vice president)( of)?( group)? technology\b'
     centre: executive_sponsor
     priority: 40
+    live_priority: 5
     reports_to: []
   - id: platform_engineer
     pattern: '\b(platform|infrastructure|sre|reliability)\b'
@@ -47,7 +98,7 @@ roles:
     reports_to: []
 connector_priority: 20
 missing:
-  executive_sponsor: {roles: [technology_executive, engineering_executive], title: Executive technology sponsor}
-  platform_lead: {roles: [platform_lead], title: Platform lead}
+  executive_sponsor: {roles: [budget_owner, technology_executive, engineering_executive, enterprise_technology_executive, group_transformation_executive], title: Executive technology sponsor}
+  platform_lead: {roles: [engineering_owner, engineering_manager, platform_lead], title: Platform lead}
   developer_productivity: {roles: [developer_productivity], title: Developer-productivity / platform-enablement lead}
-  security_risk: {roles: [security_risk], title: Security / risk lead}
+  security_risk: {roles: [gatekeeper, security_risk], title: Security / risk lead}

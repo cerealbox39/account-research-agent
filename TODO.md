@@ -9,10 +9,6 @@ Source of truth for outstanding requests. Rules:
 
 ## Queue
 
-### 5. More demo accounts (user-approved as next work item)
-
-Beyond UOB. Scope notes for picking this up: each new offline account needs a complete fixture set — exa-search and exa-contents snapshots, model snapshots for evidence extraction and draft generation — so start by checking whether the recording harness in tests/conftest.py now works end-to-end on main (parallel sessions may have solved the flash-lite slot-compliance blocker). Candidate accounts should exercise different shapes than the existing three: UOB (large bank, named migration), Meridian Bank (fictional, warm-intro route), Ternwheel (small account). Good additions: an account with a funding or new-role angle, an account with no useful evidence (negative path), a non-English-language account.
-
 ### 7. Search rules
 
 ### 8. Open Gmail immediately on "Send via email"

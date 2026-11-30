@@ -263,12 +263,16 @@ test('Detailed Report has only the four Tavily lanes and AI Overview shows the f
           url:'https://www.linkedin.com/in/cio-test/',inferred:true}]}],
         org_groups:[{title:'Executive sponsors',people:[{name:'Chief Test',detail:'Leads the company AI strategy.'}]}],
         original_sources:[{label:'Annual report',url:'https://example.test/annual'}],
-        sections:{intro:[{claim:'Acme develops software.'}],deploy:[{...item,claim:'Acme runs an in-house platform.'}],
+        sections:{intro:[{claim:'Acme develops software. Its teams build <internal> tools.',quote:'Acme develops software.'}],
+          deploy:[{...item,claim:'Acme runs an in-house platform.'}],
           signals:[{...item,url:profileLink+'#signals',source_kind:'Imagine.ai profile',linked_url:item.url}]}},
       report_jobs:[{claim:'Platform engineer',url:'https://example.test/jobs',event_date:'2026-10-20'}]};`);
   const html = run('renderResearch()');
   const boundaries = [...html.matchAll(/class="panel report-section" id="report-([^"]+)"/g)].map(match=>match[1]);
   assert.deepEqual(boundaries, ['summary', 'detail', 'ai-overview', 'news', 'internal']);
+  const introduction = html.slice(html.indexOf('<h3>Introduction</h3>'), html.indexOf('id="report-snapshot"'));
+  assert.match(introduction, /Acme develops software\. Its teams build &lt;internal&gt; tools\./);
+  assert.doesNotMatch(introduction, /See Brief description|data-research-fact/);
   const detail = run('renderDetailedReport()');
   assert.deepEqual([...detail.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map(match=>match[1]), ['Company','Industry','Financial','News']);
   assert.match(detail, /Acme published its results\.[\s\S]*href="https:\/\/example.test\/results"/);

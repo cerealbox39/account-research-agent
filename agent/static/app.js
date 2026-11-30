@@ -1025,8 +1025,9 @@ function reportBullets(rows, section, empty = '') {
       row.source_kind === 'Tavily search excerpt' ? 'search excerpt' : null);
     const when = !citation && datedDay(row.event_date) ? `<time datetime="${escape(row.event_date)}">${escape(row.event_date)}</time>` : '';
     const id = findSummaryFact(row)?.id;
+    const claim = section === 'ai-intro' ? researchProse(row.claim) : researchText(row.claim, section);
     return `<li class="report-bullet" data-commentable data-section="${escape(section)}"${id ? ` data-fact-id="${escape(id)}"` : ''}>
-      <p>${researchText(row.claim, section)}</p>${citation}${when}</li>`;
+      <p>${claim}</p>${citation}${when}</li>`;
   });
   return items.length ? `<ul class="report-bullets">${items.join('')}</ul>` : empty ? `<p class="muted">${escape(empty)}</p>` : '';
 }

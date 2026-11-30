@@ -20,6 +20,40 @@ ATS = {
 MANIFESTS = ("package.json", "requirements.txt", "pom.xml")
 
 
+def company_careers_url(value, domain):
+    """Accept account careers pages and account-specific listings on known job boards."""
+    url = public_url(value)
+    if not url or not domain:
+        return None
+    parsed = urlsplit(url)
+    hostname = host(url)
+    labels = parsed.path.lower().strip("/").split("/")
+    if scope(url, domain) and (hostname.startswith(("careers.", "jobs."))
+                               or set(labels) & {"careers", "jobs", "job", "vacancies"}):
+        return url
+    stem = re.sub(r"[^a-z0-9]", "", domain.partition(".")[0].lower())
+    first_path = re.sub(r"[^a-z0-9]", "", labels[0])
+    if hostname in ATS and first_path == stem:
+        return url
+    if hostname.endswith(".myworkdayjobs.com") and hostname.split(".")[0] == stem:
+        return url
+
+
+def report_job_links(rows, domain):
+    jobs = {}
+    for row in rows:
+        url = company_careers_url(row.get("url"), domain)
+        if not url or url in jobs:
+            continue
+        text = str(row.get("title") or row.get("claim") or "").split(" - Company:", 1)[0].strip().rstrip(".")
+        role = (8 <= len(text) <= 110 and not re.search(r"https?://|[!\[\]<>]|\?\s|\.\s", text)
+                and re.search(r"\b(?:engineer\w*|developer|architect|analyst|manager|lead|director|specialist)\b", text, re.I)
+                and not re.search(r"\b(?:find out|verify|explore|applicants|recruiter|fraud|how to)\b", text, re.I))
+        jobs[url] = {"url": url, "event_date": row.get("event_date") if role else None,
+                     "title": text if role else "View careers page"}
+    return list(jobs.values())
+
+
 def iso_day(value):
     match = re.fullmatch(r"(\d{4}-\d{2}-\d{2})(?:T.*)?", str(value))
     if match:

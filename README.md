@@ -46,7 +46,7 @@ Add **Tavily** and **OpenRouter** keys under **API keys**, then start a fresh Li
 
 The report uses OpenRouter's `openrouter/free` router for query planning and analysis. Set `ACCOUNT_REPORT_OPENROUTER_MODEL` to an explicit `:free` OpenRouter model ID if you want to pin a model. The same free model also handles company facts, contacts, evidence, and drafts. To reuse a compatible existing checkout with its own `.venv`, set `ACCOUNT_TAVILY_RESEARCH_ROOT`.
 
-AI Overview uses the matching Imagine.ai profile for its eight-metric Snapshot, deployment details, leadership, reporting lines, AI Org Map, use cases, signals, and questions. Profile links point to the external references or named people's profiles supplied by the report. Snapshot displays values and context without links. Inferred reporting lines retain their qualification. For accounts without a profile, AI Overview draws on sourced Account Cracker findings. Recent Job Postings uses dated engineering-hiring evidence.
+AI Overview uses the matching Imagine.ai profile for its eight-metric Snapshot, deployment details, leadership, reporting lines, AI Org Map, use cases, signals, and questions. Profile links point to the external references or named people's profiles supplied by the report. Snapshot displays values and context without links. Inferred reporting lines retain their qualification. When no profile is available, the optional OpenAI key enables cited web search for this section. Available Account Cracker findings fill any gaps. Recent Job Postings links to supported postings and the company’s careers page when available.
 
 ## Company research
 
@@ -73,6 +73,7 @@ To set up live research, use **API keys** in the local web UI. The app stores ke
 
 - `TAVILY_API_KEY` is required for live search and extraction.
 - `OPENROUTER_API_KEY` is required for live model calls. The default model is `openrouter/free`.
+- `OPENAI_API_KEY` is optional. Set it under **API keys** to use OpenAI web search for the AI Overview on Live runs without an Imagine.ai profile. Those searches are billed to your OpenAI API project and count toward the research spend cap.
 - `GEMINI_API_KEY` is optional. If OpenRouter returns HTTP 429 or 402, the app uses Gemini 3.1 Flash-Lite for model analysis within the run’s spend cap. Tavily still handles search.
 - `EXA_API_KEY` is optional. The configured research spend cap applies to Exa usage. Tavily credits are billed separately.
 

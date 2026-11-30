@@ -266,7 +266,7 @@ test('Detailed Report has only the four Tavily lanes and AI Overview shows the f
         sections:{intro:[{claim:'Acme develops software. Its teams build <internal> tools.',quote:'Acme develops software.'}],
           deploy:[{...item,claim:'Acme runs an in-house platform.'}],
           signals:[{...item,url:profileLink+'#signals',source_kind:'Imagine.ai profile',linked_url:item.url}]}},
-      report_jobs:[{claim:'Platform engineer',url:'https://example.test/jobs',event_date:'2026-10-20'}]};`);
+      report_jobs:[{title:'Platform engineer',url:'https://example.test/jobs',event_date:'2026-10-20'}]};`);
   const html = run('renderResearch()');
   const boundaries = [...html.matchAll(/class="panel report-section" id="report-([^"]+)"/g)].map(match=>match[1]);
   assert.deepEqual(boundaries, ['summary', 'detail', 'ai-overview', 'news', 'internal']);
@@ -289,7 +289,7 @@ test('Detailed Report has only the four Tavily lanes and AI Overview shows the f
   assert.match(overview, /Executive sponsors/);
   assert.match(overview, /href="https:\/\/example.test\/results"/);
   assert.match(overview, /href="https:\/\/example.test\/annual"/);
-  assert.match(overview, /Platform engineer[\s\S]*href="https:\/\/example.test\/jobs"/);
+  assert.match(overview, /href="https:\/\/example.test\/jobs"[^>]*>Platform engineer/);
 });
 
 test('AI Overview gives sourced fallback findings and identifies missing coverage', () => {
@@ -1619,7 +1619,7 @@ test('provider setup shows presence and source but never credential values', () 
   run(`state.settings = {key_status:{TAVILY_API_KEY:{present:true,source:'env'},OPENROUTER_API_KEY:{present:true,source:'local'}}};`);
   const html = run('renderSettings()');
   assert.match(html, /Tavily API key/);
-  assert.doesNotMatch(html, /OpenAI API key/);
+  assert.match(html, /OpenAI API key \(optional AI Overview search\)/);
   assert.match(html, /Set in environment/);
   assert.match(html, /Saved on this computer/);
   assert.match(html, /name="TAVILY_API_KEY" type="password"[^>]+disabled/);

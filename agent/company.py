@@ -78,6 +78,10 @@ HQ_LOCATION = (
     r"(?:headquarters?|head office|principal executive offices?|hq)"
     r"(?:\s+(?:is|are)\s+(?:located\s+)?(?:in|at)\s+|\s*:\s*)"
 )
+HQ_TAIL = re.compile(r"\s+(?:with|where|employing|and\s+(?:has|employs|operates))\b", re.I)
+INCOMPLETE_HEADCOUNT = re.compile(
+    r"\s+(?:with|and\s+has)\s+(?:over|more than|about|approximately|at least)\s+\d{1,3}[.,]?\s*$", re.I,
+)
 COUNT = r"\d+(?:[, \u00a0\u202f]\d{3})*"
 ORDINAL = r"(?:st|nd|rd|th)"
 MONTH_NAMES = (
@@ -667,6 +671,9 @@ def account_detail_value(section, value, quote, *, account_name=None, aliases=()
     if not isinstance(value, str) or not value.strip():
         return None
     if section == "hq":
+        value = HQ_TAIL.split(value, maxsplit=1)[0].strip(" ,.;")
+        if not value:
+            return None
         location = rf"{re.escape(value)}(?!\w)"
         possessors = [r"the|our|its"]
         possessors.extend(rf"{re.escape(name)}['’]s" for name in account_names if name)
@@ -765,7 +772,7 @@ def extract_company_facts(domain, pages, snapshots, spend, model, *, account_nam
             fact["value"] = value
         facts[fact_id] = fact
     if snapshots is not None:
-        from .report_facts import _page_default_day
+        from .report_facts import _page_default_day, _split_sentences
         have = {fid.split("_", 2)[1] for fid in facts}
         section_patterns = (
             ("build", re.compile(r"\b(?:wealth platforms?|digital capabilities|digital banking platforms?|transaction banking|group retail banking|wholesale banking|supply chain management platform)\b", re.I)),
@@ -779,7 +786,7 @@ def extract_company_facts(domain, pages, snapshots, spend, model, *, account_nam
             page_day = _page_default_day(text, url, publication_dates)
             page_event = page_day.isoformat() if page_day else None
             is_own_page = scope(url, domain) or (account_name and account_name.casefold().split()[0] in (host(url) or "").casefold())
-            for sentence in (s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()):
+            for sentence in _split_sentences(text):
                 if len(sentence) < 35 or len(sentence) > 300 or sentence != redact(sentence):
                     continue
                 founding = FOUNDING_YEAR.search(sentence)
@@ -806,7 +813,7 @@ def extract_company_facts(domain, pages, snapshots, spend, model, *, account_nam
                 subject = re.match(company_subject((account_name,)) + r"\s+", sentence, re.I)
                 if live and scope(url, domain) and subject:
                     profile_matches = (
-                        ("hq", re.search(r"\b(?:co-)?headquartered in ([^.;,]{2,85})(?=\s+with\b|[.;,]|$)", sentence, re.I)),
+                        ("hq", re.search(r"\b(?:co-)?headquartered in ([^.;,]{2,85}?)(?=\s+(?:with|where|employing|and (?:has|employs|operates))\b|[.;,]|$)", sentence, re.I)),
                         ("employees", re.search(r"\b(?:has|with|employs)\s+((?:over |more than |approximately )?\d[\d,]*\+?)\s+(?:employees|team members)\b", sentence, re.I)),
                         ("industry", re.search(r"\bis (?:a|an) (?:leading )?((?:global )?(?:payments and financial platform|financial technology company|fintech company))\b", sentence, re.I)),
                         ("funding", re.search(r"\b(?:raised|secured|closed)\b.{0,80}\b(Series [A-Z](?:-[1-9])?|seed round)\b", sentence, re.I)),
@@ -1002,9 +1009,27 @@ def overview_display_name(input_name, legal_name, *, abbreviation=None):
     return input_name or legal_name
 
 
+def account_display_name(trace):
+    identity = trace.get("company_identity", {})
+    if name := identity.get("display_name") or identity.get("legal_name"):
+        return name
+    account = trace.get("input", {})
+    name, domain = normalize_company(account.get("name") or account.get("domain") or "")
+    if domain:
+        brand = domain.removeprefix("www.").partition(".")[0].replace("-", " ")
+        return brand[:1].upper() + brand[1:]
+    return name
+
+
+def complete_description(text):
+    cleaned = INCOMPLETE_HEADCOUNT.sub("", text)
+    return cleaned + "." if cleaned != text and cleaned and cleaned[-1] not in ".!?" else cleaned
+
+
 def account_overview(trace, details, revenue):
     if trace.get("company_brief", {}).get("text"):
-        return trace["company_brief"]
+        brief = trace["company_brief"]
+        return {**brief, "text": complete_description(brief["text"])}
     facts = {}
     sources = {source["id"]: source for source in trace["sources"]}
     for fact in trace["facts"]:
@@ -1014,13 +1039,14 @@ def account_overview(trace, details, revenue):
     employees = details.get("employee_count")
     if not (facts.get("founded") and facts.get("services") and employees and revenue):
         if trace.get("mode") == "live":
-            name = trace.get("input", {}).get("name") or "The company"
+            name = account_display_name(trace) or "The company"
             available = [
                 ("Founded", facts.get("founded"), lambda row: f"{name} was founded in {row['value']}."),
                 ("Products", facts.get("services"), lambda row: f"{name} offers {str(row['value']).rstrip('.')}."),
                 ("Industry", details.get("industry"), lambda row: f"{name} operates in {str(row['value']).rstrip('.')}."),
                 ("Headquarters", details.get("hq_location"), lambda row: f"{name} is headquartered in {str(row['value']).rstrip('.')}."),
-                ("Employees", employees, lambda row: row["claim"].rstrip(".") + "."),
+                ("Employees", employees, lambda row: f"It has {row['value']:,} employees."
+                 if type(row["value"]) is int else complete_description(row["claim"].rstrip(".") + ".")),
             ]
             sentences, citations = [], []
             for label, row, sentence in available:
@@ -1032,7 +1058,7 @@ def account_overview(trace, details, revenue):
                 return {"text": " ".join(sentences), "sources": citations}
         return None
     legal_name = facts["services"].get("company_name")
-    name = overview_display_name(trace.get("input", {}).get("name"), legal_name)
+    name = overview_display_name(account_display_name(trace), legal_name) if legal_name else account_display_name(trace)
     if not name:
         return None
     services_text = str(facts["services"]["value"]).strip().rstrip(".")
@@ -1127,6 +1153,10 @@ def company_account_details(trace):
         existing = details.get(key)
         if not existing or (row.get("event_date") or "") > (existing.get("event_date") or ""):
             details[key] = row
+    hq = details["hq_location"]
+    if hq and isinstance(hq.get("value"), str):
+        location = HQ_TAIL.split(hq["value"], maxsplit=1)[0].strip(" ,.;")
+        details["hq_location"] = {**hq, "value": location} if location else None
     return details
 
 
@@ -1191,6 +1221,7 @@ def company_summary(trace):
     revenue = annual_revenue(trace)
     return {
         **trace.get("company_identity", {}),
+        "display_name": account_display_name(trace),
         "account_details": details, "annual_revenue": revenue, "account_overview": account_overview(trace, details, revenue),
         "why_now": why_now_rows,
         "deal_band": trace["deal_size"]["band"], "sections": sections,

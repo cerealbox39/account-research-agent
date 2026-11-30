@@ -377,7 +377,7 @@ function accountHeading({showRoute = false, displayName = '', action = ''} = {})
   const hq = state.view?.company?.account_details?.hq_location?.value;
   const route = state.view?.company?.route_display || {};
   const routeText = [route.label, route.detail].filter(Boolean).join(' · ') || 'Cold outreach';
-  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(displayName || account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(routeText)}</p><button class="primary" data-action="navigate" data-screen="outreach">Open drafts</button><button data-action="rerun-research">Re-run</button></div>` : action && `<div class="actions account-heading-actions">${action}</div>`}</div>`;
+  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(displayName || state.view?.company?.display_name || account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(routeText)}</p><button class="primary" data-action="navigate" data-screen="outreach">Open drafts</button><button data-action="rerun-research">Re-run</button></div>` : action && `<div class="actions account-heading-actions">${action}</div>`}</div>`;
 }
 
 function accountDetailValue(key, fallback, prefix = '', suffix = '') {
@@ -1035,7 +1035,7 @@ function renderSummarySection() {
   const sections = state.view?.company?.sections || {};
   const overview = state.view?.ai_overview;
   const summary = state.view?.report_summary;
-  const intro = overview?.sections?.intro?.filter(row => row.quote || row.source_kind === 'Imagine.ai profile excerpt');
+  const intro = overview?.sections?.intro?.filter(row => row.quote || ['Imagine.ai profile excerpt', 'OpenAI web search'].includes(row.source_kind));
   const brief = reportBullets(intro, 'brief-description') || renderAccountOverview()
     || (sections['What they build'] || []).slice(0, 1).map(row => summaryClaimHTML(row, 'brief-description')).join('')
     || '<p class="muted">No sourced company description found.</p>';
@@ -1046,7 +1046,7 @@ function renderSummarySection() {
   const task = summary?.devin_use_case;
   const useCase = task ? `<div class="report-subsection"><h3>Top Devin use case</h3>
     ${reportBullets([{...task, claim: task.task}], 'suggested-play')}</div>`
-    : (!summary && renderKeyInsight()) || '<div class="report-subsection"><h3>Top Devin use case</h3><p class="muted">No concrete coding task supported by the current research.</p></div>';
+    : renderKeyInsight() || '<div class="report-subsection"><h3>Top Devin use case</h3><p class="muted">No concrete coding task supported by the current research.</p></div>';
   return reportPanel('summary', '1. Summary', `
     <div class="report-subsection"><h3>Brief description</h3>${brief}</div>
     <div class="report-subsection"><h3>Why now</h3>${whyNow}</div>
@@ -1054,7 +1054,22 @@ function renderSummarySection() {
     ${useCase}
     ${renderExistingPartners()}
     <div class="report-subsection"><h3>Similarity to current clients</h3>${renderSimilarAccounts()}</div>
-    ${renderResearchGaps()}${renderCompetitiveIntel()}`);
+    ${renderResearchGaps()}${renderCompetitiveIntel()}${renderAccountNextStep(task)}`);
+}
+
+function renderAccountNextStep(task) {
+  const owner = orderedContacts().find(row => row.name && row.centre !== 'connector' && row.include_in_plan !== false);
+  const pilot = task?.task || evidence().find(row => row.devin_relevance === 'yes' && row.suggested_pilot)?.suggested_pilot;
+  const route = state.view?.company?.route_display;
+  const warm = route?.category === 'warm_intro' && route.detail?.startsWith('via ');
+  const action = pilot && owner
+    ? `${warm ? `Ask for an introduction to ${owner.name} ${route.detail}` : `Contact ${owner.name}`} to discuss a small pilot around the Devin use case above.`
+    : owner ? `Confirm the engineering priority with ${owner.name} before proposing a pilot.`
+      : pilot ? 'Identify the owner of the proposed pilot before drafting outreach.'
+        : 'Identify the engineering owner and confirm a priority before drafting outreach.';
+  const hasDrafts = pilot && owner && (trace().drafts || []).length;
+  return `<section class="report-subsection" data-commentable data-section="next-action"><h3>Recommended next step</h3>
+    <p>${escape(action)}</p><button type="button" class="primary" data-action="navigate" data-screen="${hasDrafts ? 'outreach' : 'contacts'}">${hasDrafts ? 'Review outreach drafts' : 'Review contacts'}</button></section>`;
 }
 
 function renderTechStack() {
@@ -1153,7 +1168,6 @@ function renderResearch() {
   try {
     return `${accountHeading({showRoute:true, displayName:state.view?.company?.display_name})}<div class="layout">${railHTML()}<section id="research-content">
     ${draftFailureNotice()}
-    ${trace().model_fallback ? '<p class="panel" role="status">Gemini handled model analysis after OpenRouter could not complete it.</p>' : ''}
     ${renderResearchMetrics()}
     ${renderSummarySection()}
     ${reportPanel('detail','2. Detailed report',renderDetailedReport())}
@@ -1252,6 +1266,15 @@ function renderAIOrgMap(overview, sections) {
     </section>`).join('')}</div>` : ''}</section>`;
 }
 
+function renderRecentJobPostings() {
+  const jobs = (state.view?.report_jobs || []).filter(row => safeURL(row.url));
+  const careers = safeURL(state.view?.report_careers_url);
+  return `<section class="detail-card"><h3>Recent Job Postings</h3>
+    ${jobs.length ? `<ul class="report-bullets">${jobs.map(row => `<li class="report-bullet">${link(row.url, row.title || 'View careers page')}${datedDay(row.event_date) ? ` <time datetime="${escape(row.event_date)}">${escape(row.event_date)}</time>` : ''}</li>`).join('')}</ul>` : ''}
+    ${careers && !jobs.some(row => safeURL(row.url) === careers) ? `<p>${link(careers, 'View company careers')}</p>` : ''}
+    ${!jobs.length && !careers ? '<p class="muted">No recent engineering job postings matched the research rules.</p>' : ''}</section>`;
+}
+
 function renderAIOverview() {
   const overview = state.view?.ai_overview;
   const sections = overview?.sections || {};
@@ -1265,7 +1288,7 @@ function renderAIOverview() {
   const externalSources = [...new Map((overview?.original_sources || []).filter(row => safeURL(row.url))
     .map(row => [row.url, row])).values()];
   return `<div class="detail-report-grid">
-    ${!overview?.imagine_url ? '<p class="muted">Based on available account research.</p>' : ''}
+    ${overview?.provider === 'OpenAI web search' ? '<p class="muted">Based on public sources found with OpenAI web search.</p>' : !overview?.imagine_url ? '<p class="muted">Based on available account research.</p>' : ''}
     ${overview?.status ? `<p class="muted">${escape(overview.status)}</p>` : ''}
     ${sections.intro?.length ? reportCard('Introduction', sections.intro, 'ai-intro', '') : ''}
     ${renderReportSnapshot(metrics)}
@@ -1274,7 +1297,7 @@ function renderAIOverview() {
     ${renderAIOrgMap(overview, sections)}
     <div class="detail-card-pair">${headings.map(([id, title]) =>
       reportCard(title, sections[id], `ai-${id}`, 'No sourced findings for this section.')).join('')}
-    ${reportCard('Recent Job Postings', state.view?.report_jobs, 'ai-jobs', 'No recent engineering job postings matched the research rules.')}</div>
+    ${renderRecentJobPostings()}</div>
     ${externalSources.length ? `<details class="detail-card detail-disclosure"><summary>Original sources</summary>
       <div class="detail-body"><ul>${externalSources.map(row => `<li>${link(row.url, row.label || new URL(row.url).hostname)}</li>`).join('')}</ul></div></details>` : ''}
     ${!overview?.imagine_url && (state.view?.company?.tech_stack || []).length
@@ -2121,6 +2144,7 @@ function renderFeedback() {
 }
 
 function sourcesTable(inReport = false) {
+  const analysis = trace().model_fallback ? '<p class="note-hint">Gemini was used as the analysis fallback.</p>' : '';
   const table = `<div class="table-wrap" role="region" aria-label="Source health">
     <table class="source-table" role="table">
       <thead><tr role="row"><th scope="col">Source</th><th scope="col">Status</th><th scope="col">Notes</th><th scope="col">Fetched</th></tr></thead>
@@ -2136,8 +2160,8 @@ function sourcesTable(inReport = false) {
   if (inReport) return `<details class="detail-card detail-disclosure" id="report-sources">
     <summary>Sources and research notes</summary><div class="detail-body">
       <div class="panel-head"><h4>Source health</h4>${meta}<button data-action="view-comments">View comments</button></div>
-      ${table}</div></details>`;
-  return `<section class="panel"><div class="panel-head"><h2>Source health</h2>${meta}</div>${table}</section>`;
+      ${analysis}${table}</div></details>`;
+  return `<section class="panel"><div class="panel-head"><h2>Source health</h2>${meta}</div>${analysis}${table}</section>`;
 }
 
 function renderSources() {
@@ -2161,7 +2185,7 @@ function connectorFields() {
 
 function providerKeys(data) {
   return Object.fromEntries([...data.entries()].filter(([name, value]) =>
-    ['TAVILY_API_KEY', 'OPENROUTER_API_KEY', 'GEMINI_API_KEY', 'EXA_API_KEY'].includes(name) && String(value).trim()));
+    ['TAVILY_API_KEY', 'OPENROUTER_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'EXA_API_KEY'].includes(name) && String(value).trim()));
 }
 
 function providerField(name, text, placeholder) {
@@ -2185,15 +2209,17 @@ function renderProviderSettings() {
       <p>Create keys in ${link('https://app.tavily.com', 'Tavily', 'source')} and
       ${link('https://openrouter.ai/keys', 'OpenRouter', 'source')}. Paste both keys below.</p>
       <p>For optional backup search, create a key in the ${link('https://dashboard.exa.ai/api-keys', 'Exa dashboard', 'source')}.</p>
+      <p>For AI Overview web search, create a key in ${link('https://platform.openai.com/api-keys', 'OpenAI API settings', 'source')}.</p>
     </div>` : ''}
     <p class="small muted">Add your keys for live account research. They’re saved on this computer.</p>
     ${state.settings.offline ? '<p class="note-hint">This session is using the offline demo.</p>' : ''}
     <form id="provider-keys-form" class="detail-body">
       ${providerField('TAVILY_API_KEY', 'Tavily API key', 'Paste your Tavily key')}
       ${providerField('OPENROUTER_API_KEY', 'OpenRouter API key', 'Paste your OpenRouter key')}
+      ${providerField('OPENAI_API_KEY', 'OpenAI API key (optional AI Overview search)', 'Paste your OpenAI key')}
       ${providerField('GEMINI_API_KEY', 'Gemini API key (optional fallback)', 'Paste your Gemini key')}
       ${providerField('EXA_API_KEY', 'Exa API key (optional backup)', 'Paste your Exa API key')}
-      <p class="note-hint">Gemini can continue model analysis when OpenRouter reaches its limit. Exa can back up Tavily search.</p>
+      <p class="note-hint">OpenAI searches the web for the AI Overview when no Imagine.ai profile is available. Gemini can continue model analysis when OpenRouter reaches its limit. Exa can back up Tavily search.</p>
       <div class="form-actions"><button class="primary" type="submit">Save keys</button></div>
     </form></article>`;
 }

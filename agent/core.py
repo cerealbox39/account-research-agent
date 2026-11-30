@@ -628,6 +628,9 @@ def validate_provider_keys(keys: dict[str, str]) -> None:
     """Live-check candidate credentials before they are saved. Never logs or returns key values."""
     if not isinstance(keys, dict):
         raise ValueError("Provider keys must be a mapping of names to values.")
+    if key := keys.get("OPENAI_API_KEY"):
+        reply = json_request("https://api.openai.com/v1/models", headers={"Authorization": f"Bearer {key}"})
+        _check_validation_reply(reply, "OpenAI")
     if key := keys.get("GEMINI_API_KEY"):
         reply = json_request(
             GEMINI_FALLBACK_URL,

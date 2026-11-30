@@ -12,7 +12,8 @@ from .contacts import contact_summary
 from .use_case_fit import score_use_case_fit
 from .crm import lookalike_summary, match_customer
 from .evidence_sources import (
-    ats_jobs, github_versions, iso_day, lifecycle, linked_boards_and_repos, recency_cutoff, recorded_research_date, signal_recency,
+    ats_jobs, github_versions, iso_day, lifecycle, linked_boards_and_repos, recency_cutoff, recorded_research_date,
+    report_job_links, signal_recency,
 )
 from .model import model_json
 from .report_facts import (
@@ -626,7 +627,8 @@ def research_evidence(trace, config, max_spend=None, *, root=None):
                         continue
                     jobs.setdefault(url, {"url": url, "event_date": day.isoformat(),
                                           "claim": claim.removeprefix("Job listing: ").rstrip(".")})
-            trace["report_jobs"] = sorted(jobs.values(), key=lambda row: row["event_date"], reverse=True)[:6]
+            dated_jobs = sorted(jobs.values(), key=lambda row: row["event_date"], reverse=True)
+            trace["report_jobs"] = report_job_links(dated_jobs, trace["input"]["domain"])[:6]
         append_context(trace, snapshots, links, docs, groups, reference)
         trace["inactive_evidence"] = inactive_signals(groups, reference)
         all_pages = {

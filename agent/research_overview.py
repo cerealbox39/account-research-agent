@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from copy import deepcopy
+from datetime import date
 import json
 import os
 from pathlib import Path
@@ -17,7 +18,8 @@ from .model import (
     OPENROUTER_LIMITS, OPENROUTER_URL, TRANSIENT_ERRORS, ModelUnavailable, free_model, gemini_fallback_json,
     note_openrouter_failure, structured_object, using_gemini_fallback,
 )
-from .evidence_sources import iso_day, recorded_research_date, recency_cutoff, signal_recency
+from .evidence_sources import company_careers_url, iso_day, recorded_research_date, recency_cutoff, report_job_links, signal_recency
+from .openai_research import search_overview
 from .sources import PageParser, ResearchError, ResearchSearch, ResearchSite, Snapshots, Spend, _live_keys, json_request, public_url, redact, scope
 
 ORIGIN = "https://imagine.ai"
@@ -830,11 +832,13 @@ def summary_signals(trace, snapshots, key, model, sections, fallback):
 
 
 def research_report_sections(trace, *, spend):
+    from .company import account_display_name
+
     if trace.get("mode") == "offline":
         return
     snapshots = Snapshots(False)
     site = ResearchSite(snapshots, spend)
-    keys = _live_keys("TAVILY_API_KEY", "OPENROUTER_API_KEY")
+    keys = _live_keys("TAVILY_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY")
     model = free_model()
     fallback = fallback_overview(trace)
     try:
@@ -842,7 +846,10 @@ def research_report_sections(trace, *, spend):
     except (ResearchError, OSError):
         trace["business_report"] = {"sections": {}, "status": "Company Research Agent could not save the Detailed Report."}
     key = None if trace.get("research_model_unavailable") else keys["OPENROUTER_API_KEY"]
-    profile = locate_profile(trace, snapshots, search=site.search)
+    try:
+        profile = locate_profile(trace, snapshots, search=site.search)
+    except (ResearchError, OSError):
+        profile = None
     if profile:
         # Persist structured metrics and excerpts even if optional analysis fails.
         trace["ai_overview"] = {"sections": {**fallback, **profile_excerpts(profile)},
@@ -853,14 +860,43 @@ def research_report_sections(trace, *, spend):
         if key:
             trace["ai_overview"].update(profile_details(profile, trace, snapshots, key, model))
     else:
-        sections = fallback
+        domain = trace["input"]["domain"]
+        result, status = search_overview(
+            keys.get("OPENAI_API_KEY"), name=account_display_name(trace), domain=domain,
+            reference=recorded_research_date(trace) or date.today(), sections=AI_SECTIONS,
+            snapshot_labels=SNAPSHOT_LABELS, spend=spend,
+        )
+        sections = {**fallback, **result.get("sections", {})}
         trace["ai_overview"] = {"sections": sections, "imagine_url": None}
+        if status:
+            trace["ai_overview"]["status"] = status
+        if result:
+            trace["ai_overview"].update(provider="OpenAI web search", snapshot_metrics=result["snapshot_metrics"])
+            rows = [row for findings in result["sections"].values() for row in findings]
+            urls = dict.fromkeys(row["url"] for row in [*rows, *result["snapshot_metrics"]] if row.get("url"))
+            for url in urls:
+                add_source(trace, "openai_ai_overview", url, {"status": "ok", "reason": "OpenAI web search citation"})
+            jobs = report_job_links([*trace.get("report_jobs", []), *result["jobs"]], domain)
+            trace["report_jobs"] = sorted(jobs, key=lambda row: row.get("event_date") or "", reverse=True)[:6]
     if key:
         trace["report_summary"] = summary_signals(trace, snapshots, key, model, sections, fallback)
 
 
 def report_sections_view(trace):
-    return {"ai_overview": trace.get("ai_overview") or {"sections": fallback_overview(trace), "imagine_url": None},
+    from .company import complete_description
+
+    domain = trace["input"].get("domain")
+    jobs = report_job_links(trace.get("report_jobs", []), domain)
+    careers = next((url for row in trace["sources"] if row.get("type") == "careers_site" and row.get("status") == "ok"
+                    and (url := company_careers_url(row.get("url"), domain))), None)
+    overview = trace.get("ai_overview") or {"sections": fallback_overview(trace), "imagine_url": None}
+    sections = overview.get("sections") or {}
+    if intro := sections.get("intro"):
+        overview = {**overview, "sections": {**sections, "intro": [
+            {**row, "claim": complete_description(row["claim"])} for row in intro
+            if isinstance(row, dict) and isinstance(row.get("claim"), str)
+        ]}}
+    return {"ai_overview": overview,
             "business_report": trace.get("business_report"),
             "report_summary": trace.get("report_summary"),
-            "report_jobs": trace.get("report_jobs", [])}
+            "report_jobs": jobs, "report_careers_url": careers}

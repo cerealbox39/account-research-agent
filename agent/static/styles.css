@@ -1413,10 +1413,6 @@ form .field+.field {
   gap: 10px
 }
 
-.contact-row .eyebrow {
-  margin-bottom: 5px
-}
-
 .contact-name {
   display: flex;
   align-items: center;
@@ -1493,10 +1489,6 @@ button.contact-rank {
 
 .contact-deprioritise-form .actions {
   margin-top: 8px
-}
-
-.contact-deprioritised .tag {
-  margin-right: 5px
 }
 
 .partner-evidence {

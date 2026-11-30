@@ -1128,19 +1128,22 @@ function renderPartnerEvidence() {
   </article>`;
 }
 
-function contactBadges(contact, {verifyRole = false} = {}) {
+function contactBadges(contact) {
   const first = orderedContacts().find(row => row.centre !== 'connector');
   const roleNames = new Map([['economic_buyer','Economic buyer'],['champion','Champion'],['connector','Connector']]);
   const role = roleNames.get(contact.buyer_role) || (contact.centre === 'connector' ? 'Connector' : '');
   const relationship = contact.relationship !== undefined ? contact.relationship : crmRelationships(contact)[0]?.status;
-  const verification = verifyRole && (contact.role_status === 'predicted' ?
-    `<button class="contact-verify" type="button" data-action="verify-person" data-id="${escape(contact.id)}">I verified this role</button>` :
-    contact.role_status === 'rep-confirmed' ? tag('Role verified') : '');
-  const status = verifyRole && contact.role_status === 'rep-confirmed' ? '' :
-    tag(label(contact.role_status || 'Role status not supplied'),contact.role_status === 'predicted' ? 'amber' : '');
-  return `${verification || ''}${role ? tag(role) : ''}${status}
+  return `${role ? tag(role) : ''}${tag(label(contact.role_status || 'Role status not supplied'),contact.role_status === 'predicted' ? 'amber' : '')}
     ${contact.centre === 'connector' || relationship ? tag('Existing connection') : ''}
     ${first?.id === contact.id ? tag('Reach out first','green') : ''}`;
+}
+
+function contactCardBadges(contact) {
+  const predicted = contact.role_status === 'predicted';
+  const verification = predicted ?
+    `<button class="contact-verify" type="button" data-action="verify-person" data-id="${escape(contact.id)}">I verified this role</button>` :
+    contact.role_status === 'rep-confirmed' ? '<span class="small muted">Role verified</span>' : '';
+  return `${verification}${contact.centre === 'executive_sponsor' ? tag('Potential sponsor') : ''}${predicted ? tag('Predicted','amber') : ''}`;
 }
 
 function renderDirectReports(contact) {
@@ -1152,18 +1155,17 @@ function renderDirectReports(contact) {
       `<p>${!ids || ids.length ? 'Direct-report names are not available in this research.' : 'No named direct reports in this research.'}</p>`}</div></details>`;
 }
 
-function renderContactCard(contact, {id: group, name: centre, hidden} = {}) {
+function renderContactCard(contact, {id: group, hidden} = {}) {
   const id = escape(contact.id);
   const deprioritised = Boolean(contact.deprioritised_reason);
   const rank = contactRank(contact);
   return `<article class="contact-card contact-row"${group ? ` data-contact-group="${escape(group)}"` : ''}${hidden ? ' hidden' : ''}>
-    ${centre ? `<div class="eyebrow">${escape(centre)}</div>` : ''}
     <header class="contact-card-head"><div>
     <div class="contact-name"><h3>${escape(contact.name)}</h3>${Number.isFinite(rank) ?
       `<button class="contact-rank" data-action="rank-contact" data-id="${id}" aria-label="Change reach-out rank for ${escape(contact.name)}, currently ${escape(rank)}">${escape(rank)}</button>` : ''}</div>
-    <p>${escape(contact.title)}</p></div><div class="tags">${contactBadges(contact, {verifyRole:true})}</div></header>
+    <p>${escape(contact.title)}</p></div><div class="tags">${contactCardBadges(contact)}</div></header>
     <p class="small contact-reason">${escape(contact.reason || 'No selection reason supplied.')}</p>
-    ${deprioritised ? `<p class="contact-deprioritised"><span class="tag">Deprioritised</span> ${escape(contact.deprioritised_reason)}</p>` : ''}
+    ${deprioritised ? `<p class="contact-deprioritised"><strong>Deprioritised:</strong> ${escape(contact.deprioritised_reason)}</p>` : ''}
     <div class="actions contact-actions">
       ${!deprioritised && contact.centre !== 'connector' ? `<button class="primary" data-action="draft-and-send" data-id="${id}">Draft &amp; send</button>` : ''}
       ${!deprioritised && contact.include_in_plan === false ? `<button data-action="include-contact" data-id="${id}">Add to plan</button>` : ''}
@@ -1245,7 +1247,7 @@ function renderContacts() {
     <section class="rail-section my-notes-panel"><h3>My notes</h3>${notepadHTML()}</section></aside>
     <section id="all-contacts">${renderMissingRoles()}<section id="contact-list">
     ${cards.map(({contact,group}) => renderContactCard(contact, {
-      id:group.id, name:group.name, hidden:Boolean(centre && group !== centre)
+      id:group.id, hidden:Boolean(centre && group !== centre)
     })).join('')}
     <p id="empty-contact-centre" class="empty"${(centre ? centre.rows.length : cards.length) ? ' hidden' : ''}>No public contact found. No name has been inferred.</p></section>
     ${renderPartnerEvidence()}</section>

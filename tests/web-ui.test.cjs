@@ -1820,6 +1820,10 @@ test('closing a prepared Contacts review leaves its saved Gmail link on the sequ
   assert.match(html, /can't confirm delivery/);
   assert.doesNotMatch(html, /su=Other/);
   assert.doesNotMatch(run("state.touch=1; renderSequence()"), /Open in Gmail ↗/);
+  for (const status of ['replied', 'bounced', 'opened']) {
+    const closed = run(`state.touch=2; step.status=${JSON.stringify(status)}; renderSequence()`);
+    assert.doesNotMatch(closed, /Open in Gmail ↗|Click Send in Gmail/, status);
+  }
 });
 
 test('switching saved runs dismisses stale draft review without preparing any email', async () => {

@@ -1553,7 +1553,7 @@ function renderSequence() {
     contactId(item) === outcomeContactId && (contact.centre !== 'connector' || !draft || Number(item.touch) === Number(draft.touch))
   );
   const reply = [...outcomes].reverse().find(item => item.reply_tag || item.status === 'replied');
-  const gmailCompose = draft?.channel === 'email' && outcomes.findLast(item =>
+  const gmailCompose = draft?.channel === 'email' && step?.status === 'sent' && outcomes.findLast(item =>
     Number(item.touch) === Number(draft.touch) && item.channel === 'email' && item.status === 'sent' &&
     item.send_mode === 'gmail_compose' && item.compose_url
   );

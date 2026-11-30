@@ -193,6 +193,57 @@ def test_expired_evidence_does_not_corroborate_current_signal():
     assert [fact["source"] for fact in trace["facts"]] == ["current"]
 
 
+def test_live_relevance_filters_only_no_before_card_wording_and_draft_fallback(monkeypatch):
+    _, trace = run.start_trace("Acme", domain="acme.test")
+    reference = date(2026, 11, 28)
+    trace.update(mode="live", research_date=reference.isoformat())
+    trace["versions"]["model"] = "test-model"
+    rows = {
+        "yes": ("https://acme.test/migration", "filing", "Acme is adding regression tests for its core ledger migration."),
+        "weak": ("https://example.test/hiring", "jobs", "Acme is hiring COBOL engineers."),
+        "no": ("https://example.org/office", "news", "Acme opened a retail office in Singapore."),
+    }
+    observations = {}
+    for rating, (url, kind, claim) in rows.items():
+        source = {"id": rating, "url": url, "type": kind}
+        trace["sources"].append(source)
+        observations[rating] = (url, kind, reference, claim, source)
+    evidence.register_fact(trace, trace["sources"][-1], reference, rows["no"][2], "pressure")
+    industry = {"value": "Banking", "claim": "Acme is a bank.", "url": "https://acme.test/about"}
+    trace["company_brief"] = {"details": {"industry": industry}}
+    monkeypatch.setattr(evidence, "collect_documents", lambda *args: ([], []))
+    monkeypatch.setattr(evidence, "classify", lambda *args: ({
+        "named_migration": [observations["yes"], observations["no"]],
+        "legacy_stack_hiring": [observations["weak"]],
+    }, {}))
+    monkeypatch.setattr(evidence, "append_context", lambda *args: None)
+    monkeypatch.setattr(evidence, "digest_pages", lambda *args, **kwargs: {})
+
+    def model(_snapshots, _spend, _model, prompt, inputs):
+        assert inputs["account_industry"] == industry
+        if prompt == evidence.RELEVANCE_PROMPT:
+            assert {row["claim"] for row in inputs["results"].values()} == {row[2] for row in rows.values()}
+            by_claim = {row[2]: rating for rating, row in rows.items()}
+            return {"ratings": {key: by_claim[row["claim"]] for key, row in inputs["results"].items()}}
+        assert [card["devin_relevance"] for card in inputs["cards"]] == ["yes", "weak"]
+        assert all(rows["no"][2] != fact["claim"] for card in inputs["cards"] for fact in card["facts"])
+        return {"cards": {card["signal"]: {"why_it_matters": "Review the sourced claim.",
+                                          "suggested_pilot": "Confirm whether a pilot makes sense."}
+                          for card in inputs["cards"]}}
+
+    monkeypatch.setattr(evidence, "model_json", model)
+    evidence.research_evidence(trace, {"max_spend": 1})
+
+    summary = evidence.evidence_summary(trace, preserve_batch_job=False)
+    strong, weak = summary["cards"]
+    assert strong["independent_sources"] == 1
+    assert [card["sources"][0]["devin_relevance"] for card in (strong, weak)] == ["yes", "weak"]
+    assert any("rated No" in row["reason"] for row in summary["dropped"])
+    assert all(row["claim"] != rows["no"][2] for row in summary["fallback_signals"])
+    assert all(claim != rows["no"][2] for _, claim in drafts.company_news_facts(trace))
+    assert drafts.draft_signal_metadata(summary, weak, has_facts=True)[0] == "weak"
+
+
 def test_calendar_cutoff_precedes_evidence_scoring_and_corroboration():
     reference = date(2024, 3, 1)
     current = ("https://example.test/engineering", "engineering", date(2023, 3, 1),

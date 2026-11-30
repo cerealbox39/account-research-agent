@@ -8,7 +8,7 @@ from .company import evidence_date
 from .config import ROOT, document_version, load_yaml
 from .contact_research import add_source
 from .crm import CASE_LABEL, champion_moved, match_customer, migration_cases
-from .evidence import LEGACY, NAMED_WORK, evidence_facts, evidence_summary, public_lookalike, register_fact
+from .evidence import CONTEXT_FACT_PREFIXES, LEGACY, NAMED_WORK, evidence_facts, evidence_summary, public_lookalike, register_fact
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .model import model_json, model_snapshot_identity
 from .outreach_copy import (
@@ -184,11 +184,11 @@ def ordered_facts(cards, focus, facts):
 
 
 def company_news_facts(trace):
-    facts = evidence_facts(trace)
+    facts = evidence_facts(trace, for_outreach=True)
     reference = recorded_research_date(trace)
     candidates = []
     for key, row in facts.items():
-        if key.startswith(("f_regulation_", "f_lifecycle_", "f_proof_", "f_employees_", "f_services_")):
+        if key.startswith(CONTEXT_FACT_PREFIXES):
             continue
         day = iso_day(row.get("event_date"))
         if not day:
@@ -209,7 +209,7 @@ def company_news_facts(trace):
 
 
 def draft_signal_metadata(evidence, focus, *, has_facts, target_name="", facts=None):
-    strong_cutoff = bool(evidence["drafts_enabled_by_default"])
+    strong_cutoff = bool(evidence["drafts_enabled_by_default"]) and (focus or {}).get("devin_relevance") != "weak"
     if focus is not None:
         signal = focus["signal"]
         if signal == "new_tech_eng_leader":
@@ -368,13 +368,14 @@ def select_templates(trace, subject, slots, facts, focus, proof, icp, days, outr
     referral_slot = next((slot["id"] for slot in slots if slot["channel"] == "email" and slot["route"] == "direct"
                           and slot["touch"] not in sent), None) if wrong else None
     labels = {}
+    relevance = trace.get("evidence_relevance", {})
     for slot in slots:
         stage = days.index(slot["day"])
         row = facts.get(slot["fact"][0], {}) if slot["fact"] else {}
         claim = row.get("claim", "")
         cited_focus = focus and slot["fact"] and slot["fact"][0] in focus["facts"]
         pvp = bool(row.get("url") and row.get("event_date") and (NAMED_WORK.search(claim) or LEGACY.search(claim))
-                   and (stage > 0 or cited_focus))
+                   and relevance.get(slot["fact"][0]) != "weak" and (stage > 0 or cited_focus))
         champion = (outreach_angle == "new_role" and cited_focus and slot["route"] == "direct"
                     and bool(row.get("url") and row.get("event_date")) and champion_moved(claim, subject["name"]))
         referral = slot["id"] == referral_slot or stage == 2 and (
@@ -764,7 +765,7 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
         for subject in selected:
             wanted = focus_signal or existing.get(subject["id"])
             focus = next((row for row in cards if row["id"] == wanted), cards[0]) if cards else None
-            all_facts = evidence_facts(trace)
+            all_facts = evidence_facts(trace, for_outreach=True)
             base_ordered = ordered_facts(cards, focus, all_facts) if focus else list(fallback_facts)
             ordered = list(base_ordered)
             if focus and len(ordered) < len(settings["days"]) + 1:
@@ -791,7 +792,7 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
                 proof = None
                 if focus and angle == "pilot":
                     proof = proof_for(trace, focus, cards, snapshots) if legacy else crm_proof(trace, match, snapshots)
-                facts = evidence_facts(trace)
+                facts = evidence_facts(trace, for_outreach=True)
                 if proof and (proof_id := proof.get("fact_id")) in facts and (
                     icp != "strong" or contains_banned_phrase(fact_copy(facts[proof_id]["claim"]), banned)
                 ):

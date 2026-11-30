@@ -1455,6 +1455,26 @@ test('signal cards keep untrusted content escaped and missing details truthful',
   assert.doesNotMatch(html, /<img>|<script>|href="javascript:|undefined|null/);
 });
 
+test('rated evidence keeps weak claims visible and does not restore filtered fallback signals', () => {
+  const run = browser();
+  run(`state.view = {
+    trace:{evidence_relevance:{yes:'yes',weak:'weak'},facts:[
+      {id:'yes',claim:'Acme is migrating its ledger.',url:'https://example.test/migration'},
+      {id:'weak',claim:'Acme is hiring engineers.',url:'https://example.test/hiring'}]},
+    company:{why_now:[{claim:'A retail branch opened.',url:'https://example.test/office',event_date:'2026-11-01'}]},
+    evidence:{cards:[{id:'migration',signal:'named_migration',tier:'mid',
+      devin_relevance:'yes',facts:['yes','weak']}],fallback_signals:[]}
+  };`);
+  const active = run('renderEvidence(true)');
+  assert.match(active, /Devin relevance: Yes/);
+  assert.match(active, /Acme is hiring engineers\.[\s\S]*Devin relevance: Weak/);
+  run('state.view.evidence.cards=[]');
+  for (const html of [run('renderEvidence(true)'), run('renderDraftWhyNow()')]) {
+    assert.doesNotMatch(html, /A retail branch opened/);
+  }
+  assert.match(run('renderWhyNow()'), /A retail branch opened/);
+});
+
 test('inactive evidence is labeled and kept out of ranked evidence', () => {
   const run = browser();
   run(`state.view = {evidence: {cards: [], inactive_evidence: [
@@ -2939,7 +2959,7 @@ test('the draft page and editor show the top three Why now signals beside the dr
   assert.match(run('renderDraftWhyNow()'), /No dated trigger events found in the sourced research\./);
 });
 
-test('Why now splits each signal into bullet points without changing its sourced wording', () => {
+test('Why now capitalizes bullet openings and preserves the rest of the sourced wording', () => {
   const run = browser();
   const text = 'Ms Gillian Chua, Head of Strategic Alliances, UOB and Mr David Nguyen, CEO of FPT Asia Pacific signed an MoU on 29 May 2026 to advance AI, technology transformation and financial innovation. The MoU covers a joint lab; teams start in 2027.';
   run(`state.view={trace:{run_id:'uob',research_date:'2026-11-29'},company:{why_now:[
@@ -2949,15 +2969,42 @@ test('Why now splits each signal into bullet points without changing its sourced
   for (const html of [run('renderWhyNow()'), run('renderDraftWhyNow()')]) {
     assert.deepEqual(points(html), [
       'Ms Gillian Chua, Head of Strategic Alliances, UOB and Mr David Nguyen, CEO of FPT Asia Pacific signed an MoU on 29 May 2026 to advance AI, technology transformation and financial innovation.',
-      'The MoU covers a joint lab;', 'teams start in 2027.',
+      'The MoU covers a joint lab;', 'Teams start in 2027.',
       'UOB is hiring a lead to modernise its JBoss platforms.']);
-    assert.equal(html.replace(/<[^>]+>/g, '').includes(text), true, 'Bullets keep the source sentence text, spacing included');
+    assert.equal(html.replace(/<[^>]+>/g, '').includes(text.replace('; teams', '; Teams')), true, 'Only the bullet opening changes');
   }
   run('researchClaims=new Map()');
   const research = run('renderWhyNow()');
   assert.match(research, /<span id="research-claim-1" tabindex="-1"><span class="point">Ms Gillian Chua[^<]* to advance AI/);
   assert.match(run(`researchText(${JSON.stringify(text.split('. ')[0] + '.')}, 'detail')`), /See Why now ↗/);
   run('researchClaims=null');
+});
+
+test('research normalizes displayed facts, claims and roles while retaining original data', () => {
+  const run = browser();
+  run(`const note = 'expands APIs! hiring continues.';
+    const url = 'https://example.test/CaseSensitive';
+    const contact = {id:'lead', name:'iVan Example', title:'group chief information officer', reason:'the deputy cio leads ai adoption'};
+    state.view = {trace:{contacts:[contact]}, company:{
+      account_details:{industry:{value:'financial services',url}},
+      account_overview:{text:note},
+      macro_news:[{claim:'regional policy changed.',event_date:'2026-11-01',url}],
+      tech_stack:[{name:'iOS',claim:'runs payment workloads.',usage_status:'confirmed_engineering_use',url}]
+    }};`);
+  const html = run('renderResearch()');
+  for (const text of ['Expands APIs!', 'Hiring continues.', 'Financial services', 'Regional policy changed.',
+    'Group Chief Information Officer', 'The Deputy CIO leads AI adoption', 'iVan Example', 'iOS', 'Runs payment workloads.']) {
+    assert.ok(html.includes(text), text);
+  }
+  assert.match(html, /href="https:\/\/example.test\/CaseSensitive"/);
+  assert.equal(run('state.view.company.account_overview.text'), 'expands APIs! hiring continues.');
+  assert.equal(run(`researchProse('"market & liquidity"')`), '&quot;Market &amp; liquidity&quot;');
+  assert.equal(run('researchProse("eBay uses iOS.")'), 'eBay uses iOS.');
+  assert.equal(run('researchProse("example.test hosts the report.")'), 'example.test hosts the report.');
+  assert.equal(run('researchProse("the chief technology officer works with apis.")'), 'The Chief Technology Officer works with APIs.');
+  assert.equal(run('researchProse("email cio@example.test or visit https://example.test/?role=cio")'),
+    'Email cio@example.test or visit https://example.test/?role=cio');
+  assert.equal(run('state.view.trace.contacts[0].title'), 'group chief information officer');
 });
 
 test('Why now keeps committed to building in a single bullet', () => {

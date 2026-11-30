@@ -1091,10 +1091,6 @@ details[open]>summary::before {
   color: var(--muted)
 }
 
-.points .point::first-letter {
-  text-transform: uppercase
-}
-
 .report-help {
   display: flex;
   justify-content: space-between;

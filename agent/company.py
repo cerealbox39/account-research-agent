@@ -854,6 +854,8 @@ def enrich_missing_company_fields(trace, pages, publication_dates, snapshots, ex
     brief = trace.get("company_brief") or {}
     fact_sections = {row["id"].split("_", 2)[1] for row in trace["facts"] if row["id"].startswith("f_")}
     queries = {}
+    if not sourced_industry(trace):
+        queries["industry"] = "official company profile industry sector principal business activities annual report"
     if not brief.get("text") and not fact_sections.intersection({"build", "services"}):
         queries["description"] = "official about founding year products and services"
     if ("employees" not in fact_sections and not brief.get("details", {}).get("employee_count")
@@ -866,17 +868,18 @@ def enrich_missing_company_fields(trace, pages, publication_dates, snapshots, ex
     site = CompanySite(snapshots)
     profile_pages = {}
     for field, terms in queries.items():
-        result = exa.search(f"{company_name} {domain} {terms}", count=3, prefer_serpapi=True)
+        options = {"include_domains": [domain]} if field == "industry" else {}
+        result = exa.search(f"{company_name} {domain} {terms}", count=3, prefer_serpapi=True, **options)
         add_source(trace, f"exa_profile_{field}_search", "https://api.exa.ai/search", result)
         for hit in result.get("results", []):
             url = public_url(hit.get("url"))
-            if not url:
+            if not url or (field == "industry" and not scope(url, domain)):
                 continue
             if url not in pages:
                 page = site.fetch(url, host(url).removeprefix("www."))
                 final = public_url(page.get("url", url))
                 source = add_source(trace, "company_profile_field", final or url, page)
-                if not final or page.get("status") != "ok" or not page.get("text"):
+                if not final or (field == "industry" and not scope(final, domain)) or page.get("status") != "ok" or not page.get("text"):
                     continue
                 url = final
                 pages.setdefault(url, (source["id"], " ".join(page["text"].split())[:12000]))
@@ -895,8 +898,13 @@ def enrich_missing_company_fields(trace, pages, publication_dates, snapshots, ex
             publication_dates=publication_dates,
         )
         existing = {row["id"] for row in trace["facts"]}
-        trace["facts"].extend(row for row in facts if row["id"] not in existing
-                              and row["id"].split("_", 2)[1] in {"build", "founded", "services", "employees"})
+        allowed = {"build", "founded", "services", "employees"}
+        official_sources = {source for url, (source, _) in profile_pages.items() if scope(url, domain)}
+        for row in facts:
+            category = row["id"].split("_", 2)[1]
+            industry = category == "industry" and "industry" in queries and row["source"] in official_sources
+            if row["id"] not in existing and (category in allowed or industry):
+                trace["facts"].append(row)
 
 
 def research_company(trace, config, max_spend=None, *, root=None):
@@ -1093,6 +1101,40 @@ def route_display(trace, crm):
     return {"category": "cold", "label": "Cold outreach", "detail": ""}
 
 
+def company_account_details(trace):
+    sources = {source["id"]: source for source in trace["sources"]}
+    details = {key: None for key, _ in ACCOUNT_DETAILS.values()}
+    for fact in trace["facts"]:
+        category = fact["id"].split("_", 2)[1] if fact["id"].startswith("f_") else None
+        source = sources.get(fact["source"], {})
+        if (category in ACCOUNT_DETAILS and public_url(source.get("url")) and "value" in fact
+                and (fact.get("event_date") or category in IDENTITY_DETAILS)):
+            key, _ = ACCOUNT_DETAILS[category]
+            if details[key] is None or (fact["event_date"] or "") > (details[key]["event_date"] or ""):
+                details[key] = {"value": fact["value"], "claim": fact["claim"], "url": source["url"],
+                                "event_date": fact["event_date"]}
+    for key, row in trace.get("forbes_profile", {}).items():
+        if details.get(key) is None:
+            details[key] = row
+    for key, row in trace.get("company_brief", {}).get("details", {}).items():
+        existing = details.get(key)
+        if not existing or (row.get("event_date") or "") > (existing.get("event_date") or ""):
+            details[key] = row
+    return details
+
+
+def sourced_industry(trace):
+    row = company_account_details(trace)["industry"]
+    if not row or not public_url(row.get("url")):
+        return None
+    value = row.get("value")
+    if not isinstance(value, str) or not value.strip() or value.strip().casefold() in {
+        "unknown", "not confirmed", "not disclosed", "not available", "n/a",
+    }:
+        return None
+    return row
+
+
 def company_summary(trace):
     account = trace.get("input", {})
     trace = {
@@ -1106,7 +1148,7 @@ def company_summary(trace):
     }
     sources = {source["id"]: source for source in trace["sources"]}
     sections = {title: [] for title in SECTIONS.values()}
-    details = {key: None for key, _ in ACCOUNT_DETAILS.values()}
+    details = company_account_details(trace)
     reference = recorded_research_date(trace)
     for fact in trace["facts"]:
         category = fact["id"].split("_", 2)[1] if fact["id"].startswith("f_") else None
@@ -1123,19 +1165,6 @@ def company_summary(trace):
                 sections.setdefault("Historical context", []).append(row)
             else:
                 sections[section].append(row)
-        if (category in ACCOUNT_DETAILS and public_url(source.get("url")) and "value" in fact
-                and (fact.get("event_date") or category in IDENTITY_DETAILS)):
-            key, _ = ACCOUNT_DETAILS[category]
-            if details[key] is None or (fact["event_date"] or "") > (details[key]["event_date"] or ""):
-                details[key] = {"value": fact["value"], "claim": fact["claim"], "url": source["url"],
-                                "event_date": fact["event_date"]}
-    for key, row in trace.get("forbes_profile", {}).items():
-        if details.get(key) is None:
-            details[key] = row
-    for key, row in trace.get("company_brief", {}).get("details", {}).items():
-        existing = details.get(key)
-        if not existing or (row.get("event_date") or "") > (existing.get("event_date") or ""):
-            details[key] = row
     why_now_rows = why_now(trace)
     why_now_claims = {" ".join(re.findall(r"\w+", (row.get("claim") or row.get("text") or "").casefold())) for row in why_now_rows}
     distinct_hooks = [

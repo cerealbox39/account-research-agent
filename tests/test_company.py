@@ -472,7 +472,10 @@ def test_targeted_enrichment_searches_only_missing_fields(tmp_path, monkeypatch)
     trace = {
         "input": {"name": "Acme", "domain": "acme.example"},
         "sources": [], "facts": [], "research_date": "2026-11-30",
-        "company_brief": {"text": "Acme sells software.", "details": {"employee_count": {"value": 80}}},
+        "company_brief": {"text": "Acme sells software.", "details": {
+            "employee_count": {"value": 80},
+            "industry": {"value": "Software", "url": "https://acme.example/about"},
+        }},
     }
     company.enrich_missing_company_fields(
         trace, {}, {}, sources.Snapshots(False, tmp_path), SimpleNamespace(search=search), sources.Spend(1), "test",
@@ -480,6 +483,39 @@ def test_targeted_enrichment_searches_only_missing_fields(tmp_path, monkeypatch)
     assert len(queries) == 1 and "full-year total revenue" in queries[0]
     assert trace["annual_revenue"]["value"] == 120_000_000
     assert trace["annual_revenue"]["url"] == url
+
+
+def test_missing_industry_uses_a_cited_company_profile(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from agent import run
+
+    url = "https://acme.example/about"
+    quote = "Acme operates in the commercial insurance industry."
+    _, trace = run.start_trace("Acme", domain="acme.example")
+    trace["company_brief"] = {"text": "Acme serves businesses.", "details": {"employee_count": {"value": 80}}}
+    trace["annual_revenue"] = {"value": 120_000_000, "currency": "USD", "period": "FY2025",
+                               "url": url, "claim": "Annual revenue was USD 120 million."}
+
+    def search(query, **options):
+        if "industry sector" in query:
+            assert options["include_domains"] == ["acme.example"]
+            return {"status": "ok", "results": [{"url": "https://other.example/about"}, {"url": url}]}
+        return {"status": "ok", "results": []}
+
+    def fetch(_site, requested, _domain):
+        assert requested == url
+        return {"status": "ok", "url": url, "text": quote}
+
+    monkeypatch.setattr(sources.CompanySite, "fetch", fetch)
+    monkeypatch.setattr(company, "model_json", lambda *args: {"facts": [{
+        "source_url": url, "section": "industry", "quote": quote, "value": "commercial insurance",
+    }]})
+    company.enrich_missing_company_fields(
+        trace, {}, {}, sources.Snapshots(False, tmp_path), SimpleNamespace(search=search), sources.Spend(1), "test",
+    )
+    industry = company.sourced_industry(trace)
+    assert industry == {"value": "commercial insurance", "claim": quote, "url": url, "event_date": None}
+    assert company.company_summary(trace)["account_details"]["industry"] == industry
 
 
 @pytest.mark.parametrize("title", [

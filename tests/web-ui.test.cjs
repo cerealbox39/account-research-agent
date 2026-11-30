@@ -108,7 +108,7 @@ test('UOB claims have one home, safe references, and no duplicate-only detail bl
       evidence:{cards:[{id:'uob-investment',signal:'funding',why_it_matters:claim,facts:[],suggested_pilot:'Start with a bounded platform pilot.'}]},contacts:{}};`);
   const html = run('renderResearch()');
   assert.equal(html.split('UOB announced an investment in its regional banking platforms.').length - 1,1,'news must refer back to the first home instead of repeating the claim');
-  const news = html.split('id="report-news"')[1].split('id="report-tech"')[0];
+  const news = html.split('id="report-news"')[1].split('id="report-internal"')[0];
   assert.match(news, /class="news-headline"><a [^>]*data-research-fact="research-claim-\d+">See Why now ↗<\/a>/);
   assert.match(news, /<time datetime="2026-05-29">2026-05-29<\/time>/);
   assert.match(news, /href="https:\/\/www\.uob\.com\.sg\/newsroom"/);
@@ -251,14 +251,39 @@ test('reporting lines escape names and roles and never invent missing reports', 
   assert.match(run('renderReportingLines()'), /No named buying-centre contacts/);
 });
 
-test('Research keeps five complete numbered sections and independent source health visible', () => {
+test('key contacts show named minus ones with unverified reporting lines', () => {
+  const run = browser();
+  run(`state.view={trace:{contacts:[
+    {id:'cio',name:'Example CIO',title:'Group CIO'},
+    {id:'deputy',name:'Example Deputy',title:'Deputy CIO',possible_reports_to:'cio'},
+    {id:'chapter',name:'Example Lead',title:'Chapter Lead'}]},
+    contacts:{direct_reports:{cio:[]},possible_reports:{cio:['deputy']},
+      next_level_contacts:['deputy','chapter']}};`);
+  const html = run('renderReportingLines()').split('<h4>Minus-one contacts</h4>')[1];
+  assert.match(html, /Example Deputy/);
+  assert.match(html, /Possible next-level contact for Example CIO/);
+  assert.match(html, /Example Lead/);
+  assert.match(html, /reporting line unverified/);
+});
+
+test('Research groups detailed cards and disclosures in reading order', () => {
   const run = browser();
   run('state.view={trace:{},company:{account_details:{funding_stage:{value:"Public"}}},contacts:{},evidence:{cards:[{suggested_pilot:"Try a bounded pilot."}]}}');
   const html = run('renderResearch()');
-  const titles = ['1. Summary','2. Detailed report','3. Recent news and activity','4. Tech stack','5. Internal proprietary info'];
+  const titles = ['1. Summary','2. Detailed report','3. Recent news and activity','Tech stack','4. Internal proprietary info'];
   for (const title of titles) assert.ok(html.includes(title), title);
-  assert.equal((html.match(/class="panel report-section"/g) || []).length, 6);
-  assert.match(html, /id="report-sources"[\s\S]*Source health/);
+  assert.equal((html.match(/class="panel report-section"/g) || []).length, 5);
+  assert.match(html, /id="report-sources">\s*<summary>Sources and research notes<\/summary>[\s\S]*Source health/);
+  const detail = html.split('id="report-detail-body"')[1].split('id="report-news"')[0];
+  const cards = ['Account information and market position','How engineering is organised','Current pressure',
+    'Key contacts · Who to reach first','Minus-one contacts','Tech stack','Existing partners','Macro News',
+    'Latest sourced financing','Deal band inputs','Sources and research notes'];
+  let previous = -1;
+  for (const card of cards) {
+    const index = detail.indexOf(card);
+    assert.ok(index > previous, card);
+    previous = index;
+  }
   for (const id of ['summary','detail','contacts','news','tech','internal','sources']) {
     if (id !== 'sources') assert.ok(html.includes(`data-section="${id}"`), id);
     assert.ok(html.includes(`id="report-${id}"`), id);
@@ -283,8 +308,8 @@ test('report sections have distinct semantic boundaries and the opening angle us
     {claim:'A batch job runs at <night>.',url:'https://example.test/engineering',event_date:'2026-05-01'}]}},trace:{}};`);
   const html = run('renderResearch()');
   const boundaries = [...html.matchAll(/<section class="panel report-section" id="report-([^"]+)" aria-labelledby="heading-\1" data-collapsed="(?:true|false)">/g)].map(match => match[1]);
-  assert.deepEqual(boundaries,['summary','detail','news','tech','internal','sources']);
-  assert.match(html, /id="heading-sources" tabindex="-1">Source health/);
+  assert.deepEqual(boundaries,['summary','detail','tech','news','internal']);
+  assert.match(html, /id="report-sources">\s*<summary>Sources and research notes/);
   assert.equal((html.match(/<h3>A less obvious angle<\/h3>/g) || []).length,1);
   assert.doesNotMatch(html, /A sourced detail to help start the conversation/);
   assert.match(html, /A batch job runs at &lt;night&gt;/);
@@ -301,7 +326,7 @@ test('report sections collapse accessibly and remember the preference', () => {
   const run = browser({localStorage});
   run('state.view={trace:{},company:{},contacts:{},evidence:{cards:[]}}');
   let html = run('renderResearch()');
-  assert.equal((html.match(/data-action="toggle-report-section"/g) || []).length,6);
+  assert.equal((html.match(/data-action="toggle-report-section"/g) || []).length,5);
   assert.equal((html.match(/data-action="copy-report-section"/g) || []).length,5);
   assert.match(html,/id="report-detail"[\s\S]*aria-expanded="true" aria-controls="report-detail-body"/);
   assert.doesNotMatch(html,/id="report-detail-body" hidden/);
@@ -703,7 +728,7 @@ test('Summary uses slim sizing cards and Detailed report keeps sizing inputs and
   for (const text of ['1 top · 1 mid','Comparable &lt;bank&gt;','Similarity heuristic']) assert.ok(metrics.includes(text), text);
   assert.doesNotMatch(metrics, /<a\s|href=|Engineers|Series|Large deal band|8 points|inputs known/i);
   const detail = run('renderDetailedReport()');
-  for (const text of ['Account information and market position','Series &lt;C&gt;','Annual revenue: US$500 million (USD) for FY2026.',
+  for (const text of ['Account information and market position','Series &lt;C&gt;','US$500 million (USD) for FY2026',
     'Deal band inputs','Employees','12,000','Engineers','3,000','Estimated']) assert.ok(detail.includes(text), text);
   assert.doesNotMatch(detail, /deal band\.|inputs known|placeholder model/i);
   assert.match(detail, /href="https:\/\/example.test\/employees"/);
@@ -802,8 +827,8 @@ test('Contacts includes centre counts, safe sourced cards, collapsed details and
   assert.match(html, /Predicted/);
   assert.doesNotMatch(html, /<script>|<team>|Economic buyer|Champion|Never contacted/);
   assert.match(html, /<details class="contact-card-details"><summary>Details<\/summary>/);
-  assert.match(html, /data-action="verify-person" data-id="b">I verified this role/);
-  assert.doesNotMatch(html, /contact-detail|Include in outreach plan|data-action="verify-person" data-id="a"/);
+  assert.match(html, /data-contact-verification="b"/);
+  assert.doesNotMatch(html, /contact-detail|Include in outreach plan|data-contact-verification="a"/);
 });
 
 test('Contacts card tags show only Potential sponsor and Predicted when applicable', () => {
@@ -812,31 +837,29 @@ test('Contacts card tags show only Potential sponsor and Predicted when applicab
   const tags = contact => [...run(`renderContactCard(${JSON.stringify(contact)})`)
     .matchAll(/<span class="tag [^"]*">([^<]+)<\/span>/g)].map(match=>match[1]);
   const sponsor={id:'sponsor',name:'Sponsor',centre:'executive_sponsor',buyer_role:'economic_buyer',relationship:'current_user'};
-  assert.deepEqual(tags({...sponsor,role_status:'predicted'}), ['Potential sponsor','Predicted']);
+  assert.deepEqual(tags({...sponsor,role_status:'predicted'}), ['Potential sponsor']);
   assert.deepEqual(tags({...sponsor,role_status:'confirmed'}), ['Potential sponsor']);
-  assert.deepEqual(tags({id:'lead',name:'Lead',centre:'engineering_platform',buyer_role:'champion',role_status:'predicted'}), ['Predicted']);
-  assert.deepEqual(tags({id:'connector',name:'Connector',centre:'connector',buyer_role:'connector',role_status:'rep-confirmed'}), []);
+  assert.deepEqual(tags({id:'lead',name:'Lead',centre:'engineering_platform',buyer_role:'champion',role_status:'predicted'}), []);
+  assert.deepEqual(tags({id:'connector',name:'Connector',centre:'connector',buyer_role:'connector',role_status:'rep-confirmed'}), ['Verified']);
   assert.deepEqual(tags({...sponsor,deprioritised_reason:'Later'}), ['Potential sponsor']);
 });
 
-test('Contacts verifies a role in the top-right header and replaces the button with its status', async () => {
+test('Contacts verifies a role from its top-right status dropdown', async () => {
   const calls = [], handlers = {};
   const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;}}});
-  const start = source.indexOf("document.addEventListener('click'");
-  run(source.slice(start,source.indexOf("document.addEventListener('submit'",start)));
+  const start = source.indexOf("document.addEventListener('change'");
+  run(source.slice(start,source.indexOf('// Keep the chosen excerpt',start)));
   run(`work=async (_name,callback)=>callback();render=()=>{};notice=()=>{};
     const contact={id:'lead',name:'Lead',buyer_role:'champion',role_status:'predicted'};
     state.view={trace:{contacts:[contact]}};
     action=async (name,data)=>{calls.push([name,data]);contact.role_status='rep-confirmed';};`);
   const card = () => run('renderContactCard(contact)');
   const header = html => html.split('</header>')[0];
-  assert.match(header(card()), /<h3>Lead<\/h3>[\s\S]*<div class="tags"><button[^>]*data-action="verify-person" data-id="lead">I verified this role/);
-  assert.doesNotMatch(card().split('</header>')[1], /I verified this role/);
-  await handlers.click({target:{closest:selector=>selector === '[data-action]' ?
-    {dataset:{action:'verify-person',id:'lead'}} : null}});
+  assert.match(header(card()), /<select[^>]*data-contact-verification="lead"[\s\S]*<option value="predicted">Predicted<\/option><option value="verified">Verified/);
+  await handlers.change({target:{value:'verified',dataset:{contactVerification:'lead'}}});
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['verify-contact',{contact_id:'lead'}]]);
-  assert.match(header(card()), /<div class="tags"><span class="small muted">Role verified<\/span>/);
-  assert.doesNotMatch(card(), /I verified this role|Rep confirmed/);
+  assert.match(header(card()), /<div class="tags"><span class="tag green">Verified<\/span>/);
+  assert.doesNotMatch(card(), /I verified this role|Rep confirmed|data-contact-verification/);
 });
 
 test('Contacts opens and cancels the inline reason, then saves and restores the row', async () => {
@@ -1193,14 +1216,22 @@ test('report navigation scrolls and focuses the selected heading instead of hidi
   const calls = [];
   const heading = {focus:options=>calls.push(['focus',options]),tabIndex:null};
   const target = {scrollIntoView:options=>calls.push(['scroll',options]),querySelector:()=>heading};
+  let expected = '#report-news';
   const run = browser({CSS:{escape:value=>value},document:{querySelector:selector=>{
-    assert.equal(selector, '#report-news'); return target;
+    if (expected === '#report-tech' && selector === '#report-detail') return null;
+    assert.equal(selector, expected); return target;
   }}});
   run('render=()=>{}; showReportSection("news")');
   assert.equal(run('state.report'), 'news');
   assert.equal(heading.tabIndex, -1);
   assert.equal(calls[0][0], 'scroll');
   assert.equal(calls[1][0], 'focus');
+  expected = '#report-tech';
+  calls.length = 0;
+  run(`state.collapsedReportSections = new Set(['detail','tech']);
+    updateReportSectionCollapse = () => {}; showReportSection('tech')`);
+  assert.equal(run('state.collapsedReportSections.size'), 0);
+  assert.deepEqual(calls.map(([action]) => action), ['scroll','focus']);
 });
 
 test('public source links inside contact cards are not swallowed by card selection', async () => {
@@ -2502,9 +2533,9 @@ test('account header uses sourced Core values and never guesses missing details'
   assert.match(details, /14,200/);
   assert.match(details, /href="https:\/\/example.com\/report"/);
   assert.match(details, /2026-11-01/);
-  assert.equal((details.match(/Unknown/g) || []).length, 2);
+  assert.equal((details.match(/Unknown/g) || []).length, 4);
   run('state.view.company = {}');
-  assert.equal((run('accountDetailsHTML()').match(/Unknown/g) || []).length, 4);
+  assert.equal((run('accountDetailsHTML()').match(/Unknown/g) || []).length, 6);
 });
 
 test('UOB metadata keeps citations in Detailed report and out of the slim cards', () => {

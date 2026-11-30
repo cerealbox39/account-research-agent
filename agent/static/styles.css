@@ -1569,9 +1569,10 @@ button.contact-rank {
   gap: 5px
 }
 
-.contact-verify {
-  font-size: 11px;
-  padding: 6px 10px
+.contact-verification {
+  width: auto;
+  border-color: transparent;
+  cursor: pointer
 }
 
 .contact-card p {
@@ -2932,4 +2933,133 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   margin: 2px 0;
   font-size: 13px;
   line-height: 1.5;
+}
+
+.detail-report-grid {
+  display: grid;
+  gap: 14px;
+  container-type: inline-size;
+}
+
+.detail-card-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.detail-card,
+.detail-card-pair > .report-section {
+  min-width: 0;
+  margin: 0;
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.detail-card > h3 {
+  margin: 0 0 12px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--line);
+}
+
+.detail-card .account-details {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.detail-card .account-details > div,
+.detail-inset {
+  min-width: 0;
+  padding: 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.detail-card .annual-revenue {
+  margin: 0;
+}
+
+.detail-card .annual-revenue p,
+.detail-card td p,
+.detail-card h4 {
+  margin: 0;
+}
+
+.detail-card .report-table {
+  min-width: 340px;
+}
+
+.detail-card-pair .report-table {
+  min-width: 320px;
+}
+
+.detail-report-grid .report-table :is(th, td) {
+  padding: 8px 10px;
+}
+
+.detail-report-grid .report-table th {
+  background: var(--bg);
+}
+
+.detail-report-grid .report-table td:first-child {
+  min-width: 0;
+}
+
+.detail-report-grid .report-table .tags {
+  margin: 0;
+}
+
+.detail-inset {
+  margin-top: 14px;
+  background: var(--bg);
+}
+
+.detail-inset h4 {
+  margin-bottom: 8px;
+}
+
+.detail-disclosure {
+  color: var(--ink);
+}
+
+.detail-disclosure > summary {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.detail-card-pair > .report-section > .panel-head h2 {
+  font-size: 16px;
+}
+
+.detail-card-pair > .report-section > .panel-head {
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 9px;
+  margin-bottom: 12px;
+}
+
+.detail-card-pair > .report-section[data-collapsed="true"] > .panel-head {
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+
+@container (max-width: 620px) {
+  .detail-card-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .detail-card .account-details {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 380px) {
+  .detail-card .account-details {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

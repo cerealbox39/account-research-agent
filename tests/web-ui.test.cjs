@@ -1665,23 +1665,54 @@ test('recipient input rechecks automatically after a debounce and preserves appr
   assert.equal(run('canSend()'), true);
 });
 
-test('approval groups eleven checks into five categories by worst result', () => {
+test('approval displays just two categories by worst result and puts blocking reasons by Send', () => {
   const run = browser();
-  run(`const results={sourced_claims:'warn',verified_numbers:'fail',role_status:'warn',sequence:'fail'};
-    const checks=approvalCheckCategories.flatMap(([,ids])=>ids.map(id=>({id,result:results[id] || 'pass',detail:id})));
-    state.checks=checks;`);
-  assert.equal(run('checks.length'), 11);
+  run(`state.view={trace:{contacts:[{id:'mei',name:'Mei Tan'}],drafts:[
+      {id:'d_mei',contact:'mei',touch:1,channel:'email',kind:'first_email'}
+    ]}};
+    state.approval={contact_ids:['mei'],touch:1};
+    state.approved=true;
+    state.recipients={mei:'mei@example.test'};
+    const advisory=[
+      {id:'sourced_claims',result:'warn',detail:'Review the claim'},
+      {id:'verified_numbers',result:'fail',detail:'Review the number'},
+      {id:'role_status',result:'pass'},
+      {id:'length',result:'warn',detail:'Long but allowed'},
+      {id:'whatsapp_warm',result:'pass'}
+    ];
+    const blocking=[
+      {id:'hard_rules',result:'fail',detail:'Active hard rule violated: d_mei'},
+      {id:'length',result:'fail',detail:'Blurb exceeds the limit'},
+      {id:'whatsapp_warm',result:'fail',detail:'WhatsApp requires a confirmed warm path'},
+      {id:'warm_path_checked',result:'fail',detail:'Warm-path research must be recorded'},
+      {id:'route_current',result:'fail',detail:'Regenerate the stale route'},
+      {id:'sequence',result:'fail',detail:'Only open steps can be sent'}
+    ];
+    state.checks=advisory;`);
   assert.equal(run('groupApprovalChecks([]).length'), 0);
-  const groups = JSON.parse(run('JSON.stringify(groupApprovalChecks(checks))'));
+  const groups = JSON.parse(run('JSON.stringify(groupApprovalChecks(state.checks))'));
   assert.deepEqual(groups.map(({name,result})=>[name,result]), [
-    ['Claims & facts sourced','fail'], ['Right person & company','warn'],
-    ['Rules & length','pass'], ['Warm path','pass'], ['Sequence step open','fail'],
+    ['Claims & facts sourced','fail'], ['Right person & company','pass'],
   ]);
   assert.deepEqual(groups[0].details.map(check=>check.id), ['sourced_claims','verified_numbers']);
-  const html = run('renderApprove()');
-  assert.match(html, /2 passed · 2 to look over · 1 blocked/);
-  assert.equal((html.match(/>Look over</g) || []).length, 2);
-  assert.equal((html.match(/>Blocked</g) || []).length, 1);
+  const ready = run('renderApprove()');
+  assert.match(ready, /1 passed · 1 to look over/);
+  assert.doesNotMatch(ready, /Rules &amp; length|Warm path|Sequence step open|Long but allowed/);
+  assert.match(ready, /id="approval-blockers" role="status"><\/div>/);
+  assert.equal(run('canSend()'), true);
+  assert.equal(run('blocking.every(check=>{state.checks=[...advisory,check];return !canSend();})'), true);
+  run('state.checks=[...advisory,...blocking]');
+  const blocked = run('renderApprove()');
+  const [checklist, sendArea] = blocked.split('<div class="sendbar">');
+  assert.match(checklist, /1 passed · 1 to look over/);
+  assert.doesNotMatch(checklist, /Active hard rule violated|Only open steps can be sent/);
+  assert.match(sendArea, /data-action="send" disabled/);
+  const reasons = Array.from(sendArea.matchAll(/<p class="small amber">([^<]+)<\/p>/g), match => match[1]);
+  assert.deepEqual(reasons, [
+    'Active hard rule violated: Mei Tan, step 1', 'Blurb exceeds the limit',
+    'WhatsApp requires a confirmed warm path', 'Warm-path research must be recorded',
+    'Regenerate the stale route', 'Only open steps can be sent',
+  ]);
 });
 
 test('Open in Gmail uses the approval gates and renders one native link per approved email', async () => {
@@ -1743,6 +1774,39 @@ test('Open in Gmail uses the approval gates and renders one native link per appr
   await send();
   assert.doesNotMatch(run('renderApprove()'), /Open in Gmail ↗/);
   assert.equal(notices.length, 2);
+});
+
+test('approval uses the same email scope for checks and compose, then refreshes the checks', async () => {
+  const handlers = {};
+  const calls = [];
+  const run = browser({document:{addEventListener:(type,handler)=>{handlers[type]=handler;}},calls});
+  const start = source.indexOf("document.addEventListener('click'");
+  run(source.slice(start, source.indexOf("\ndocument.addEventListener(", start + 1)));
+  run(`render=()=>{};notice=()=>{};updateApprovalChecks=()=>{};updateSendGate=()=>{};
+    state.screen='approve';
+    state.view={trace:{contacts:[{id:'mei',name:'Mei Tan',include_in_plan:true}],
+      drafts:[{id:'first',contact:'mei',touch:1,channel:'email'},
+        {id:'later',contact:'mei',touch:2,channel:'linkedin'}]}};
+    state.approval={contact_ids:['mei'],touch:1};
+    state.recipients={mei:'mei@uob.example'};
+    state.approved=true;
+    const emailCheck={id:'swap_the_name',result:'warn',detail:'Generic sentences to review: Only this email.'};
+    action=async (name,data)=>{calls.push({name,data});return name==='send'
+      ? {checks:[emailCheck],exports:{md:'outbox.md'},compose:[{id:'first'}]}
+      : calls.length===1 ? [emailCheck] : [{id:'sequence',result:'fail',detail:'Only open steps can be sent'}];};`);
+  await run('runChecks()');
+  const html = run('renderApprove()');
+  assert.match(html, /Generic sentences to review: Only this email/);
+  assert.doesNotMatch(html, /step 2/i);
+  await handlers.click({target:{closest:s=>s === '[data-action]' ? {dataset:{action:'send'}} : null}});
+  assert.deepEqual(calls.map(({name})=>name), ['checks', 'send', 'checks']);
+  for (const {data} of calls) {
+    assert.deepEqual(Array.from(data.contact_ids), ['mei']);
+    assert.equal(data.touch, 1);
+    assert.equal(data.prefer_email, true);
+  }
+  assert.doesNotMatch(run('renderApprove()'), /Only this email/);
+  assert.equal(run('canSend()'), false);
 });
 
 test('after-send log restores saved Gmail compose links when a run is reopened', async () => {

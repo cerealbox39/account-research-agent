@@ -90,6 +90,30 @@ def supported_text(draft, facts, company_name=""):
     return sorted({quote for quote in quotes if quote}, key=lambda quote: (-len(quote), quote))
 
 
+def generic_sentences(draft, contact, quotes, fixed):
+    boilerplate = {fixed.get(key) for key in ("greeting", "signoff", "cold_signature")}
+    specific_lines = {fixed.get("cold_opener"), fixed.get("cold_account_opener")}
+    if draft.get("cold_template") == ROLE_LED_FIRST_EMAIL:
+        specific_lines.add(fixed.get("cold_cta"))
+    title = (name_key(contact.get("title") or "")
+             if draft["route"] == "direct" and draft["recipient"] == contact["name"] else "")
+    normalized_quotes = {name_key(quote) for quote in quotes} - {""}
+    text = draft["text"]
+    for line in sorted(filter(None, boilerplate | specific_lines), key=lambda line: (-len(line), line)):
+        text = re.sub(r"(?<!\w)" + re.escape(line) + r"(?!\w)", "\n", text)
+    generic = []
+    for sentence in SENTENCE.split(text):
+        sentence = sentence.strip()
+        if not sentence:
+            continue
+        normalized = f" {name_key(sentence)} "
+        if (title and f" {title} " in normalized
+                or any(f" {quote} " in normalized for quote in normalized_quotes)):
+            continue
+        generic.append(sentence)
+    return generic
+
+
 def mapped_line(line, quotes):
     matched = False
     rest = line.strip()
@@ -163,8 +187,15 @@ def awaits_warm_intro(step, steps):
     )
 
 
-def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
-    drafts, contacts, by_id = select_steps(trace, steps, contact_ids, touch)
+def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, prefer_email=False):
+    selected, contacts, by_id = select_steps(trace, steps, contact_ids, touch)
+    emails = [row for row in selected if row["channel"] == "email"] if prefer_email else []
+    drafts = emails or selected
+    single_email = len(emails) == 1
+
+    def with_drafts(detail, ids):
+        return detail if single_email else detail + ": " + ", ".join(ids)
+
     recipient_ids = contacts.keys() | {
         cid for draft in drafts if (cid := warm_intro_recipient_id(trace, draft))
     }
@@ -237,9 +268,9 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
             claim_errors.append(row["id"])
         if unverified_numbers(text, subject, "\n".join(quotes), meeting_ask=fixed.get("cold_cta") if role_led else None):
             number_errors.append(row["id"])
-        if any(not any(value in sentence for value in quotes)
-               for sentence in SENTENCE.split(text) if sentence.strip()):
-            generic.append(row["id"])
+        if sentences := generic_sentences(row, contacts[row["contact"]], quotes, fixed):
+            detail = " / ".join(redact(sentence) for sentence in sentences)
+            generic.append(detail if single_email else f'{row["id"]}: {detail}')
         first_email_words = len(text.split()) if row["kind"] == "first_email" else 0
         template_limit = email_word_limit(row)
         if (limit is not None and first_email_words > limit
@@ -253,8 +284,8 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
             long.append(row["id"])
     available = bool(drafts) and all(by_id.get(row["id"], {}).get("status") in OPEN for row in drafts)
     if contact_ids is not None:
-        covered = {row["contact"] for row in drafts}
-        intro_recipients = {name_key(row.get("recipient", "")) for row in drafts if row["kind"] == "intro_note"}
+        covered = {row["contact"] for row in selected}
+        intro_recipients = {name_key(row.get("recipient", "")) for row in selected if row["kind"] == "intro_note"}
         for cid in contact_ids:
             if cid in contacts and contacts[cid]["centre"] == "connector":
                 if name_key(contacts[cid]["name"]) in intro_recipients:
@@ -267,9 +298,9 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
 
     return drafts, [
         result("sourced_claims", "fail" if claim_errors else "pass",
-               "Missing or unsupported claims: " + ", ".join(claim_errors) if claim_errors else "Claims mapped to dated facts"),
+               with_drafts("Missing or unsupported claims", claim_errors) if claim_errors else "Claims mapped to dated facts"),
         result("verified_numbers", "fail" if number_errors else "pass",
-               "Unverified figures: " + ", ".join(number_errors) if number_errors else "Figures come from dated facts"),
+               with_drafts("Unverified figures", number_errors) if number_errors else "Figures come from dated facts"),
         result("domain_match", "pass" if matching_domain(trace, facts, recipient_emails, recipient_ids, aliases) else "fail",
                "Company identity and any supplied email domains must match the researched account or an alias"),
         result("role_status", "fail" if any(value not in {"confirmed", "rep-confirmed", "predicted"} for value in role)
@@ -279,15 +310,15 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases):
                "WhatsApp requires a confirmed warm path"),
         result("warm_path_checked", "pass" if trace["paths"]["warm_path_checked"] in {"found", "none_found", "public_only"} else "fail",
                "Warm-path research must be recorded"),
-        result("swap_the_name", "warn" if generic else "pass", "Sentences without an account-specific fact: " + ", ".join(generic)
+        result("swap_the_name", "warn" if generic else "pass", "Generic sentences to review: " + "; ".join(generic)
                if generic else "No generic sentences flagged"),
         result("length", "fail" if long_blurbs else "warn" if long else "pass",
-               "Forwardable blurb must be under 100 words: " + ", ".join(long_blurbs) if long_blurbs
-               else "Length limit exceeded: " + ", ".join(long) if long else "Within length limits"),
+               with_drafts("Forwardable blurb must be under 100 words", long_blurbs) if long_blurbs
+               else with_drafts("Length limit exceeded", long) if long else "Within length limits"),
         result("hard_rules", "fail" if hard_errors else "pass",
-               "Active hard rule violated: " + ", ".join(hard_errors) if hard_errors else "Active hard rules satisfied"),
+               with_drafts("Active hard rule violated", hard_errors) if hard_errors else "Active hard rules satisfied"),
         result("sequence", "pass" if available and not waiting else "fail",
-               "Send the warm intro before later steps: " + ", ".join(waiting) if waiting
+               with_drafts("Send the warm intro before later steps", waiting) if waiting
                else "Only open, unsent sequence steps can be sent"),
         result("route_current", "pass" if all(current_route(trace, row) for row in drafts) else "fail",
                "Warm drafts must use a current path; regenerate if routing changed"),

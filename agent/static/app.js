@@ -1418,12 +1418,7 @@ const checkNames = {
   verified_numbers: 'Numbers verified',
   domain_match: 'Company and recipient match',
   role_status: 'Contact roles verified',
-  whatsapp_warm: 'WhatsApp has a warm introduction',
-  warm_path_checked: 'Warm paths checked',
   swap_the_name: 'Account-specific sentences',
-  length: 'Draft length',
-  sequence: 'Sequence step is open',
-  route_current: 'Introduction path is current',
 };
 const checkName = check => checkNames[check.id] || label(check.id);
 function checkDetail(check) {
@@ -1437,10 +1432,8 @@ function checkDetail(check) {
 const approvalCheckCategories = [
   ['Claims & facts sourced', ['sourced_claims', 'verified_numbers', 'swap_the_name']],
   ['Right person & company', ['domain_match', 'role_status']],
-  ['Rules & length', ['hard_rules', 'length']],
-  ['Warm path', ['whatsapp_warm', 'warm_path_checked', 'route_current']],
-  ['Sequence step open', ['sequence']],
 ];
+const composeBlockingChecks = new Set(['hard_rules', 'length', 'whatsapp_warm', 'warm_path_checked', 'route_current', 'sequence']);
 
 function groupApprovalChecks(checks) {
   return approvalCheckCategories.flatMap(([name, ids]) => {
@@ -1453,7 +1446,12 @@ function groupApprovalChecks(checks) {
 }
 
 function checkBlocksSend(check, whatsappOnly) {
-  return check.result === 'fail' && (['sequence', 'whatsapp_warm'].includes(check.id) || whatsappOnly);
+  return check.result === 'fail' && (whatsappOnly || composeBlockingChecks.has(check.id));
+}
+
+function approvalBlockersHTML(checks, whatsappOnly) {
+  return checks.filter(check => checkBlocksSend(check, whatsappOnly))
+    .map(check => `<p class="small amber">${escape(checkDetail(check))}</p>`).join('');
 }
 
 function approvalCheckSummary(groups, whatsappOnly, unavailable = false) {
@@ -1493,17 +1491,18 @@ function updateApprovalChecks(unavailable = false) {
     const whatsappOnly = isWhatsAppApproval(approvalScope());
     panel.innerHTML = approvalChecksHTML(groups, whatsappOnly);
     $('#approval-check-summary').textContent = approvalCheckSummary(groups, whatsappOnly, unavailable);
+    $('#approval-blockers').innerHTML = approvalBlockersHTML(state.checks || [], whatsappOnly);
   }
   updateSendGate();
 }
 
-async function runChecks(version = ++checksVersion) {
+async function runChecks(version = ++checksVersion, afterSend = false) {
   const approval = state.approval;
   const id = runID();
   const current = () => checksVersion === version && state.approval === approval && runID() === id;
   if (checksRequest) await checksRequest.catch(() => {});
-  if (!current() || state.busy.has('send')) return;
-  const request = action('checks', {...approval, ...approvalRecipientPayload()}, false);
+  if (!current() || (!afterSend && state.busy.has('send'))) return;
+  const request = action('checks', approvalPayload(), false);
   checksRequest = request;
   try {
     const result = await request;
@@ -1551,6 +1550,11 @@ function approvalRecipientPayload() {
   return entries.length ? {recipient_emails: Object.fromEntries(entries)} : {};
 }
 
+function approvalPayload() {
+  return {contact_ids: approvalContactIDs(), ...state.approval, prefer_email: !isWhatsAppApproval(approvalScope()),
+    ...approvalRecipientPayload()};
+}
+
 function renderApprove() {
   const scope = approvalScope();
   const whatsappOnly = isWhatsAppApproval(scope);
@@ -1568,6 +1572,7 @@ function renderApprove() {
       ${fields}
       <details><summary>Pre-send checks · <span id="approval-check-summary" aria-live="polite">${escape(approvalCheckSummary(groups, whatsappOnly))}</span></summary><div id="approval-checks" class="detail-body">${approvalChecksHTML(groups, whatsappOnly)}</div></details>
       <div class="sendbar"><button id="send-button" class="primary" data-action="send"${canSend() ? '' : ' disabled'}>${whatsappOnly ? 'Prepare WhatsApp copy' : 'Open in Gmail'}</button></div>
+      <div id="approval-blockers" role="status">${approvalBlockersHTML(state.checks || [], whatsappOnly)}</div>
       <p class="note-hint">${hint}</p>
     </article>
     ${renderSendLog()}<div class="actions"><button data-action="navigate" data-screen="outreach">Back to plan</button><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div></section>`;
@@ -2370,11 +2375,10 @@ document.addEventListener('click', async event => {
         const approval = state.approval;
         const whatsappOnly = isWhatsAppApproval(approvalScope());
         const data = {
-          ...approval,
+          ...approvalPayload(),
           send_mode: whatsappOnly ? 'dry_run' : 'gmail_compose',
           approved: state.approved,
-          ...(whatsappOnly ? {acknowledged_warnings: state.checks.filter(check => check.result === 'warn').map(check => check.id)} : {}),
-          ...approvalRecipientPayload()
+          ...(whatsappOnly ? {acknowledged_warnings: state.checks.filter(check => check.result === 'warn').map(check => check.id)} : {})
         };
         ++checksVersion;
         if (checksRequest) await checksRequest.catch(() => {});
@@ -2382,7 +2386,7 @@ document.addEventListener('click', async event => {
         const result = await action('send', data);
         if (state.approval !== approval) return;
         state.approved = false;
-        state.checks = result.checks || null;
+        state.checks = Object.keys(result.exports || {}).length ? null : result.checks || null;
         render();
         const ready = result.compose?.length || 0;
         if (ready) {
@@ -2397,8 +2401,9 @@ document.addEventListener('click', async event => {
             notice('No emails to open in Gmail. Non-email drafts are ready to copy.');
           }
         } else {
-          notice('Preparation blocked. See Pre-send checks for details.', 'error', true);
+          notice('Preparation blocked. See the reasons by the send button.', 'error', true);
         }
+        if (!state.checks && state.screen === 'approve') await runChecks(++checksVersion, true);
         break;
       }
       case 'approve-rule':

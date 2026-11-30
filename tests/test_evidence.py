@@ -108,19 +108,33 @@ def test_signals_on_one_page_use_their_nearby_dates(monkeypatch):
     source = {"id": "s1", "type": "careers_site", "status": "ok", "url": url}
     text = "2026-11-10 — Hiring COBOL engineers. 2026-11-08 — Hiring a Staff Platform Engineer."
     monkeypatch.setattr(evidence, "digest_pages", lambda *a, **kw: {url: (source, text)})
-    monkeypatch.setattr(evidence.Exa, "search", lambda *a: {"status": "empty"})
-    trace = {"input": {"domain": "acme.test", "name": "Acme"}, "sources": [source], "facts": []}
+    calls = []
+
+    def search(_, query, **options):
+        calls.append((query, options))
+        return {"status": "empty"}
+
+    monkeypatch.setattr(evidence.Exa, "search", search)
+    trace = {"input": {"domain": "acme.test", "name": "Acme"}, "research_date": "2026-11-30",
+             "sources": [source], "facts": []}
     documents, _ = evidence.collect_documents(trace, sources.Snapshots(False), None)
     dated = {snippet: day.isoformat() for _, _, day, snippet, _ in documents}
     assert dated == {"2026-11-10 — Hiring COBOL engineers.": "2026-11-10",
                      "2026-11-08 — Hiring a Staff Platform Engineer.": "2026-11-08"}
+    assert len(calls) == 4
+    assert "modernisation" in calls[0][0] and "jobs" not in calls[0][0]
+    assert "job description" in calls[1][0]
+    assert "AI investments, deployments or rollouts" in calls[2][0]
+    assert calls[0][1] == calls[2][1] == {
+        "count": 4, "category": "news", "start_published_date": "2025-11-30",
+    }
 
 
 def tool_footprint(monkeypatch, text, *, url="https://acme.test/engineering"):
     monkeypatch.setattr(evidence, "digest_pages", lambda rows, *a, **kw: {
         url: (source, text) for source in rows if source["url"] == url and source["status"] == "ok"
     })
-    monkeypatch.setattr(evidence.Exa, "search", lambda *a: {"status": "ok", "results": [{"url": url}]})
+    monkeypatch.setattr(evidence.Exa, "search", lambda *a, **kw: {"status": "ok", "results": [{"url": url}]})
     monkeypatch.setattr(evidence.Exa, "contents", lambda *a: {"status": "ok"})
     monkeypatch.setattr(evidence.CompanySite, "fetch", lambda _, page, domain: {
         "status": "ok" if page == url else "empty",

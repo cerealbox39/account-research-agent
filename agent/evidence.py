@@ -12,7 +12,7 @@ from .contacts import contact_summary
 from .use_case_fit import score_use_case_fit
 from .crm import lookalike_summary, match_customer
 from .evidence_sources import (
-    ats_jobs, github_versions, iso_day, lifecycle, linked_boards_and_repos, recorded_research_date, signal_recency,
+    ats_jobs, github_versions, iso_day, lifecycle, linked_boards_and_repos, recency_cutoff, recorded_research_date, signal_recency,
 )
 from .model import model_json
 from .report_facts import (
@@ -163,6 +163,17 @@ def publication_contexts(text, published):
             yield day, "".join(passage).strip()
 
 
+def evidence_searches(name, domain, reference):
+    account = f"{name} {domain}"
+    recent_news = {"category": "news", "start_published_date": recency_cutoff(reference).isoformat()}
+    return (
+        ("modernisation_news", f"What technology modernisation or core systems migration programmes has {account} announced?", recent_news),
+        ("migration_jobs", f"Which open engineering roles at {account} mention legacy migration or cloud replatforming in the job description?", {}),
+        ("ai_announcements", f"What AI investments, deployments or rollouts has {account} announced in a press release?", recent_news),
+        ("ai_case_study", f"Which AI tools does {account} use for software engineering or testing in published customer case studies?", {}),
+    )
+
+
 def collect_documents(trace, snapshots, spend):
     domain = trace["input"]["domain"]
     name = trace["input"]["name"]
@@ -172,17 +183,26 @@ def collect_documents(trace, snapshots, spend):
         result = site.fetch(careers, domain)
         add_source(trace, "careers_site", result.get("url", careers), result)
     exa = Exa(snapshots, spend)
-    query = f"{trace['input']['name']} {domain} careers engineering jobs legacy stack annual earnings migration engineering conference talk"
-    search = exa.search(query)
-    add_source(trace, "exa_evidence_search", "https://api.exa.ai/search", search)
-    searches = [search]
-    if not snapshots.offline:
-        case_studies = exa.search(f"{name} {domain} customer case study AI tools engineering developer productivity code testing")
-        add_source(trace, "exa_ai_case_study_search", "https://api.exa.ai/search", case_studies)
-        searches.append(case_studies)
+    searches = []
+    reference = recorded_research_date(trace) or date.today()
+    for topic, query, options in evidence_searches(name, domain, reference):
+        try:
+            search = exa.search(query, count=4, **options)
+        except MissingSnapshot:
+            if not snapshots.offline:
+                raise
+            continue
+        add_source(trace, f"exa_{topic}_search", "https://api.exa.ai/search", search)
+        searches.append((search, 4))
+    if snapshots.offline and not searches:
+        query = f"{name} {domain} careers engineering jobs legacy stack annual earnings migration engineering conference talk"
+        search = exa.search(query)
+        add_source(trace, "exa_evidence_search", "https://api.exa.ai/search", search)
+        searches.append((search, 6))
     known = {source.get("url") for source in trace["sources"]}
-    for result, limit in zip(searches, (6, 4)):
-        for url in sorted({url for hit in result.get("results", []) if (url := public_url(hit.get("url")))} - known)[:limit]:
+    for result, limit in searches:
+        urls = dict.fromkeys(url for hit in result.get("results", []) if (url := public_url(hit.get("url"))) and url not in known)
+        for url in (sorted(urls) if limit == 6 else list(urls))[:limit]:
             known.add(url)
             if scope(url, domain):
                 page = site.fetch(url, domain)

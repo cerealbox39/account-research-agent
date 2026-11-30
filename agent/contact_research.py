@@ -100,12 +100,19 @@ def collect_sources(trace, snapshots, spend):
         add_source(trace, "leadership", result.get("url", leadership), result)
         existing.update((leadership, result.get("url", leadership)))
     try:
-        search = exa.search(f"{domain} group management committee {GROUP_LEADERS} {TARGETED_TERMS} conference speakers appointments")
+        search = exa.search(
+            f"Who currently leads engineering and technology at {trace['input']['name']} ({domain})? "
+            "Find named CIO, CTO, Head of Engineering or Head of Applications roles in leadership biographies and appointments."
+        )
         trace["group_contact_priority"] = True
     except MissingSnapshot:
         if not snapshots.offline:
             raise
-        search = exa.search(f"{domain} {TARGETED_TERMS}")
+        try:
+            search = exa.search(f"{domain} group management committee {GROUP_LEADERS} {TARGETED_TERMS} conference speakers appointments")
+            trace["group_contact_priority"] = True
+        except MissingSnapshot:
+            search = exa.search(f"{domain} {TARGETED_TERMS}")
     add_source(trace, "exa_contact_search", "https://api.exa.ai/search", search)
     for result in search.get("results", []):
         url = public_url(result.get("url"))

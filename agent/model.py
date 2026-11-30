@@ -1,12 +1,16 @@
 """Temperature-zero structured outputs with exact snapshot keys."""
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 import json
 import os
 import re
 import time
+from threading import Lock
 from urllib.parse import urlsplit, urlunsplit
 
 from ._keys import _KeyStoreError, _resolve_key_group
-from .sources import ResearchError, _required_live_keys, json_request, redact, source_result, stable_key
+from .sources import ResearchError, Spend, _live_keys, _required_live_keys, json_request, redact, source_result, stable_key
 
 DEFAULT_MODEL = "gpt-4o-mini"
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
@@ -21,10 +25,99 @@ INVALID_OPENAI_MODEL = "OPENAI_MODEL must be one of: " + ", ".join(RATES)
 MAX_COMPLETION_TOKENS = 2400
 TRANSIENT_ERRORS = {"HTTP 500", "HTTP 502", "HTTP 503", "HTTP 504", "Request failed or timed out"}
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+GEMINI_FALLBACK_MODEL = "gemini-3.1-flash-lite"
+GEMINI_FALLBACK_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+OPENROUTER_LIMITS = {"HTTP 402", "HTTP 429"}
+
+
+@dataclass
+class ModelFallback:
+    limited: bool = False
+    used: bool = False
+    report_spend: Spend | None = None
+    lock: Lock = field(default_factory=Lock)
+
+
+FALLBACK = ContextVar("research_model_fallback", default=None)
+
+
+@contextmanager
+def model_fallback_scope():
+    token = FALLBACK.set(ModelFallback())
+    try:
+        yield
+    finally:
+        FALLBACK.reset(token)
 
 
 class ModelUnavailable(ResearchError):
     """The configured model endpoint is temporarily unavailable or rate-limited."""
+
+
+class OpenRouterLimit(ModelUnavailable):
+    pass
+
+
+def note_openrouter_limit():
+    if state := FALLBACK.get():
+        state.limited = True
+
+
+def using_gemini_fallback():
+    state = FALLBACK.get()
+    return bool(state and state.limited)
+
+
+def gemini_fallback_json(snapshots, spend, prompt, inputs, *, schema=None):
+    key = _live_keys("GEMINI_API_KEY")["GEMINI_API_KEY"]
+    if not key:
+        raise ModelUnavailable("OpenRouter reached its limit. Add a Gemini fallback key in Settings to continue model analysis.")
+    state = FALLBACK.get()
+    spend = spend if spend is not None else (state.report_spend if state and state.report_spend else Spend(0))
+    inputs = redact(inputs)
+    payload = {
+        "model": GEMINI_FALLBACK_MODEL, "temperature": 0, "max_tokens": MAX_COMPLETION_TOKENS,
+        "response_format": response_format_for(prompt, inputs, schema),
+        "messages": [{"role": "system", "content": prompt},
+                     {"role": "user", "content": json.dumps(inputs, ensure_ascii=False, sort_keys=True)}],
+    }
+    in_rate, out_rate = RATES[GEMINI_FALLBACK_MODEL]
+
+    def live():
+        estimate = (len(json.dumps(payload, ensure_ascii=False).encode("utf-8")) + 64) * in_rate + MAX_COMPLETION_TOKENS * out_rate
+        try:
+            spend.check(estimate)
+        except ResearchError:
+            raise ModelUnavailable("OpenRouter reached its limit and the run's spend cap blocks Gemini fallback.") from None
+        reply = json_request(GEMINI_FALLBACK_URL,
+                             headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"}, payload=payload)
+        if "data" not in reply:
+            raise ModelUnavailable(f"OpenRouter reached its limit and Gemini fallback failed: {reply['reason']}")
+        data = reply["data"]
+        try:
+            usage = data["usage"]
+            tokens_in, tokens_out = usage["prompt_tokens"], usage["completion_tokens"]
+            cost = round(tokens_in * in_rate + tokens_out * out_rate, 8)
+        except (KeyError, TypeError, ValueError):
+            raise ModelUnavailable("Gemini fallback did not report token usage.") from None
+        billed = {"tokens_in": tokens_in, "tokens_out": tokens_out, "cost_usd": cost}
+        try:
+            choice = data["choices"][0]
+            content = choice["message"]["content"].strip()
+            value = json.loads(re.sub(r"^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$", "", content, flags=re.I))
+            if not isinstance(value, dict) or choice.get("finish_reason") == "length":
+                raise ValueError
+        except (AttributeError, KeyError, IndexError, TypeError, ValueError):
+            spend.add(billed)
+            raise ModelUnavailable("Gemini fallback did not return a complete JSON object.") from None
+        return source_result("ok", "Gemini fallback response", data=value, **billed)
+
+    with state.lock if state else Lock():
+        record = snapshots.call("gemini-fallback", (GEMINI_FALLBACK_MODEL, prompt, inputs, schema), live)
+        spend.add(record)
+        if state:
+            state.used = True
+    return record["data"]
 
 
 def _openai_connection():
@@ -217,6 +310,8 @@ def model_snapshot_identity(snapshots, model, prompt, inputs):
 
 def model_json(snapshots, spend, model, prompt, inputs, *, schema=None):
     if not snapshots.offline:
+        if using_gemini_fallback():
+            return gemini_fallback_json(snapshots, spend, prompt, inputs, schema=schema)
         model = free_model()
     model, _ = model_snapshot_identity(snapshots, model, prompt, inputs)
     inputs = redact(inputs)
@@ -253,7 +348,9 @@ def model_json(snapshots, spend, model, prompt, inputs, *, schema=None):
             raise ResearchError("Unable to send the OpenRouter request.") from None
         if "data" not in reply:
             reason = reply["reason"]
-            error_type = ModelUnavailable if reason in TRANSIENT_ERRORS or reason == "HTTP 429" else ResearchError
+            if reason in OPENROUTER_LIMITS:
+                raise OpenRouterLimit(f"OpenRouter request failed: {reason}")
+            error_type = ModelUnavailable if reason in TRANSIENT_ERRORS else ResearchError
             raise error_type(f"OpenRouter request failed: {reason}")
         data = reply["data"]
         try:
@@ -272,7 +369,13 @@ def model_json(snapshots, spend, model, prompt, inputs, *, schema=None):
             raise ResearchError("OpenRouter did not return a complete JSON object") from None
         return source_result("ok", "Structured model response", data=result, **usage)
 
-    record = snapshots.call("model", (model, prompt, inputs), live, reuse=True)
+    try:
+        record = snapshots.call("model", (model, prompt, inputs), live, reuse=True)
+    except OpenRouterLimit:
+        if not _live_keys("GEMINI_API_KEY")["GEMINI_API_KEY"]:
+            raise
+        note_openrouter_limit()
+        return gemini_fallback_json(snapshots, spend, prompt, inputs, schema=schema)
     if not snapshots.offline and not record["cached"]:
         spend.add(record)
     return record["data"]

@@ -285,3 +285,38 @@ def test_html_outline_preserves_reporting_children_roles_and_reference_links():
     assert data["org_groups"][0]["people"][0]["detail"] == "Chief Information Officer"
     assert data["leadership_people"][0]["role"] == "Chief Executive Officer"
     assert data["original_sources"][0]["url"] == "https://acme.example/annual"
+
+
+def test_gemini_backup_is_reused_for_report_after_openrouter_rate_limit(tmp_path, monkeypatch):
+    from agent import model, sources
+
+    monkeypatch.setenv("GEMINI_API_KEY", "backup-test-only")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "router-test-only")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://example.test/v1")
+    calls = []
+
+    def request(url, *, headers, payload):
+        calls.append((url, payload["model"]))
+        if url == model.OPENROUTER_URL:
+            assert headers["Authorization"] == "Bearer router-test-only"
+            return {"reason": "HTTP 429"}
+        assert url == model.GEMINI_FALLBACK_URL
+        assert headers["Authorization"] == "Bearer backup-test-only"
+        return {"data": {"choices": [{"message": {"content": '{"ok":true}'}}],
+                         "usage": {"prompt_tokens": 5, "completion_tokens": 5}}}
+
+    monkeypatch.setattr(model, "json_request", request)
+    monkeypatch.setattr(report, "json_request", request)
+    snapshots = sources.Snapshots(False, tmp_path)
+
+    with model.model_fallback_scope():
+        state = model.FALLBACK.get()
+        state.report_spend = sources.Spend(1)
+        assert model.model_json(snapshots, sources.Spend(1), model.free_model(), "first", {}) == {"ok": True}
+        assert report.free_json(snapshots, "router-test-only", model.free_model(), "report", {}) == {"ok": True}
+        assert state.used and state.report_spend.cost > 0
+
+    assert calls == [(model.OPENROUTER_URL, "openrouter/free"),
+                     (model.GEMINI_FALLBACK_URL, model.GEMINI_FALLBACK_MODEL),
+                     (model.GEMINI_FALLBACK_URL, model.GEMINI_FALLBACK_MODEL)]
+    assert not model.using_gemini_fallback()

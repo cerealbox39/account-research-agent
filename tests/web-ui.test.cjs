@@ -1654,7 +1654,7 @@ test('provider form posts only new active credentials', () => {
   assert.equal(run(`JSON.stringify(providerKeys(new Map([
     ['TAVILY_API_KEY','test-key'],['EXA_API_KEY',''],['OPENAI_MODEL','legacy-model']
   ])))`), '{"TAVILY_API_KEY":"test-key"}');
-  assert.doesNotMatch(run('renderProviderSettings()'), /name="(?:GEMINI_API_KEY|OPENAI_MODEL|SERPAPI_API_KEY)"/);
+  assert.doesNotMatch(run('renderProviderSettings()'), /name="(?:OPENAI_MODEL|SERPAPI_API_KEY)"/);
 });
 
 test('all dynamic choice labels are capitalized without changing stored values', () => {

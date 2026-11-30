@@ -5,6 +5,7 @@ snapshots/forbes-profile/
 snapshots/imagine-index/
 snapshots/imagine-profile/
 snapshots/free-report-analysis/
+snapshots/gemini-fallback/
 snapshots/tavily-search/
 snapshots/tavily-extract/
 outbox/

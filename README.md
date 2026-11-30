@@ -71,6 +71,7 @@ To set up live research, use **Settings** in the local web UI to save your API k
 
 - `TAVILY_API_KEY` is required for live search and extraction.
 - `OPENROUTER_API_KEY` is required for live model calls. The default model is `openrouter/free`.
+- `GEMINI_API_KEY` is optional. If OpenRouter returns HTTP 429 or 402, the app uses Gemini 3.1 Flash-Lite for model analysis within the run’s spend cap. Tavily still handles search.
 - `EXA_API_KEY` is optional. The configured research spend cap applies to Exa usage. Tavily credits are billed separately.
 
 Offline runs use saved snapshots without provider keys.

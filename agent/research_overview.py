@@ -1,5 +1,6 @@
 """Company Research Agent retrieval and source-backed report summaries."""
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from copy import deepcopy
 import json
 import os
@@ -11,7 +12,10 @@ from urllib.parse import urlsplit
 from .config import ROOT
 from .contact_research import add_source
 from .imagine_leadership import html_outline, markdown_outline
-from .model import OPENROUTER_URL, free_model
+from .model import (
+    OPENROUTER_LIMITS, OPENROUTER_URL, ModelUnavailable, free_model, gemini_fallback_json, note_openrouter_limit,
+    using_gemini_fallback,
+)
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .sources import PageParser, ResearchError, ResearchSearch, ResearchSite, Snapshots, Spend, _live_keys, json_request, public_url, redact, scope
 
@@ -266,6 +270,15 @@ def free_json(snapshots, key, model, prompt, inputs):
         return {}
     inputs = redact(inputs)
 
+    def fallback():
+        try:
+            return gemini_fallback_json(snapshots, None, prompt, inputs)
+        except ModelUnavailable:
+            return {}
+
+    if using_gemini_fallback():
+        return fallback()
+
     def fetch():
         result = json_request(OPENROUTER_URL, headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
                               payload={"model": model, "messages": [{"role": "system", "content": prompt},
@@ -283,6 +296,9 @@ def free_json(snapshots, key, model, prompt, inputs):
         return {"status": "ok", "data": value}
 
     record = snapshots.call("free-report-analysis", (model, prompt, inputs), fetch)
+    if record.get("reason") in OPENROUTER_LIMITS and _live_keys("GEMINI_API_KEY")["GEMINI_API_KEY"]:
+        note_openrouter_limit()
+        return fallback()
     return record.get("data", {})
 
 
@@ -443,7 +459,7 @@ def make_documents(rows, *, prefix, source_kind):
 
 def business_report(trace, snapshots, keys, model, *, search=None):
     source_only = bool(trace.get("research_model_unavailable"))
-    raw, status = ({}, "") if source_only else run_tavily(trace, keys, model)
+    raw, status = ({}, "") if source_only or using_gemini_fallback() else run_tavily(trace, keys, model)
     search = search if search is not None else ResearchSearch(snapshots, Spend(0))
     topics = {
         "company": "official company overview products headquarters founded number of employees",
@@ -498,7 +514,8 @@ def summarize_batches(snapshots, key, model, account, pools, labels, batches):
                          labels, limits={"intro": 1})
 
     with ThreadPoolExecutor(max_workers=len(batches)) as executor:
-        return {section: rows for result in executor.map(summarize_batch, batches) for section, rows in result.items()}
+        tasks = [executor.submit(copy_context().run, summarize_batch, batch) for batch in batches]
+        return {section: rows for task in tasks for section, rows in task.result().items()}
 
 
 def fallback_overview(trace):

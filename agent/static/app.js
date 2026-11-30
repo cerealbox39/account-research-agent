@@ -1153,6 +1153,7 @@ function renderResearch() {
   try {
     return `${accountHeading({showRoute:true, displayName:state.view?.company?.display_name})}<div class="layout">${railHTML()}<section id="research-content">
     ${draftFailureNotice()}
+    ${trace().model_fallback ? '<p class="panel" role="status">Gemini handled model analysis after OpenRouter reached its limit.</p>' : ''}
     ${renderResearchMetrics()}
     ${renderSummarySection()}
     ${reportPanel('detail','2. Detailed report',renderDetailedReport())}
@@ -2156,7 +2157,7 @@ function connectorFields() {
 
 function providerKeys(data) {
   return Object.fromEntries([...data.entries()].filter(([name, value]) =>
-    ['TAVILY_API_KEY', 'OPENROUTER_API_KEY', 'EXA_API_KEY'].includes(name) && String(value).trim()));
+    ['TAVILY_API_KEY', 'OPENROUTER_API_KEY', 'GEMINI_API_KEY', 'EXA_API_KEY'].includes(name) && String(value).trim()));
 }
 
 function providerField(name, text, placeholder) {
@@ -2186,8 +2187,9 @@ function renderProviderSettings() {
     <form id="provider-keys-form" class="detail-body">
       ${providerField('TAVILY_API_KEY', 'Tavily API key', 'Paste your Tavily key')}
       ${providerField('OPENROUTER_API_KEY', 'OpenRouter API key', 'Paste your OpenRouter key')}
+      ${providerField('GEMINI_API_KEY', 'Gemini API key (optional fallback)', 'Paste your Gemini key')}
       ${providerField('EXA_API_KEY', 'Exa API key (optional backup)', 'Paste your Exa API key')}
-      <p class="note-hint">Live research uses Tavily and OpenRouter Free. An Exa key enables backup search.</p>
+      <p class="note-hint">Gemini can continue model analysis when OpenRouter reaches its limit. Exa can back up Tavily search.</p>
       <div class="form-actions"><button class="primary" type="submit">Save keys</button>${liveResearchReady() ? '<button type="button" data-action="start-live-research">Start live research</button>' : ''}</div>
     </form></article>`;
 }

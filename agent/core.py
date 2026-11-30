@@ -21,7 +21,10 @@ from .drafts import (
 from .evidence import evidence_summary, research_evidence
 from .exports import render_export
 from .feedback import PANEL_ORDER, approve_research, comment, outcome_metrics, propose_rules, queue_research, research_items, write_panel_order
-from .model import DEFAULT_BASE_URL, DEFAULT_MODEL, ModelUnavailable, _completions_url, _parse_openai_base_url, _validate_openai_model, free_model
+from .model import (
+    FALLBACK, GEMINI_FALLBACK_MODEL, GEMINI_FALLBACK_URL, ModelUnavailable, _parse_openai_base_url,
+    _validate_openai_model, free_model, model_fallback_scope,
+)
 from .partner_evidence import PartnerEvidence
 from .positioning import apply_positioning, propose_positioning
 from .rep_rules import apply_candidate, clean_rule_text, enforceable, read_rulebook, update_rule
@@ -84,6 +87,7 @@ def search_accounts(query: str, *, offline: bool = False, max_spend: float | Non
     return candidates
 
 
+@model_fallback_scope()
 def start_run(
     company: str, *, domain: str | None = None, offline: bool = False,
     max_spend: float | None = None, view: str = "ae",
@@ -127,11 +131,16 @@ def start_run(
             break
     report_spend = Spend(config["max_spend"] if max_spend is None else max_spend)
     report_spend.add(trace["totals"])
+    fallback = FALLBACK.get()
+    fallback.report_spend = report_spend
     try:
         research_report_sections(trace, spend=report_spend)
     except (ResearchError, OSError) as exc:
         trace.setdefault("business_report", {"sections": {}, "status": str(exc)})
-    trace["totals"]["cost_usd"] = round(report_spend.cost, 8)
+    trace["totals"] = {"cost_usd": round(report_spend.cost, 8), "tokens_in": report_spend.tokens_in,
+                       "tokens_out": report_spend.tokens_out}
+    if fallback.used:
+        trace["model_fallback"] = GEMINI_FALLBACK_MODEL
     save_trace(trace)
     write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"], blocked_steps=blocked_steps)
     return run_id, load_trace(run_id)
@@ -233,6 +242,7 @@ def edit_draft(
     return row
 
 
+@model_fallback_scope()
 def regenerate(
     run_id: str, *, contact_id: str | None = None, focus_signal: str | None = None, use_notes: bool = False,
 ) -> list[Record]:
@@ -262,6 +272,8 @@ def regenerate(
         drafts = [row for row in drafts if row["id"] not in history]
         blocked_steps = [row for row in blocked_steps if row["id"] not in history]
     trace["pipeline_status"]["drafts"] = "complete"
+    if FALLBACK.get().used:
+        trace["model_fallback"] = GEMINI_FALLBACK_MODEL
     if trace["mode"] == "live":
         trace["versions"]["model"] = free_model()
     save_trace(trace)
@@ -610,16 +622,11 @@ def validate_provider_keys(keys: dict[str, str]) -> None:
     """Live-check candidate credentials before they are saved. Never logs or returns key values."""
     if not isinstance(keys, dict):
         raise ValueError("Provider keys must be a mapping of names to values.")
-    local = _read_local_keys()
     if key := keys.get("GEMINI_API_KEY"):
-        base_url = keys.get("OPENAI_BASE_URL") or local.get("OPENAI_BASE_URL") or DEFAULT_BASE_URL
-        model = keys.get("OPENAI_MODEL") or local.get("OPENAI_MODEL") or DEFAULT_MODEL
-        _parse_openai_base_url(base_url)
-        _validate_openai_model(model)
         reply = json_request(
-            _completions_url(base_url),
+            GEMINI_FALLBACK_URL,
             headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-            payload={"model": model, "messages": [{"role": "user", "content": "ping"}], "max_tokens": 1},
+            payload={"model": GEMINI_FALLBACK_MODEL, "messages": [{"role": "user", "content": "ping"}], "max_tokens": 1},
         )
         _check_validation_reply(reply, "Gemini")
     if key := keys.get("EXA_API_KEY"):

@@ -900,16 +900,36 @@ def test_robots_percent_encoded_metacharacters_are_literal():
 @pytest.mark.parametrize("content, finish", [('{"cut":', "length"), ("{}", "length"), ("[]", "stop")])
 def test_bad_model_response_still_records_billed_usage(tmp_path, monkeypatch, content, finish):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-only")
+    monkeypatch.setattr(model, "_live_keys", lambda *names: dict.fromkeys(names))
     monkeypatch.setattr(model, "json_request", lambda *args, **kwargs: {
         "data": {"choices": [{"message": {"content": content}, "finish_reason": finish}],
                  "usage": {"prompt_tokens": 500, "completion_tokens": 100}},
     })
     snapshots = sources.Snapshots(False, tmp_path)
     spend = sources.Spend(1.0)
-    with pytest.raises(sources.ResearchError, match="complete JSON object"):
+    with pytest.raises(model.ModelUnavailable, match="complete JSON object"):
         model.model_json(snapshots, spend, model.DEFAULT_MODEL, "test prompt", {})
-    assert (spend.tokens_in, spend.tokens_out, spend.cost) == (500, 100, 0)
+    attempts = 2 if finish == "length" else 1
+    assert (spend.tokens_in, spend.tokens_out, spend.cost) == (500 * attempts, 100 * attempts, 0)
     assert not (tmp_path / "snapshots" / "model").exists()
+
+
+def test_truncated_model_response_retries_once_with_more_output_tokens(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-only")
+    budgets = []
+
+    def request(url, *, headers, payload):
+        budgets.append(payload["max_tokens"])
+        finish, content = ("length", '{"facts":') if len(budgets) == 1 else ("stop", '{"facts":[]}')
+        return {"data": {"choices": [{"message": {"content": content}, "finish_reason": finish}],
+                         "usage": {"prompt_tokens": 500, "completion_tokens": 100}}}
+
+    monkeypatch.setattr(model, "json_request", request)
+    spend = sources.Spend(1)
+    snapshots = sources.Snapshots(False, tmp_path)
+    assert model.model_json(snapshots, spend, model.DEFAULT_MODEL, "test prompt", {}) == {"facts": []}
+    assert budgets == [2400, 4800]
+    assert (spend.tokens_in, spend.tokens_out) == (1000, 200)
 
 
 def test_xhtml_is_parsed_as_html_not_feed(tmp_path, monkeypatch):

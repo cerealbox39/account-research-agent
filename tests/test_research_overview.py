@@ -1,3 +1,5 @@
+import pytest
+
 from agent import research_overview as report
 from agent.sources import Snapshots
 
@@ -333,7 +335,11 @@ def test_html_outline_preserves_reporting_children_roles_and_reference_links():
     assert data["original_sources"][0]["url"] == "https://acme.example/annual"
 
 
-def test_gemini_backup_is_reused_for_report_after_openrouter_rate_limit(tmp_path, monkeypatch):
+@pytest.mark.parametrize("reply", [{"reason": "HTTP 429"}, {
+    "data": {"choices": [{"message": {"content": '{"cut":'}, "finish_reason": "stop"}],
+             "usage": {"prompt_tokens": 5, "completion_tokens": 5}},
+}])
+def test_gemini_backup_is_reused_for_report_after_openrouter_failure(tmp_path, monkeypatch, reply):
     from agent import model, sources
 
     monkeypatch.setenv("GEMINI_API_KEY", "backup-test-only")
@@ -345,7 +351,7 @@ def test_gemini_backup_is_reused_for_report_after_openrouter_rate_limit(tmp_path
         calls.append((url, payload["model"]))
         if url == model.OPENROUTER_URL:
             assert headers["Authorization"] == "Bearer router-test-only"
-            return {"reason": "HTTP 429"}
+            return reply
         assert url == model.GEMINI_FALLBACK_URL
         assert headers["Authorization"] == "Bearer backup-test-only"
         return {"data": {"choices": [{"message": {"content": '{"ok":true}'}}],

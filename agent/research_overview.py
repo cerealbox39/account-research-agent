@@ -14,7 +14,7 @@ from .config import ROOT
 from .contact_research import add_source
 from .imagine_leadership import html_outline, markdown_outline
 from .model import (
-    OPENROUTER_LIMITS, OPENROUTER_URL, ModelUnavailable, free_model, gemini_fallback_json, note_openrouter_limit,
+    OPENROUTER_LIMITS, OPENROUTER_URL, ModelUnavailable, free_model, gemini_fallback_json, note_openrouter_failure,
     using_gemini_fallback,
 )
 from .evidence_sources import iso_day, recorded_research_date, recency_cutoff, signal_recency
@@ -298,7 +298,7 @@ def free_json(snapshots, key, model, prompt, inputs):
 
     record = snapshots.call("free-report-analysis", (model, prompt, inputs), fetch)
     if record.get("reason") in OPENROUTER_LIMITS and _live_keys("GEMINI_API_KEY")["GEMINI_API_KEY"]:
-        note_openrouter_limit()
+        note_openrouter_failure()
         return fallback()
     return record.get("data", {})
 

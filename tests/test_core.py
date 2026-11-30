@@ -258,7 +258,11 @@ def test_settings_read_shared_config_and_reject_invalid_writes():
         core.send("unimplemented")
 
 
-def test_company_rate_limit_keeps_source_report_and_snapshot(tmp_path, monkeypatch):
+@pytest.mark.parametrize("reply", [{"reason": "HTTP 429"}, {
+    "data": {"choices": [{"message": {"content": '{"cut":'}, "finish_reason": "stop"}],
+             "usage": {"prompt_tokens": 5, "completion_tokens": 5}},
+}])
+def test_company_model_failure_keeps_source_report_and_snapshot(tmp_path, monkeypatch, reply):
     from agent import company, model, research_overview as report
     from fastapi.testclient import TestClient
     from agent.web import create_app
@@ -266,8 +270,9 @@ def test_company_rate_limit_keeps_source_report_and_snapshot(tmp_path, monkeypat
     monkeypatch.setattr(run, "ROOT", tmp_path)
     for key in ("TAVILY_API_KEY", "OPENROUTER_API_KEY"):
         monkeypatch.setenv(key, "test-only")
+    monkeypatch.setattr(model, "_live_keys", lambda *names: dict.fromkeys(names))
     attempts = []
-    monkeypatch.setattr(model, "json_request", lambda *a, **k: (attempts.append(1) or {"reason": "HTTP 429"}))
+    monkeypatch.setattr(model, "json_request", lambda *a, **k: (attempts.append(1) or reply))
     monkeypatch.setattr(report, "free_json", lambda *a, **k: pytest.fail("Retried model during the same run"))
     monkeypatch.setattr(report, "run_tavily", lambda *a, **k: pytest.fail("Started model-based query planning"))
     monkeypatch.setattr(core, "research_contacts", lambda *a: pytest.fail("Started model-based contact extraction"))

@@ -1155,7 +1155,7 @@ function renderResearch() {
   try {
     return `${accountHeading({showRoute:true, displayName:state.view?.company?.display_name})}<div class="layout">${railHTML()}<section id="research-content">
     ${draftFailureNotice()}
-    ${trace().model_fallback ? '<p class="panel" role="status">Gemini handled model analysis after OpenRouter reached its limit.</p>' : ''}
+    ${trace().model_fallback ? '<p class="panel" role="status">Gemini handled model analysis after OpenRouter could not complete it.</p>' : ''}
     ${renderResearchMetrics()}
     ${renderSummarySection()}
     ${reportPanel('detail','2. Detailed report',renderDetailedReport())}

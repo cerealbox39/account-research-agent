@@ -28,6 +28,31 @@ TECHNOLOGIES = {
     "Core ledger migration": r"\bcore[- ]ledger migration\b",
 }
 TECH_PATTERNS = {name: re.compile(pattern, re.I) for name, pattern in TECHNOLOGIES.items()}
+ENGINEERING_AI_TOOLS = {
+    name: re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.I)
+    for name in ("Gemini", "NotebookLM", "Vertex AI", "GitHub Copilot", "Cursor", "Claude Code",
+                 "Windsurf", "Devin", "OpenCode", "Amazon Q Developer", "ChatGPT", "Tabnine", "Codex")
+}
+ENGINEERING_TOOL_LIST = re.compile(
+    r"\s+(?P<tools>(?:" + "|".join(pattern.pattern for pattern in ENGINEERING_AI_TOOLS.values())
+    + r")(?:(?:\s+(?:on|via|and)\s+|,\s*(?:and\s+)?)(?:"
+    + "|".join(pattern.pattern for pattern in ENGINEERING_AI_TOOLS.values()) + r"))*)",
+    re.I,
+)
+INTERNAL_AI_USE = re.compile(
+    r"\b(?:us(?:e|es|ed|ing)|employ(?:s|ed|ing)?|adopt(?:s|ed|ing)?|deploy(?:s|ed|ing)?|"
+    r"roll(?:s|ed|ing)? out|integrat(?:es|ed|ing))\b", re.I,
+)
+ENGINEERING_WORK = re.compile(
+    r"\b(?:engineering productivity|developer productivity|software development|"
+    r"(?:engineers|developers|engineering teams)|(?:generat\w*|writ\w*|review\w*)\b.{0,45}\b(?:tests?|code))\b",
+    re.I,
+)
+NON_INTERNAL_AI_USE = re.compile(
+    r"\b(?:not|never|no longer|plans?|planning|will|would|may|might|can|could|evaluat\w*|"
+    r"customers?|users?|third[- ]party|integrations?|partners? (?:with|use)|formerly|discontinued)\b",
+    re.I,
+)
 LIFECYCLE_URLS = {
     "Java 8": "https://endoflife.date/oracle-jdk",
     "AngularJS": "https://endoflife.date/angularjs",
@@ -314,6 +339,14 @@ def _tech_snippet(text, pattern):
 def tech_stack(trace, observations=()):
     reference = recorded_research_date(trace)
     detected, lifecycle = {}, {}
+    account = trace.get("input", {})
+    domain = account.get("domain")
+    aliases = _company_aliases(account.get("name"), domain)
+    company_actor = re.compile(
+        r"^(?:" + "|".join(re.escape(alias) for alias in sorted(aliases, key=len, reverse=True))
+        + r")(?:['’]s)?(?:\s+(?:engineers|developers|engineering teams?|team|is|are|has|have|also|now|currently|already))*\s*$",
+        re.I,
+    ) if aliases else None
 
     def observe(url, day, text):
         if not public_url(url) or (reference and day and day > reference):
@@ -327,6 +360,32 @@ def tech_stack(trace, observations=()):
                 key = (date or "", url, claim)
                 if name not in detected or key > detected[name][0]:
                     detected[name] = (key, {"name": name, "url": url, "event_date": date, "claim": claim})
+        if not company_actor:
+            return
+        for sentence in _split_sentences(text):
+            claim = _clean_plain_sentence(sentence)
+            if not claim or len(claim) > 320 or claim != redact(claim) or NON_INTERNAL_AI_USE.search(claim):
+                continue
+            adoption = INTERNAL_AI_USE.search(claim)
+            if not adoption or not ENGINEERING_WORK.search(claim):
+                continue
+            tools_used = ENGINEERING_TOOL_LIST.match(claim, adoption.end())
+            if not tools_used:
+                continue
+            actor = claim[:adoption.start()]
+            if not company_actor.fullmatch(actor) and not (
+                domain and scope(url, domain) and re.fullmatch(
+                    r"(?:we|our (?:engineers|developers|engineering teams?))(?:\s+(?:are|have|also|now|currently|already))*\s*",
+                    actor, re.I)
+            ):
+                continue
+            for name, pattern in ENGINEERING_AI_TOOLS.items():
+                if not pattern.search(tools_used["tools"]):
+                    continue
+                key = (day.isoformat() if day else "", url, claim)
+                if name not in detected or key > detected[name][0]:
+                    detected[name] = (key, {"name": name, "url": url, "claim": claim,
+                                            "event_date": None, "usage_status": "confirmed_engineering_use"})
 
     for url, _, day, text, _ in observations:
         observe(url, day, text)

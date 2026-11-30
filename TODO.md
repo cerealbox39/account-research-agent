@@ -11,6 +11,8 @@ Source of truth for outstanding requests. Rules:
 
 ### 7. Search rules
 
+- Detect AI tools in use from vendor customer case studies. Use the [Google Cloud Airwallex case study](https://cloud.google.com/customers/airwallex-ai) as a regression case. Tech stack should list Gemini on Vertex AI as confirmed engineering use for generating and reviewing test code, cite the case study, and leave the adoption date unknown if the source does not supply it. Keep customer-facing integrations, planned deployments, and incidental mentions separate from internal tool use.
+
 ### 8. Open Gmail immediately on "Send via email"
 
 After confirming the email and clicking "Send via email", immediately open the draft in Gmail.

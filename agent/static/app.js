@@ -1023,8 +1023,10 @@ function renderTechStack() {
   };
   return `<div class="table-wrap report-table-wrap" role="region" aria-label="Tech stack" tabindex="0"><table class="report-table"><thead><tr><th scope="col">Technology</th><th scope="col">Status</th><th scope="col">Details</th></tr></thead><tbody>
     ${rows.map(row => {
-      const links = [detailLink(row, 'Public mention'), detailLink(row.lifecycle, 'Lifecycle reference')].filter(Boolean).join(' ');
-      return `<tr><td>${escape(row.name)}</td><td>${row.event_date ? 'Dated public mention' : 'Undated public mention'}${row.lifecycle ? ' · Lifecycle reference available' : ''}</td><td>${links || 'No source link supplied.'}</td></tr>`;
+      const confirmed = row.usage_status === 'confirmed_engineering_use';
+      const links = [detailLink(row, confirmed ? 'Source' : 'Public mention'), detailLink(row.lifecycle, 'Lifecycle reference')].filter(Boolean).join(' ');
+      const status = confirmed ? 'Confirmed engineering use · Adoption date unknown' : row.event_date ? 'Dated public mention' : 'Undated public mention';
+      return `<tr><td>${escape(row.name)}</td><td>${status}${row.lifecycle ? ' · Lifecycle reference available' : ''}</td><td>${confirmed && row.claim ? `<p>${escape(row.claim)}</p>` : ''}${links || 'No source link supplied.'}</td></tr>`;
     }).join('') || '<tr><td colspan="3">No technology mentions supplied for this research.</td></tr>'}</tbody></table></div>
     ${!rows.length && lifecycle.length ? `<h3>Published lifecycle context</h3>${lifecycle.map(row => summaryClaimHTML(row,'tech-stack')).join('')}` : ''}`;
 }

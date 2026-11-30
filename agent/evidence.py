@@ -175,13 +175,20 @@ def collect_documents(trace, snapshots, spend):
     query = f"{trace['input']['name']} {domain} careers engineering jobs legacy stack annual earnings migration engineering conference talk"
     search = exa.search(query)
     add_source(trace, "exa_evidence_search", "https://api.exa.ai/search", search)
+    searches = [search]
+    if not snapshots.offline:
+        case_studies = exa.search(f"{name} {domain} customer case study AI tools engineering developer productivity code testing")
+        add_source(trace, "exa_ai_case_study_search", "https://api.exa.ai/search", case_studies)
+        searches.append(case_studies)
     known = {source.get("url") for source in trace["sources"]}
-    for url in sorted({url for hit in search.get("results", []) if (url := public_url(hit.get("url"))) } - known)[:6]:
-        if scope(url, domain):
-            result = site.fetch(url, domain)
-            add_source(trace, "evidence_page", result.get("url", url), result)
-        else:
-            add_source(trace, "exa_contents", url, exa.contents(url))
+    for result, limit in zip(searches, (6, 4)):
+        for url in sorted({url for hit in result.get("results", []) if (url := public_url(hit.get("url")))} - known)[:limit]:
+            known.add(url)
+            if scope(url, domain):
+                page = site.fetch(url, domain)
+                add_source(trace, "evidence_page", page.get("url", url), page)
+            else:
+                add_source(trace, "exa_contents", url, exa.contents(url))
     pages = digest_pages(trace["sources"], snapshots, include_site_name=True, preserve_paragraphs=True)
     account_names = {local_name(name or domain)}
     _, input_domain = normalize_company(name or domain)

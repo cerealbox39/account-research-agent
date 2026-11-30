@@ -84,6 +84,25 @@ def test_long_fact_excerpt_preserves_late_keyword():
     assert len(fact["claim"]) <= 700
 
 
+@pytest.mark.parametrize(("name", "domain", "sentence", "expected"), [
+    ("Airwallex", "airwallex.com",
+     "Airwallex is also using Gemini on Vertex AI and NotebookLM to boost engineering productivity.",
+     {"Gemini", "Vertex AI", "NotebookLM"}),
+    ("Acme", "acme.test", "Acme engineers use GitHub Copilot to generate tests.", {"GitHub Copilot"}),
+    ("Acme", "acme.test", "Acme customers use Cursor to generate tests.", set()),
+    ("Acme", "acme.test", "Acme will use Claude Code for software development.", set()),
+    ("Acme", "acme.test", "Acme says Beta uses Cursor to generate tests.", set()),
+    ("Acme", "acme.test", "Acme uses an SDK compatible with Gemini to generate tests.", set()),
+])
+def test_tech_stack_requires_explicit_account_engineering_use(name, domain, sentence, expected):
+    trace = {"input": {"name": name, "domain": domain}, "sources": [], "facts": []}
+    url = "https://cloud.google.com/customers/airwallex-ai"
+    rows = evidence.detected_tech_stack(trace, [(url, "article", None, sentence, {})])
+    assert {row["name"] for row in rows} == expected
+    assert all(row["event_date"] is None and row["url"] == url
+               and row["usage_status"] == "confirmed_engineering_use" for row in rows)
+
+
 def test_signals_on_one_page_use_their_nearby_dates(monkeypatch):
     url = "https://acme.test/careers"
     source = {"id": "s1", "type": "careers_site", "status": "ok", "url": url}

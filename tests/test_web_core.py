@@ -28,7 +28,7 @@ class Core:
         return {name: {"present": name in self.keys or name in self.env_keys,
                        "source": "env" if name in self.env_keys else "local" if name in self.keys else "missing",
                        "local": name in self.keys}
-                for name in ("GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY")}
+                for name in ("GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SERPAPI_API_KEY")}
 
     def local_key_settings(self):
         return {name: self.keys.get(name) for name in ("OPENAI_BASE_URL", "OPENAI_MODEL")}

@@ -7,6 +7,7 @@ from inspect import signature
 from threading import RLock
 
 
+from ._keys import _NAMES
 from .company import COMPANY_IDENTITY_FIELDS, UOB_OFFLINE_DOMAINS, preferred_company_identity
 
 
@@ -209,14 +210,14 @@ class CoreBackend:
         return {**settings, "key_status": status, "local_key_settings": local}
 
     def _save_local_keys(self, *, keys):
-        names = {"GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY"}
+        names = set(_NAMES)
         if not isinstance(keys, dict) or any(name not in names or not isinstance(value, str)
                                              for name, value in keys.items()):
             raise ValueError("Supply only supported provider settings as text.")
         keys = {name: value.strip() for name, value in keys.items() if value.strip()}
         status = self.core.key_status()
         # Do not store a replacement for a credential owned by the environment.
-        for name in ("GEMINI_API_KEY", "EXA_API_KEY"):
+        for name in ("GEMINI_API_KEY", "EXA_API_KEY", "SERPAPI_API_KEY"):
             if status[name]["source"] == "env":
                 keys.pop(name, None)
         if "GEMINI_API_KEY" in keys:

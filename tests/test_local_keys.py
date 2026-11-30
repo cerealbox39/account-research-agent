@@ -7,7 +7,7 @@ import yaml
 
 from agent import _keys, company, core, model, run, sources
 
-NAMES = ("GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY")
+NAMES = ("GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SERPAPI_API_KEY")
 
 
 @pytest.fixture
@@ -38,8 +38,32 @@ def test_local_keys_save_partial_updates_and_return_status_only(local_file, monk
         "OPENAI_BASE_URL": {"present": False, "source": "missing", "local": False},
         "OPENAI_MODEL": {"present": True, "source": "local", "local": True},
         "EXA_API_KEY": {"present": True, "source": "local", "local": True},
+        "SERPAPI_API_KEY": {"present": False, "source": "missing", "local": False},
     }
     assert "fake-" not in json.dumps(status)
+
+
+def test_saved_serpapi_key_powers_live_search_without_echoing_the_key(local_file, monkeypatch):
+    secret = "fake-local-serpapi"
+    calls = []
+
+    def request(url):
+        calls.append(url)
+        return {"status": "ok", "data": {"organic_results": [
+            {"link": "https://example.com/", "title": "Example"},
+        ]}}
+
+    monkeypatch.setattr(core, "json_request", request)
+    monkeypatch.setattr(sources, "json_request", request)
+    core.validate_provider_keys({"SERPAPI_API_KEY": secret})
+    core.set_local_keys(SERPAPI_API_KEY=secret)
+    client = sources.Exa(sources.Snapshots(False, local_file.parent.parent), sources.Spend(1))
+    result = client.search("Example")
+    assert result["provider"] == "serpapi"
+    assert all(secret in url for url in calls)
+    assert secret not in json.dumps(result)
+    assert secret not in json.dumps(core.key_status())
+    assert secret not in json.dumps(core.local_key_settings())
 
 
 def test_local_key_settings_prefill_only_saved_url_and_model(local_file, monkeypatch):

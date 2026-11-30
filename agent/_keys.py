@@ -9,7 +9,7 @@ import yaml
 from .config import ROOT
 
 _STORE = Path("config/local-keys.yml")
-_NAMES = ("GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY")
+_NAMES = ("GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SERPAPI_API_KEY")
 _Source = Literal["env", "local", "missing"]
 
 

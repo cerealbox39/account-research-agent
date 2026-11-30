@@ -2080,12 +2080,14 @@ function renderProviderSettings() {
       <li>Go to ${link('https://dashboard.exa.ai/api-keys', 'the Exa dashboard', 'source')} and sign up or sign in.</li>
       <li>Click “Create API key”.</li>
       <li>Copy the key and paste it into the Exa field below.</li>
-    </ol></div>` : ''}
+    </ol><h3>SerpAPI key (optional)</h3><p>Copy your key from ${link('https://serpapi.com/manage-api-key', 'the SerpAPI dashboard', 'source')}.</p></div>` : ''}
     <p class="small muted">Add your keys for live account research. They’re saved on this computer.</p>
     ${state.settings.offline ? '<p class="note-hint">This session is using the offline demo.</p>' : ''}
     <form id="provider-keys-form" class="detail-body">
       ${providerField('GEMINI_API_KEY', 'Gemini API key', 'Paste your Gemini API key')}
       ${providerField('EXA_API_KEY', 'Exa API key', 'Paste your Exa API key')}
+      ${providerField('SERPAPI_API_KEY', 'SerpAPI key (optional)', 'Paste your SerpAPI key')}
+      <p class="note-hint">A SerpAPI key switches web and news discovery to Google results. Keep Exa configured for people search and indexed page content.</p>
       <details><summary>Optional provider settings</summary><div class="detail-body">
         <p class="note-hint">The endpoint and model shown here belong to a local key. An environment key uses its environment settings instead.</p>
         ${providerField('OPENAI_BASE_URL', 'Provider endpoint', 'https://generativelanguage.googleapis.com/v1beta/openai/', 'url')}

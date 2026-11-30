@@ -2,6 +2,7 @@
 from functools import partial
 from hashlib import sha256
 from typing import Any, Iterable, Literal, TypedDict
+from urllib.parse import urlencode
 
 from ._keys import _NAMES, _read_local_keys, _resolve_keys, _write_local_keys
 from .approval import (
@@ -611,6 +612,11 @@ def validate_provider_keys(keys: dict[str, str]) -> None:
             payload={"query": "cognition ai", "type": "auto", "numResults": 1},
         )
         _check_validation_reply(reply, "Exa")
+    if key := keys.get("SERPAPI_API_KEY"):
+        reply = json_request("https://serpapi.com/account.json?" + urlencode({"api_key": key}))
+        if reply.get("status") == "ok" and (not isinstance(reply.get("data"), dict) or reply["data"].get("error")):
+            raise ValueError("SerpAPI could not validate this API key. Check that you pasted the whole key.")
+        _check_validation_reply(reply, "SerpAPI")
 
 
 def _check_validation_reply(reply: Record, provider: str) -> None:

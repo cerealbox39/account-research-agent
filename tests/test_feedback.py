@@ -176,3 +176,14 @@ def test_outcome_metrics_report_example_without_changing_scoring(warm_sequence):
     assert metric == {"run_id": run_id, "signal": "e_legacy_stack_hiring", "contacts": 1, "positive_replies": 1,
                       "contacts_per_positive_reply": 1.0, "example": True}
     assert core.load_trace(run_id)["evidence"] == before["evidence"]
+
+
+def test_research_comment_accepts_why_now_excerpt_without_photo_notes():
+    claim = "Ms Gillian Chua, UOB (seated right) and Mr David Nguyen, FPT (seated left) signed an MoU on 29 May 2026."
+    trace = {"run_id": "r_uob", "feedback": [], "facts": [{"id": "f_mou", "claim": claim, "quote": claim}]}
+    note = feedback.comment(trace, quote="UOB and Mr David Nguyen, FPT signed", section="why-now",
+                            author="Rep", text="Lead with the MoU", fact_id="f_mou")
+    assert (note["fact_id"], note["quote"]) == ("f_mou", "UOB and Mr David Nguyen, FPT signed")
+    with pytest.raises(ValueError, match="known fact and excerpt"):
+        feedback.comment(trace, quote="UOB and Mr Someone Else", section="why-now",
+                         author="Rep", text="Not in the fact", fact_id="f_mou")

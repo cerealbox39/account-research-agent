@@ -163,6 +163,7 @@ def test_offline_report_payload_runs_through_actual_ui(workspace):
     view = client.get(f"/api/runs/{view['trace']['run_id']}").json()
     assert view["company"]["annual_revenue"]["display"] == "S$13,808 million"
     assert view["company"]["why_now"]
+    assert not [row for row in view["company"]["why_now"] if "seated" in row["text"]]
     rendered = subprocess.run([node, "-e", r"""
         const assert = require('node:assert/strict');
         const fs = require('node:fs');
@@ -176,10 +177,48 @@ def test_offline_report_payload_runs_through_actual_ui(workspace):
         assert.ok(research.includes(run('state.view.company.annual_revenue.display')));
         assert.ok(research.includes('(SGD)'));
         assert.equal((research.match(/class="panel report-section"/g) || []).length,6);
-        assert.ok(run('renderWhyNow().includes(escape(state.view.company.why_now[0].text))'));
+        assert.ok(run('renderWhyNow().replace(/<[^>]+>/g, "").includes(escape(state.view.company.why_now[0].text))'));
     """, str(Path(__file__).resolve().parents[1] / "agent/static/app.js")],
         input=json.dumps(view), text=True, capture_output=True, check=False, timeout=15)
     assert rendered.returncode == 0, rendered.stderr
+
+
+def test_uob_draft_page_and_editor_show_core_why_now_signals(workspace):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node is required to run the real UI renderer")
+    client, view, _root = workspace
+    view = client.get(f"/api/runs/{view['trace']['run_id']}").json()
+    assert view["trace"]["input"]["domain"] == "uob.com.sg"
+    rendered = subprocess.run([node, "-e", r"""
+        const fs = require('node:fs');
+        const vm = require('node:vm');
+        const source = fs.readFileSync(process.argv[1], 'utf8');
+        const context = vm.createContext({URL, URLSearchParams, payload:JSON.parse(fs.readFileSync(0,'utf8'))});
+        const run = code => vm.runInContext(code, context);
+        run(source.slice(0, source.indexOf("document.addEventListener('click'")));
+        run('state.view=payload; state.contact=contactId(trace().drafts[0])');
+        process.stdout.write(JSON.stringify({
+            page: run('renderSequence()'),
+            editor: run('state.editingDraft=draftKey(activeDraft()); renderSequence()'),
+            expected: run('whyNowRows().slice(0,3).map(row => escape(row.text))'),
+        }));
+    """, str(Path(__file__).resolve().parents[1] / "agent/static/app.js")],
+        input=json.dumps(view), text=True, capture_output=True, check=False, timeout=15)
+    assert rendered.returncode == 0, rendered.stderr
+    result = json.loads(rendered.stdout)
+    texts = [row["text"] for row in view["company"]["why_now"]]
+    assert any("JBoss and WebSphere" in text for text in texts)
+    assert result["expected"]
+    for html, opener in ((result["page"], '<aside class="panel draft-why-now"'),
+                         (result["editor"], '<aside class="panel draft-why-now"')):
+        markup = html.split(opener)[1].split("</aside>")[0]
+        card = re.sub(r"<[^>]+>", "", markup)
+        assert re.findall(r'aria-hidden="true">(\d)</span>', markup) == [str(n) for n in range(1, len(result["expected"]) + 1)]
+        positions = [card.index(text) for text in result["expected"]]
+        assert positions == sorted(positions)
+        assert markup.count("<li>") == len(result["expected"])
+    assert '<form id="edit-draft-form">' in result["editor"].split('<aside')[0]
 
 
 def test_saved_report_exposes_names_roles_and_reporting_lines(workspace):

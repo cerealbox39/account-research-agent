@@ -43,6 +43,8 @@ const state = {
   view: null,
   settings: {},
   screen: 'start',
+  editingDraft: null,
+  draftEdit: {},
   outreachHistory: {entries: [], reply_tags: []},
   outreachHistoryRecipient: '',
   outreachHistoryVersion: 0,
@@ -560,8 +562,21 @@ let researchClaims = null;
 const researchSentences = new Intl.Segmenter('en', {granularity:'sentence'});
 const researchClaimKey = text => text.replace(/^\d{4}-\d{2}-\d{2}\s*[—–:]\s*/u,'').trim().replace(/\s+/gu,' ').toLocaleLowerCase();
 
-function researchText(text, section) {
-  if (!researchClaims || !text) return escape(text);
+const whyNowPurpose = /\s(?=to (?!(?:the|a|an|its|their|our|this|that|these|those|be)\b)[a-z]+\b)/gu;
+
+function claimPoints(sentence) {
+  const points = [];
+  for (const part of sentence.split(/(?<=;)\s+/u)) {
+    const split = [...part.matchAll(whyNowPurpose)].find(match => match.index >= 60 && part.length - match.index >= 25);
+    points.push(...(split ? [part.slice(0, split.index), part.slice(split.index + 1)] : [part]));
+  }
+  return points.map(point => `<span class="point">${escape(point)}</span>`).join(' ');
+}
+
+function researchText(text, section, points = false) {
+  const segmentHTML = segment => points ? claimPoints(segment.trim()) : escape(segment.trim());
+  if (!text) return escape(text);
+  if (!researchClaims) return points ? [...researchSentences.segment(String(text))].map(({segment}) => segmentHTML(segment)).join(' ') : escape(text);
   const names = {'brief-description':'Brief description','why-now':'Why now','suggested-play':'Key insight',
     summary:'A less obvious angle',detail:'Detailed report','recent-news':'News and activity',
     'tech-stack':'Tech stack','tech-stack-lifecycle':'Tech stack','competitive-intel':'Competitive intel',
@@ -574,11 +589,12 @@ function researchText(text, section) {
     if (home) {
       const params = new URLSearchParams({run:runID() || '',screen:'research',fact:home.id});
       const label = home.name === 'Key insight' && home.pilot ? home.pilot : `See ${home.name}`;
-      return `<a class="report-reference" href="#${escape(params.toString())}" data-research-fact="${home.id}">${escape(label)} ↗</a>`;
+      const reference = `<a class="report-reference" href="#${escape(params.toString())}" data-research-fact="${home.id}">${escape(label)} ↗</a>`;
+      return points ? `<span class="point">${reference}</span>` : reference;
     }
     const id = `research-claim-${researchClaims.size + 1}`;
     researchClaims.set(key,{id,name,pilot:section === 'suggested-play' ? segment.trim() : null});
-    return `<span id="${id}" tabindex="-1">${escape(segment.trim())}</span>`;
+    return `<span id="${id}" tabindex="-1">${segmentHTML(segment)}</span>`;
   }).join(' ');
 }
 
@@ -600,8 +616,12 @@ function focusResearchFact(id) {
   target.focus({preventScroll:true});
 }
 
-function claimHTML(fact, section, className = '', recency) {
-  return `<div class="claim ${className}" data-commentable data-fact-id="${escape(fact.id)}" data-section="${escape(section)}"><p>${researchText(fact.claim,section)}</p><div>${sourceForFact(fact, recency)}</div></div>`;
+function claimTextHTML(text, section, points) {
+  return `<p${points ? ' class="points"' : ''}>${researchText(text, section, points)}</p>`;
+}
+
+function claimHTML(fact, section, className = '', recency, points = false) {
+  return `<div class="claim ${className}" data-commentable data-fact-id="${escape(fact.id)}" data-section="${escape(section)}">${claimTextHTML(fact.claim, section, points)}<div>${sourceForFact(fact, recency)}</div></div>`;
 }
 
 function railHTML() {
@@ -651,12 +671,12 @@ function renderEvidence(embedded = false) {
 function findSummaryFact(row) {
   const url = safeURL(row.url);
   return url ? (trace().facts || []).find(item =>
-    researchClaimKey(item.claim) === researchClaimKey(row.claim) && item.event_date === row.event_date && factURL(item) === url) : undefined;
+    [row.claim, row.quote].some(claim => claim && researchClaimKey(item.claim) === researchClaimKey(claim)) && item.event_date === row.event_date && factURL(item) === url) : undefined;
 }
 
-function summaryClaimHTML(row, section) {
+function summaryClaimHTML(row, section, points = false) {
   const fact = findSummaryFact(row);
-  return fact ? claimHTML({...fact,claim:fact.claim.replace(/^\d{4}-\d{2}-\d{2}\s*[—–:]\s*/u,'')}, section, '', row.recency) : `<div class="claim" data-commentable data-section="${escape(section)}"><p>${researchText(row.claim,section)}</p><div>${source(row.url, row.event_date, row.recency)}</div></div>`;
+  return fact ? claimHTML({...fact,claim:row.quote ? row.claim : fact.claim.replace(/^\d{4}-\d{2}-\d{2}\s*[—–:]\s*/u,'')}, section, '', row.recency, points) : `<div class="claim" data-commentable data-section="${escape(section)}">${claimTextHTML(row.claim, section, points)}<div>${source(row.url, row.event_date, row.recency)}</div></div>`;
 }
 
 function renderLookalike() {
@@ -749,6 +769,9 @@ function reportCopyText(node) {
   if (!node.childNodes) return node.innerText || node.textContent || '';
   const text = [...node.childNodes].map(reportCopyText).join('');
   if (['TD','TH'].includes(node.tagName)) return `${text.replace(/\s+/gu,' ').trim()}\t`;
+  if (node.classList?.contains('why-now-index')) return `${text}. `;
+  if (node.classList?.contains('point')) return `- ${text}\n`;
+  if (node.classList?.contains('eyebrow')) return `${text}\n`;
   return /^(?:DIV|SECTION|ARTICLE|P|H[1-6]|UL|OL|LI|DL|DT|DD|TR|TABLE|THEAD|TBODY|DETAILS|SUMMARY)$/.test(node.tagName) ? `${text}\n` : text;
 }
 
@@ -826,14 +849,31 @@ function renderAnnualRevenue() {
   return `<div class="annual-revenue" id="research-revenue" tabindex="-1"><p data-commentable data-section="annual-revenue">${escape(annualRevenueText(row))}</p>${source(row.url,day,day ? row.recency : 'undated')}</div>`;
 }
 
-function renderWhyNow() {
+const noWhyNow = '<p class="muted">No dated trigger events found in the sourced research.</p>';
+
+function whyNowRows() {
   const supplied = state.view?.company?.why_now;
-  if (!Array.isArray(supplied)) {
-    return (state.view?.company?.sections?.['Current pressure'] || []).map(row => summaryClaimHTML(row,'why-now')).join('') || '<p class="muted">No dated trigger events found in the sourced research.</p>';
-  }
+  if (!Array.isArray(supplied)) return null;
   const reference = datedDay(trace().research_date) ? trace().research_date : new Date().toISOString().slice(0,10);
-  const rows = supplied.filter(row => (row.text || row.claim) && safeURL(row.url) && datedDay(row.event_date) && row.event_date <= reference);
-  return rows.length ? `<ul class="plain-list">${rows.map(row => `<li><span class="small muted">${escape(row.label || label(row.trigger || 'Trigger'))}</span>${summaryClaimHTML({...row,claim:row.text || row.claim},'why-now')}</li>`).join('')}</ul>` : '<p class="muted">No dated trigger events found in the sourced research.</p>';
+  return supplied.filter(row => (row.text || row.claim) && safeURL(row.url) && datedDay(row.event_date) && row.event_date <= reference);
+}
+
+function whyNowListHTML(rows, body) {
+  return rows.length ? `<ol class="plain-list numbered why-now-list">${rows.map((row, index) => `<li><span class="gap-index why-now-index" aria-hidden="true">${index + 1}</span><div class="why-now-body">${row.label || row.trigger ? `<span class="eyebrow">${escape(row.label || label(row.trigger))}</span>` : ''}${body({...row,claim:row.text || row.claim,...(row.text && row.claim && {quote:row.claim})})}</div></li>`).join('')}</ol>` : noWhyNow;
+}
+
+function renderWhyNow() {
+  return whyNowListHTML(whyNowRows() || state.view?.company?.sections?.['Current pressure'] || [], row => summaryClaimHTML(row,'why-now',true));
+}
+
+function renderDraftWhyNow(className = 'panel draft-why-now') {
+  const rows = (whyNowRows() || state.view?.company?.sections?.['Current pressure'] || []).slice(0, 3);
+  return `<aside class="${className}" aria-label="Top why now signals"><h2>Why now</h2><p class="small muted">Top signals to work into the draft.</p>${whyNowListHTML(rows, row => `${claimTextHTML(row.claim, 'why-now', true)}${source(row.url, datedDay(row.event_date) ? row.event_date : null)}`)}</aside>`;
+}
+
+function renderEditDraft(draft) {
+  const {subject = draft.subject || '', text = draft.text || draft.body || ''} = state.draftEdit;
+  return `<form id="edit-draft-form">${draft.channel === 'whatsapp' ? '' : `<label class="field">Subject<input name="subject" maxlength="500" value="${escape(subject)}"></label>`}<label class="field">Draft<textarea name="text" required maxlength="30000" style="min-height:280px">${escape(text)}</textarea></label><p class="note-hint">The core saves the edit diff for feedback.</p><div class="form-actions"><button type="button" data-action="cancel-edit-draft">Cancel</button><button class="primary" type="submit">Save draft</button></div></form>`;
 }
 
 function renderResearchMetrics() {
@@ -1338,6 +1378,18 @@ function renderOutreachHistory() {
   </section>`;
 }
 
+function stopEditingDraft() {
+  state.editingDraft = null;
+  state.draftEdit = {};
+}
+
+function stopEditingDraftFor(contact) {
+  const [, editing] = state.editingDraft ? JSON.parse(state.editingDraft) : [];
+  if (state.editingDraft && (!editing || editing === contact)) stopEditingDraft();
+}
+
+const draftKey = draft => JSON.stringify([trace().run_id, contactId(draft), draft.channel, draft.touch, draft.subject, draft.text || draft.body]);
+
 function activeDraft() {
   const drafts = draftsFor(state.contact);
   return drafts.find(draft => Number(draft.touch) === Number(state.touch) && (!state.channel || draft.channel === state
@@ -1410,7 +1462,8 @@ function renderSequence() {
     contactId(item) === outcomeContactId && (contact.centre !== 'connector' || !draft || Number(item.touch) === Number(draft.touch))
   );
   const reply = [...outcomes].reverse().find(item => item.reply_tag || item.status === 'replied');
-  return `<div class="heading"><div><button data-action="navigate" data-screen="outreach">‹ Outreach plan</button><h1 style="margin-top:17px">${escape(contact.name)}</h1><p class="subtitle">${escape(contact.title)}</p><div class="tags">${tag(label(draft?.route || trace().route?.name || 'Not routed'))}${tag(label(contact.role_status))}${paused ? tag('Auto-paused','amber') : ''}</div></div><div class="spacer"></div><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div><section class="compact">${channelRowHTML(draft)}${renderTimeline(steps.filter(item => !item.collapsed), draft)}${steps.some(item => item.collapsed) ? `<details class="cold-backup"><summary>Cold backup · fallback only</summary>${renderTimeline(steps.filter(item => item.collapsed), draft)}</details>` : ''}<article class="panel"><div class="panel-head"><h2>${draft ? `Step ${escape(draft.touch)} · ${escape(channelName(draft.channel))}` : 'Next-step draft'}</h2>${draft ? `<button class="icon" data-action="edit-draft" aria-label="Edit draft" ${['sent','opened','replied','bounced'].includes(step?.status) ? 'disabled title="Delivered drafts are read-only"' : ''}>✎</button>` : ''}</div>${draft ? `<div class="tags">${signalStrengthTag(draft)}</div>${draft.subject ? `<div class="subject">Subject: ${escape(draft.subject)}</div>` : ''}<div class="draft">${escape(draft.text || draft.body || '')}</div>` : `<p class="empty">${unavailable('load_sequence') ? 'Drafting and sequences are awaiting the shared core.' : 'No draft for this contact yet.'}</p>`}<div class="actions"><button class="primary" data-action="approve-contact" ${!draft || paused || ['sent','opened','copy_ready'].includes(step?.status) ? 'disabled' : ''}>${draft?.channel === 'whatsapp' ? 'Review WhatsApp draft' : `Review step ${escape(draft?.touch || 1)}`}</button><button data-action="regenerate-contact">Regenerate</button>${canCopyDraft(draft) ? '<button data-action="copy-draft">Copy</button>' : ''}${draft?.channel === 'linkedin' ? (recipientProfile ? link(recipientProfile,'Open profile ↗','secondary-link') : '<span class="small muted">Recipient profile not supplied.</span>') : ''}</div>${paused ? '<p class="note-hint">Later steps stay paused after a reply. Nothing will be sent.</p>' : ''}<details><summary>Focus signal · My notes · Proof · Rules · Sequence details</summary><form id="regenerate-form" class="detail-body"><label class="field">Focus signal<select name="focus_signal"><option value="">Use current focus</option>${evidence().map(card=>`<option value="${escape(card.id)}">${escape(label(card.signal))}</option>`).join('')}</select></label><label class="check-label" style="margin-top:15px"><input type="checkbox" name="use_notes">Use My notes when regenerating</label><div class="form-actions"><button type="submit">Regenerate with choices</button></div></form><div class="detail-body"><p>Rules version ${escape(state.view.rules?.version || trace().versions?.rules || 'Unknown')}</p><pre>${escape(JSON.stringify(draft?.facts_used || [],null,2))}</pre></div></details></article><article class="panel reply"><div class="panel-head"><h2>Latest reply</h2>${reply ? tag(label(reply.reply_tag || reply.status),'amber') : ''}</div>${reply ? `<p>${escape(reply.text || reply.reply || label(reply.reply_tag))}</p><p class="small muted" style="margin-top:13px">${escape(reply.next_action || 'Remaining steps are paused after a reply.')}</p>${reply.suggested_referral ? `<button style="margin-top:14px" data-action="open-contact" data-id="${escape(reply.suggested_referral)}">View ${escape(person(reply.suggested_referral)?.name || 'suggested referral')} ↗</button>` : ''}` : '<p class="empty">No reply recorded.</p>'}<details><summary>Record an outcome · Simulate a reply</summary><form id="outcome-form" class="detail-body"><div class="form-row"><label class="field">Outcome<select name="status"><option value="replied">Replied</option><option value="sent">Sent</option><option value="bounced">Bounced</option></select></label><label class="field">Reply tag<select name="reply_tag"><option value="Interested">Interested</option><option value="Not now">Not now</option><option value="Wrong person">Wrong person</option><option value="Unsubscribe">Unsubscribe</option></select></label></div><p class="note-hint">Manual entry for the demo. No inbox is connected.</p><div class="form-actions"><button type="submit" ${!draft ? 'disabled' : ''}>Save outcome</button></div></form></details></article></section>`;
+  const editing = Boolean(draft) && state.editingDraft === draftKey(draft);
+  return `<div class="heading"><div><button data-action="navigate" data-screen="outreach">‹ Outreach plan</button><h1 style="margin-top:17px">${escape(contact.name)}</h1><p class="subtitle">${escape(contact.title)}</p><div class="tags">${tag(label(draft?.route || trace().route?.name || 'Not routed'))}${tag(label(contact.role_status))}${paused ? tag('Auto-paused','amber') : ''}</div></div><div class="spacer"></div><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div><section class="sequence-layout"><div class="sequence-main">${channelRowHTML(draft)}${renderTimeline(steps.filter(item => !item.collapsed), draft)}${steps.some(item => item.collapsed) ? `<details class="cold-backup"><summary>Cold backup · fallback only</summary>${renderTimeline(steps.filter(item => item.collapsed), draft)}</details>` : ''}<article class="panel"><div class="panel-head"><h2>${draft ? `Step ${escape(draft.touch)} · ${escape(channelName(draft.channel))}` : 'Next-step draft'}</h2>${draft && !editing ? `<button class="icon" data-action="edit-draft" aria-label="Edit draft" ${['sent','opened','replied','bounced'].includes(step?.status) ? 'disabled title="Delivered drafts are read-only"' : ''}>✎</button>` : ''}</div>${editing ? renderEditDraft(draft) : `${draft ? `<div class="tags">${signalStrengthTag(draft)}</div>${draft.subject ? `<div class="subject">Subject: ${escape(draft.subject)}</div>` : ''}<div class="draft">${escape(draft.text || draft.body || '')}</div>` : `<p class="empty">${unavailable('load_sequence') ? 'Drafting and sequences are awaiting the shared core.' : 'No draft for this contact yet.'}</p>`}<div class="actions"><button class="primary" data-action="approve-contact" ${!draft || paused || ['sent','opened','copy_ready'].includes(step?.status) ? 'disabled' : ''}>${draft?.channel === 'whatsapp' ? 'Review WhatsApp draft' : `Review step ${escape(draft?.touch || 1)}`}</button><button data-action="regenerate-contact">Regenerate</button>${canCopyDraft(draft) ? '<button data-action="copy-draft">Copy</button>' : ''}${draft?.channel === 'linkedin' ? (recipientProfile ? link(recipientProfile,'Open profile ↗','secondary-link') : '<span class="small muted">Recipient profile not supplied.</span>') : ''}</div>`}${paused ? '<p class="note-hint">Later steps stay paused after a reply. Nothing will be sent.</p>' : ''}<details><summary>Focus signal · My notes · Proof · Rules · Sequence details</summary><form id="regenerate-form" class="detail-body"><label class="field">Focus signal<select name="focus_signal"><option value="">Use current focus</option>${evidence().map(card=>`<option value="${escape(card.id)}">${escape(label(card.signal))}</option>`).join('')}</select></label><label class="check-label" style="margin-top:15px"><input type="checkbox" name="use_notes">Use My notes when regenerating</label><div class="form-actions"><button type="submit">Regenerate with choices</button></div></form><div class="detail-body"><p>Rules version ${escape(state.view.rules?.version || trace().versions?.rules || 'Unknown')}</p><pre>${escape(JSON.stringify(draft?.facts_used || [],null,2))}</pre></div></details></article><article class="panel reply"><div class="panel-head"><h2>Latest reply</h2>${reply ? tag(label(reply.reply_tag || reply.status),'amber') : ''}</div>${reply ? `<p>${escape(reply.text || reply.reply || label(reply.reply_tag))}</p><p class="small muted" style="margin-top:13px">${escape(reply.next_action || 'Remaining steps are paused after a reply.')}</p>${reply.suggested_referral ? `<button style="margin-top:14px" data-action="open-contact" data-id="${escape(reply.suggested_referral)}">View ${escape(person(reply.suggested_referral)?.name || 'suggested referral')} ↗</button>` : ''}` : '<p class="empty">No reply recorded.</p>'}<details><summary>Record an outcome · Simulate a reply</summary><form id="outcome-form" class="detail-body"><div class="form-row"><label class="field">Outcome<select name="status"><option value="replied">Replied</option><option value="sent">Sent</option><option value="bounced">Bounced</option></select></label><label class="field">Reply tag<select name="reply_tag"><option value="Interested">Interested</option><option value="Not now">Not now</option><option value="Wrong person">Wrong person</option><option value="Unsubscribe">Unsubscribe</option></select></label></div><p class="note-hint">Manual entry for the demo. No inbox is connected.</p><div class="form-actions"><button type="submit" ${!draft ? 'disabled' : ''}>Save outcome</button></div></form></details></article></div>${renderDraftWhyNow()}</section>`;
 }
 
 const checkNames = {
@@ -2328,6 +2381,7 @@ document.addEventListener('click', async event => {
         await action('regenerate', {
           contact_id: state.contact
         });
+        stopEditingDraftFor(state.contact);
         render();
         notice('Draft regenerated.');
         break;
@@ -2351,11 +2405,16 @@ document.addEventListener('click', async event => {
       case 'edit-draft': {
         const draft = activeDraft();
         if (!draft) return;
-        openDialog('Edit draft',
-          `<form id="edit-draft-form">${draft.channel === 'whatsapp' ? '' : `<label class="field">Subject<input name="subject" maxlength="500" value="${escape(draft.subject || '')}"></label>`}<label class="field">Draft<textarea name="text" required maxlength="30000" style="min-height:280px">${escape(draft.text || draft.body || '')}</textarea></label><p class="note-hint">The core saves the edit diff for feedback.</p><div class="form-actions"><button type="button" data-action="close-dialog">Cancel</button><button class="primary" type="submit">Save draft</button></div></form>`,
-          true);
+        state.editingDraft = draftKey(draft);
+        state.draftEdit = {};
+        render();
+        document.querySelector('#edit-draft-form textarea')?.focus();
         break;
       }
+      case 'cancel-edit-draft':
+        stopEditingDraft();
+        render();
+        break;
       case 'copy-draft':
         if (!canCopyDraft()) return;
         await copyText(activeDraft()?.text || activeDraft()?.body || '');
@@ -2540,21 +2599,24 @@ document.addEventListener('submit', async event => {
           text: data.get('text'),
           subject: data.get('subject')
         });
-        closeDialog();
+        stopEditingDraft();
         state.checks = null;
         render();
         notice('Draft and edit diff saved.');
         break;
       }
-      case 'regenerate-form':
+      case 'regenerate-form': {
+        const contact = contactId(activeDraft()) || person(state.contact)?.linked_intro?.target_contact_id || state.contact;
         await action('regenerate', {
-          contact_id: contactId(activeDraft()) || person(state.contact)?.linked_intro?.target_contact_id || state.contact,
+          contact_id: contact,
           focus_signal: data.get('focus_signal') || null,
           use_notes: data.has('use_notes')
         });
+        stopEditingDraftFor(contact);
         render();
         notice('Draft regenerated.');
         break;
+      }
       case 'outcome-form':
         await action('outcome', {
           contact_id: contactId(activeDraft()) || state.contact,
@@ -2631,6 +2693,7 @@ document.addEventListener('input', event => {
   }
   if (event.target.matches('#notes-form textarea, #mobile-notes-form textarea')) state.notesDraft = event.target.value;
   if (event.target.matches('#notes-form select, #mobile-notes-form select')) state.interestDraft = event.target.value;
+  if (event.target.matches('#edit-draft-form [name]')) state.draftEdit[event.target.name] = event.target.value;
   if (event.target.id === 'company-search') {
     state.query = event.target.value;
     clearTimeout(searchTimer);

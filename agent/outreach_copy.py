@@ -178,9 +178,17 @@ JOB_MODERNISATION_CUE = re.compile(
 )
 
 
+PHOTO_POSITION_NOTE = re.compile(
+    r"\s*\((?=[^()]*\b(?:seated|standing|pictured|left|right|centre|center|middle)\b)"
+    r"(?:(?:seated|standing|pictured|photo|far|second|third|fourth|from|the|front|back|row|"
+    r"left|right|centre|center|middle|top|bottom|above|below)[\s,–-]*)+\)",
+    re.I,
+)
+
+
 def plain_fact_opener(fact, company_name=""):
     raw = DATE_PREFIX.sub("", (fact or {}).get("claim", "")).strip()
-    claim = re.sub(r"^[-•*]\s*", "", raw).replace("**", "").strip()
+    claim = PHOTO_POSITION_NOTE.sub("", re.sub(r"^[-•*]\s*", "", raw).replace("**", "")).strip()
     if not claim:
         return ""
     if JOB_HEADING_DUTY.match(claim) and JOB_MODERNISATION_CUE.search(claim) and company_name:

@@ -559,7 +559,8 @@ test('Why now renders Core’s dated trigger sentences and does not fall back ov
     {text:'Future claim',url:'https://example.test/future',event_date:'2027-01-01'}],
     sections:{'Current pressure':[{claim:'Legacy pressure.',url:'https://example.test/legacy',event_date:'2026-01-01'}]}}};`);
   const html = run('renderWhyNow()');
-  assert.match(html, /^<ul class="plain-list"><li>/);
+  assert.match(html, /^<ol class="plain-list numbered why-now-list"><li><span class="gap-index why-now-index" aria-hidden="true">1<\/span>/);
+  assert.match(html, /<span class="gap-index why-now-index" aria-hidden="true">2<\/span>/);
   assert.match(html, /The company announced &lt;AI&gt; investment\./);
   assert.match(html, /AI &lt;investment&gt;/);
   assert.match(html, /The company faced an outage\./);
@@ -2383,4 +2384,96 @@ test('key insight uses the first available pilot and stays hidden without one', 
   run(`state.view.evidence.cards=[{id:'empty',signal:'eng_hiring'}]`);
   assert.equal(run('renderKeyInsight()'), '');
   assert.doesNotMatch(run('renderResearch()'), /key-insight|No suggested play supplied/);
+});
+
+test('the draft page and editor show the top three Why now signals beside the draft', () => {
+  const run = browser();
+  run(`state.contact='james';state.view={rules:{},sequence:[{contact:'james',channel:'email',touch:1,status:'draft'}],
+    trace:{research_date:'2026-11-29',contacts:[{id:'james',name:'James'}],
+      drafts:[{id:'draft',contact:'james',touch:1,channel:'email',subject:'Platforms',text:'Hi James.'}]},
+    company:{why_now:[
+      {trigger:'legacy_migration_hiring',label:'Legacy / migration hiring',text:'UOB is hiring a <platform> lead.',url:'https://uob.example/jobs',event_date:'2026-11-16'},
+      {trigger:'ai_investment',label:'AI investment',text:'UOB and FPT signed an MoU.',url:'https://uob.example/fpt',event_date:'2026-05-29'},
+      {trigger:'future',text:'A future item is excluded.',url:'https://uob.example/future',event_date:'2027-01-01'},
+      {trigger:'undated',text:'An undated item is excluded.',url:'https://uob.example/undated'},
+      {trigger:'funding_round',text:'UOB raised new capital.',url:'https://uob.example/funding',event_date:'2026-04-01'},
+      {trigger:'leadership_change',text:'A fourth signal stays on the Research page.',url:'https://uob.example/leader',event_date:'2026-03-01'}]}};`);
+  const page = run('renderSequence()');
+  const [main, aside] = page.split('<aside class="panel draft-why-now"');
+  assert.ok(aside, 'The page must place the Why now card after the draft column');
+  assert.match(main, /class="sequence-main"/);
+  assert.match(main, /data-action="edit-draft"/);
+  const items = [...aside.matchAll(/<li>([\s\S]*?)<\/li>/g)].map(match => match[1]);
+  assert.equal(items.length, 3);
+  assert.match(items[0], /^<span class="gap-index why-now-index" aria-hidden="true">1<\/span><div class="why-now-body"><span class="eyebrow">Legacy \/ migration hiring<\/span><p class="points"><span class="point">UOB is hiring a &lt;platform&gt; lead\.<\/span><\/p>/);
+  assert.match(items[0], /href="https:\/\/uob\.example\/jobs"[^>]*>uob\.example · 2026-11-16</);
+  assert.match(items[1], /UOB and FPT signed an MoU\./);
+  assert.match(items[2], /aria-hidden="true">3<\/span>[\s\S]*<span class="eyebrow">Funding round<\/span><p class="points"><span class="point">UOB raised new capital\./);
+  assert.doesNotMatch(aside, /future item|undated item|fourth signal/);
+
+  run('state.editingDraft=draftKey(activeDraft())');
+  const [editMain, editAside] = run('renderSequence()').split('<aside class="panel draft-why-now"');
+  assert.match(editMain, /class="sequence-main"[\s\S]*<form id="edit-draft-form">[\s\S]*value="Platforms"[\s\S]*data-action="cancel-edit-draft"[\s\S]*<\/form>/);
+  assert.doesNotMatch(editMain, /data-action="edit-draft"|data-action="approve-contact"/);
+  assert.equal([...editAside.matchAll(/<li>/g)].length, 3);
+  run(`state.draftEdit={subject:'Unsaved subject',text:'Unsaved <body>'}`);
+  const rerendered = run('renderSequence()');
+  assert.match(rerendered, /value="Unsaved subject"[\s\S]*>Unsaved &lt;body&gt;<\/textarea>/);
+  run(`stopEditingDraftFor('another-contact')`);
+  assert.match(run('renderSequence()'), /Unsaved &lt;body&gt;/);
+  run(`stopEditingDraftFor(contactId(activeDraft()) || state.contact)`);
+  assert.doesNotMatch(run('renderSequence()'), /edit-draft-form|Unsaved/);
+  run(`state.editingDraft=draftKey(activeDraft()); state.draftEdit={text:'Unsaved'}`);
+  run(`activeDraft().text='Regenerated copy'`);
+  assert.doesNotMatch(run('renderSequence()'), /edit-draft-form|Unsaved/);
+  run('state.editingDraft=null; state.draftEdit={}');
+
+  run(`state.view.company={sections:{'Current pressure':[{claim:'Net interest income eased 2%.',url:'https://uob.example/results',event_date:'2026-08-07'}]}}`);
+  assert.match(run('renderDraftWhyNow()'), /<div class="why-now-body"><p class="points"><span class="point">Net interest income eased 2%\.<\/span><\/p><a href="https:\/\/uob\.example\/results"/);
+  run(`state.view.company={why_now:[]}`);
+  assert.match(run('renderDraftWhyNow()'), /No dated trigger events found in the sourced research\./);
+});
+
+test('Why now splits each signal into bullet points without changing its sourced wording', () => {
+  const run = browser();
+  const text = 'Ms Gillian Chua, Head of Strategic Alliances, UOB and Mr David Nguyen, CEO of FPT Asia Pacific signed an MoU on 29 May 2026 to advance AI, technology transformation and financial innovation. The MoU covers a joint lab; teams start in 2027.';
+  run(`state.view={trace:{run_id:'uob',research_date:'2026-11-29'},company:{why_now:[
+    {trigger:'ai_investment',label:'AI investment',text:${JSON.stringify(text)},url:'https://www.uob.com.sg/fpt',event_date:'2026-05-29'},
+    {trigger:'legacy_migration_hiring',label:'Legacy / migration hiring',text:'UOB is hiring a lead to modernise its JBoss platforms.',url:'https://uob.example/jobs',event_date:'2026-11-16'}]}};`);
+  const points = html => [...html.matchAll(/<span class="point">(.*?)<\/span>/g)].map(match => match[1]);
+  for (const html of [run('renderWhyNow()'), run('renderDraftWhyNow()')]) {
+    assert.deepEqual(points(html), [
+      'Ms Gillian Chua, Head of Strategic Alliances, UOB and Mr David Nguyen, CEO of FPT Asia Pacific signed an MoU on 29 May 2026',
+      'to advance AI, technology transformation and financial innovation.',
+      'The MoU covers a joint lab;', 'teams start in 2027.',
+      'UOB is hiring a lead to modernise its JBoss platforms.']);
+    assert.equal(html.replace(/<[^>]+>/g, '').includes(text), true, 'Bullets keep the source sentence text, spacing included');
+  }
+  run('researchClaims=new Map()');
+  const research = run('renderWhyNow()');
+  assert.match(research, /<span id="research-claim-1" tabindex="-1"><span class="point">Ms Gillian Chua[^<]*<\/span> <span class="point">to advance AI/);
+  assert.match(run(`researchText(${JSON.stringify(text.split('. ')[0] + '.')}, 'detail')`), /See Why now ↗/);
+  run('researchClaims=null');
+});
+
+test('Why now keeps its saved fact link when the cleaned text drops a photo note', () => {
+  const run = browser();
+  const quote = 'Ms Gillian Chua, UOB (seated right) and Mr David Nguyen, FPT (seated left) signed an MoU on 29 May 2026 to advance AI.';
+  run(`state.view={trace:{run_id:'uob',research_date:'2026-11-29',facts:[{id:'f-mou',claim:${JSON.stringify(quote)},url:'https://www.uob.com.sg/fpt',event_date:'2026-05-29'}]},company:{why_now:[
+    {trigger:'ai_investment',label:'AI investment',text:'Ms Gillian Chua, UOB and Mr David Nguyen, FPT signed an MoU on 29 May 2026 to advance AI.',claim:${JSON.stringify(quote)},url:'https://www.uob.com.sg/fpt',event_date:'2026-05-29'}]}};`);
+  const html = run('renderWhyNow()');
+  assert.match(html, /data-fact-id="f-mou"/);
+  assert.match(html, /Ms Gillian Chua, UOB and Mr David Nguyen, FPT signed an MoU/);
+  assert.doesNotMatch(html, /seated/);
+});
+
+test('copying Why now keeps each number, label and bullet on its own line', () => {
+  const run = browser();
+  run(`const text=value=>({nodeType:3,textContent:value});
+    const element=(tagName,className,...childNodes)=>({tagName,classList:{contains:name=>name===className},childNodes});
+    const item=element('LI','',element('SPAN','why-now-index',text('1')),element('DIV','why-now-body',
+      element('SPAN','eyebrow',text('AI investment')),
+      element('P','points',element('SPAN','point',text('UOB signed an MoU on 29 May 2026')),text(' '),element('SPAN','point',text('to advance AI.')))));`);
+  assert.equal(run('reportCopyText(item).replace(/[ \\t]*\\n[ \\t]*/g,"\\n")'),
+    '1. AI investment\n- UOB signed an MoU on 29 May 2026\n- to advance AI.\n\n\n\n');
 });

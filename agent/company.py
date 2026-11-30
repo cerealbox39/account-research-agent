@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from .crm import proprietary_context
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .news import collect_report_news as collect_recent_news
-from .model import configured_model, model_json, model_snapshot_identity
+from .model import ModelUnavailable, configured_model, model_json, model_snapshot_identity
 from .report_facts import (
     account_partners, annual_revenue, extract_account_partners, extract_annual_revenue, extract_why_now,
     recent_news, tech_stack, unresolved_partnership_reference, why_now,
@@ -921,10 +921,14 @@ def research_company(trace, config, max_spend=None, *, root=None):
         trace["sources"], pages, publication_dates, detail_facts = collect_company_sources(
             domain, snapshots, exa, resolution, manual_sources=trace["input"].get("manual_sources", ()),
         )
-        trace["facts"] = extract_company_facts(
-            domain, pages, snapshots, spend, model,
-            account_name=trace["input"]["name"], publication_dates=publication_dates, versions=trace["versions"],
-        )
+        model_error = None
+        try:
+            trace["facts"] = extract_company_facts(
+                domain, pages, snapshots, spend, model,
+                account_name=trace["input"]["name"], publication_dates=publication_dates, versions=trace["versions"],
+            )
+        except ModelUnavailable as exc:
+            model_error = exc
         trace["facts"].extend(fact for fact in detail_facts if not any(row["id"] == fact["id"] for row in trace["facts"]))
         company_name = trace["input"]["name"]
         identity_pages = dict(pages)
@@ -961,6 +965,8 @@ def research_company(trace, config, max_spend=None, *, root=None):
             pages, trace["sources"], publication_dates=publication_dates, reference=reference,
             company_name=company_name, domain=domain,
         )
+        if model_error is not None:
+            raise model_error
         if not snapshots.offline:
             try:
                 enrich_missing_company_fields(trace, pages, publication_dates, snapshots, exa, spend, model)

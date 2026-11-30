@@ -113,9 +113,13 @@ def start_run(
                 if attempt != alias and isinstance(exc, MissingSnapshot):
                     break
                 trace["pipeline_status"][step] = str(exc)
-                if step == "drafts" and trace["mode"] == "live" and isinstance(exc, ModelUnavailable):
-                    # Drafts can be regenerated against this same run after the endpoint recovers.
-                    continue
+                if trace["mode"] == "live" and isinstance(exc, ModelUnavailable):
+                    # Let the source-backed report finish without another model call in this run.
+                    trace["research_model_unavailable"] = {"step": step, "reason": str(exc)}
+                    for later in ("contacts", "evidence", "route", "drafts"):
+                        if trace["pipeline_status"][later] == "pending":
+                            trace["pipeline_status"][later] = "deferred"
+                    break
                 save_trace(trace)
                 raise RunStepError(run_id, step, exc) from exc
             trace["pipeline_status"][step] = "complete"

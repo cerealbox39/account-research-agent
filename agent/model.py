@@ -24,7 +24,7 @@ OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
 
 class ModelUnavailable(ResearchError):
-    """The configured model endpoint still failed after retrying."""
+    """The configured model endpoint is temporarily unavailable or rate-limited."""
 
 
 def _openai_connection():
@@ -253,7 +253,7 @@ def model_json(snapshots, spend, model, prompt, inputs, *, schema=None):
             raise ResearchError("Unable to send the OpenRouter request.") from None
         if "data" not in reply:
             reason = reply["reason"]
-            error_type = ModelUnavailable if reason in TRANSIENT_ERRORS else ResearchError
+            error_type = ModelUnavailable if reason in TRANSIENT_ERRORS or reason == "HTTP 429" else ResearchError
             raise error_type(f"OpenRouter request failed: {reason}")
         data = reply["data"]
         try:

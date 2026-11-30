@@ -1141,6 +1141,8 @@ function renderCRMRelationships() {
 function draftFailureNotice(onOutreach = false) {
   const status = trace().pipeline_status?.drafts;
   if (!status || status === 'complete' || status === 'pending') return '';
+  if (status === 'deferred') return `<p class="panel" role="status">OpenRouter is temporarily unavailable. Available
+    research is saved. Run research again when the model becomes available to complete the deferred steps.</p>`;
   return `<p class="panel" role="status">Outreach drafts are unavailable. Your account research is saved.
     Choose <strong>Generate / refresh drafts</strong>${onOutreach ? '' : ' in Outreach'} to retry.</p>`;
 }

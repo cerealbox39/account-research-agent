@@ -435,13 +435,15 @@ def make_documents(rows, *, prefix, source_kind):
             continue
         result.append({"id": f"{prefix}{len(result) + 1}", "url": url, "text": redact(text[:10000]),
                        "event_date": row.get("event_date"), "source_kind": row.get("source_kind", source_kind),
+                       **({"title": redact(normalize(row["title"]))} if row.get("title") else {}),
                        **({"linked_url": row["linked_url"]} if public_url(row.get("linked_url")) else {}),
                        **({"devin_relevance": row["devin_relevance"]} if row.get("devin_relevance") else {})})
     return result
 
 
 def business_report(trace, snapshots, keys, model, *, search=None):
-    raw, status = run_tavily(trace, keys, model)
+    source_only = bool(trace.get("research_model_unavailable"))
+    raw, status = ({}, "") if source_only else run_tavily(trace, keys, model)
     search = search if search is not None else ResearchSearch(snapshots, Spend(0))
     topics = {
         "company": "official company overview products headquarters founded number of employees",
@@ -469,6 +471,18 @@ def business_report(trace, snapshots, keys, model, *, search=None):
                 sources[doc["url"]] = doc["source_kind"]
     for url, kind in sources.items():
         add_source(trace, "company_research", url, {"status": "ok", "reason": kind})
+    if source_only:
+        sections = {}
+        for section, documents in pools.items():
+            sections[section] = []
+            for doc in documents[:3]:
+                # Keep complete source sentences. A headline is safer than a cut-off snippet.
+                excerpt = short_excerpt(doc["text"])
+                claim = excerpt if len(excerpt) <= 280 and excerpt[-1:] in ".?!" else doc.get("title")
+                if claim:
+                    sections[section].append({"claim": claim, "url": doc["url"], "event_date": doc["event_date"],
+                                              "source_kind": doc["source_kind"]})
+        return {"sections": sections, "status": "OpenRouter is temporarily unavailable. Showing source excerpts and headlines."}
     sections = summarize_batches(snapshots, keys["OPENROUTER_API_KEY"], model, trace["input"], pools,
                                  {section: section.capitalize() for section in pools}, [(section,) for section in pools])
     if any(pools.values()) and not any(sections.values()):
@@ -679,7 +693,7 @@ def research_report_sections(trace, *, spend):
         trace["business_report"] = business_report(trace, snapshots, keys, model, search=site.search)
     except (ResearchError, OSError):
         trace["business_report"] = {"sections": {}, "status": "Company Research Agent could not save the Detailed Report."}
-    key = keys["OPENROUTER_API_KEY"]
+    key = None if trace.get("research_model_unavailable") else keys["OPENROUTER_API_KEY"]
     profile = locate_profile(trace, snapshots, search=site.search)
     if profile:
         # Persist structured metrics and excerpts even if optional analysis fails.
@@ -693,7 +707,8 @@ def research_report_sections(trace, *, spend):
     else:
         sections = fallback
         trace["ai_overview"] = {"sections": sections, "imagine_url": None}
-    trace["report_summary"] = summary_signals(trace, snapshots, key, model, sections, fallback)
+    if key:
+        trace["report_summary"] = summary_signals(trace, snapshots, key, model, sections, fallback)
 
 
 def report_sections_view(trace):

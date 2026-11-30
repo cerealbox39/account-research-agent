@@ -14,8 +14,8 @@ from .config import ROOT
 from .contact_research import add_source
 from .imagine_leadership import html_outline, markdown_outline
 from .model import (
-    OPENROUTER_LIMITS, OPENROUTER_URL, ModelUnavailable, free_model, gemini_fallback_json, note_openrouter_failure,
-    using_gemini_fallback,
+    OPENROUTER_LIMITS, OPENROUTER_URL, TRANSIENT_ERRORS, ModelUnavailable, free_model, gemini_fallback_json,
+    note_openrouter_failure, structured_object, using_gemini_fallback,
 )
 from .evidence_sources import iso_day, recorded_research_date, recency_cutoff, signal_recency
 from .sources import PageParser, ResearchError, ResearchSearch, ResearchSite, Snapshots, Spend, _live_keys, json_request, public_url, redact, scope
@@ -285,20 +285,20 @@ def free_json(snapshots, key, model, prompt, inputs):
                               payload={"model": model, "messages": [{"role": "system", "content": prompt},
                                          {"role": "user", "content": json.dumps(inputs, ensure_ascii=False)}],
                                        "max_tokens": 3200, "temperature": 0})
-        try:
-            choice = result["data"]["choices"][0]
-            content = choice["message"]["content"].strip()
-            content = re.sub(r"^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$", "", content, flags=re.I)
-            value = json.loads(content)
-            if not isinstance(value, dict) or choice.get("finish_reason") == "length":
-                raise ValueError
-        except (KeyError, IndexError, TypeError, ValueError, AttributeError):
-            return {"status": "blocked", "reason": result.get("reason", "No valid structured output")}
+        if "data" not in result:
+            return {"status": "blocked", "reason": result["reason"]}
+        value = structured_object(result["data"])
+        if value is None:
+            return {"status": "blocked", "reason": "No valid structured output"}
         return {"status": "ok", "data": value}
 
     record = snapshots.call("free-report-analysis", (model, prompt, inputs), fetch)
-    if record.get("reason") in OPENROUTER_LIMITS and _live_keys("GEMINI_API_KEY")["GEMINI_API_KEY"]:
-        note_openrouter_failure()
+    reason = record.get("reason")
+    outage = reason in OPENROUTER_LIMITS | TRANSIENT_ERRORS
+    malformed = reason in {"Invalid JSON response", "No valid structured output"}
+    if (outage or malformed) and _live_keys("GEMINI_API_KEY")["GEMINI_API_KEY"]:
+        if outage:
+            note_openrouter_failure()
         return fallback()
     return record.get("data", {})
 
@@ -427,7 +427,8 @@ def run_tavily(trace, keys, model):
     account = trace["input"]
     company_name = trace.get("company_identity", {}).get("legal_name") or account["name"]
     payload = {"model": model, "openrouter_key": keys["OPENROUTER_API_KEY"], "tavily_key": keys["TAVILY_API_KEY"],
-               "retrieval_only": using_gemini_fallback(), "research_date": trace.get("research_date"),
+               "retrieval_only": using_gemini_fallback() or bool(trace.get("research_model_unavailable")),
+               "research_date": trace.get("research_date"),
                "account": {"company": company_name, "company_url": "https://" + account["domain"],
                            "industry": (details.get("industry") or {}).get("value") or "Unknown",
                            "hq_location": (details.get("hq_location") or {}).get("value") or "Unknown"}}
@@ -542,7 +543,7 @@ def business_report(trace, snapshots, keys, model, *, search=None):
     from .report_facts import _page_default_day
 
     source_only = bool(trace.get("research_model_unavailable"))
-    raw, status = ({}, "") if source_only else run_tavily(trace, keys, model)
+    raw, status = run_tavily(trace, keys, model)
     search = search if search is not None else ResearchSearch(snapshots, Spend(0))
     account = trace["input"]
     domain = account["domain"]
@@ -622,7 +623,10 @@ def business_report(trace, snapshots, keys, model, *, search=None):
 
     if source_only:
         sections = {section: fill(section) for section in BUSINESS_SECTIONS}
-        status = "OpenRouter is temporarily unavailable. Showing relevant source excerpts and headlines."
+        if any(sections.values()):
+            status = "AI analysis could not finish. Showing relevant source excerpts and headlines."
+        elif not status:
+            status = "AI analysis could not finish and no relevant source excerpts were found."
     else:
         with ThreadPoolExecutor(max_workers=len(BUSINESS_SECTIONS)) as executor:
             tasks = {section: executor.submit(copy_context().run, fill, section) for section in BUSINESS_SECTIONS}

@@ -909,8 +909,7 @@ def test_bad_model_response_still_records_billed_usage(tmp_path, monkeypatch, co
     spend = sources.Spend(1.0)
     with pytest.raises(model.ModelUnavailable, match="complete JSON object"):
         model.model_json(snapshots, spend, model.DEFAULT_MODEL, "test prompt", {})
-    attempts = 2 if finish == "length" else 1
-    assert (spend.tokens_in, spend.tokens_out, spend.cost) == (500 * attempts, 100 * attempts, 0)
+    assert (spend.tokens_in, spend.tokens_out, spend.cost) == (1000, 200, 0)
     assert not (tmp_path / "snapshots" / "model").exists()
 
 

@@ -23,7 +23,7 @@ RATES = {
 INVALID_OPENAI_BASE_URL = "OPENAI_BASE_URL must be an absolute HTTPS URL without credentials or a fragment"
 INVALID_OPENAI_MODEL = "OPENAI_MODEL must be one of: " + ", ".join(RATES)
 MAX_COMPLETION_TOKENS = 2400
-OPENROUTER_RETRY_TOKENS = 4800
+RECOVERY_COMPLETION_TOKENS = 4800
 TRANSIENT_ERRORS = {"HTTP 500", "HTTP 502", "HTTP 503", "HTTP 504", "Request failed or timed out"}
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 GEMINI_FALLBACK_MODEL = "gemini-3.1-flash-lite"
@@ -52,7 +52,7 @@ def model_fallback_scope():
 
 
 class ModelUnavailable(ResearchError):
-    """The configured model endpoint is temporarily unavailable or rate-limited."""
+    """The model endpoint could not supply usable output for this run."""
 
 
 class OpenRouterUnavailable(ModelUnavailable):
@@ -77,7 +77,7 @@ def gemini_fallback_json(snapshots, spend, prompt, inputs, *, schema=None):
     spend = spend if spend is not None else (state.report_spend if state and state.report_spend else Spend(0))
     inputs = redact(inputs)
     payload = {
-        "model": GEMINI_FALLBACK_MODEL, "temperature": 0, "max_tokens": MAX_COMPLETION_TOKENS,
+        "model": GEMINI_FALLBACK_MODEL, "temperature": 0, "max_tokens": RECOVERY_COMPLETION_TOKENS,
         "response_format": response_format_for(prompt, inputs, schema),
         "messages": [{"role": "system", "content": prompt},
                      {"role": "user", "content": json.dumps(inputs, ensure_ascii=False, sort_keys=True)}],
@@ -85,7 +85,8 @@ def gemini_fallback_json(snapshots, spend, prompt, inputs, *, schema=None):
     in_rate, out_rate = RATES[GEMINI_FALLBACK_MODEL]
 
     def live():
-        estimate = (len(json.dumps(payload, ensure_ascii=False).encode("utf-8")) + 64) * in_rate + MAX_COMPLETION_TOKENS * out_rate
+        estimate = ((len(json.dumps(payload, ensure_ascii=False).encode("utf-8")) + 64) * in_rate
+                    + payload["max_tokens"] * out_rate)
         try:
             spend.check(estimate)
         except ResearchError:
@@ -102,15 +103,10 @@ def gemini_fallback_json(snapshots, spend, prompt, inputs, *, schema=None):
         except (KeyError, TypeError, ValueError):
             raise ModelUnavailable("Gemini fallback did not report token usage.") from None
         billed = {"tokens_in": tokens_in, "tokens_out": tokens_out, "cost_usd": cost}
-        try:
-            choice = data["choices"][0]
-            content = choice["message"]["content"].strip()
-            value = json.loads(re.sub(r"^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$", "", content, flags=re.I))
-            if not isinstance(value, dict) or choice.get("finish_reason") == "length":
-                raise ValueError
-        except (AttributeError, KeyError, IndexError, TypeError, ValueError):
+        value = structured_object(data, payload["response_format"])
+        if value is None:
             spend.add(billed)
-            raise ModelUnavailable("Gemini fallback did not return a complete JSON object.") from None
+            raise ModelUnavailable("Gemini fallback did not return a complete JSON object.")
         return source_result("ok", "Gemini fallback response", data=value, **billed)
 
     with state.lock if state else Lock():
@@ -309,6 +305,26 @@ def model_snapshot_identity(snapshots, model, prompt, inputs):
     return model, key
 
 
+def structured_object(data, response_format=None):
+    try:
+        choice = data["choices"][0]
+        if choice.get("finish_reason") in {"length", "content_filter", "error"}:
+            return None
+        content = choice["message"]["content"].strip()
+        value = json.loads(re.sub(r"^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$", "", content, flags=re.I))
+    except (AttributeError, KeyError, IndexError, TypeError, ValueError):
+        return None
+    if not isinstance(value, dict):
+        return None
+    schema = (response_format or {}).get("json_schema", {}).get("schema", {})
+    types = {"array": list, "object": dict, "string": str}
+    for field in schema.get("required", ()):
+        expected = types.get(schema.get("properties", {}).get(field, {}).get("type"), object)
+        if field not in value or not isinstance(value[field], expected):
+            return None
+    return value
+
+
 def model_json(snapshots, spend, model, prompt, inputs, *, schema=None):
     if not snapshots.offline:
         if using_gemini_fallback():
@@ -346,38 +362,26 @@ def model_json(snapshots, spend, model, prompt, inputs, *, schema=None):
                                      payload["messages"][1]]
                 payload = plain
                 reply = json_request(OPENROUTER_URL, headers=headers, payload=payload)
-            for max_tokens in (MAX_COMPLETION_TOKENS, OPENROUTER_RETRY_TOKENS):
-                data = reply.get("data")
-                choices = data.get("choices") if isinstance(data, dict) else None
-                choice = choices[0] if isinstance(choices, list) and choices else None
-                if not isinstance(choice, dict) or choice.get("finish_reason") != "length":
+            for attempt in range(2):
+                if "data" not in reply and reply["reason"] != "Invalid JSON response":
                     break
-                # Account for the discarded completion before retrying or falling back.
-                spend.add(openrouter_usage(data))
-                if max_tokens == OPENROUTER_RETRY_TOKENS:
-                    raise OpenRouterUnavailable("OpenRouter did not return a complete JSON object (output limit)")
+                data = reply.get("data")
+                usage = openrouter_usage(data)
+                if (result := structured_object(data, response_format)) is not None:
+                    return source_result("ok", "Structured model response", data=result, **usage)
+                spend.add(usage)
+                if attempt:
+                    raise OpenRouterUnavailable("OpenRouter did not return a complete JSON object")
+                system, user = payload["messages"]
+                correction = "Return one complete JSON object. Omit lower-priority entries if needed to fit."
                 reply = json_request(OPENROUTER_URL, headers=headers,
-                                     payload={**payload, "max_tokens": OPENROUTER_RETRY_TOKENS})
+                                     payload={**payload, "max_tokens": RECOVERY_COMPLETION_TOKENS,
+                                              "messages": [{**system, "content": f"{system['content']}\n{correction}"}, user]})
         except ValueError:
             raise ResearchError("Unable to send the OpenRouter request.") from None
-        if "data" not in reply:
-            reason = reply["reason"]
-            if reason in OPENROUTER_LIMITS:
-                raise OpenRouterUnavailable(f"OpenRouter request failed: {reason}")
-            error_type = ModelUnavailable if reason in TRANSIENT_ERRORS else ResearchError
-            raise error_type(f"OpenRouter request failed: {reason}")
-        data = reply["data"]
-        usage = openrouter_usage(data)
-        try:
-            choice = data["choices"][0]
-            content = choice["message"]["content"].strip()
-            result = json.loads(re.sub(r"^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$", "", content, flags=re.I))
-            if not isinstance(result, dict) or choice.get("finish_reason") == "length":
-                raise ValueError
-        except (AttributeError, KeyError, IndexError, TypeError, ValueError):
-            spend.add(usage)
-            raise OpenRouterUnavailable("OpenRouter did not return a complete JSON object") from None
-        return source_result("ok", "Structured model response", data=result, **usage)
+        reason = reply["reason"]
+        error_type = OpenRouterUnavailable if reason in OPENROUTER_LIMITS | TRANSIENT_ERRORS else ResearchError
+        raise error_type(f"OpenRouter request failed: {reason}")
 
     try:
         record = snapshots.call("model", (model, prompt, inputs), live, reuse=True)
@@ -392,8 +396,11 @@ def model_json(snapshots, spend, model, prompt, inputs, *, schema=None):
 
 
 def openrouter_usage(data):
-    try:
-        return {"tokens_in": data["usage"]["prompt_tokens"], "tokens_out": data["usage"]["completion_tokens"],
-                "cost_usd": 0}
-    except (KeyError, TypeError):
-        raise ResearchError("OpenRouter did not return valid token usage") from None
+    usage = data.get("usage") if isinstance(data, dict) else None
+    totals = {"cost_usd": 0}
+    if isinstance(usage, dict):
+        for field, key in (("tokens_in", "prompt_tokens"), ("tokens_out", "completion_tokens")):
+            count = usage.get(key)
+            if type(count) is int and count >= 0:
+                totals[field] = count
+    return totals

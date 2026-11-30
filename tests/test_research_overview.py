@@ -368,7 +368,8 @@ def test_gemini_backup_is_reused_for_report_after_openrouter_failure(tmp_path, m
         assert report.free_json(snapshots, "router-test-only", model.free_model(), "report", {}) == {"ok": True}
         assert state.used and state.report_spend.cost > 0
 
-    assert calls == [(model.OPENROUTER_URL, "openrouter/free"),
-                     (model.GEMINI_FALLBACK_URL, model.GEMINI_FALLBACK_MODEL),
-                     (model.GEMINI_FALLBACK_URL, model.GEMINI_FALLBACK_MODEL)]
+    router_attempts = 2 if "data" in reply else 1
+    assert calls == [(model.OPENROUTER_URL, "openrouter/free")] * router_attempts + [
+        (model.GEMINI_FALLBACK_URL, model.GEMINI_FALLBACK_MODEL),
+    ] * 2
     assert not model.using_gemini_fallback()

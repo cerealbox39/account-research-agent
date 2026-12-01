@@ -21,7 +21,7 @@ test('the landing screen offers UOB only in Demo and company search only in Live
   assert.match(html, /No keys needed/);
   assert.match(html, /data-action="open-uob-demo">Open UOB demo/);
   assert.doesNotMatch(html, /id="search-form"/);
-  assert.match(html, /data-action="navigate" data-screen="history">View history/);
+  assert.match(html, /data-action="navigate" data-screen="history">Search history/);
   const live = run('state.settings.offline=false; renderStart()');
   assert.match(live, /aria-pressed="true">Live/);
   assert.match(live, /id="search-form"/);
@@ -42,7 +42,7 @@ test('Outreach shows sent messages and replies while Drafts holds Gmail confirms
       {id:'dry',run_id:'current',recipient:'Test Only',channel:'email',touch:1,status:'dry_run',replies:[]}
     ];`);
   const html = run('renderOutreachHistory()');
-  assert.match(html, /Sent &amp; replies/);
+  assert.match(html, /Outreach results/);
   assert.doesNotMatch(html, /Test Only|Alice|Gmail compose prepared|confirm-history-sent/);
   const drafts = run('renderOutreachDrafts()');
   assert.match(drafts, /Alice &lt;img&gt;/);
@@ -313,7 +313,7 @@ test('Company Overview has four Tavily lanes and AI Overview uses the shared con
   assert.match(overview, /<strong>How do employees use AI\?<\/strong><\/p><p>Engineers use AI to draft tests\.<\/p>/);
   assert.match(overview, /<strong>What impact has AI had on delivery\?<\/strong>/);
   assert.match(overview, /Tech stack[\s\S]*Meeting Pointers[\s\S]*Open Questions/);
-  assert.match(overview, /class="meeting-pointer-sections">[\s\S]*<h4>Quick Answers<\/h4>[\s\S]*<h4>Open Questions<\/h4>/);
+  assert.match(overview, /class="meeting-pointer-sections">[\s\S]*<details class="meeting-pointer-segment" open><summary>Quick Answers<\/summary>[\s\S]*<details class="meeting-pointer-segment" open><summary>Open Questions<\/summary>/);
 });
 
 test('source labels shorten company URLs and inline Markdown citations', () => {
@@ -449,7 +449,7 @@ test('Summary concludes with one Devin task after the top pain points', () => {
     assert.ok(html.includes(text), text);
   assert.doesNotMatch(html, /Signal 4|<bounded>|Top Devin use cases|What we don’t know|Competitive intel|Review contacts/);
   assert.match(html, /href="https:\/\/example.test\/build"/);
-  assert.match(html, /summary-next-step[\s\S]*data-action="send-outreach" data-id="lead"[^>]*>Send outreach[\s\S]*Test the &lt;bounded&gt; ledger module\./);
+  assert.match(html, /summary-next-step[\s\S]*data-action="send-outreach" data-id="lead"[^>]*>Draft outreach[\s\S]*Test the &lt;bounded&gt; ledger module\./);
 });
 
 test('sidebar arrangement hides the standalone Source health but preserves its shared preference slot', () => {
@@ -2960,7 +2960,7 @@ test('copying Why now keeps each number, label and bullet on its own line', () =
 test('a saved draft outage tells the user how to retry without rerunning research', () => {
   const run = browser();
   run(`state.view={trace:{pipeline_status:{drafts:'OpenAI extraction failed: HTTP 503'}},company:{},contacts:{}};`);
-  assert.match(run('renderResearch()'), /Your account research is saved[\s\S]*Send outreach[\s\S]*on a contact card/);
+  assert.match(run('renderResearch()'), /Your account research is saved[\s\S]*Draft outreach[\s\S]*on a contact card/);
   assert.match(run('renderOutreachDrafts()'), /Outreach drafts are unavailable/);
   run("state.view.trace.pipeline_status.drafts='complete'");
   assert.doesNotMatch(run('renderResearch()'), /Outreach drafts are unavailable/);
@@ -3111,7 +3111,7 @@ test('History groups runs by account and Accounts exposes the latest report and 
   assert.doesNotMatch(history, /Another bank|New research/);
   const accounts = run('renderAccounts()');
   assert.match(accounts, /<h1>Accounts<\/h1>/);
-  assert.match(accounts, /data-id="newer" data-screen="outreach">Sent &amp; replies/);
+  assert.match(accounts, /data-id="newer" data-screen="outreach">Outreach results/);
   assert.doesNotMatch(accounts, /Another bank/);
 });
 

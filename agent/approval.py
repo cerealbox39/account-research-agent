@@ -13,7 +13,7 @@ from .evidence import evidence_facts
 from .evidence_sources import iso_day
 from .exports import markdown, spreadsheet_cell
 from .outreach_copy import (
-    BLURB_WORD_LIMIT, LOCALIZED_LINES, MIGRATION_FOLLOW_UP, ROLE_LED_FIRST_EMAIL, email_word_limit, outreach_lines,
+    BLURB_WORD_LIMIT, LOCALIZED_LINES, MIGRATION_FOLLOW_UP, ROLE_LED_FIRST_EMAIL, email_word_limit, has_webpage_artifacts, outreach_lines,
     plain_fact_opener, split_intro,
 )
 from .rep_rules import banned_phrases, word_limit
@@ -292,6 +292,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
         if ("greeting" not in fixed or is_intro and not has_intro_ask
                 or any(key not in facts for key in row["facts_used"]) or not has_required_claims
                 or redact(text) != text or redact(subject) != subject
+                or has_webpage_artifacts(text) or has_webpage_artifacts(subject)
                 or unsupported
                 or subject and subject not in fixed_subjects and not mapped_line(subject, quotes)):
             claim_errors.append(row["id"])

@@ -200,10 +200,31 @@ PHOTO_POSITION_NOTE = re.compile(
 )
 
 
+WEBPAGE_ARTIFACT = re.compile(
+    r"data:image/|\]\\?\(|(?:^|\s)#{1,6}\s"
+    r"|</?[a-z][\w:-]*(?:\s+[^<>]*|/?)>"
+    r"|(?:[a-z0-9]+-){5,}[a-z0-9]+[/)]"
+    r"|\b(?:skip to (?:main )?content|view all (?:jobs|open roles)|featured jobs\s+(?:find|explore))\b",
+    re.I,
+)
+
+
+def has_webpage_artifacts(text):
+    return bool(WEBPAGE_ARTIFACT.search(text))
+
+
+def draftable_fact(claim):
+    """Use short prose as evidence for copy. Whole page extracts stay in research."""
+    claim = DATE_PREFIX.sub("", claim).strip()
+    return (bool(re.search(r"[^\W\d_]", claim)) and len(claim) <= 320 and len(claim.split()) <= 40
+            and not claim.endswith(("...", "…")) and not re.search(r"https?://|www\.", claim, re.I)
+            and not has_webpage_artifacts(claim))
+
+
 def plain_fact_opener(fact, company_name=""):
     raw = DATE_PREFIX.sub("", (fact or {}).get("claim", "")).strip()
     claim = PHOTO_POSITION_NOTE.sub("", re.sub(r"^[-•*]\s*", "", raw).replace("**", "")).strip()
-    if not claim:
+    if not claim or has_webpage_artifacts(claim):
         return ""
     if topic := public_modernisation_topic({**fact, "claim": claim}):
         return f"I saw a public reference to {topic} at {company_name}." if company_name else f"I saw a public reference to {topic}."
@@ -525,7 +546,8 @@ def outreach_lines(trace, draft, *, language="en", grounded=None):
         lines["greeting"] = BOILERPLATE["greeting"].format(first_name=recipient.split()[0])
     if peer_examples:
         cited = set(draft.get("facts_used", ()))
-        fact = next((row for row in trace["facts"] if row["id"] in cited and not row["id"].startswith("f_proof_")), None)
+        fact = next((row for row in trace["facts"] if row["id"] in cited and not row["id"].startswith("f_proof_")
+                     and not has_webpage_artifacts(row["claim"])), None)
         claim = fact["claim"] if fact else ""
         if examples := outreach_case_examples(trace, claim):
             lead, *rest = examples

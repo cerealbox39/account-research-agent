@@ -13,7 +13,8 @@ from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .model import model_json, model_snapshot_identity
 from .outreach_copy import (
     BLURB_END, BLURB_START, BLURB_WORD_LIMIT, BOILERPLATE, MIGRATION_FOLLOW_UP, NEW_THREAD_TEMPLATES, ROLE_LED_FIRST_EMAIL,
-    account_objective, email_word_limit, named_engineering_platform, outreach_lines, pick_template, plain_fact_opener,
+    account_objective, draftable_fact, email_word_limit, has_webpage_artifacts, named_engineering_platform,
+    outreach_lines, pick_template, plain_fact_opener,
     public_modernisation_topic, split_intro,
 )
 from .positioning import diff
@@ -158,6 +159,8 @@ def email_body_limit(draft, first_email_limit, *, intro=False):
 def validate_copy(text, subject, draft, limits, *, allowed_number_text, meeting_ask=None):
     if not isinstance(text, str) or not text.strip() or redact(text) != text or not isinstance(subject, str) or redact(subject) != subject:
         raise ValueError("Draft must contain usable text without email addresses or phone numbers")
+    if has_webpage_artifacts(text) or has_webpage_artifacts(subject):
+        raise ValueError("Draft contains raw webpage formatting. Regenerate it or remove that text.")
     count = len(text.split())
     limit, banned = limits
     intro = split_intro(text) if draft["kind"] == "intro_note" else None
@@ -249,7 +252,7 @@ def add_report_outreach_facts(trace):
         claim = " ".join((row.get("claim") or "").split())
         if (not url or not scope(url, domain) or signal_recency(day, reference) != "current"
                 or row.get("devin_relevance") == "no" or claim.casefold() in rejected
-                or not claim.endswith((".", "!", "?")) or len(claim.split()) > 40
+                or not claim.endswith((".", "!", "?")) or not draftable_fact(claim)
                 or SECURITY_LEAD.search(claim) or redact(claim) != claim):
             continue
         if url not in urls:
@@ -842,6 +845,9 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
     snapshots = Snapshots(trace["mode"] == "offline")
     if not snapshots.offline:
         add_report_outreach_facts(trace)
+        readable = evidence_facts(trace, for_outreach=True)
+        cards = [{**card, "facts": [key for key in card["facts"] if key in readable]}
+                 for card in cards if any(key in readable for key in card["facts"])]
     spend = Spend(config["max_spend"] if max_spend is None else max_spend)
     spend.add(trace["totals"])
     fallback_facts = [] if cards else company_news_facts(trace)
@@ -880,8 +886,9 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
                 if focus and angle == "pilot":
                     proof = proof_for(trace, focus, cards, snapshots, spend) if legacy else crm_proof(trace, match, snapshots, spend)
                 facts = evidence_facts(trace, for_outreach=True)
-                if proof and (proof_id := proof.get("fact_id")) in facts and (
-                    icp != "strong" or contains_banned_phrase(fact_copy(facts[proof_id]["claim"]), banned)
+                if proof and (proof_id := proof.get("fact_id")) and (
+                    proof_id not in facts or icp != "strong"
+                    or contains_banned_phrase(fact_copy(facts[proof_id]["claim"]), banned)
                 ):
                     proof = {**proof, "fact_id": None, "published_metric": None} if legacy else None
                 templates = None if legacy else select_templates(

@@ -460,11 +460,14 @@ def ranked(cards):
 
 
 def evidence_facts(trace, *, for_outreach=False):
+    from .outreach_copy import draftable_fact
+
     ratings = trace.get("evidence_relevance", {}) if for_outreach else {}
     sources = {row["id"]: row for row in trace["sources"]}
     return {fact["id"]: {"claim": fact["claim"], "url": sources[fact["source"]]["url"], "event_date": fact["event_date"]}
             for fact in trace["facts"] if sources.get(fact["source"], {}).get("url")
-            and ratings.get(fact["id"]) != "no"}
+            and ratings.get(fact["id"]) != "no"
+            and (not for_outreach or trace.get("mode") != "live" or draftable_fact(fact["claim"]))}
 
 
 def rate_evidence(trace, snapshots, spend, reference, ranked_ids):

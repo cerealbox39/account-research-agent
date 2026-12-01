@@ -739,3 +739,56 @@ def test_new_role_congrats_not_sent_to_colleague_and_blocked_if_added(tmp_path, 
     core.save_trace(t)
     checks = {c["id"]: c["result"] for c in core.run_checks(run_id, contact_ids=["c_james"], touch=1)}
     assert checks["sourced_claims"] == "fail"
+
+
+@pytest.mark.parametrize("has_clean_report", [True, False])
+def test_drafts_skip_mixed_careers_page_text_in_saved_evidence(monkeypatch, warm_sequence, has_clean_report):
+    from agent.approval import check_plan
+
+    _, trace = warm_sequence()
+    trace.update(mode="live", drafts=[], research_date="2026-12-01")
+    trace["route"]["name"] = "direct"
+    next(row for row in trace["contacts"] if row["id"] == "c_james")["name"] = "Xijing Dai"
+    junk = (
+        "ch-airwallex-secures-320-million-new-funding-round-11-billion-valuation-2026-06-26/) "
+        "### Featured jobs Find the challenge that’s yours to own. "
+        "[View all jobs](https://careers.airwallex.com/jobs/) ## Role ## Team ## Location "
+        "Senior Software Engineer ![SG](data:image/svg+xml,<svg>)."
+    )
+    fact = {**trace["facts"][0], "id": "f_evidence_careers_page", "claim": junk, "quote": junk}
+    trace["facts"] = [fact]
+    trace["evidence"] = [{**trace["evidence"][0], "id": "e_eng_hiring", "signal": "eng_hiring", "facts": [fact["id"]]}]
+    if has_clean_report:
+        trace["report_summary"] = {"why_now": [{
+            "url": "https://example.test/newsroom/financing", "event_date": "2026-11-24",
+            "claim": "The company raised Series H funding.",
+        }]}
+
+    def model(snapshots, spend, selected, prompt, inputs):
+        assert all((row["fact"] or {}).get("id") != fact["id"] for row in inputs["slots"])
+        return model_with_valid_placeholders(snapshots, spend, selected, prompt, inputs)
+
+    monkeypatch.setattr(drafts, "model_json", model)
+    rows = drafts.research_drafts(trace, {"max_spend": 5}, contact_id="c_james",
+                                  focus_signal="e_eng_hiring", include_linkedin=True)
+    assert {row["channel"] for row in rows} == {"email", "linkedin"}
+    email = next(row for row in rows if row["channel"] == "email")
+    assert email["text"].startswith("Hi Xijing,\n\n")
+    assert "Featured jobs" not in email["text"] and "https" not in email["text"]
+    assert fact in trace["facts"]
+    if has_clean_report:
+        assert "Congrats on the Series H." in email["text"]
+        assert email["facts_used"][0].startswith("f_outreach_report_")
+    else:
+        assert email["outreach_angle"] == "generic_opener"
+        assert "Open to a brief conversation?" in email["text"]
+        assert not email["facts_used"]
+
+    steps = [{**row, "status": "draft"} for row in rows]
+    _, checks = check_plan(trace, steps, ["c_james"], email["touch"], {}, {}, prefer_email=True)
+    assert next(row for row in checks if row["id"] == "sourced_claims")["result"] == "pass"
+
+    # The next review also catches bad copy generated before the fix.
+    email.update(text=f"Hi Xijing,\n\n{junk}\n\nBest,", facts_used=[fact["id"]])
+    _, checks = check_plan(trace, steps, ["c_james"], email["touch"], {}, {}, prefer_email=True)
+    assert next(row for row in checks if row["id"] == "sourced_claims")["result"] == "fail"

@@ -1,0 +1,87 @@
+# OpenAI-written and reviewed demo emails, keyed by the source signature before threading.
+7dd458f9470630603ae5857912059cec092603a62ee69ff6a4297df8d05626f4:
+  subject: Capacity for operational changes
+  text: |-
+    Hi Derrick,
+
+    DBS and Stripe are exploring agentic AI for customers. As you oversee Operations and Transformation & Data, work to support those capabilities could affect engineering capacity across teams.
+
+    At EBANX, Devin authored 92% of merged PRs. Where would you prioritise engineering capacity across operations and transformation?
+
+    Best,
+  intro_topic: engineering capacity for agentic AI capabilities
+eee3f42c34194f378a40f31ecc293f6bed146e9a61af92d96be431f040591301:
+  subject: Data platform migration
+  text: |-
+    Hi Derrick,
+
+    AngelList (https://devin.ai/customers/angellist) migrated from Redshift to Snowflake 5.2x faster with Devin.
+    Could we spend 15 minutes this week discussing how data platform migration fits into your transformation priorities?
+
+    Best,
+47f7a1c75d6f8377b0d06b51674d30711447fc9799626348586c351bf82a56d3:
+  subject: Evidence for change review
+  text: |-
+    Hi Kian Tiong,
+
+    DBS and Stripe are exploring agentic AI for customers. As those capabilities develop, clear approval evidence could help DBS manage risk while serving customers.
+
+    At EBANX, Devin authored 92% of merged PRs. If an integration changed how a payment was handled, what evidence would a DBS reviewer need alongside the change?
+
+    Best,
+  intro_topic: review evidence for AI-assisted payment changes
+f02920396852747f11f82dc0187eb0a4c48611d1b197098e2011709d0a619cf6:
+  subject: Tracing data changes
+  text: |-
+    Hi Kian Tiong,
+
+    AngelList (https://devin.ai/customers/angellist) migrated from Redshift to Snowflake 5.2x faster with Devin.
+    For a migration at DBS, reviewers might need to trace a changed calculation back to its source. Could we discuss that evidence for 15 minutes this week?
+
+    Best,
+904efcee5dadcd8017d1be289b16d44d0f734d9ea74f39e4ff19c71a80373df8:
+  subject: Operations and engineering
+  text: |-
+    Hi Derrick,
+
+    Is the handoff between operations and engineering a priority, or would someone else be closer to it?
+
+    Best,
+aa4da050ba7ec0cf6a39a72b4237eb060155cd8d9aaf4211016b554f57cd13e5:
+  subject: AI rollout across teams
+  text: |-
+    Hi Nimish,
+
+    DBS is exploring customer-facing agentic AI with Stripe. As those capabilities develop, rollout and adoption across teams could become a transformation priority.
+
+    At EBANX, Devin authored 92% of merged PRs. A possible pilot at DBS could use Devin to write regression tests that teams can reuse before release.
+
+    What would that pilot need to demonstrate for teams to adopt it?
+
+    Best,
+  intro_topic: reusable regression testing for rollout
+b8825c0943f6fe9811d5df7e5702232ed59f052d5c9366116f5d3f352ae38fc7:
+  subject: Validating migration results
+  text: |-
+    Hi Nimish,
+
+    AngelList (https://devin.ai/customers/angellist) migrated from Redshift to Snowflake 5.2x faster with Devin.
+    Could we spend 15 minutes this week discussing what a pilot would need to demonstrate about report consistency after a migration?
+
+    Best,
+71e3d43d5c613ffcc6f233a6a833ac6accf0b4b0af83a2928ab777f7c5c56ed4:
+  subject: Transformation priorities
+  text: |-
+    Hi Nimish,
+
+    Is reusable test coverage a transformation priority, or would platform engineering be the better team to ask?
+
+    Best,
+4d299dea05870a043b42649e8b580608c1e5e6dd084e0f338d17e51ee55cd451:
+  subject: AI change review
+  text: |-
+    Hi Kian Tiong,
+
+    Is exception handling for AI-assisted changes a risk priority, or should I ask a technology controls lead?
+
+    Best,

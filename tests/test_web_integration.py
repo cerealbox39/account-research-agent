@@ -557,5 +557,16 @@ def test_dbs_demo_replays_the_same_account_in_two_clean_workspaces(tmp_path, mon
             generated = post(client, view, "regenerate", contact_id=contact_id, only_if_missing=True)
             assert len(generated) == 4
             assert all(row["text"].startswith("Hi Kian Tiong,") for row in generated)
+            bodies = {0: set(), 3: set(), 7: set()}
+            for name, contact in roster.items():
+                recipient = contact_id if name == "Soh Kian Tiong" else contact["id"]
+                drafts = post(client, view, "regenerate", contact_id=recipient, only_if_missing=True)
+                emails = [row for row in drafts if row["channel"] == "email"]
+                assert [row["day"] for row in emails] == [0, 3, 7]
+                assert all(row["writing_pass"]["text"] == row["text"] for row in emails)
+                for row in emails:
+                    body = row["text"].split("\n", 1)[1].strip()
+                    assert body not in bodies[row["day"]]
+                    bodies[row["day"]].add(body)
             snapshots.append(json.dumps([view, history], sort_keys=True).replace(rid, "RUN"))
     assert snapshots[0] == snapshots[1]

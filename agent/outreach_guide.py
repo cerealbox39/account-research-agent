@@ -25,7 +25,8 @@ NEWS = "5. Recent Why Now news"
 
 def stale_openers(trace, steps, *, retry_note=None):
     """Only untouched, unsent opening touches from a previous guide are safe to replace on open."""
-    if trace.get("mode") != "live" or (trace.get("input") or {}).get("view") == "abm":
+    dbs_demo = trace.get("demo_fixture") == "dbs" and trace.get("source_run_id") == "r_040128_e232"
+    if (trace.get("mode") != "live" and not dbs_demo) or (trace.get("input") or {}).get("view") == "abm":
         return {}
     statuses = {s.get("id"): s.get("status") for s in steps}
     replied = {o.get("contact") for o in trace.get("outcomes", []) if o.get("status") == "replied"}
@@ -39,6 +40,9 @@ def stale_openers(trace, steps, *, retry_note=None):
             outdated = True
         if guide and guide.get("block") in FOLLOWUP_BLOCKS:
             outdated = guide.get("revision", 0) < 12
+        if dbs_demo:
+            outdated = bool(guide and row.get("channel") == "email" and row.get("template_id") == "guide_sequence"
+                            and not guide.get("dbs_email_revision"))
         if (row.get("route") == "direct"
                 and ((guide and wrong_name or outdated) if retry_note is None else
                                row["id"] == retry_note and row["kind"] == "linkedin_note")

@@ -1,6 +1,7 @@
 """Polish one contact's outreach touches together, retaining the source-backed fallback."""
 import re
 
+from .config import load_yaml
 from .contacts import greeting_name
 from .cold_email import ANGLE_COPY, SPONSOR_IMPACT_RULE, role_angle, sponsor_impact_issue
 from .model import openai_json
@@ -12,6 +13,10 @@ is thin, frame a priority as a question based on the title. Never invent ownersh
 For an opening touch with required_starter, keep that specific first sentence after any greeting.
 The next sentence connects the event to the recipient. For general news, open with what happened in conversational language. Omit the exact calendar date of the event from the opening email and LinkedIn note. Keep dates in evidence for recency.
 Do not echo the announcement date, amount and valuation just to restate the event. Never invent a use of funds.
+For each email, choose a consequence and a question specific to this person's function. The COO may
+care about operational capacity, a chief data and transformation officer about rollout and adoption,
+and a chief risk officer about evidence a reviewer needs. A generic title such as CRO needs remit evidence.
+Use other_recipient_emails to avoid recycling another recipient's argument, even with different wording.
 A name substitution alone fails review."""
 
 
@@ -110,6 +115,16 @@ def duplicate_recipient_copy(row, text, peers):
 
 def polish(trace, rows, facts, settings, rules, cap, earlier=()):
     if trace["mode"] != "live":
+        if trace.get("demo_fixture") == "dbs" and trace.get("source_run_id") == "r_040128_e232":
+            copies = load_yaml("data/demos/dbs/reviewed-emails.yml")
+            for row in rows:
+                if row.get("channel") != "email":
+                    continue
+                copy = copies.get(signature(row, facts))
+                row["guide"]["dbs_email_revision"] = 1
+                if copy:
+                    row.update(subject=copy["subject"], text=copy["text"],
+                               writing_pass={**copy, "source_signature": signature(row, facts)})
         return
     for channel in ("email", "linkedin"):
         touches = [row for row in rows if row["channel"] == channel]
@@ -144,6 +159,10 @@ def _polish_channel(trace, touches, facts, settings, rules, cap, channel, earlie
                    "preferences": prefs,
                    "active_rules": rules, "touches": {}}
         if channel == "email":
+            payload["other_recipient_emails"] = [
+                {"day": peer.get("day"), "text": peer["text"]} for peer in peers
+                if peer.get("channel") == "email" and peer.get("contact") != contact.get("id") and peer.get("text")
+            ][:9]
             payload["first_email_word_limit"] = hard_limits(rules)[0]
         pains = (trace.get("report_summary") or {}).get("pain_points") or []
         payload["possible_pain_points"] = [

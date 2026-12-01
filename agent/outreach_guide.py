@@ -1,14 +1,15 @@
 """Render the canonical outreach Markdown with sourced facts and verified customer proof."""
 import re
 
-from .cold_email import TOPICS, matched_proof, proof_record, register_proof, verified_proof
+from .cold_email import role_angle, TOPICS, matched_proof, proof_record, register_proof, verified_proof
+from .contacts import greeting_name, incorrect_greeting
 from .config import ROOT
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .sources import public_url
 from .report_facts import why_now
 from .outreach_copy import draftable_fact
 
-DRAFT_REVISION = 5
+DRAFT_REVISION = 6
 GUIDE = ROOT / "config/devin-outreach.md"
 TOUCHES = ((1, "email", "first_email", "Day 1 · Email 1"),
            (1, "linkedin", "linkedin_note", "Day 1 · LinkedIn connection note"),
@@ -26,8 +27,13 @@ def stale_openers(trace, steps, *, retry_note=None):
     result = {}
     for row in trace.get("drafts", []):
         guide, original = row.get("guide"), row.get("original")
-        if (row.get("kind") in {"first_email", "linkedin_note"} and row.get("route") == "direct"
-                and guide and ((guide.get("revision", 0) < DRAFT_REVISION) if retry_note is None else
+        wrong_name = incorrect_greeting(row.get("text") or "", row.get("recipient"), row.get("given_name"))
+        outdated = (row.get("kind") in {"first_email", "linkedin_note"} and guide and
+                    guide.get("revision", 0) < (DRAFT_REVISION if row["kind"] == "linkedin_note" else 5))
+        if guide and guide.get("block") in {"Day 4 · Email 2", "Day 7 · Email 3"}:
+            outdated = guide.get("revision", 0) < DRAFT_REVISION
+        if (row.get("route") == "direct"
+                and guide and ((wrong_name or outdated) if retry_note is None else
                                row["id"] == retry_note and row["kind"] == "linkedin_note" and row.get("writing_notice"))
                 and statuses.get(row["id"]) in {"draft", "scheduled"} and row["contact"] not in replied
                 and original and not row.get("edit_diff")
@@ -36,9 +42,9 @@ def stale_openers(trace, steps, *, retry_note=None):
     return result
 
 
-def templates():
+def templates(path=None):
     chapters = {}
-    for chapter in re.split(r"^## ", GUIDE.read_text(encoding="utf-8"), flags=re.M)[1:]:
+    for chapter in re.split(r"^## ", (path or GUIDE).read_text(encoding="utf-8"), flags=re.M)[1:]:
         title, _, content = chapter.partition("\n")
         blocks = re.split(r"^### (.+)$", content, flags=re.M)
         chapters[title] = {key: body.strip() for key, body in zip(blocks[1::2], blocks[2::2])}
@@ -115,7 +121,23 @@ def render(trace, row, facts):
     spec = row["guide"]
     event, block = spec["event"], spec["block"]
     raw = guide[event][block] if block != "Follow-up" else guide["Additional emails"][block]
-    name = row["recipient"].split()[0]
+    if spec.get("revision", 0) < 6 and block in {"Day 4 · Email 2", "Day 7 · Email 3"}:
+        raw = templates(GUIDE.parent / "archive" / "followups-through-v5.md")[event][block]
+    name = greeting_name(row["recipient"], row.get("given_name"))
+    if spec.get("revision", 0) >= 6 and block in {"Day 4 · Email 2", "Day 7 · Email 3"}:
+        index = int(block.startswith("Day 7"))
+        contact = next((c for c in trace["contacts"] if c["id"] == row["contact"]), {})
+        angle = role_angle(contact)
+        pair = guide["Follow-up role angles"].get(angle) or guide["Follow-up pain points"][spec["topic"]]
+        body = pair.split("\n\n")[index]
+        questions = {
+            "budget_owner": ("Would that free up capacity for a higher priority?", "Is that where you would put engineering time?"),
+            "engineering_owner": ("Which ticket would your team try first?", "Would that help your team review the next change?"),
+            "champion": ("Would that make a useful first pilot?", "Would that give you enough evidence to assess a pilot?"),
+            "gatekeeper": ("What would your reviewers need to see?", "Which check would you want before approving a change?"),
+        }
+        raw = raw.replace("[stakeholder pain and Devin action]", body).replace(
+            "[role-specific question]", questions[angle][index])
     company = trace["input"].get("name") or trace["input"]["domain"]
     work = TOPICS[spec["topic"]][1]
     fact = facts.get(spec["trigger"], {})

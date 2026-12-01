@@ -5,6 +5,34 @@ from datetime import datetime, timezone
 from .config import load_yaml
 from .sources import profile_url, public_url, redact, stable_key
 
+# Confirmed forms of address take precedence over guesses based on word order.
+_CONFIRMED_GIVEN_NAMES = {"soh kian tiong": "Kian Tiong"}
+_AMBIGUOUS_LEADING_SURNAMES = frozenset(
+    "chan chang chen cheng cheung chia chin chong chou chow chua dai goh guo ho hu huang koh kwan "
+    "lam lau lee leong li lim lin liu loh ng ong pang phua quek seah shee soh tan tang tay teo "
+    "toh wang wee wong wu xu yang yeo zhang zhao zhou".split()
+)
+
+
+def greeting_name(recipient, given_name=None):
+    name = " ".join((recipient or "").split())
+    if given_name and given_name.strip():
+        return given_name.strip()
+    if name.casefold() in _CONFIRMED_GIVEN_NAMES:
+        return _CONFIRMED_GIVEN_NAMES[name.casefold()]
+    first = name.partition(" ")[0]
+    # An unstructured multi-part name may contain more than one given name.
+    return name if len(name.split()) > 2 or first.casefold() in _AMBIGUOUS_LEADING_SURNAMES else first
+
+
+def incorrect_greeting(text, recipient, given_name=None):
+    greeting = re.match(r"^\s*(?:Hi|Hello|Hey|Dear)\s+([^,.!:;\n—–]+?)(?:[,.!:;\n—–]| +-|$)", text, re.I)
+    if not greeting or not recipient:
+        return False
+    allowed = {greeting_name(recipient, given_name).casefold(), recipient.strip().casefold()}
+    return greeting[1].strip().casefold() not in allowed
+
+
 CENTRES = {
     "executive_sponsor": "Executive sponsor",
     "engineering_platform": "Engineering / platform",

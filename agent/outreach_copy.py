@@ -3,6 +3,7 @@ import re
 from unicodedata import category
 
 from .evidence_sources import iso_day
+from .contacts import greeting_name
 from .sources import profile_url, public_url
 
 BOILERPLATE = {
@@ -543,7 +544,7 @@ def outreach_lines(trace, draft, *, language="en", grounded=None):
             if target_sourced and _fact_mentions_person(trace, role_cited, target_name):
                 lines["congrats"] = templates["congrats"]
     if recipient_sourced and person_name(recipient):
-        lines["greeting"] = BOILERPLATE["greeting"].format(first_name=recipient.split()[0])
+        lines["greeting"] = BOILERPLATE["greeting"].format(first_name=greeting_name(recipient, draft.get("given_name")))
     if peer_examples:
         cited = set(draft.get("facts_used", ()))
         fact = next((row for row in trace["facts"] if row["id"] in cited and not row["id"].startswith("f_proof_")
@@ -583,7 +584,7 @@ def outreach_lines(trace, draft, *, language="en", grounded=None):
             and language == "en" and direct and recipient_sourced and draft.get("channel") == "email" and angle == "pilot"):
         lines.update(_modernisation_email_lines(trace, draft, target, grounded))
     elif cold in {"first_email", "follow_up"} and language == "en" and recipient.split():
-        first = recipient.split()[0]
+        first = greeting_name(recipient, draft.get("given_name"))
         fact_rows = {row["id"]: row for row in trace.get("facts", ())}
         fact_id, objective = _account_objective(fact_rows, draft.get("facts_used", ()))
         title = (target.get("title") or "").strip()

@@ -26,9 +26,9 @@ Best,
 
 Hi [Name],
 
-A simple way to try Devin is to give it one task your team already has on its plate. You can review the result before deciding whether to use it for more.
+[stakeholder pain and Devin action]
 
-Anything on your backlog that would make a good first test?
+[role-specific question]
 
 Best,
 
@@ -36,7 +36,9 @@ Best,
 
 Hi [Name],
 
-Is [initiative] on your radar this quarter? If it’s still early, happy to reconnect once you’ve had a chance to see where Devin might fit.
+[stakeholder pain and Devin action]
+
+[role-specific question]
 
 Best,
 
@@ -64,9 +66,9 @@ Best,
 
 Hi [Name],
 
-You mentioned [growth priority] in the announcement. One task Devin could take on is [specific work, e.g. adding integration tests for new connectors].
+[stakeholder pain and Devin action]
 
-Is that a bottleneck for the team?
+[role-specific question]
 
 Best,
 
@@ -74,7 +76,9 @@ Best,
 
 Hi [Name],
 
-Who owns [specific engineering work] as you scale? If it sits with another team, I’d appreciate a pointer.
+[stakeholder pain and Devin action]
+
+[role-specific question]
 
 Best,
 
@@ -102,9 +106,9 @@ Best,
 
 Hi [Name],
 
-A concrete starting point could be [e.g. turning reproducible bug reports for a new integration into fixes with regression tests].
+[stakeholder pain and Devin action]
 
-Is that the kind of work piling up after launch?
+[role-specific question]
 
 Best,
 
@@ -112,7 +116,9 @@ Best,
 
 Hi [Name],
 
-Happy to send over a short example of how [Customer] handled [specific post-launch task] with Devin. Would that be useful?
+[stakeholder pain and Devin action]
+
+[role-specific question]
 
 Best,
 
@@ -140,9 +146,9 @@ Best,
 
 Hi [Name],
 
-One specific place Devin could help is [e.g. adapting integration tests for a new payments provider].
+[stakeholder pain and Devin action]
 
-Does that work sit with the [Market] launch team or central engineering?
+[role-specific question]
 
 Best,
 
@@ -150,7 +156,9 @@ Best,
 
 Hi [Name],
 
-Is there a milestone when [specific rollout task] becomes a priority? Happy to reconnect closer to that date.
+[stakeholder pain and Devin action]
+
+[role-specific question]
 
 Best,
 
@@ -180,7 +188,9 @@ Best,
 
 Hi [Name],
 
-One task Devin could take on is [specific engineering task]. Is that a bottleneck for the team?
+[stakeholder pain and Devin action]
+
+[role-specific question]
 
 Best,
 
@@ -188,7 +198,9 @@ Best,
 
 Hi [Name],
 
-Who owns [specific engineering task] on your team? I’d appreciate a pointer.
+[stakeholder pain and Devin action]
+
+[role-specific question]
 
 Best,
 
@@ -241,6 +253,78 @@ If [specific engineering task] is on your backlog, Devin could take one ticket f
 
 ### Client-ready copy
 
+Review a Day 1 LinkedIn invitation independently of email. The recipient may see it first.
+
+Use a known given name in full, including both syllables of Kian Tiong in Soh Kian Tiong. If name order is uncertain, address the person by their full name.
+
 For a LinkedIn connection note, fit one specific account fact and one verified customer result into 300 characters when both are available. Trim greetings and filler first.
 
 Read each email aloud. The opener, proposed work and peer example should lead naturally to one question the recipient can answer. Identify what the customer actually did, especially when their work differs from the proposed task. Revise copy that reads like a list of facts or a generic pilot pitch.
+
+## Follow-up pain points
+
+For every event, use the first paragraph below for Day 4 and the second for Day 7. Use one stakeholder pain per email, framed as a hypothesis unless sourced. Pair it with one feasible Devin action and a concrete output engineers can review. Tailor the question to the recipient’s role. The two emails must address different problems.
+
+### migration
+
+If migration work keeps slipping behind new features, Devin could port one small service and open a pull request for review.
+
+If reviewers spend time checking parity after a migration, Devin could write a comparison test for one changed endpoint.
+
+### integration
+
+If API changes keep breaking connectors, Devin could update one adapter and test it against the new response.
+
+If diagnosing failed handoffs takes time, Devin could reproduce one failed integration and add a regression test.
+
+### incident triage
+
+If recurring alerts interrupt planned work, Devin could trace one failure and prepare a reproducible test case.
+
+If incident fixes keep getting reopened, Devin could add a regression test for one resolved failure.
+
+### bug triage
+
+If incomplete bug reports slow triage, Devin could reproduce one issue and document the failing path.
+
+If a recurring defect absorbs review time, Devin could propose a small fix with a regression test.
+
+### regression testing
+
+If release checks require repeated manual testing, Devin could automate one high-friction regression test.
+
+If flaky checks delay approvals, Devin could isolate one intermittent failure and propose a test fix.
+
+### technical debt
+
+If dependency upgrades keep slipping, Devin could update one package and run the affected tests.
+
+If deprecated interfaces make changes risky, Devin could replace one usage and add a compatibility test.
+
+### backlog
+
+If maintenance tickets keep losing out to feature work, Devin could take one dependency update through to a tested pull request.
+
+If recurring defects consume review time, Devin could reproduce one issue and propose a regression test.
+
+## Follow-up role angles
+
+Use the topic-specific pair above for engineering owners. For other stakeholders, use the corresponding pair below with the selected engineering work. The first paragraph is for Day 4 and the second for Day 7.
+
+### budget_owner
+
+If [specific engineering task] keeps losing capacity to roadmap commitments, Devin could prepare one scoped change and its tests for an engineer to review.
+
+If estimating the effort for [specific engineering task] is holding up a decision, Devin could trace the dependencies and produce a shortlist of affected services.
+
+### gatekeeper
+
+If reviewers need a clearer change record for [specific engineering task], Devin could prepare one small pull request with test results and a summary of what changed.
+
+If checking exceptions during [specific engineering task] takes manual effort, Devin could turn one agreed control into a repeatable test for your reviewers.
+
+### champion
+
+If demonstrating the value of [specific engineering task] is difficult, Devin could complete one sample ticket and show the change alongside its test results.
+
+If comparing pilot results for [specific engineering task] takes too much manual work, Devin could script a repeatable check that runs against the baseline and the proposed change.

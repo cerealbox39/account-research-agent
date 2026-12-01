@@ -2,7 +2,7 @@
 import re
 
 from .config import load_yaml
-from .contacts import name_key
+from .contacts import greeting_name, name_key
 from .crm import OUTREACH_EXCLUDED_CUSTOMERS, SECTORS
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .sources import public_url, stable_key
@@ -191,9 +191,9 @@ def first_touch_lines(trace, draft, facts):
             fit = "Devin can take one ticket and leave a tested change for review."
         work_line = f"I'd guess {work} sometimes gets pushed down the queue. {fit}"
     proof_line = f"{case['name']} reports “{case['first_touch_result']}” in its Devin case study." if case else ""
-    first_name = (draft.get("recipient") or "").split()
+    first_name = greeting_name(draft.get("recipient"), draft.get("given_name"))
     lines = {
-        "subject": subject, "greeting": f"Hi {first_name[0]}," if first_name else "Hi,",
+        "subject": subject, "greeting": f"Hi {first_name}," if first_name else "Hi,",
         "opening": "" if trigger_text else introduction,
         "trigger_line": f"{trigger_text} {impact}" if trigger_text else "",
         "work_line": work_line,

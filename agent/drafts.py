@@ -13,6 +13,7 @@ from .crm import CASE_LABEL, champion_moved, match_customer, migration_cases
 from .evidence import CONTEXT_FACT_PREFIXES, LEGACY, NAMED_WORK, evidence_facts, evidence_summary, public_lookalike, register_fact
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .model import model_json, model_snapshot_identity
+from .contacts import greeting_name as recipient_first_name, incorrect_greeting
 from .outreach_copy import (
     BLURB_END, BLURB_START, BLURB_WORD_LIMIT, BOILERPLATE, MIGRATION_FOLLOW_UP, NEW_THREAD_TEMPLATES, ROLE_LED_FIRST_EMAIL,
     account_objective, draftable_fact, email_word_limit, has_webpage_artifacts, named_engineering_platform,
@@ -73,11 +74,6 @@ LEGACY_DRAFT_DEFAULTS = {
     "signal_strength_label": "Strong signal",
     "outreach_angle": "pilot",
 }
-def recipient_first_name(recipient):
-    parts = (recipient or "").split()
-    return parts[0] if parts else ""
-
-
 def cold_template_kind(slot, first_followup_email, *, settings, is_pilot, objective, title):
     """Whether the rep's fixed cold-outreach templates cover this touch.
 
@@ -161,6 +157,8 @@ def email_body_limit(draft, first_email_limit, *, intro=False):
 def validate_copy(text, subject, draft, limits, *, allowed_number_text, meeting_ask=None):
     if not isinstance(text, str) or not text.strip() or redact(text) != text or not isinstance(subject, str) or redact(subject) != subject:
         raise ValueError("Draft must contain usable text without email addresses or phone numbers")
+    if draft.get("route") == "direct" and incorrect_greeting(text, draft.get("recipient"), draft.get("given_name")):
+        raise ValueError("Use the recipient’s complete given name or their full name in the greeting.")
     if has_webpage_artifacts(text) or has_webpage_artifacts(subject):
         raise ValueError("Draft contains raw webpage formatting. Regenerate it or remove that text.")
     if draft.get("first_touch") and (not 1 <= len(subject.split()) < 6 or FIRST_TOUCH_STYLE.search(subject + "\n" + text)):
@@ -915,6 +913,8 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
                    "template_id": "guide_extra" if block == "Follow-up" else "guide_sequence",
                    "guide": {**context, "block": block, "prose_proof": True, "revision": outreach_guide.DRAFT_REVISION}, "proof": proof, "facts_used": [],
                    "offer": "", "model_response_key": None}
+            if subject.get("given_name"):
+                row["given_name"] = subject["given_name"]
             plan.append(row)
         keep_sequence_identities(plan, prior)
         pending = [row for row in plan if row["id"] not in delivered and (not refresh_ids or row["id"] in refresh_ids)]

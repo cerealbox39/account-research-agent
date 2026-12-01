@@ -85,11 +85,14 @@ def test_writing_pass_uses_feedback_and_pre_send_checks(warm_sequence, monkeypat
         if "revision_notes" in payload:
             assert "d_c_james_01" not in payload["touches"]
             return {}
-        first, linkedin, fourth, seventh = payload["touches"]
+        if prompt == writer.LINKEDIN_WRITE:
+            assert len(payload["touches"]) == 1
+            return {}
+        first, fourth, seventh = payload["touches"]
         assert payload["preferences"]["tone"] == "direct"
         assert payload["touches"][first]["step_instruction"] == "Ask which integration to test."
         assert payload["active_rules"]["hard"]
-        if prompt == writer.VERIFY:
+        if prompt in (writer.VERIFY, writer.LINKEDIN_REVIEW):
             assert seventh not in payload["proposals"]
             return {first: True, fourth: False}
         return {first: {"subject": "Alternate", "text": proposed},
@@ -185,16 +188,24 @@ def test_lint_rewrites_only_rejected_copy_and_verifies_it_again(warm_sequence, m
         if retry:
             assert list(payload["touches"]) == [first]
             assert payload["revision_notes"][first]["fix"] == "Connect the task to the closing question."
-        if prompt == writer.VERIFY:
+        if prompt in (writer.VERIFY, writer.LINKEDIN_REVIEW):
             return {k: "Connect the task to the closing question." if k == first and not retry else True
                     for k in payload["proposals"]}
         attempts.append(retry)
-        return {k: {"subject": v["subject"], "text": "Which maintenance ticket would you try first?" if retry else ("Which engineering task is on your list?" if v["channel"] == "linkedin" else v["text"])}
-                for k, v in payload["touches"].items()}
+        proposals = {}
+        for k, v in payload["touches"].items():
+            text = "Which maintenance ticket would you try first?" if retry else v["text"]
+            if v["channel"] == "linkedin":
+                text = "Which engineering task is on your list?"
+            proposals[k] = {"subject": v["subject"], "text": text}
+            if v["day"] in (4, 7):
+                pain, action = text.split("\n\n")[1].split(", Devin could ")
+                proposals[k].update(pain_point=pain, devin_action="Devin could " + action)
+        return proposals
 
     monkeypatch.setattr(writer, "openai_json", respond)
     first, linkedin, *_ = drafts.research_drafts(trace, {}, contact_id="c_james")
-    assert attempts == [False, True]
+    assert attempts == [False, True, False]
     assert first["writing_pass"]["text"] == "Which maintenance ticket would you try first?"
     assert linkedin["writing_pass"]["subject"] == ""
 
@@ -204,7 +215,7 @@ def test_linkedin_echo_is_never_marked_polished(warm_sequence, monkeypatch):
     trace["mode"] = "live"
     monkeypatch.setattr(writer, "_live_keys", lambda *_: {"OPENAI_API_KEY": "test"})
     def echo(snapshots, spend, key, prompt, payload):
-        if prompt == writer.VERIFY:
+        if prompt in (writer.VERIFY, writer.LINKEDIN_REVIEW):
             return dict.fromkeys(payload["proposals"], True)
         return payload["touches"]
     monkeypatch.setattr(writer, "openai_json", echo)
@@ -225,3 +236,52 @@ def test_retry_only_rewrites_the_selected_unsent_linkedin_note(warm_sequence, mo
     saved = core.load_trace(run_id)["drafts"]
     assert [r for r in saved if r["id"] != note["id"]] == before
     assert next(r for r in saved if r["id"] == note["id"])["writing_attempt"] == 2
+
+
+def test_singapore_greeting_and_independent_linkedin_review(warm_sequence, monkeypatch):
+    from agent import outreach_writer as writer
+    from agent.contacts import greeting_name
+    assert greeting_name("Eugene Huang") == "Eugene"
+    assert greeting_name("Tan Su Shan", "Su Shan") == "Su Shan"
+    assert greeting_name("Tan Su Shan") == "Tan Su Shan"
+    _, trace = warm_sequence()
+    trace.update(mode="live", facts=[], evidence=[], drafts=[])
+    next(c for c in trace["contacts"] if c["id"] == "c_james")["name"] = "Soh Kian Tiong"
+    monkeypatch.setattr(writer, "_live_keys", lambda *_: {"OPENAI_API_KEY": "test"})
+    monkeypatch.setattr(outreach_guide, "matched_proof", lambda *args, **kwargs: None)
+    reviews = []
+    def respond(snapshots, spend, key, prompt, payload):
+        if prompt in (writer.PROMPT, writer.VERIFY):
+            assert all(t["channel"] == "email" for t in payload["touches"].values())
+            return {}
+        assert payload["greeting_name"] == "Kian Tiong"
+        ident, = payload["touches"]
+        if prompt == writer.LINKEDIN_REVIEW:
+            reviews.append(payload["proposals"][ident]["text"])
+            return {ident: True}
+        name = "Kian Tiong" if "revision_notes" in payload else "Soh"
+        return {ident: {"text": f"Hi {name}, which platform ticket would you prioritise?"}}
+    monkeypatch.setattr(writer, "openai_json", respond)
+    email, note, *_ = drafts.research_drafts(trace, {}, contact_id="c_james")
+    assert email["text"].startswith("Hi Kian Tiong,")
+    assert reviews == [note["writing_pass"]["text"]]
+    assert note["text"].startswith("Hi Kian Tiong,")
+
+
+def test_generic_followup_rewrite_falls_back_to_distinct_pain_and_action(warm_sequence, monkeypatch):
+    from agent import outreach_writer as writer
+    _, trace = warm_sequence()
+    trace["mode"] = "live"
+    monkeypatch.setattr(writer, "_live_keys", lambda *_: {"OPENAI_API_KEY": "test"})
+    def generic(snapshots, spend, key, prompt, payload):
+        if prompt in (writer.VERIFY, writer.LINKEDIN_REVIEW):
+            assert all(payload["touches"][k]["day"] not in (4, 7) for k in payload["proposals"])
+            return dict.fromkeys(payload["proposals"], True)
+        return {k: {"subject": "A quick question", "text": "Could Devin help your team?"}
+                for k in payload["touches"]}
+    monkeypatch.setattr(writer, "openai_json", generic)
+    _, _, second, third = drafts.research_drafts(trace, {}, contact_id="c_james")
+    paragraphs = [r["text"].split("\n\n")[1] for r in (second, third)]
+    assert paragraphs[0] != paragraphs[1]
+    assert all(p.startswith("If ") and ", Devin could " in p for p in paragraphs)
+    assert all("writing_pass" not in r for r in (second, third))

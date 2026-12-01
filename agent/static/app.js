@@ -1442,9 +1442,9 @@ function renderKeyInsight() {
     }
   }
   if (!proposal) proposal = 'Have Devin take one recurring maintenance task identified by the engineering owner and submit a tested change for review.';
-  return `<section class="detail-card" aria-labelledby="key-insight-heading"><h3 id="key-insight-heading">Top Devin use case</h3>
+  return `<h4>Top Devin use case</h4><div class="use-case-body">
     <p data-commentable data-section="suggested-play">Hypothesis: ${researchProse(plainPilotProposal(proposal))}</p>
-    ${source(citation?.linked_url || citation?.url, citation?.event_date)}</section>`;
+    ${source(citation?.linked_url || citation?.url, citation?.event_date)}</div>`;
 }
 
 function plainPilotProposal(task) {
@@ -1592,7 +1592,7 @@ function renderAccountNextStep(task, useSavedPilot) {
   return `<section class="detail-card summary-next-step" data-commentable data-section="next-action">
     <div><h3 class="next-step-label">Recommended next step</h3><p class="next-step-action">${escape(action)}</p>
       <div class="next-step-use-case">
-        ${pilot || conditionalPilot ? `<h4>Top Devin use case</h4><p data-commentable data-section="suggested-play">${researchProse(plainPilotProposal(pilot || conditionalPilot))}</p>${citation}` : renderKeyInsight()}
+        ${pilot || conditionalPilot ? `<h4>Top Devin use case</h4><div class="use-case-body"><p data-commentable data-section="suggested-play">${researchProse(plainPilotProposal(pilot || conditionalPilot))}</p>${citation}</div>` : renderKeyInsight()}
         ${task?.example && safeURL(task.example.url) ? link(task.example.url, `Devin customer example · ${task.example.name}`, 'source') : ''}
         ${task?.capability && safeURL(task.capability.url) ? link(task.capability.url, task.capability.label, 'source') : ''}
       </div></div>

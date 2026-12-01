@@ -668,3 +668,14 @@ def test_prior_names_are_scoped_to_confirmed_roles_at_same_account(monkeypatch):
     trace = {"run_id": "new", "input": {"domain": "acme.example"}}
     assert report_people.prior_contact_names(trace, []) == ["Lee Example"]
     assert report_people.prior_contact_names(trace, [{"name": "Lee Example"}]) == []
+
+
+def test_indexed_profile_accepts_named_current_headline(monkeypatch):
+    from agent import report_people
+
+    url = "https://sg.linkedin.com/in/lee-example"
+    hits = [{"title": "Lee Example – Head of Platform at Acme | LinkedIn", "url": url, "text": ""}]
+    monkeypatch.setattr(report_people.ResearchSearch, "indexed_people", lambda *args: {"results": hits})
+    profiles = report_people.indexed_current_roles(None, "Acme", ["Lee Example"])
+    assert report_people.matched_profile({"name": "Lee Example", "title": "Head of Platform"}, profiles,
+                                         {"acme"}) == "https://www.linkedin.com/in/lee-example"

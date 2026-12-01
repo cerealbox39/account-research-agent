@@ -221,6 +221,13 @@ function contactLinkedIn(contact) {
   return linkedinProfile(contact?.linkedin_url) || linkedinProfile(contact?.profile_url);
 }
 
+function contactProfileLink(contact) {
+  const profile = contactLinkedIn(contact);
+  if (profile) return link(profile, 'LinkedIn profile', 'source');
+  const query = [contact.name, trace().input?.name].filter(Boolean).join(' ');
+  return link('https://www.linkedin.com/search/results/people/?keywords=' + encodeURIComponent(query), 'Search LinkedIn', 'source');
+}
+
 function personSource(value, date) {
   const url = safeURL(value);
   if (!url) return '';
@@ -2201,7 +2208,7 @@ function renderContactCard(contact, {id: group, hidden} = {}) {
     <header class="contact-card-head"><div>
     <div class="contact-name">${Number.isFinite(rank) ?
       `<button class="contact-rank" data-action="rank-contact" data-id="${id}" aria-label="Change reach-out rank for ${escape(contact.name)}, currently ${escape(rank)}">${escape(rank)}</button>` : ''}<h3>${escape(contact.name)}</h3></div>
-    <p class="contact-title">${researchProse(contact.title)}</p></div><div class="tags">${contactCardBadges(contact)}</div></header>
+    <p class="contact-title">${researchProse(contact.title)}</p>${contactProfileLink(contact)}</div><div class="tags">${contactCardBadges(contact)}</div></header>
     <p class="small contact-reason">${researchProse(contact.reason || 'No selection reason supplied.')}</p>
     ${manager ? `<p class="small contact-reason">${contact.reports_to && contact.reporting_evidence?.url ? 'Reports to' : 'Possible report to'} <strong>${escape(manager.name)}</strong></p>` : ''}
     ${deprioritised ? `<p class="contact-deprioritised"><strong>Deprioritised:</strong> ${escape(contact.deprioritised_reason)}</p>` : ''}
@@ -2690,7 +2697,7 @@ function renderSequence() {
   const role = label(contact.role_status);
   const active = intro ? 'introduction' : draft?.channel === 'linkedin' ? 'linkedin' : 'email';
   const header = `<header class="outreach-identity"><h1>${escape(contact.name)}</h1>
-    <p>${researchProse(contact.title)}</p><div class="tags">${tag(label(draft?.route || trace().route?.name || 'Not routed'))}
+    <p>${researchProse(contact.title)}</p>${!draft?.recipient || draft.recipient === contact.name ? contactProfileLink(contact) : ''}<div class="tags">${tag(label(draft?.route || trace().route?.name || 'Not routed'))}
     ${tag(['confirmed','rep-confirmed'].includes(contact.role_status) ? '✓ ' + role : role)}${paused ? tag('Auto-paused', 'amber') : ''}</div></header>`
     + reachSelector(contact, active);
   if (intro) return header + `<section class="sequence-layout"><div class="sequence-main">${renderIntroduction(contact)}</div>${renderUsefulInformation(contact)}</section>`;
@@ -2703,7 +2710,7 @@ const checkNames = {
   verified_numbers: 'Numbers verified',
   domain_match: 'Company and recipient match',
   role_status: 'Contact roles verified',
-  swap_the_name: 'Account-specific sentences',
+  swap_the_name: 'Recipient-specific message',
 };
 const checkName = check => checkNames[check.id] || label(check.id);
 function checkDetail(check) {
@@ -2749,7 +2756,7 @@ function approvalCheckSummary(groups, whatsappOnly, unavailable = false) {
 
 function approvalChecksHTML(groups, whatsappOnly, unavailable = false) {
   if (!groups.length) {
-    return `<p>Account-specific sentences: ${unavailable ? 'Unavailable' : 'Checking…'}</p>`;
+    return `<p>Recipient-specific message: ${unavailable ? 'Unavailable' : 'Checking…'}</p>`;
   }
   return groups.map(group => {
     const blocks = group.details.some(check => checkBlocksSend(check, whatsappOnly));

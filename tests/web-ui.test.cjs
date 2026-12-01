@@ -2202,20 +2202,20 @@ test('bulk and single-draft review show account-specific detail while loading an
     const review={draft,subject:'Subject',text:'Draft text'};`);
   for (const view of ['renderApprove()', 'reviewDialogHTML(review)']) {
     run('state.checks=null');
-    assert.match(run(view), /Account-specific sentences: Checking…/);
+    assert.match(run(view), /Recipient-specific message: Checking…/);
     run(`state.checks=[{id:'sourced_claims',result:'pass'},{id:'verified_numbers',result:'pass'},
       {id:'swap_the_name',result:'pass',detail:'Tailored to payments platform migration'}];`);
     const passed = run(view);
-    assert.match(passed, /Account-specific sentences: Tailored to payments platform migration/);
+    assert.match(passed, /Recipient-specific message: Tailored to payments platform migration/);
     assert.match(passed, /class="tag green">Passed<\/span>/);
     assert.match(passed, /1 passed · 0 to look over/);
     run(`state.checks[0]={id:'sourced_claims',result:'fail',detail:'Missing or unsupported claims'};`);
     assert.match(run(view), /class="tag amber">Look over<\/span>/);
     run(`state.checks=[{id:'swap_the_name',result:'warn',detail:'No account-specific detail found'}];`);
-    assert.match(run(view), /Account-specific sentences: No account-specific detail found/);
+    assert.match(run(view), /Recipient-specific message: No account-specific detail found/);
     assert.doesNotMatch(run(view), /Generic sentences to review/);
   }
-  assert.match(run('approvalChecksHTML([], false, true)'), /Account-specific sentences: Unavailable/);
+  assert.match(run('approvalChecksHTML([], false, true)'), /Recipient-specific message: Unavailable/);
 });
 
 test('approval displays just two categories by worst result and puts blocking reasons by Send', () => {
@@ -2349,7 +2349,7 @@ test('approval uses the same email scope for checks and compose, then refreshes 
       : calls.length===1 ? [emailCheck] : [{id:'sequence',result:'fail',detail:'Only open steps can be sent'}];};`);
   await run('runChecks()');
   const html = run('renderApprove()');
-  assert.match(html, /Account-specific sentences: Tailored to payments platform migration/);
+  assert.match(html, /Recipient-specific message: Tailored to payments platform migration/);
   assert.doesNotMatch(html, /step 2/i);
   await handlers.click({target:{closest:s=>s === '[data-action]' ? {dataset:{action:'send'}} : null}});
   assert.deepEqual(calls.map(({name})=>name), ['checks', 'send', 'checks']);

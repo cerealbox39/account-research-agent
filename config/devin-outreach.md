@@ -1,6 +1,8 @@
 # Devin cold email sequences
 
-Lead with the newest eligible, sourced account event by event date. A recent Why Now finding can outrank an older role change, funding round, launch or expansion. Use the template that fits the selected event. For events on the same day, prefer a specific event template. Try to match client example by similar industry and use case first. If not, similar use case comes first, then industry.
+Prefer the newest eligible event tied to the recipient’s sourced work. When there is no personal match, lead with the newest eligible, sourced account event by event date. A recent Why Now finding can outrank an older role change, funding round, launch or expansion. Use the template that fits the selected event. For events on the same day, prefer a specific event template. Try to match client example by similar industry and use case first. If not, similar use case comes first, then industry.
+
+For every recipient, connect the signal to their documented remit or product. Ask about a plausible priority when ownership is unclear. Two executives can share the same news, but swapping their names must never produce identical messages.
 
 ## 1. New role
 

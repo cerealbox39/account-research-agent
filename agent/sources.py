@@ -720,7 +720,7 @@ class ResearchSearch(Exa):
                         text = re.sub(r"!?\[([^\]]+)\]\([^\s)]+\)", r"\1", text)
                         text = re.sub(r"^\s{0,3}#{1,6}\s+|\*\*|__", "", text, flags=re.M)
                     row["text"] = text[:text_chars or 12000]
-                if (endpoint == "extract" or text_chars) and "text" not in row:
+                if (endpoint == "extract" or text_chars) and "text" not in row and not (people and row["title"]):
                     continue
                 if isinstance(day := hit.get("published_date"), str):
                     if re.match(r"^\d{4}-\d{2}-\d{2}(?:\b|T)", day):

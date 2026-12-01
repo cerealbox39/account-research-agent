@@ -230,11 +230,14 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
     role = [contacts[row["contact"]]["role_status"] for row in drafts]
     company_name = trace["input"].get("name", "")
     claim_errors, number_errors, long, long_blurbs, hard_errors = [], [], [], [], []
+    duplicate_ids = []
     roles, matched_claims, untailored = {}, {}, {}
     hard_rules = active_rules((ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8"))["hard"]
     limit = min((value for rule in hard_rules if (value := word_limit(rule)) is not None and value > 0), default=None)
     banned = [phrase.casefold() for rule in hard_rules for phrase in banned_phrases(rule)]
     for row in drafts:
+        if trace.get("mode") == "live" and outreach_writer.duplicate_recipient_copy(row, row["text"], trace["drafts"]):
+            duplicate_ids.append(row["id"])
         quotes = supported_text(row, facts, company_name)
         text, subject = row["text"], row["subject"]
         grounded = {}
@@ -380,7 +383,9 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
                "WhatsApp outreach has been retired."),
         result("warm_path_checked", "pass" if trace["paths"]["warm_path_checked"] in {"found", "none_found", "public_only"} else "fail",
                "Warm-path research must be recorded"),
-        result("swap_the_name", "pass" if specificity else "warn", specificity or missing_specificity),
+        result("swap_the_name", "fail" if duplicate_ids else "pass" if specificity else "warn",
+               with_drafts("Another contact has the same message. Tailor the task and question to this recipient", duplicate_ids)
+               if duplicate_ids else specificity or missing_specificity),
         result("length", "fail" if long_blurbs else "warn" if long else "pass",
                with_drafts("Forwardable blurb must be under 100 words", long_blurbs) if long_blurbs
                else with_drafts("Length limit exceeded", long) if long else "Within length limits"),

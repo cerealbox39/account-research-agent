@@ -301,3 +301,40 @@ def test_generic_followup_rewrite_falls_back_to_distinct_pain_and_action(warm_se
     assert paragraphs[0] != paragraphs[1]
     assert all(p.startswith("If ") and ", Devin could " in p for p in paragraphs)
     assert all("writing_pass" not in r for r in (second, third))
+
+
+def test_same_signal_produces_different_questions_and_blocks_name_swaps(warm_sequence):
+    from agent import outreach_writer
+
+    _, trace = warm_sequence()
+    trace.update(evidence=[], facts=[], drafts=[], research_date="2026-12-01")
+    trace["report_summary"] = {"why_now": [{"reason": "Example launched Atlas for payments.",
+        "url": "https://example.test/atlas", "event_date": "2026-11-20"}]}
+    owner = next(c for c in trace["contacts"] if c["id"] == "c_james")
+    owner.update(title="Head of Platform Engineering", centre="engineering_platform")
+    chief = dict(owner, id="chief", name="Dana Example", title="Chief Technology Officer", centre="executive_sponsor")
+    trace["contacts"].append(chief)
+    first = drafts.research_drafts(trace, {}, contact_id=owner["id"])[0]
+    second = drafts.research_drafts(trace, {}, contact_id=chief["id"])[0]
+    assert first["guide"]["trigger"] == second["guide"]["trigger"]
+    assert not outreach_writer.duplicate_recipient_copy(second, second["text"], [first])
+    swapped = first["text"].replace("Hi James,", "Hi Dana,")
+    assert outreach_writer.duplicate_recipient_copy(second, swapped, [first])
+    second["text"] = swapped
+    trace["mode"] = "live"
+    _, checks = check_plan(trace, [dict(second, status="scheduled")], ["chief"], 1, {}, [])
+    assert next(c for c in checks if c["id"] == "swap_the_name")["result"] == "fail"
+
+
+def test_writers_get_only_the_recipients_named_product_evidence(warm_sequence):
+    _, trace = warm_sequence()
+    url = "https://example.test/engineering"
+    trace["ai_overview"] = {"sections": {"leadership": [
+        {"claim": "Alex May leads the checkout API team.", "url": url},
+        {"claim": "Jo Tan leads the legacy migration programme.", "url": url},
+    ]}}
+    for name, expected in (("Alex May", "integration"), ("Jo Tan", "migration")):
+        spec, _ = outreach_guide.select_context(trace, {"name": name, "title": "Engineering Director"}, [], {})
+        assert spec["topic"] == expected
+        [item] = spec["recipient_evidence"]
+        assert item["claim"].startswith(name) and item["url"] == url

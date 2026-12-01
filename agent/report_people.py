@@ -94,7 +94,7 @@ def current_profiles(rows, sources):
         past = re.search(r"\b(?:ex[-–—]|formerly\b|former\b|previously\b|past (?:role|experience)\b|"
                          r"(?:19|20)\d{2}\s*[-–—]\s*(?:[A-Za-z]{3,9}\s+)?(?:19|20)\d{2}\b)", " ".join(role_clauses), re.I)
         verified.setdefault(name_key(name), []).append({"title": title, "employer": employer, "url": url,
-                                                       "past": bool(past)})
+                                                       "snippet": snippet, "past": bool(past)})
     return verified
 
 
@@ -129,11 +129,11 @@ def match_google_profiles(site, google_key, key, spend, company, people):
 
 
 def indexed_current_roles(snapshots, company, names):
-    """Accept an indexed experience entry only when its dates explicitly say present."""
+    """Match an indexed current headline or an experience entry explicitly dated to present."""
     def lookup(name):
         try:
             result = ResearchSearch(snapshots, Spend(0)).indexed_people(
-                f'"{name}" "{company}" LinkedIn engineering')
+                f'"{name}" "{company}" LinkedIn')
         except (ResearchError, OSError):
             return []
         matches = []
@@ -141,6 +141,13 @@ def indexed_current_roles(snapshots, company, names):
             url = linkedin_profile(hit.get("url"))
             if not url or f" {name_key(name)} " not in f" {name_key(hit.get('title', ''))} ":
                 continue
+            headline = re.sub(r"\s*\|\s*LinkedIn\s*$", "", hit.get("title", ""), flags=re.I)
+            parts = re.split(r"\s+[-–—]\s+", headline, maxsplit=1)
+            if len(parts) == 2 and name_key(parts[0]) == name_key(name):
+                role = re.fullmatch(r"([^|;]+?)\s+(?:at|@)\s+([^|;]+)", parts[1], re.I)
+                if role and not re.search(r"\b(?:former(?:ly)?|previously|ex[- ])", parts[1], re.I):
+                    matches.append({"title": role[1], "employer": role[2], "url": url, "past": False,
+                                    "snippet": headline})
             for line in hit.get("text", "").splitlines():
                 entry = re.fullmatch(
                     r"[-*• ]*(.{2,120}?) (?:at|@) (.{2,120}?) *\((?:[A-Za-z]{3,9} )?\d{4}"
@@ -292,6 +299,8 @@ def add_leaders(trace, candidates, reference):
         if candidate.get("verified_linkedin"):
             contact["linkedin_url"] = linkedin
             contact["linkedin_role_checked"] = True
+            if excerpt := candidate.get("profile_excerpt"):
+                contact["profile_excerpt"] = excerpt
             contact.pop("linkedin_check_inconclusive", None)
         elif candidate.get("official_fallback") and not contact.get("linkedin_role_checked"):
             contact["linkedin_check_inconclusive"] = True
@@ -599,7 +608,8 @@ def enrich_people_and_jobs(trace, site, keys, spend, company):
             if name_key(row["name"]) in excluded:
                 continue
             if link := matched_profile(row, profiles, employers):
-                accepted.append({**row, "linkedin": link, "verified_linkedin": True})
+                accepted.append({**row, "linkedin": link, "verified_linkedin": True,
+                                 "profile_excerpt": profiles[name_key(row["name"])][0].get("snippet")})
             elif (name_key(row["name"]) not in profiles and (row.get("quote") or row.get("official_fallback"))
                   and row.get("url")
                   and scope(row["url"], domain)):

@@ -1,7 +1,7 @@
 """Render the canonical outreach Markdown with sourced facts and verified customer proof."""
 import re
 
-from .cold_email import role_angle, TOPICS, matched_proof, proof_record, register_proof, verified_proof
+from .cold_email import ANGLE_COPY, role_angle, TOPICS, matched_proof, proof_record, register_proof, verified_proof
 from .contacts import greeting_name, incorrect_greeting
 from .config import ROOT
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
@@ -9,7 +9,7 @@ from .sources import public_url
 from .report_facts import why_now
 from .outreach_copy import draftable_fact
 
-DRAFT_REVISION = 7
+DRAFT_REVISION = 8
 GUIDE = ROOT / "config/devin-outreach.md"
 TOUCHES = ((1, "email", "first_email", "Day 1 · Email 1"),
            (1, "linkedin", "linkedin_note", "Day 1 · LinkedIn connection note"),
@@ -31,7 +31,7 @@ def stale_openers(trace, steps, *, retry_note=None):
         outdated = (row.get("kind") in {"first_email", "linkedin_note"} and guide and
                     guide.get("revision", 0) < DRAFT_REVISION)
         if guide and guide.get("block") in {"Day 4 · Email 2", "Day 7 · Email 3"}:
-            outdated = guide.get("revision", 0) < 6
+            outdated = guide.get("revision", 0) < DRAFT_REVISION
         if (row.get("route") == "direct"
                 and guide and ((wrong_name or outdated) if retry_note is None else
                                row["id"] == retry_note and row["kind"] == "linkedin_note" and row.get("writing_notice"))
@@ -71,12 +71,28 @@ def why_now_rows(trace):
     return [*summary, *(trace.get("evidence_fallback") or []), *why_now(trace)]
 
 
+def recipient_evidence(trace, contact):
+    name = re.compile(rf"(?<!\w){re.escape(contact['name'])}(?!\w)", re.I)
+    sections = (trace.get("ai_overview") or {}).get("sections") or {}
+    rows = []
+    for section in ("leadership", "org", "deploy", "use-cases"):
+        for row in sections.get(section, []):
+            claim = row.get("claim") or ""
+            if name.search(claim) and draftable_fact(claim) and (url := public_url(row.get("url"))):
+                rows.append({"claim": claim, "url": url})
+    if contact.get("linkedin_role_checked") and contact.get("linkedin_url") and contact.get("profile_excerpt"):
+        rows.insert(0, {"claim": contact["profile_excerpt"], "url": contact["linkedin_url"]})
+    return rows[:4]
+
+
 def select_context(trace, contact, ordered, facts):
     reference = recorded_research_date(trace)
     why = {(public_url(r.get("url")), iso_day(r.get("event_date"))) for r in why_now_rows(trace)}
     candidates = [(key, claim) for key, claim in ordered if key in facts and public_url(facts[key]["url"])
                   and reference and signal_recency(iso_day(facts[key]["event_date"]), reference) == "current"
                   and draftable_fact(facts[key]["claim"]) and not key.startswith("f_outreach_case_")]
+    personal = recipient_evidence(trace, contact)
+    remit_sources = {item["url"] for item in personal}
     triggers = []
     for key, claim in candidates:
         fact = facts[key]
@@ -84,18 +100,22 @@ def select_context(trace, contact, ordered, facts):
         event = event_for(claim, contact["name"])
         in_why_now = (public_url(fact["url"]), day) in why
         if event != NEWS or in_why_now or key.startswith("f_pressure_"):
-            triggers.append((day, event != NEWS, in_why_now, key, claim, event))
+            names_recipient = bool(re.search(rf"(?<!\w){re.escape(contact['name'])}(?!\w)", claim, re.I))
+            relevant = names_recipient or public_url(fact["url"]) in remit_sources
+            triggers.append((relevant, day, event != NEWS, in_why_now, key, claim, event))
     key, claim, event = "", "", NEWS
     if triggers:
         # On the same event day, prefer a specific template, then a Why Now finding.
-        _, _, _, key, claim, event = max(triggers, key=lambda trigger: trigger[:3])
+        _, _, _, _, key, claim, event = max(triggers, key=lambda trigger: trigger[:4])
     pilot = (trace.get("report_summary") or {}).get("devin_use_case") or {}
     context = claim + " " + (pilot.get("claim", "") if public_url(pilot.get("url")) else "")
     pains = (trace.get("report_summary") or {}).get("pain_points") or []
     context += " " + " ".join(p.get("inference") or p.get("claim") or "" for p in pains if public_url(p.get("url")) and p.get("devin_relevance") != "no")
     if not any(pattern and re.search(pattern, context, re.I) for _, _, pattern in TOPICS.values()):
         context += " " + " ".join(c for k, c in candidates if k != key)
+    remit = contact.get("title", "") + " " + " ".join(r["claim"] for r in personal)
     topic = next((k for k, (_, _, pattern) in TOPICS.items() if pattern and re.search(pattern, context, re.I)), "backlog")
+    topic = next((k for k, (_, _, pattern) in TOPICS.items() if pattern and re.search(pattern, remit, re.I)), topic)
     if topic == "backlog" and re.search(r"\b(?:rollout|rolled out)\b", context, re.I) and re.search(
             r"\b(?:tool|software|platform|workflow)\b", context, re.I):
         topic = "regression testing"
@@ -103,7 +123,8 @@ def select_context(trace, contact, ordered, facts):
     proof = proof_record(case) if case else None
     if proof:
         register_proof(trace, proof)
-    return {"event": event, "trigger": key, "topic": topic, "work": TOPICS[topic][1]}, proof
+    return {"event": event, "trigger": key, "topic": topic, "work": TOPICS[topic][1],
+            "role_question": ANGLE_COPY[role_angle(contact)][3], "recipient_evidence": personal}, proof
 
 
 def proof_sentence(name, result, guide):
@@ -169,7 +190,7 @@ def render(trace, row, facts):
     if row["channel"] == "linkedin":
         if spec.get("revision", 0) >= 3:
             # Keep both inputs for the writing pass even when the raw facts need compression.
-            parts = [f"Hi {name},", news, proof, "Open to connecting?"]
+            parts = [f"Hi {name},", news, proof, spec.get("role_question") or "Open to connecting?"]
             if not news and not proof:
                 parts.insert(1, f"Is {work} a priority for your team?")
             note = " ".join(filter(None, parts))
@@ -208,4 +229,6 @@ def render(trace, row, facts):
         if paragraph.startswith("You mentioned [growth priority]"):
             paragraph = paragraph.partition(". ")[2]
         parts.append(fill(paragraph))
+    if block.endswith("Email 1") and spec.get("role_question"):
+        parts = [spec["role_question"] if part.endswith("?") else part for part in parts]
     return subject, "\n\n".join(filter(None, parts))

@@ -931,7 +931,7 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
                 row["facts_used"].remove(proof["fact_id"])
             row.update(subject=title, text=text)
         outreach_writer.polish(trace, pending, facts, settings_for(), rules,
-                               config.get("max_spend", 5) if max_spend is None else max_spend)
+                               config.get("max_spend", 5) if max_spend is None else max_spend, earlier=new)
         for row in pending:
             title, text = row["subject"], row["text"]
             ask = next((line for line in text.splitlines() if line.startswith("Open to 15 minutes")), None)

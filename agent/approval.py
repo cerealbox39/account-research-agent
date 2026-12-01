@@ -6,6 +6,7 @@ from textwrap import shorten
 
 import yaml
 
+from .cold_email import STYLE as FIRST_TOUCH_STYLE, first_touch_lines, verified_proof
 from .config import ROOT
 from .contacts import name_key
 from .drafts import active_rules, unverified_numbers
@@ -224,7 +225,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
         cid for draft in drafts if (cid := warm_intro_recipient_id(trace, draft))
     }
     facts = {key: fact for key, fact in evidence_facts(trace).items()
-             if public_url(fact["url"]) and iso_day(fact["event_date"])}
+             if public_url(fact["url"]) and (iso_day(fact["event_date"]) or verified_proof(key, fact))}
     role = [contacts[row["contact"]]["role_status"] for row in drafts]
     company_name = trace["input"].get("name", "")
     claim_errors, number_errors, long, long_blurbs, hard_errors = [], [], [], [], []
@@ -236,14 +237,17 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
         quotes = supported_text(row, facts, company_name)
         text, subject = row["text"], row["subject"]
         grounded = {}
-        fixed = outreach_lines(trace, row, grounded=grounded)
-        translated = [outreach_lines(trace, row, language=language) for language in LOCALIZED_LINES]
+        first_touch = row.get("first_touch")
+        fixed = first_touch_lines(trace, row, facts) if first_touch else outreach_lines(trace, row, grounded=grounded)
+        translated = [] if first_touch else [outreach_lines(trace, row, language=language) for language in LOCALIZED_LINES]
         body = [line for line in text.replace("\r\n", "\n").split("\n") if line.strip()]
         role_led = row.get("cold_template") == ROLE_LED_FIRST_EMAIL
         sourced_openers = ({"cold_opener", "cold_account_opener"}
                            if role_led else {"cold_opener"} if row.get("cold_template") == MIGRATION_FOLLOW_UP else set())
         if "personalized_opener" in grounded:
             sourced_openers.add("personalized_opener")
+        if first_touch:
+            sourced_openers.update(key for key in ("trigger_line", "proof_line") if fixed.get(key))
         body_exclusions = {"subject", "cold_subject", "cold_signature"} | sourced_openers
         allowed = {value for variant in [fixed, *translated] for key, value in variant.items() if key not in body_exclusions}
         fixed_subjects = {variant[key] for variant in [fixed, *translated]
@@ -289,7 +293,10 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
         legacy_cold = row.get("cold_template") in {"first_email", "follow_up"}
         has_required_claims = (True if is_generic or legacy_cold and not is_intro
                                else (blurb_sourced if is_intro else any(mapped)))
+        saved_proof = (row.get("proof") or {}).get("fact_id")
+        missing_proof = first_touch and saved_proof in row["facts_used"] and fixed.get("proof_line") not in body
         if ("greeting" not in fixed or is_intro and not has_intro_ask
+                or missing_proof
                 or any(key not in facts for key in row["facts_used"]) or not has_required_claims
                 or redact(text) != text or redact(subject) != subject
                 or has_webpage_artifacts(text) or has_webpage_artifacts(subject)
@@ -300,6 +307,10 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
             number_errors.append(row["id"])
         contact = contacts[row["contact"]]
         role_used, used_facts = draft_specificity(row, contact, quotes, fixed, grounded)
+        if first_touch:
+            role_used = fixed["work_line"] in body
+            if fixed.get("trigger_line") in body:
+                used_facts.add(first_touch["trigger_id"])
         claims = [plain_fact_opener(facts[key], company_name).rstrip(".!?")
                   for key in sorted(used_facts) if key in facts and not key.startswith("f_proof_")]
         claims = list(filter(None, claims))
@@ -311,7 +322,9 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
         matched_claims.update(dict.fromkeys(claims))
         first_email_words = len(text.split()) if row["kind"] == "first_email" else 0
         template_limit = email_word_limit(row)
-        if (limit is not None and first_email_words > limit
+        if (first_touch and (not 60 <= first_email_words <= 90 or not 1 <= len(subject.split()) < 6
+                            or FIRST_TOUCH_STYLE.search(subject + "\n" + text))
+                or limit is not None and first_email_words > limit
                 or row["channel"] == "email" and not intro and template_limit is not None and len(text.split()) > template_limit
                 or row["channel"] == "whatsapp" and is_intro and len(" ".join(body).split()) > 60
                 or any(phrase in (text + "\n" + subject).casefold() for phrase in banned)):
@@ -340,9 +353,9 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
         missing_specificity += " for " + ", ".join(untailored)
     return drafts, [
         result("sourced_claims", "fail" if claim_errors else "pass",
-               with_drafts("Missing or unsupported claims", claim_errors) if claim_errors else "Claims mapped to dated facts"),
+               with_drafts("Missing or unsupported claims", claim_errors) if claim_errors else "Claims mapped to verified sources"),
         result("verified_numbers", "fail" if number_errors else "pass",
-               with_drafts("Unverified figures", number_errors) if number_errors else "Figures come from dated facts"),
+               with_drafts("Unverified figures", number_errors) if number_errors else "Figures come from verified sources"),
         result("domain_match", "pass" if matching_domain(trace, facts, recipient_emails, recipient_ids, aliases) else "fail",
                "Company identity and any supplied email domains must match the researched account or an alias"),
         result("role_status", "fail" if any(value not in {"confirmed", "rep-confirmed", "predicted"} for value in role)

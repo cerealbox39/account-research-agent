@@ -3020,3 +3020,17 @@ test('GTM Engineer appears in the landing navigation only', () => {
     assert.doesNotMatch(nodes.get('#header').innerHTML, /data-screen="gtm-engineer"/, screen);
   }
 });
+
+test('first-touch context shows the exact proof and selected role outside the email body', () => {
+  const run = browser();
+  run(`state.view = {trace:{drafts:[]}}; state.firstTouchDraft = {
+    first_touch:{angle:'Engineering owner',why:'The title suggests ownership of engineering work.'},
+    proof:{name:'EBANX',published_metric:'92% Share of merged PRs authored by Devin',url:'https://devin.ai/customers/ebanx'},
+    text:'EBANX reports “92% Share of merged PRs authored by Devin” in its Devin case study.'
+  };`);
+  const details = run('firstTouchContext(state.firstTouchDraft)');
+  assert.match(details, /Proof used[\s\S]*EBANX · 92% Share of merged PRs authored by Devin/);
+  assert.match(details, /href="https:\/\/devin.ai\/customers\/ebanx"/);
+  assert.match(details, /Engineering owner[\s\S]*title suggests ownership/);
+  assert.match(run("state.firstTouchDraft.text='Updated without proof'; firstTouchContext(state.firstTouchDraft)"), /No matching case study cited/);
+});

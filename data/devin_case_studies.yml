@@ -29,6 +29,8 @@
   summary: Reproduced and tested issues in a Windows environment.
   outreach_work: reproduce bugs and test fixes in a Windows environment
   url: https://devin.ai/customers/ripple
+  first_touch_result: "75% Reduction in untriaged bug backlog"
+  first_touch_topics: [bug triage]
 - name: Nubank
   industry: finance
   use_cases:
@@ -37,6 +39,9 @@
   summary: Decomposed tightly coupled ETL jobs into more modular components.
   outreach_work: break up tightly coupled ETL jobs
   url: https://devin.ai/customers/nubank
+  first_touch_result: "8x engineering time efficiency gain"
+  first_touch_topics: [migration]
+  first_touch_cues: [ETL, data pipeline, data platform]
 - name: AngelList
   industry: finance
   use_cases:
@@ -44,6 +49,8 @@
   summary: Used Devin to handle the first pass on engineering issues during on-call work.
   outreach_work: investigate on-call engineering issues
   url: https://devin.ai/customers/angellist-oncall
+  first_touch_result: "3.5x More incidents root-caused on first pass than with their homegrown agent, from 20% to 70%"
+  first_touch_topics: [incident triage]
 - name: Común
   industry: finance
   use_cases:
@@ -68,6 +75,9 @@
     workflow.
   outreach_work: build payment provider integrations
   url: https://devin.ai/customers/ebanx
+  first_touch_result: "92% Share of merged PRs authored by Devin"
+  first_touch_topics: [integration]
+  first_touch_cues: [payment, payments, payment provider]
 - name: AngelList
   industry: finance
   use_cases:
@@ -75,12 +85,18 @@
   summary: Used parallel agents to divide work on a software migration.
   outreach_work: divide migration work across parallel agents
   url: https://devin.ai/customers/angellist
+  first_touch_result: "5.2x faster Redshift → Snowflake migration"
+  first_touch_topics: [migration]
+  first_touch_cues: [Redshift, Snowflake, data warehouse]
 - name: Itaú
   industry: finance
   use_cases:
   - migration
   summary: Migrated legacy .NET applications to Java.
   url: https://devin.ai/customers/itau
+  first_touch_result: "6x faster .NET -> Java migration of 59 services"
+  first_touch_topics: [migration]
+  first_touch_cues: [.NET, Java, core banking, legacy]
 - name: Ramp
   industry: finance
   use_cases:
@@ -89,6 +105,8 @@
   summary: Delegated maintenance and test performance work.
   outreach_work: fix slow and flaky tests
   url: https://devin.ai/customers/ramp
+  first_touch_result: "10,000+ hrs Saved each month on rote tasks"
+  first_touch_topics: [technical debt]
 - name: Citi
   industry: finance
   use_cases:
@@ -115,6 +133,8 @@
   - workflow automation
   summary: Used engineering automation to work through maintenance and technical debt.
   url: https://devin.ai/customers/fefundinfo
+  first_touch_result: "3 days of manual QA work saved every two weeks through automated testing tools"
+  first_touch_topics: [regression testing]
 - name: Evinova
   industry: healthcare
   use_cases:
@@ -166,6 +186,8 @@
   summary: Applied Devin to quality engineering and automated tests.
   outreach_work: develop and run regression tests
   url: https://devin.ai/customers/litera
+  first_touch_result: "40% Increased test coverage"
+  first_touch_topics: [regression testing]
 - name: Finch Legal
   industry: legal
   use_cases:
@@ -228,6 +250,8 @@
   summary: Applied Devin to on-call first response, CI hardening and engineering documentation.
   outreach_work: investigate production alerts and harden CI tests
   url: https://devin.ai/customers/modal
+  first_touch_result: "80% Incidents where Devin produces a useful early investigation"
+  first_touch_topics: [incident triage]
 - name: Airbyte
   industry: technology
   use_cases:
@@ -237,6 +261,9 @@
   summary: Maintained connectors and APIs, investigated issues and updated documentation.
   outreach_work: triage and fix data connector issues
   url: https://devin.ai/customers/airbyte
+  first_touch_result: "700+ Integrations whose docs are kept up-to-date by Devin"
+  first_touch_topics: [integration]
+  first_touch_cues: [connectors, documentation]
 - name: Hamming
   industry: technology
   use_cases:

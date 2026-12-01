@@ -312,6 +312,13 @@ def print_drafts(trace):
         if draft["subject"]:
             print("  Subject: " + draft["subject"])
         print("  " + draft["text"].replace("\n", "\n  "))
+        if first_touch := draft.get("first_touch"):
+            proof = draft.get("proof")
+            if proof and proof["published_metric"] in draft["text"]:
+                print(f"  Proof used: {proof['name']} · {proof['published_metric']} · {proof['url']}")
+            else:
+                print("  Proof used: No matching case study cited.")
+            print(f"  {first_touch['angle']} · {first_touch['why']}")
 
 
 def cmd_regenerate(args):

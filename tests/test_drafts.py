@@ -164,19 +164,18 @@ def test_employee_count_is_not_used_as_company_news():
     assert drafts.company_news_facts(trace) == [("f_evidence_news", "Acme announced a ledger migration.")]
 
 
-@pytest.mark.parametrize(("industry", "include_platform", "expected_opener", "expected_peers"), [
-    ("Financial technology", True, "Which team runs BuildFlow day to day?", ("EBANX", "Ramp")),
-    ("Retail", True, "Which team runs BuildFlow day to day?", ("Gumroad", "Rohlik Group")),
-    ("Healthcare", False, "Congrats on the Series H.", ("Compiled Health", "Evinova")),
+@pytest.mark.parametrize(("industry", "include_work", "expected_customer", "expected_result"), [
+    ("Financial technology", True, "EBANX", "92% Share of merged PRs authored by Devin"),
+    ("Technology", True, "Airbyte", "700+ Integrations whose docs are kept up-to-date by Devin"),
+    ("Healthcare", False, None, None),
 ])
-def test_first_email_uses_saved_report_and_names_customer_work(monkeypatch, warm_sequence,
-                                                            industry, include_platform, expected_opener, expected_peers):
+def test_first_email_uses_one_trigger_and_one_exact_matching_customer_result(
+        monkeypatch, warm_sequence, industry, include_work, expected_customer, expected_result):
+    from agent.approval import check_plan
+
     _, trace = warm_sequence()
-    trace["mode"] = "live"
-    trace["evidence"] = []
-    trace["drafts"] = []
+    trace.update(mode="live", evidence=[], drafts=[], research_date="2026-12-01")
     trace["route"]["name"] = "direct"
-    trace["research_date"] = "2026-12-01"
     domain = trace["input"]["domain"]
     trace["sources"].append({"id": "s_test_about", "url": f"https://{domain}/about"})
     trace["facts"].append({"id": "f_industry_test", "source": "s_test_about", "event_date": "2026-11-28",
@@ -187,20 +186,61 @@ def test_first_email_uses_saved_report_and_names_customer_work(monkeypatch, warm
     }]}
     trace["ai_overview"] = {"sections": {"deploy": [{
         "url": f"https://{domain}/engineering", "event_date": "2026-07-15",
-        "claim": "BuildFlow is an internal software platform for coding agents that write tests.",
-    }] if include_platform else []}}
+        "claim": "BuildFlow is an internal software platform for coding agents that maintains partner integrations.",
+    }] if include_work else []}}
     monkeypatch.setattr(drafts, "model_json", model_with_valid_placeholders)
-    drafts_ = drafts.research_drafts(trace, {"max_spend": 5}, contact_id="c_james")
-    first = next(row for row in drafts_ if row["kind"] == "first_email" and row["route"] == "direct")
-    assert expected_opener in first["text"]
-    assert " uses Devin to " in first["text"]
-    assert " uses it to " in first["text"]
-    assert "Exa uses" not in first["text"] and "Crossmint uses" not in first["text"]
-    assert all(name in first["text"] for name in expected_peers), first["text"]
+    rows = drafts.research_drafts(trace, {"max_spend": 5}, contact_id="c_james")
+    first = next(row for row in rows if row["kind"] == "first_email" and row["route"] == "direct")
+    text = first["text"]
+    assert 60 <= len(text.split()) <= 90
+    assert len(first["subject"].split()) < 6
+    assert "The company raised Series H funding. That may" in text
+    assert "I'd guess" in text
+    assert text.count("?") == 1
+    assert "!" not in text and "Congrats" not in text
+    assert first["first_touch"]["angle"] == "Engineering owner"
     assert first["facts_used"][0].startswith("f_outreach_report_")
-    grounded = {}
-    assert outreach_lines(trace, first, grounded=grounded)["personalized_opener"] == expected_opener
-    assert grounded["personalized_opener"] == first["facts_used"][0]
+    if expected_customer:
+        assert first["proof"]["name"] == expected_customer
+        assert first["proof"]["published_metric"] == expected_result
+        assert expected_result in text
+        assert len(first["facts_used"]) == 2
+        assert text.count("case study") == 1
+    else:
+        assert first["proof"] is None
+        assert len(first["facts_used"]) == 1
+        assert "case study" not in text
+
+    steps = [{**row, "status": "draft"} for row in rows]
+    def checks():
+        _, results = check_plan(trace, steps, ["c_james"], first["touch"], {}, {}, prefer_email=True)
+        return {row["id"]: row["result"] for row in results}
+
+    assert checks()["sourced_claims"] == "pass"
+    assert checks()["verified_numbers"] == "pass"
+    if expected_result:
+        first["text"] = text.replace(expected_result, expected_result.replace("92%", "91%").replace("700+", "701+"))
+        assert checks()["sourced_claims"] == "fail"
+        assert checks()["verified_numbers"] == "fail"
+
+
+def test_gatekeeper_is_skipped_in_bulk_and_gets_a_review_focused_email_when_requested(monkeypatch, warm_sequence):
+    _, trace = warm_sequence()
+    trace.update(mode="live", evidence=[], drafts=[], research_date="2026-12-01")
+    trace["route"]["name"] = "direct"
+    person = next(row for row in trace["contacts"] if row["id"] == "c_james")
+    person["title"] = "Head of Enterprise Architecture"
+    person["include_in_plan"] = True
+    monkeypatch.setattr(drafts, "model_json", model_with_valid_placeholders)
+    bulk = drafts.research_drafts(trace, {"max_spend": 5})
+    assert all(row["contact"] != "c_james" for row in bulk)
+
+    requested = drafts.research_drafts(trace, {"max_spend": 5}, contact_id="c_james", include_linkedin=True)
+    (email,) = requested
+    assert email["first_touch"]["angle"] == "Gatekeeper"
+    assert email["text"].split("\n\n")[1].startswith("I’m reaching out about how your team could review work from Devin.")
+    assert email["proof"] is None and email["facts_used"] == []
+    assert 60 <= len(email["text"].split()) <= 90
 
 
 def test_peer_matching_without_industry_requires_relevant_work_and_excludes_account():
@@ -777,11 +817,11 @@ def test_drafts_skip_mixed_careers_page_text_in_saved_evidence(monkeypatch, warm
     assert "Featured jobs" not in email["text"] and "https" not in email["text"]
     assert fact in trace["facts"]
     if has_clean_report:
-        assert "Congrats on the Series H." in email["text"]
+        assert "The company raised Series H funding." in email["text"]
         assert email["facts_used"][0].startswith("f_outreach_report_")
     else:
         assert email["outreach_angle"] == "generic_opener"
-        assert "Open to a brief conversation?" in email["text"]
+        assert "Is there a recurring ticket you'd want to see Devin take on first?" in email["text"]
         assert not email["facts_used"]
 
     steps = [{**row, "status": "draft"} for row in rows]

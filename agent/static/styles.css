@@ -1364,6 +1364,19 @@ details[open]>summary::before {
   flex-shrink: 0
 }
 
+.first-touch-context {
+  display: grid;
+  gap: 5px;
+  margin-block: 12px;
+  padding-block-start: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.first-touch-context strong {
+  color: var(--ink);
+}
+
 .draft-preview {
   white-space: pre-wrap
 }

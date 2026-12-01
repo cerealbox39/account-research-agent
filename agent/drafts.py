@@ -4,6 +4,7 @@ from collections import defaultdict, deque
 
 import yaml
 
+from .cold_email import STYLE as FIRST_TOUCH_STYLE, compose_first_touch, role_angle
 from .company import evidence_date
 from .config import ROOT, document_version, load_yaml
 from .contact_research import add_source
@@ -161,12 +162,16 @@ def validate_copy(text, subject, draft, limits, *, allowed_number_text, meeting_
         raise ValueError("Draft must contain usable text without email addresses or phone numbers")
     if has_webpage_artifacts(text) or has_webpage_artifacts(subject):
         raise ValueError("Draft contains raw webpage formatting. Regenerate it or remove that text.")
+    if draft.get("first_touch") and (not 1 <= len(subject.split()) < 6 or FIRST_TOUCH_STYLE.search(subject + "\n" + text)):
+        raise ValueError("Use a short subject and plain language without exclamation marks.")
     count = len(text.split())
     limit, banned = limits
     intro = split_intro(text) if draft["kind"] == "intro_note" else None
     body_limit = email_body_limit(draft, limit, intro=bool(intro))
     if body_limit is not None and count > body_limit:
         raise DraftWordLimitError(f"Draft exceeds its word limit ({count} words, maximum {body_limit}).")
+    if draft.get("first_touch") and not 60 <= count <= 90:
+        raise DraftWordLimitError("First-touch emails must be 60–90 words.")
     if (draft["channel"] == "whatsapp" and intro and len(" ".join(intro[0]).split()) > 60
             or intro and any(len(" ".join(section).split()) >= BLURB_WORD_LIMIT for section in intro)):
         raise DraftWordLimitError("Draft exceeds its word limit")
@@ -214,7 +219,7 @@ def company_news_facts(trace):
     reference = recorded_research_date(trace)
     candidates = []
     for key, row in facts.items():
-        if key.startswith(CONTEXT_FACT_PREFIXES):
+        if key.startswith((*CONTEXT_FACT_PREFIXES, "f_outreach_case_")):
             continue
         day = iso_day(row.get("event_date"))
         if not day:
@@ -589,6 +594,37 @@ def migration_email(trace, row, template, account_fact, limits, *, prior_case_ur
     return None
 
 
+def live_first_email(trace, settings, slot):
+    return (trace["mode"] == "live" and settings["language"] == "en" and slot["channel"] == "email"
+            and slot["route"] == "direct" and slot["kind"] == "first_email")
+
+
+def build_first_touch(trace, subject, slot, facts, metadata, rules):
+    row = {key: value for key, value in slot.items() if key != "fact"}
+    row.update(metadata)
+    selected = slot.get("fact")
+    trigger_candidates = [selected[0]] if selected else []
+    news = sorted(company_news_facts(trace), key=lambda row: not row[0].startswith("f_outreach_report_"))
+    trigger_candidates.extend(key for key, _ in news)
+    pilot = ((trace.get("report_summary") or {}).get("devin_use_case") or {})
+    context = " ".join([selected[1] if selected else "", pilot.get("claim", "") if public_url(pilot.get("url")) else ""])
+    limits = hard_limits(rules)
+    copy = compose_first_touch(trace, row, subject, facts, trigger_candidates, context, *limits)
+    if not copy:
+        return None
+    subject_text, text = copy
+    if not row["facts_used"]:
+        row["outreach_angle"] = "generic_opener"
+    if row["proof"]:
+        row.update(icp_branch="strong_case_study")
+    source_claims = evidence_facts(trace)
+    count = validate_copy(text, subject_text, row, limits,
+                          allowed_number_text="\n".join(source_claims[key]["claim"] for key in row["facts_used"]))
+    row.update(text=text, subject=subject_text, word_count=count, offer="", model_response_key=None,
+               original={"text": text, "subject": subject_text, "facts_used": row["facts_used"]}, edit_diff="")
+    return row
+
+
 def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, rules, settings, snapshots, spend, notes=(),
                      *, blocked_steps=None, signal_strength="strong", signal_strength_label="Strong signal",
                      outreach_angle="pilot", crm_strength=None, templates=None, delivered_ids=()):
@@ -605,17 +641,26 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
         "signal_strength_label": signal_strength_label,
         "outreach_angle": outreach_angle,
     }
-    blocked = []
-    if not is_generic:
-        blocked = [{**{key: row[key] for key in SEQUENCE_FIELDS if key in row}, **metadata, "status": "blocked",
-                    **({"template_id": templates[row["id"]]} if templates is not None else {}),
-                    "reason": "No sourced claim remains for this touch under the active banned phrases."}
-                   for row in slots if row["fact"] is None]
-        slots = [row for row in slots if row["fact"] is not None]
+    output, remaining, blocked = [], [], []
+    for slot in slots:
+        if live_first_email(trace, settings, slot):
+            row = build_first_touch(trace, subject, slot, facts, metadata, rules)
+            if row:
+                output.append(row)
+            else:
+                blocked.append({**{key: slot[key] for key in SEQUENCE_FIELDS if key in slot}, **metadata,
+                                "status": "blocked", "reason": "No first-touch email fits the 60–90 word format and active copy rules."})
+        elif is_generic or slot["fact"] is not None:
+            remaining.append(slot)
+        else:
+            blocked.append({**{key: slot[key] for key in SEQUENCE_FIELDS if key in slot}, **metadata, "status": "blocked",
+                            **({"template_id": templates[slot["id"]]} if templates is not None else {}),
+                            "reason": "No sourced claim remains for this touch under the active banned phrases."})
+    slots = remaining
+    if blocked_steps is not None:
+        blocked_steps.extend(blocked)
     if not slots:
-        if blocked_steps is not None:
-            blocked_steps.extend(blocked)
-        return []
+        return output
     instructions = settings["instructions"]
     offer_summary = focus["suggested_pilot"] if focus and is_pilot else ANGLE_OFFER_SUMMARY.get(
         outreach_angle, focus["suggested_pilot"] if focus else ANGLE_OFFER_SUMMARY["generic_opener"]
@@ -657,9 +702,16 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
                 spec["case_study"] = facts[proof["fact_id"]]
     claims = {spec["id"]: (plain_fact_opener(spec["fact"], trace["input"]["name"]) or slot["fact"][1]
                           if spec["fact"] else "") for slot, spec in zip(slots, inputs["slots"])}
-    choices = request_draft_choices(snapshots, spend, model, prompt, inputs, claims)
-    if blocked_steps is not None:
-        blocked_steps.extend(blocked)
+    try:
+        choices = request_draft_choices(snapshots, spend, model, prompt, inputs, claims)
+    except ResearchError:
+        if not output:
+            raise
+        if blocked_steps is not None:
+            blocked_steps.extend({**{field: slot[field] for field in SEQUENCE_FIELDS if field in slot}, **metadata,
+                                  "status": "blocked", "reason": "Drafting this touch could not finish. Regenerate to retry."}
+                                 for slot in slots)
+        return output
     limits = hard_limits(rules)
     pilot_first = any(PILOT_FIRST_RULE.fullmatch(rule) for rule in rules["soft"])
     first_followup_email = next(
@@ -673,7 +725,6 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
     migration_fact = first_slot["fact"][0] if first_slot else next(iter(previous_first.get("facts_used", ())), None)
     prior_case_urls = {facts[key]["url"] for row in sent_firsts for key in row["facts_used"]
                        if key.startswith("f_proof_") and key in facts and facts[key]["claim"] in row["text"]}
-    output = []
     for slot, spec in zip(slots, inputs["slots"]):
         text, subject_text, key = choices[slot["id"]]
         fact_id = slot["fact"][0] if slot["fact"] is not None else None
@@ -691,10 +742,6 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
             objective=objective, title=subject.get("title"))
         if cold:
             row["cold_template"] = cold
-        personalized = (trace.get("mode") == "live" and not is_pilot and slot["kind"] == "first_email"
-                        and slot["route"] == "direct" and settings["language"] == "en" and fact_id)
-        if personalized:
-            row["personalized_email"] = True
         lines = outreach_lines(trace, row, language=settings["language"])
         migration_template = None
         migration_copy = None
@@ -769,11 +816,7 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
             else:
                 if fixed_copy is not None:
                     row.pop("cold_template", None)
-                if personalized:
-                    opened = allowed.get("personalized_opener") or claim
-                    body = [opened, allowed.get("social_proof"), allowed.get("personalized_offer") or cta]
-                    text = fit_email([greeting, *body, signoff], line_limit, [signoff, body[-1], body[1]])
-                elif is_generic:
+                if is_generic:
                     body = [offer]
                 elif congrats:
                     body = [congrats, claim, offer]
@@ -783,9 +826,8 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
                             and ((slot["route"] == "direct" and pilot_first)
                                  or text.index("{{offer}}") < text.index("{{fact}}"))):
                         body = [offer, claim]
-                if not personalized:
-                    text = fit_email([greeting, *body, social, cta if peer_proof or not social else "", signoff],
-                                     line_limit, [signoff, cta, social, congrats])
+                text = fit_email([greeting, *body, social, cta if peer_proof or not social else "", signoff],
+                                 line_limit, [signoff, cta, social, congrats])
         if slot["channel"] == "email" and not migration_copy:
             subject_keys = ("short_cta", "subject", "offer", "cta") if settings["language"] == "vi" else ("subject", "offer", "cta")
             subjects = [allowed[key] for key in subject_keys if key in allowed]
@@ -814,7 +856,7 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
         except ValueError as exc:
             raise ResearchError(f"Draft {slot['id']}: {exc}") from exc
         output.append(row)
-    return output
+    return sorted(output, key=lambda row: row["touch"])
 
 
 def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_signal=None, notes=(), blocked_steps=None,
@@ -835,7 +877,8 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
     if trace["input"]["view"] == "abm" or recency_unvalidated:
         trace["drafts"] = [row for row in trace["drafts"] if contact_id and row["contact"] != contact_id]
         return []
-    selected = sorted((row for row in known if (row["id"] == contact_id if contact_id else row["include_in_plan"])),
+    selected = sorted((row for row in known if (row["id"] == contact_id if contact_id else row["include_in_plan"])
+                       and (trace["mode"] != "live" or contact_id or role_angle(row) != "gatekeeper")),
                       key=lambda row: (row["rank"], row["id"]))
     existing = {row["contact"]: row["focus_signal"] for row in trace["drafts"]}
     delivered = {row["id"] for row in previous_steps if row["status"] in DELIVERED_STATES}
@@ -882,8 +925,13 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
                 if sent_claims:
                     keep_sequence_identities(plan, [row for row in previous_steps if row["contact"] == subject["id"]])
                 plan = plan_permitted_claims(plan, active_ordered, banned, sent_claims, allow_generic=allow_generic)
+                if not snapshots.offline and role_angle(subject) == "gatekeeper":
+                    if settings["language"] != "en":
+                        raise ValueError("Select English to draft a review-focused email for a gatekeeper.")
+                    plan = [row for row in plan if live_first_email(trace, settings, row)]
                 proof = None
-                if focus and angle == "pilot":
+                if focus and angle == "pilot" and any(row["kind"] == "intro_note" or
+                        row["kind"] == "first_email" and not live_first_email(trace, settings, row) for row in plan):
                     proof = proof_for(trace, focus, cards, snapshots, spend) if legacy else crm_proof(trace, match, snapshots, spend)
                 facts = evidence_facts(trace, for_outreach=True)
                 if proof and (proof_id := proof.get("fact_id")) and (
@@ -949,7 +997,7 @@ def edit_saved_draft(trace, contact_id, channel, touch, text, subject=None, fact
         raise ValueError("Unknown contact, channel, or touch")
     facts = evidence_facts(trace)
     keys = list(dict.fromkeys(facts_used)) if facts_used is not None else draft["facts_used"]
-    allow_empty = draft.get("outreach_angle") == "generic_opener"
+    allow_empty = draft.get("outreach_angle") == "generic_opener" or bool(draft.get("first_touch"))
     if (not keys and not allow_empty) or any(key not in facts for key in keys):
         raise ValueError("Map the draft claims to known facts with source URLs and event dates")
     current_subject = draft["subject"] if subject is None else subject

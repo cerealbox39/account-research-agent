@@ -127,7 +127,7 @@ const state = {
   runs: [],
   historyLoading: false,
   historyQuery: "",
-  collapsedHistoryCompanies: new Set(),
+  expandedHistoryCompanies: new Set(),
   trackedAccounts: null,
   trackedAccountsVersion: 0,
   historyError: '',
@@ -820,17 +820,36 @@ function historyRun(row) {
     </span><span aria-hidden="true">↗</span></button>`;
 }
 
+function visibleHistoryRuns() {
+  return state.runs.filter(row => !row.history_cleared);
+}
+
+async function clearHistory(key) {
+  const groups = groupedRuns(visibleHistoryRuns());
+  const group = groups.get(key);
+  const rows = key === undefined ? visibleHistoryRuns() : group?.runs || [];
+  if (!rows.length) return;
+  const question = group ? `Clear search history for ${group.name}?` : 'Clear search history for all accounts?';
+  if (!window.confirm(question + ' Saved reports and tracked accounts will remain available.')) return;
+  await api('/api/history/clear', {method:'POST', data:{run_ids:rows.map(row => row.run_id)}});
+  if (group) state.expandedHistoryCompanies.delete(key);
+  else state.expandedHistoryCompanies.clear();
+  await loadRunHistory();
+}
+
 function renderHistoryGroups() {
   if (state.historyLoading) return '<p class="empty" role="status">Loading saved research…</p>';
   if (state.historyError) return `<p role="alert">${escape(state.historyError)}</p><button data-action="refresh-history">Try again</button>`;
-  if (!state.runs.length) return '<p class="empty">No saved research yet. Search for a company to get started.</p>';
+  const historyRuns = visibleHistoryRuns();
+  if (!historyRuns.length) return '<p class="empty">No search history yet. Search for a company to get started.</p>';
   const query = state.historyQuery.trim().toLowerCase();
-  const groups = [...groupedRuns(state.runs).values()].filter(group => group.runs.some(row =>
+  const groups = [...groupedRuns(historyRuns).values()].filter(group => group.runs.some(row =>
     [row.company, row.domain].some(value => value?.toLowerCase().includes(query))) || !query);
   return groups.map(({key,name,domain,runs}) => `<article class="tracked-account">
     <div class="panel-head"><div><h2>${escape(name)}</h2>${domain ? `<p class="small muted">${escape(domain)}</p>` : ''}</div>
-      ${trackButton(runs[0].run_id, key)}</div>
-    <details data-history-company="${escape(key)}"${state.collapsedHistoryCompanies.has(key) ? '' : ' open'}>
+      <div class="actions">${trackButton(runs[0].run_id, key)}
+        <button class="icon" type="button" data-action="clear-history" data-key="${escape(key)}" aria-label="Clear search history for ${escape(name)}" title="Clear history"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg></button></div></div>
+    <details data-history-company="${escape(key)}"${state.expandedHistoryCompanies.has(key) ? ' open' : ''}>
       <summary aria-label="Saved runs for ${escape(name)}">${runs.length} saved ${runs.length === 1 ? 'run' : 'runs'}</summary>
       ${runs.map(historyRun).join('')}</details></article>`).join('') ||
     '<p class="empty">No saved companies match this search.</p>';
@@ -838,7 +857,7 @@ function renderHistoryGroups() {
 
 function renderHistory() {
   return `<section class="compact"><div class="heading"><div><h1>Search history</h1><p class="subtitle">Saved on this computer · newest first</p></div></div>
-    <div class="actions history-search"><input type="search" id="history-query" aria-label="Search saved companies" placeholder="Search by company or domain" value="${escape(state.historyQuery)}"><button data-action="refresh-history" ${state.historyLoading ? 'disabled' : ''}>Refresh</button></div>
+    <div class="actions history-search"><input type="search" id="history-query" aria-label="Search saved companies" placeholder="Search by company or domain" value="${escape(state.historyQuery)}"><button data-action="refresh-history" ${state.historyLoading ? 'disabled' : ''}>Refresh</button><button type="button" data-action="clear-history" ${state.historyLoading || !visibleHistoryRuns().length ? 'disabled' : ''}>Clear all</button></div>
     <section class="panel history-list" id="history-results" aria-label="Saved research" aria-busy="${state.historyLoading}">${renderHistoryGroups()}</section></section>`;
 }
 
@@ -3744,6 +3763,9 @@ document.addEventListener('click', async event => {
       case 'go-back':
         await goBack();
         break;
+      case 'clear-history':
+        await clearHistory(control.dataset.key);
+        break;
       case 'track-account':
         await trackAccount(control.dataset.id, control.getAttribute('aria-pressed') !== 'true');
         break;
@@ -4304,8 +4326,8 @@ document.addEventListener('toggle', event => {
   const group = event.target;
   const key = group.dataset?.historyCompany;
   if (!key || !group.isConnected) return;
-  if (group.open) state.collapsedHistoryCompanies.delete(key);
-  else state.collapsedHistoryCompanies.add(key);
+  if (group.open) state.expandedHistoryCompanies.add(key);
+  else state.expandedHistoryCompanies.delete(key);
 }, true);
 
 document.addEventListener('input', event => {

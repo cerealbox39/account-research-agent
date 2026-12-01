@@ -4,6 +4,7 @@ Pipeline steps 0–8 are implemented in build chunks 02–08. Until then each
 step is a stub that records itself in the trace so the shape is already
 correct end to end.
 """
+import json
 import re
 import time
 from datetime import date, datetime, timezone
@@ -11,7 +12,7 @@ from itertools import islice
 
 from .config import ROOT, load_run_config, load_routing_config, rules_version, positioning_version
 from .sources import DOMAIN, ascii_hostname
-from .trace import write_trace, read_trace
+from .trace import atomic_text, write_trace, read_trace
 
 OFFLINE_COMPANY_NAMES = {
     "uob": "UOB",
@@ -97,11 +98,30 @@ def load_trace(run_id):
     return read_trace(trace_path(run_id))
 
 
+def cleared_history():
+    path = ROOT / "runs" / ".cleared-history.json"
+    try:
+        return set(json.loads(path.read_text(encoding="utf-8")))
+    except FileNotFoundError:
+        return set()
+
+
+def clear_history(run_ids):
+    if not all(re.fullmatch(r"[A-Za-z0-9_-]{1,100}", run_id) for run_id in run_ids):
+        raise ValueError("Invalid run ID")
+    ids = cleared_history().union(run_ids)
+    path = ROOT / "runs" / ".cleared-history.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_text(path, json.dumps(sorted(ids)))
+
+
 def list_runs(*, limit: int | None = None) -> list[dict]:
     """Summarize local traces in last-updated order, without opening a run."""
     if limit is not None and (type(limit) is not int or limit < 0):
         raise ValueError("Run history limit must be a non-negative integer")
-    return [row for row, _ in islice(iter_run_records(), limit)]
+    cleared = cleared_history()
+    return [{**row, "history_cleared": True} if row["run_id"] in cleared else row
+            for row, _ in islice(iter_run_records(), limit)]
 
 
 def iter_run_records():

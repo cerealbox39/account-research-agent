@@ -42,6 +42,10 @@ class OutreachHistoryUpdate(BaseModel):
     text: str | None = Field(default=None, max_length=10000)
 
 
+class ClearHistory(BaseModel):
+    run_ids: list[str]
+
+
 class TrackAccount(BaseModel):
     tracked: bool
 
@@ -104,6 +108,11 @@ def create_app(backend=None, *, offline=False):
     @app.get("/api/runs")
     def runs(limit: int | None = Query(default=None, ge=0)):
         return backend.runs(limit=limit)
+
+    @app.post("/api/history/clear")
+    def clear_history(body: ClearHistory):
+        backend.clear_history(body.run_ids)
+        return {"ok": True}
 
     @app.get("/api/tracked-accounts")
     def tracked_accounts():

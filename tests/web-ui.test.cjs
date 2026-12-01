@@ -1282,10 +1282,10 @@ test('history errors offer retry, and an empty result never invents accounts', a
   await run('loadRunHistory()');
   assert.match(run('renderHistory()'), /role="alert">Cannot read &lt;saved&gt; runs/);
   assert.match(run('renderHistory()'), /data-action="refresh-history">Try again/);
-  assert.doesNotMatch(run('renderHistory()'), /No saved research yet/);
+  assert.doesNotMatch(run('renderHistory()'), /No search history yet/);
   fail = false;
   await run('loadRunHistory()');
-  assert.match(run('renderHistory()'), /No saved research yet/);
+  assert.match(run('renderHistory()'), /No search history yet/);
   assert.doesNotMatch(run('renderHistory()'), /role="alert"|data-action="open-run"/);
 });
 
@@ -3013,11 +3013,13 @@ test('History groups runs by account and Accounts exposes the latest report and 
   assert.match(history, /Search saved companies/);
   assert.match(history, /<h2>Acme<\/h2>[\s\S]*Untrack account[\s\S]*data-id="newer"[\s\S]*data-id="older"/);
   assert.doesNotMatch(history, /Another bank|New research/);
-  assert.match(history, /<details data-history-company="acme.example" open>/);
-  run("state.collapsedHistoryCompanies.add('acme.example'); state.historyQuery=''");
+  assert.match(history, /<details data-history-company="acme.example">/);
+  assert.match(history, /Clear search history for Acme/);
+  assert.match(history, />Clear all<\/button>/);
+  run("state.expandedHistoryCompanies.add('acme.example'); state.historyQuery=''");
   const collapsed = run('renderHistory()');
-  assert.match(collapsed, /<details data-history-company="acme.example">/);
-  assert.match(collapsed, /<details data-history-company="other.example" open>/);
+  assert.match(collapsed, /<details data-history-company="acme.example" open>/);
+  assert.match(collapsed, /<details data-history-company="other.example">/);
   const accounts = run('renderAccounts()');
   assert.match(accounts, /<h1>Tracked accounts<\/h1>/);
   assert.match(accounts, /data-id="newer" data-screen="outreach">Outreach results/);
@@ -3128,4 +3130,23 @@ test('a pending LinkedIn review withholds Copy only for the affected note', () =
   assert.equal(run("canCopyDraft({id:'waiting',channel:'linkedin'})"), false);
   assert.equal(run("canCopyDraft({id:'approved',channel:'linkedin'})"), true);
   assert.equal(run("canCopyDraft({id:'email',channel:'email'})"), true);
+});
+
+test('clearing a company or all history affects the requested runs even while filtering', async () => {
+  const requests = [];
+  const run = browser({window:{confirm:()=>true}, requests});
+  run(`state.runs = [{run_id:'a',company:'Acme'},{run_id:'b',company:'Beta'}];
+    state.historyQuery='Acme';
+    state.trackedAccounts={acme:{name:'Acme', run_id:'a'}};
+    api = async (_, options) => {
+      requests.push(options.data.run_ids.join(','));
+      state.runs.forEach(row => { if (options.data.run_ids.includes(row.run_id)) row.history_cleared=true; });
+    };
+    loadRunHistory = async () => {};`);
+  await run("clearHistory('acme')");
+  assert.doesNotMatch(run('renderHistoryGroups()'), /open-run/);
+  assert.match(run('renderAccounts()'), /Open latest report/);
+  await run('clearHistory()');
+  assert.deepEqual(requests, ['a','b']);
+  assert.match(run('renderHistoryGroups()'), /No search history yet/);
 });

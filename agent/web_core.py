@@ -212,6 +212,12 @@ class CoreBackend:
         with self._lock:
             return self._call(self.core.list_runs, limit=limit)
 
+    def clear_history(self, run_ids):
+        from .run import clear_history
+
+        with self._lock:
+            clear_history(run_ids)
+
     def tracked_accounts(self):
         from .tracked_accounts import tracked_accounts
 

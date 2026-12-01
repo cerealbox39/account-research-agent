@@ -3636,7 +3636,11 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   #research-content .detail-card-pair { gap: var(--space-4) }
 }
 
-.account-route [data-action="track-account"][aria-pressed="false"] {
+[data-action="track-account"][aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--link);
+}
+[data-action="track-account"][aria-pressed="false"] {
   background: var(--blue);
   color: var(--canvas);
 }

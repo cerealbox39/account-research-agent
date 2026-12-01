@@ -3126,7 +3126,25 @@ function renderSettings() {
 }
 
 function renderDraftPreferences() {
-  return '<article class="panel"><h2>Outreach cadence</h2><p>Day 1 email and LinkedIn · Day 4 email · Day 7 email. Add further emails from the contact’s draft.</p></article>';
+  const drafts = state.settings.drafts || {};
+  return `<article class="panel"><h2>Draft preferences</h2>
+      <p>Day 1 email and LinkedIn · Day 4 email · Day 7 email.</p>
+      <form id="draft-preferences-form" class="detail-body">
+        <div class="form-row">
+          <label class="field">Tone<input name="tone" required value="${escape(capitalize(drafts.tone || 'conversational'))}"></label>
+          <label class="field">Length<select name="length">${['short','standard'].map(value=>`<option value="${value}" ${drafts.length === value ? 'selected' : ''}>${label(value)}</option>`).join('')}</select></label>
+        </div>
+        <div class="form-row">
+          <label class="field">Language<select name="language">${Object.entries({en:'English',id:'Indonesian',vi:'Vietnamese'}).map(([value,text])=>`<option value="${value}" ${drafts.language === value ? 'selected' : ''}>${text}</option>`).join('')}</select></label>
+          <label class="field">Subject lines<select name="subject_mode"><option value="ai" ${drafts.subject_mode === 'ai' ? 'selected' : ''}>Generate</option><option value="templated" ${drafts.subject_mode === 'templated' ? 'selected' : ''}>Use template</option></select></label>
+        </div>
+        <details><summary>Per-step instructions</summary><div class="detail-body">
+          ${[[1,1],[3,4],[4,7]].map(([touch,day])=>`<label class="field">Day ${day} email<textarea name="instruction-${touch}" maxlength="5000">${escape(drafts.instructions?.[String(touch)] || '')}</textarea></label>`).join('')}
+        </div></details>
+        <p class="note-hint">Saved preferences apply when you regenerate drafts.</p>
+        <div class="form-actions"><button class="primary" type="submit">Save preferences</button></div>
+      </form>
+    </article>`;
 }
 
 function renderTrace() {
@@ -4033,6 +4051,22 @@ document.addEventListener('submit', async event => {
         closeDialog();
         notice('Reply logged.');
         break;
+      case 'draft-preferences-form': {
+        const instructions = {...(state.settings.drafts?.instructions || {})};
+        for (const touch of [1,3,4]) {
+          const value = String(data.get(`instruction-${touch}`) || '').trim();
+          if (value) instructions[String(touch)] = value;
+          else delete instructions[String(touch)];
+        }
+        await setting({section:'drafts',changes:{
+          tone:storedTone(data.get('tone')), length:data.get('length'), language:data.get('language'),
+          subject_mode:data.get('subject_mode'),
+          instructions,
+        }});
+        render();
+        notice('Draft preferences saved. Regenerate to apply them.');
+        break;
+      }
       case 'feedback-form': {
         const message = await submitFeedback(data);
         render();

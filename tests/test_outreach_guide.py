@@ -65,3 +65,36 @@ def test_edit_and_delivery_history_survive_add_email_on_legacy_run(warm_sequence
 def test_event_does_not_congratulate_the_wrong_person_or_call_earnings_a_launch():
     assert outreach_guide.event_for("Alex Tan appointed Robin to lead engineering.", "Alex Tan") == outreach_guide.NEWS
     assert outreach_guide.event_for("Example released its annual results.", "Alex Tan") == outreach_guide.NEWS
+
+
+
+def test_writing_pass_uses_feedback_and_pre_send_checks(warm_sequence, monkeypatch):
+    from agent import outreach_writer as writer
+
+    _, trace = warm_sequence()
+    trace.update(mode="live", evidence=[], facts=[], drafts=[], research_date="2026-12-01")
+    trace["report_summary"] = {"why_now": [{"reason": "Example announced Series H funding for payments integrations.",
+        "url": "https://example.test/news", "event_date": "2026-11-25"}]}
+    prefs = dict(drafts.settings_for(), tone="direct", subject_mode="templated",
+                 instructions={"1": "Ask which integration to test."})
+    monkeypatch.setattr(drafts, "settings_for", lambda: prefs)
+    monkeypatch.setattr(writer, "_live_keys", lambda *_: {"OPENAI_API_KEY": "test"})
+    monkeypatch.setattr(outreach_guide, "matched_proof", lambda *args, **kwargs: None)
+    proposed = "Hi James,\n\nCongrats on the Series H. Which integration would you test first?\n\nBest,"
+    def respond(snapshots, spend, key, prompt, payload):
+        first, fourth, seventh = payload["emails"]
+        assert payload["preferences"]["tone"] == "direct"
+        assert payload["emails"][first]["step_instruction"] == "Ask which integration to test."
+        assert payload["active_rules"]["hard"]
+        if prompt == writer.VERIFY:
+            assert seventh not in payload["proposals"]
+            return {first: True, fourth: False}
+        return {first: {"subject": "Alternate", "text": proposed},
+                fourth: {"subject": "Alternate", "text": "An unsupported assertion."},
+                seventh: {"subject": "Alternate", "text": "A new 999% gain."}}
+    monkeypatch.setattr(writer, "openai_json", respond)
+    rows = drafts.research_drafts(trace, {}, contact_id="c_james")
+    assert rows[0]["text"] == proposed and rows[0]["subject"] != "Alternate"
+    assert all("writing_pass" not in row for row in rows[1:])
+    _, checks = check_plan(trace, [dict(row, status="scheduled") for row in rows], ["c_james"], 1, {}, [])
+    assert all(c["result"] == "pass" for c in checks if c["id"] in {"sourced_claims","verified_numbers","hard_rules"})

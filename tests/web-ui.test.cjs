@@ -3063,3 +3063,14 @@ test('citation labels use saved publisher names and readable fallbacks for older
   assert.equal(run("sourceLabel('https://joinplank.com/news')"), 'Plank');
   assert.equal(run("sourceLabel('https://www.forbes.com/article')"), 'Forbes');
 });
+
+test('Feedback loads saved writing preferences for all three email days', () => {
+  const run = browser();
+  run("state.settings={drafts:{tone:'direct',length:'short',language:'vi',subject_mode:'templated',instructions:{3:'Ask about API changes.'}}}");
+  const html = run('renderDraftPreferences()');
+  assert.match(html, /value="Direct"/);
+  assert.match(html, /value="vi" selected/);
+  assert.match(html, /value="templated" selected/);
+  assert.match(html, /Day 4 email<textarea name="instruction-3"[^>]*>Ask about API changes\./);
+  assert.match(html, /Day 7 email<textarea name="instruction-4"/);
+});

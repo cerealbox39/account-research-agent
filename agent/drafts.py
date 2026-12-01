@@ -5,7 +5,7 @@ from collections import defaultdict, deque
 import yaml
 
 from .cold_email import STYLE as FIRST_TOUCH_STYLE, compose_first_touch, role_angle
-from . import outreach_guide
+from . import outreach_guide, outreach_writer
 from .report_facts import why_now
 from .company import evidence_date
 from .config import ROOT, document_version, load_yaml
@@ -912,21 +912,25 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
                    "icp_badge": match["strength"] if match else "weak", "icp_branch": "light_touch_opener",
                    "signal_strength": strength, "signal_strength_label": signal_label, "outreach_angle": angle,
                    "template_id": "guide_extra" if block == "Follow-up" else "guide_sequence",
-                   "guide": {**context, "block": block}, "proof": proof, "facts_used": [],
+                   "guide": {**context, "block": block, "prose_proof": True}, "proof": proof, "facts_used": [],
                    "offer": "", "model_response_key": None}
             plan.append(row)
         keep_sequence_identities(plan, prior)
-        for row in plan:
-            if row["id"] in delivered:
-                continue
+        pending = [row for row in plan if row["id"] not in delivered]
+        for row in pending:
             row["facts_used"] = [key for key in (context["trigger"], proof and proof["fact_id"]) if key]
             title, text = outreach_guide.render(trace, row, facts)
             if row["kind"] == "first_email" and proof and len(text.split()) > hard_limits(rules)[0]:
                 row["proof"] = None
                 title, text = outreach_guide.render(trace, row, facts)
-            if proof and proof["published_metric"] not in text:
+            if proof and outreach_guide.proof_sentence(proof["name"], proof["published_metric"], row["guide"]) not in text:
                 row["proof"] = None
                 row["facts_used"].remove(proof["fact_id"])
+            row.update(subject=title, text=text)
+        outreach_writer.polish(trace, pending, facts, settings_for(), rules,
+                               config.get("max_spend", 5) if max_spend is None else max_spend)
+        for row in pending:
+            title, text = row["subject"], row["text"]
             ask = next((line for line in text.splitlines() if line.startswith("Open to 15 minutes")), None)
             try:
                 count = validate_copy(text, title, row, hard_limits(rules), meeting_ask=ask,

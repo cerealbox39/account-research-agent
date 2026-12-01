@@ -225,13 +225,13 @@ Best,
 Use a dated source for the event. Use a recipient's own appointment for new-role outreach.
 If no event matches, use the latest sourced Why Now news. Omit unsupported specifics.
 If no usable news is available, open with the work question alone.
-Quote the published Devin customer result exactly. Use the same customer across the sequence.
+Preserve the published figure, scope and attribution when expressing a customer result in prose. Use the same customer across the sequence.
 Additional emails are optional and editable. A reply pauses later steps.
 
 ### Grounded substitutions
 
 When the source does not establish the exact priority, plan or feature, use the sourced news sentence.
-For customer results use “[Customer] reports ‘[verified result]’ with Devin.” without attributing an unverified cause.
+For example, write “EBANX reports that Devin authored 92% of its merged PRs.” Use this example only when EBANX is the selected case study.
 
 ### Work hypothesis
 

@@ -363,7 +363,8 @@ def prepare_whatsapp_draft(run_id: str, contact_id: str) -> Record:
 
 
 def append_outreach_email(run_id: str, contact_id: str, day: int, after_touch: int) -> Record:
-    from . import outreach_guide
+    from . import outreach_guide, outreach_writer
+    from .drafts import active_rules
     from .evidence import evidence_facts
 
     trace = load_trace(run_id)
@@ -404,7 +405,12 @@ def append_outreach_email(run_id: str, contact_id: str, day: int, after_touch: i
            "template_id": "guide_extra", "guide": {**base["guide"], "block": "Follow-up"}, "edit_diff": ""}
     row["facts_used"] = [base["guide"]["trigger"]] if base["guide"]["trigger"] else []
     title, body = outreach_guide.render(trace, row, evidence_facts(trace))
-    row.update(subject=title, text=body, word_count=len(body.split()), original={"text":body,"subject":title,"facts_used":list(row["facts_used"])})
+    row.pop("writing_pass", None)
+    row.update(subject=title, text=body)
+    rules = active_rules((ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8"))
+    outreach_writer.polish(trace, [row], evidence_facts(trace), settings_for(), rules, load_run_config()["max_spend"])
+    row.update(word_count=len(row["text"].split()), original={"text": row["text"], "subject": row["subject"],
+                                                              "facts_used": list(row["facts_used"])})
     trace["drafts"].append(row)
     save_trace(trace)
     write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, load_run_config()["send_mode"],

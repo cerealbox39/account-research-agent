@@ -6,7 +6,7 @@ from textwrap import shorten
 
 import yaml
 
-from . import outreach_guide
+from . import outreach_guide, outreach_writer
 from .cold_email import STYLE as FIRST_TOUCH_STYLE, first_touch_lines, verified_proof
 from .config import ROOT
 from .contacts import name_key
@@ -259,6 +259,9 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
         guide_ask = None
         if guide:
             expected_subject, expected = outreach_guide.render(trace, row, facts)
+            approved = outreach_writer.reviewed_copy(row, facts)
+            if approved:
+                expected_subject, expected = approved
             allowed = set(expected.splitlines())
             fixed_subjects = {expected_subject}
             guide_ask = next((line for line in expected.splitlines() if line.startswith("Open to 15 minutes")), None)

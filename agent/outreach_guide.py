@@ -68,6 +68,14 @@ def select_context(trace, contact, ordered, facts):
     return {"event": event, "trigger": key, "topic": topic, "work": TOPICS[topic][1]}, proof
 
 
+def proof_sentence(name, result, guide):
+    if guide.get("prose_proof"):
+        share = re.fullmatch(r"(\d+(?:\.\d+)?%) Share of (.+) authored by Devin", result)
+        if share:
+            return f"{name} reports that Devin authored {share[1]} of its {share[2]}."
+    return f'{name} reports “{result}” with Devin.'
+
+
 def render(trace, row, facts):
     guide = templates()
     spec = row["guide"]
@@ -80,7 +88,7 @@ def render(trace, row, facts):
     news = fact.get("claim", "") if spec["trigger"] in row["facts_used"] else ""
     proof_id = (row.get("proof") or {}).get("fact_id")
     case = verified_proof(proof_id, facts[proof_id]) if proof_id in row["facts_used"] and proof_id in facts else None
-    proof = f'{case["name"]} reports “{case["first_touch_result"]}” with Devin.' if case else ""
+    proof = proof_sentence(case["name"], case["first_touch_result"], spec) if case else ""
     funding = re.search(r"\bSeries [A-Z](?:[0-9]+)?\b", news)
     market = re.search(r"\b(?:into|entered) (?:the )?([A-Z][\w-]*(?: [A-Z][\w-]*){0,2})", news)
     product = re.search(r"\b(?:launched|released|unveiled) ([A-Z][\w-]*(?: [A-Z][\w-]*){0,2})", news)

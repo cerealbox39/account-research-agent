@@ -1229,6 +1229,14 @@ details[open]>summary::before {
   font-size: 24px
 }
 
+.report-metrics .metric .buying-signal-strength,
+.summary-next-step .next-step-action {
+  font-size: 24px;
+  font-weight: 550;
+  letter-spacing: -.045em;
+  line-height: 1.35;
+}
+
 .report-metrics .metric-facts {
   display: grid;
   gap: 6px;
@@ -1599,6 +1607,12 @@ form .field+.field {
   display: flex;
   justify-content: space-between;
   gap: 10px
+}
+
+.contact-card-head .contact-title {
+  margin-top: 3px;
+  font-size: 1.0625rem;
+  line-height: 1.4;
 }
 
 .contact-name {
@@ -3041,15 +3055,8 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   justify-content: space-between;
   gap: 16px;
   padding: clamp(18px, 3cqi, 26px);
-  border: 1px solid rgb(255 255 255 / 88%);
   border-radius: 20px;
-  background:
-    radial-gradient(ellipse at 8% 0%, rgb(255 255 255 / 94%), transparent 64%),
-    linear-gradient(125deg, rgb(219 233 248 / 90%), rgb(245 249 253 / 72%) 56%, rgb(205 226 246 / 80%));
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 94%), inset 0 -1px 0 rgb(75 114 155 / 18%),
-    0 8px 24px rgb(42 77 112 / 13%);
-  backdrop-filter: blur(16px) saturate(135%);
-  color: #142d49;
+  box-shadow: var(--shadow);
 }
 
 .summary-next-step > div {
@@ -3071,26 +3078,8 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   text-transform: uppercase;
 }
 
-.summary-next-step .next-step-action {
-  font-size: clamp(1.15rem, 2.6cqi, 1.52rem);
-  font-weight: 700;
-  letter-spacing: -.025em;
-  line-height: 1.3;
-}
-
 .summary-next-step .next-step-pilot {
   margin-top: 10px;
-}
-
-.summary-next-step .next-step-cta {
-  background: #205785;
-  color: white;
-  border: 1px solid #205785;
-  font-weight: 700;
-}
-
-.summary-next-step .next-step-cta:hover:not(:disabled) {
-  background: #17456e;
 }
 
 .business-group + .business-group {
@@ -3103,8 +3092,52 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   margin: 0 0 6px;
 }
 
-.meeting-pointer-sections {
+.detail-card .org-map-block h4 {
+  margin: 0 0 10px;
+}
+
+.org-map-block + .org-map-block {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.org-map-block > .reporting-tree {
   margin-top: 12px;
+}
+
+.meeting-pointer-sections {
+  display: grid;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.meeting-pointer-segment {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.detail-card .meeting-pointer-segment h4 {
+  margin: 0 0 10px;
+  font-size: 1rem;
+  color: var(--on-background);
+}
+
+.meeting-pointer-segment .report-bullets {
+  list-style: none;
+  padding: 0;
+}
+
+.meeting-pointer-segment .report-bullet + .report-bullet {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.meeting-pointer-segment .report-bullet p + p {
+  margin-top: 5px;
 }
 
 .summary-next-step p,

@@ -1201,7 +1201,7 @@ function renderResearchMetrics() {
     <div class="metric"><div class="eyebrow">Company size</div><div class="metric-facts"><p>Employees <strong>${escape(employees)}</strong></p><p>Annual revenue <strong>${escape(annualRevenueMetricText())}</strong></p></div></div>
     <div class="metric metric-industry"><div class="eyebrow">Industry</div><strong>${escape(normalizeResearchText(safeURL(industry?.url) && industry.value || 'Unknown'))}</strong>
       ${source(industry?.url, industry?.event_date)}</div>
-    <div class="metric"><div class="eyebrow">Buying signals</div><strong>${summary.drafts_enabled_by_default === undefined ? 'Not assessed' : summary.drafts_enabled_by_default ? 'Strong' : 'Light-touch'}</strong>${buyingSignalSummary()}</div>
+    <div class="metric"><div class="eyebrow">Buying signals</div><strong class="buying-signal-strength">${summary.drafts_enabled_by_default === undefined ? 'Not assessed' : summary.drafts_enabled_by_default ? 'Strong' : 'Light-touch'}</strong>${buyingSignalSummary()}</div>
     <div class="metric"><div class="eyebrow">ICP match</div><strong>${escape(label(summary.icp_strength || 'Unknown'))}</strong><p>${peers.length ? peers.map(row => link(row.url, row.name)).join(', ') : 'No close customer match.'}</p></div>
   </div>`;
 }
@@ -1686,10 +1686,11 @@ function renderAIOrgMap(overview, sections) {
   const chart = renderOrgChart([...keys, ...reports]);
   const organisation = sections.org?.length ? sections.org : (overview?.org_groups || [])
     .filter(group => group.context).map(group => ({claim: group.context, url: group.url}));
-  return `<section class="detail-card"><h3>AI Org Map</h3>
-    <h4>How engineering is organised</h4>
-    ${reportBullets(organisation, 'ai-org', 'No sourced organisation details.')}
-    ${chart ? `<h4>Reporting lines</h4><p class="small muted">Dashed lines show inferred reporting relationships.</p>${chart}` : ''}
+  return `<section class="detail-card ai-org-map"><h3>AI Org Map</h3>
+    <section class="org-map-block"><h4>How engineering is organised</h4>
+      ${reportBullets(organisation, 'ai-org', 'No sourced organisation details.')}</section>
+    ${chart ? `<section class="org-map-block"><h4>Reporting lines</h4>
+      <p class="small muted">Dashed lines show inferred reporting relationships.</p>${chart}</section>` : ''}
     </section>`;
 }
 
@@ -1752,8 +1753,8 @@ function renderMeetingPointers(sections) {
   return `<section class="detail-card meeting-pointers"><h3>Meeting Pointers</h3>
     <p>Key pointers AEs and SDRs should know about the company:</p>
     <div class="meeting-pointer-sections">
-      <section class="business-group"><h4>Quick Answers</h4>${reportBullets(sections.answers, 'ai-answers', 'No sourced answers for this section.')}</section>
-      <section class="business-group"><h4>Open Questions: Potential Conversation Openers</h4>${reportBullets(questions, 'ai-questions', 'No conversation openers surfaced in this research.')}</section>
+      <section class="meeting-pointer-segment"><h4>Quick Answers</h4>${reportBullets(sections.answers, 'ai-answers', 'No sourced answers for this section.')}</section>
+      <section class="meeting-pointer-segment"><h4>Open Questions: Potential Conversation Openers</h4>${reportBullets(questions, 'ai-questions', 'No conversation openers surfaced in this research.')}</section>
     </div></section>`;
 }
 
@@ -1917,7 +1918,7 @@ function renderContactCard(contact, {id: group, hidden} = {}) {
     <header class="contact-card-head"><div>
     <div class="contact-name">${Number.isFinite(rank) ?
       `<button class="contact-rank" data-action="rank-contact" data-id="${id}" aria-label="Change reach-out rank for ${escape(contact.name)}, currently ${escape(rank)}">${escape(rank)}</button>` : ''}<h3>${escape(contact.name)}</h3></div>
-    <p>${researchProse(contact.title)}</p></div><div class="tags">${contactCardBadges(contact)}</div></header>
+    <p class="contact-title">${researchProse(contact.title)}</p></div><div class="tags">${contactCardBadges(contact)}</div></header>
     <p class="small contact-reason">${researchProse(contact.reason || 'No selection reason supplied.')}</p>
     ${deprioritised ? `<p class="contact-deprioritised"><strong>Deprioritised:</strong> ${escape(contact.deprioritised_reason)}</p>` : ''}
     <div class="actions contact-actions">

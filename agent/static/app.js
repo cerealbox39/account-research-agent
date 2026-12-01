@@ -1873,9 +1873,10 @@ function renderReportSnapshot(rows) {
     <dl class="snapshot-grid">${snapshotLabels.map(label => {
       const row = byLabel.get(label);
       const value = snapshotText(row?.value);
+      const undisclosed = /^not disclosed\.?$/i.test(value);
       const context = snapshotText(row?.context);
       return `<div class="snapshot-metric"><dt>${escape(label)}</dt>
-        <dd class="snapshot-value">${escape((label === 'Employees' ? compactHeadcount(value) : value) || 'No sourced value')}${row?.badge ? tag(row.badge) : ''}</dd>
+        <dd class="snapshot-value">${undisclosed ? 'Not disclosed' : escape((label === 'Employees' ? compactHeadcount(value) : value) || 'No sourced value')}${!undisclosed && row?.badge ? tag(row.badge) : ''}</dd>
         ${context ? `<dd class="snapshot-context">${escape(context)}</dd>` : ''}
       </div>`;
     }).join('')}</dl></section>`;

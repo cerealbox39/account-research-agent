@@ -1823,6 +1823,8 @@ test('Snapshot fills missing AI platforms and models from sourced partner eviden
       {claim:'The company uses Gemini on Vertex AI to write tests.',url:'https://cloud.google.com/customers/example'},
       {claim:'The company offers a connector in Claude.',url:'https://claude.com/connectors/example'}
     ]}};`);
+  const undisclosed = run("renderReportSnapshot([{label:'Employees',value:'Not disclosed',badge:'est.'}])");
+  assert.match(undisclosed, /<dd class="snapshot-value">Not disclosed<\/dd>/);
   const snapshot = run("renderReportSnapshot([{label:'Platform',value:'No sourced value'}])");
   assert.match(snapshot, /<dt>Platform<\/dt>\s*<dd[^>]*>Claude connector, Vertex AI/);
   assert.match(snapshot, /<dt>Models<\/dt>\s*<dd[^>]*>Claude, Gemini/);

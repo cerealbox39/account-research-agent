@@ -440,6 +440,54 @@ def test_live_company_candidates_use_sourced_names_or_keep_the_original(monkeypa
     assert core.search_accounts("uob.com.sg")[0]["display_name"] == candidates[0]["display_name"]
 
 
+@pytest.mark.parametrize(("path", "title"), [
+    ("/global", "Airwallex Global Payments and Financial Platform"),
+    ("/en-uk/who-we-are", "Who We Are | Airwallex"),
+])
+def test_company_search_keeps_branded_regional_and_about_pages(monkeypatch, path, title):
+    from agent import core
+
+    url = f"https://www.airwallex.com{path}"
+    monkeypatch.setattr(sources.ResearchSearch, "search", lambda *args, **kwargs: {"results": [
+        {"title": title, "url": url},
+        {"title": "Airwallex Plaza", "url": "https://airwallexplaza.com/"},
+    ]})
+    monkeypatch.setattr(sources.ResearchSite, "fetch", lambda *args, **kwargs: {"status": "blocked"})
+    assert core.search_accounts("Airwallex") == [{"name": "Airwallex", "domain": "airwallex.com", "url": url}]
+
+
+def test_live_search_falls_back_to_cited_homepages_after_empty_tavily(monkeypatch):
+    from agent import core
+
+    url = "https://www.fictionalco.example/global"
+    unverified = "https://fictionalco-plaza.example/"
+    searches = []
+
+    def empty_search(site, query, **kwargs):
+        searches.append(query)
+        return {"status": "empty", "provider": "tavily", "results": []}
+
+    def cited_search(key, spend, **kwargs):
+        assert key == "test-openai-key"
+        assert kwargs["inputs"] == {"company": "FictionalCo"}
+        assert kwargs["max_calls"] == 2 and len(searches) == 2
+        return {"status": "completed", "output": [
+            {"type": "web_search_call", "action": {"sources": [{"url": url}]}},
+            {"type": "message", "content": [{"type": "output_text", "text": json.dumps({"homepages": [
+                {"title": "FictionalCo", "url": unverified},
+                {"title": "FictionalCo Global Software Platform", "url": url},
+            ]})}]},
+        ]}, ""
+
+    monkeypatch.setattr(company, "_live_keys", lambda *names: {"OPENAI_API_KEY": "test-openai-key"})
+    monkeypatch.setattr(company, "web_search_request", cited_search)
+    monkeypatch.setattr(sources.ResearchSearch, "search", empty_search)
+    monkeypatch.setattr(sources.ResearchSite, "fetch", lambda *args, **kwargs: {"status": "blocked"})
+    assert core.search_accounts("FictionalCo") == [
+        {"name": "FictionalCo", "domain": "fictionalco.example", "url": url},
+    ]
+
+
 def test_targeted_enrichment_searches_only_missing_fields(tmp_path, monkeypatch):
     from types import SimpleNamespace
 

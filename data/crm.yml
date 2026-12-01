@@ -32,6 +32,7 @@ accounts:
   uob.com.sg: *uob
 
   dbs.com: &dbs
+    account_ae: Crystal Lim
     partner_contacts:
       - company: Microsoft
         name: Alex Tan

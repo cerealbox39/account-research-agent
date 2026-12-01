@@ -2401,6 +2401,7 @@ function contactGroups() {
 }
 
 function renderContacts() {
+  const ae = state.view?.company?.crm?.account_ae;
   const groups = Object.entries(contactGroups()).map(([name, rows], index) => ({id:`group-${index}`, name, rows}));
   const missing = state.view?.contacts?.missing_roles || [];
   const navigation = [['all-contacts','All contacts',contacts().length],
@@ -2422,7 +2423,11 @@ function renderContacts() {
     <p id="empty-contact-centre" class="empty"${(centre ? centre.rows.length : cards.length) ? ' hidden' : ''}>${centre ? 'No contacts in this buying centre.' : 'No named outreach contacts in this report.'}</p></section>
     ${crmRelationships().length ? `<article class="panel"><h2>Existing CRM Contacts</h2>
       ${crmRelationships().some(row => row.label === 'Mock fixture') ? '<p class="small muted">Includes fictional CRM data.</p>' : ''}
-      ${renderCRMRelationships()}</article>` : ''}
+      ${renderCRMRelationships()}
+      ${ae ? `<form data-form="ping-account-ae" class="actions">
+        <label class="field">CRM contact<select name="contact">${crmRelationships().map((row, index) =>
+          `<option value="${index}">${escape(row.name)}</option>`).join('')}</select></label>
+        <button type="submit" class="primary">Ping ${escape(ae)} (AE) for warm intro or collaboration opportunity</button></form>` : ''}</article>` : ''}
     ${renderPartnerEvidence()}
     ${renderMissingRoles()}</section>
   </div>`;
@@ -4165,6 +4170,20 @@ document.addEventListener('submit', async event => {
   const name = form.dataset?.form || form.id;
   await work(name, async () => {
     switch (name) {
+      case 'ping-account-ae': {
+        const ae = state.view.company?.crm?.account_ae;
+        const contact = crmRelationships()[data.get('contact')];
+        if (!ae || !contact) throw new Error('Select a CRM contact.');
+        const account = trace().input?.name || trace().input?.domain;
+        const name = contact.name.replace(/ \(demo\)$/i, '');
+        const message = `Hi ${ae},
+
+I saw that ${name} (${contact.role}) is in our CRM for ${account}. Is there an opportunity I could help you with? If a separate conversation makes sense, would you introduce us?`;
+        openDialog('Coordinate with the account AE', `<form id="copy-crm-message">
+          <label class="field">Message to ${escape(ae)} (AE)<textarea name="message" rows="6" required>${escape(message)}</textarea></label>
+          <div class="form-actions"><button class="primary" type="submit">Copy message</button></div></form>`);
+        break;
+      }
       case 'partner-intro': {
         const partner = state.view.company?.crm?.partner_contacts?.[form.dataset.index];
         const target = person(data.get('target'));
@@ -4176,6 +4195,7 @@ document.addEventListener('submit', async event => {
           <div class="form-actions"><button class="primary" type="submit">Copy introduction request</button></div></form>`);
         break;
       }
+      case 'copy-crm-message':
       case 'copy-partner-intro':
         await copyText(String(data.get('message')).trim());
         break;

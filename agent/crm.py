@@ -110,6 +110,8 @@ def proprietary_context(trace):
             })
     touches.sort(key=lambda row: (-iso_day(row["date"]).toordinal(), row["type"], row["what"]))
     crm = {"label": "proprietary", "relationships": relationships, "prior_touches": touches}
+    if ae := text_value(account.get("account_ae")):
+        crm["account_ae"] = ae
     partner_contacts = []
     for row in account.get("partner_contacts") or []:
         if isinstance(row, dict) and all(text_value(row.get(key)) for key in ("company", "name", "role")):

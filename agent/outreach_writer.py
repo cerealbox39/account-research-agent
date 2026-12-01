@@ -43,7 +43,8 @@ imply the recipient is running the same project. Omit filler and compress the wo
 For Day 4 and Day 7 emails include exactly one plausible stakeholder pain and one specific Devin
 action that addresses it and yields a reviewable output. Prefer relevant sourced pain evidence when
 available. Use a conditional for inferred pain. Keep the distinct purpose in each day's template.
-For these emails return pain_point and devin_action, each a verbatim excerpt from the proposed text.
+For these emails, include the supplied customer result and its exact case-study URL when provided.
+This is the only permitted link. Close with one role-specific question. For these emails return pain_point and devin_action, each a verbatim excerpt from the proposed text.
 For the first email also return intro_topic: a short noun phrase naming a possible engineering task
 to discuss with this recipient in a warm introduction. Tailor its scope to the title and supplied work.
 It must fit after "ask about", without numbers, claims of ownership or names of customers.
@@ -174,7 +175,18 @@ def _polish_channel(trace, touches, facts, settings, rules, cap, channel, earlie
                             or re.search(r"\bopen to connecting\W*$", text, re.I)):
                         issues[row["id"]] = "Rewrite the announcement in your own words and ask one question relevant to the recipient’s role."
                         continue
-                if re.search(r'<[^>]+>|\[[^]]+\]|https?://', text + subject):
+                followup = (row.get("guide") or {}).get("block") in {"Day 4 · Email 2", "Day 7 · Email 3"}
+                permitted_url = (row.get("proof") or {}).get("url") if followup else None
+                checked_text = text
+                if permitted_url:
+                    if permitted_url not in text.split():
+                        issues[row["id"]] = "Include the exact supplied case-study URL as a standalone link."
+                        continue
+                    checked_text = text.replace(permitted_url, "", 1)
+                if followup and text.count("?") != 1:
+                    issues[row["id"]] = "Close with one question relevant to this recipient."
+                    continue
+                if re.search(r'<[^>]+>|\[[^]]+\]|https?://', checked_text + subject):
                     continue
                 proof = row.get("proof")
                 if proof and (proof["name"].casefold() not in text.casefold()

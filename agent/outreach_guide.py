@@ -9,7 +9,9 @@ from .sources import public_url
 from .report_facts import why_now
 from .outreach_copy import draftable_fact
 
-DRAFT_REVISION = 8
+DRAFT_REVISION = 9
+FOLLOWUP_BLOCKS = {"Day 4 · Email 2", "Day 7 · Email 3"}
+LEGACY_FOLLOWUPS = {"T02_email2_new_angle", "T03_email3_better_offer"}
 GUIDE = ROOT / "config/devin-outreach.md"
 TOUCHES = ((1, "email", "first_email", "Day 1 · Email 1"),
            (1, "linkedin", "linkedin_note", "Day 1 · LinkedIn connection note"),
@@ -29,11 +31,13 @@ def stale_openers(trace, steps, *, retry_note=None):
         guide, original = row.get("guide"), row.get("original")
         wrong_name = incorrect_greeting(row.get("text") or "", row.get("recipient"), row.get("given_name"))
         outdated = (row.get("kind") in {"first_email", "linkedin_note"} and guide and
-                    guide.get("revision", 0) < DRAFT_REVISION)
-        if guide and guide.get("block") in {"Day 4 · Email 2", "Day 7 · Email 3"}:
+                    guide.get("revision", 0) < 8)
+        if not guide and row.get("template_id") in LEGACY_FOLLOWUPS and row.get("kind") == "follow_up" and row.get("channel") == "email":
+            outdated = True
+        if guide and guide.get("block") in FOLLOWUP_BLOCKS:
             outdated = guide.get("revision", 0) < DRAFT_REVISION
         if (row.get("route") == "direct"
-                and guide and ((wrong_name or outdated) if retry_note is None else
+                and ((guide and wrong_name or outdated) if retry_note is None else
                                row["id"] == retry_note and row["kind"] == "linkedin_note" and row.get("writing_notice"))
                 and statuses.get(row["id"]) in {"draft", "scheduled"} and row["contact"] not in replied
                 and original and not row.get("edit_diff")
@@ -169,6 +173,11 @@ def render(trace, row, facts):
     proof_id = (row.get("proof") or {}).get("fact_id")
     case = verified_proof(proof_id, facts[proof_id]) if proof_id in row["facts_used"] and proof_id in facts else None
     proof = proof_sentence(case["name"], case["first_touch_result"], spec) if case else ""
+    case_example = ""
+    if case and spec.get("revision", 0) >= 9 and block in FOLLOWUP_BLOCKS:
+        work_example = case.get("outreach_work")
+        work_line = f"{case['name']} used Devin to {work_example}. " if work_example else ""
+        case_example = f"{work_line}{proof} {case['url']}"
     funding = re.search(r"\bSeries [A-Z](?:[0-9]+)?\b", news)
     market = re.search(r"\b(?:into|entered) (?:the )?([A-Z][\w-]*(?: [A-Z][\w-]*){0,2})", news)
     product = re.search(r"\b(?:launched|released|unveiled) ([A-Z][\w-]*(?: [A-Z][\w-]*){0,2})", news)
@@ -178,6 +187,7 @@ def render(trace, row, facts):
         "Product":product[1] if product else "your new product", "initiative":"this initiative",
         "specific engineering task":work, "specific engineering work":work, "specific rollout task":work,
         "proof":proof, "news":news,
+        "customer result and case study": case_example,
     }
     values["Series B"] = values["round"]
     def fill(paragraph):

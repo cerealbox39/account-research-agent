@@ -231,6 +231,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
     company_name = trace["input"].get("name", "")
     claim_errors, number_errors, long, long_blurbs, hard_errors = [], [], [], [], []
     duplicate_ids = []
+    missing_case_ids = []
     roles, matched_claims, untailored = {}, {}, {}
     hard_rules = active_rules((ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8"))["hard"]
     limit = min((value for rule in hard_rules if (value := word_limit(rule)) is not None and value > 0), default=None)
@@ -313,6 +314,14 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
                                    outreach_guide.event_for(facts[trigger]["claim"], row["recipient"]) == guide["event"])
         saved_proof = (row.get("proof") or {}).get("fact_id")
         missing_proof = first_touch and saved_proof in row["facts_used"] and fixed.get("proof_line") not in body
+        if (trace.get("mode") == "live" and guide and guide.get("revision", 0) >= 9
+                and guide.get("block") in outreach_guide.FOLLOWUP_BLOCKS):
+            case = outreach_guide.verified_proof(saved_proof, facts[saved_proof]) if saved_proof in facts else None
+            missing_proof = (not case or saved_proof not in row["facts_used"] or case["url"] not in text.split()
+                             or case["name"].casefold() not in text.casefold()
+                             or bool(unverified_numbers(case["first_touch_result"], "", text)))
+            if missing_proof:
+                missing_case_ids.append(row["id"])
         if ("greeting" not in fixed or is_intro and not has_intro_ask
                 or missing_proof
                 or any(key not in facts for key in row["facts_used"]) or not has_required_claims
@@ -371,6 +380,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
         missing_specificity += " for " + ", ".join(untailored)
     return drafts, [
         result("sourced_claims", "fail" if claim_errors else "pass",
+               with_drafts("Follow-up needs a verified customer result and its case-study link", missing_case_ids) if missing_case_ids else
                with_drafts("Missing or unsupported claims", claim_errors) if claim_errors else "Claims mapped to verified sources"),
         result("verified_numbers", "fail" if number_errors else "pass",
                with_drafts("Unverified figures", number_errors) if number_errors else "Figures come from verified sources"),

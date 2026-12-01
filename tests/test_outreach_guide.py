@@ -338,3 +338,33 @@ def test_writers_get_only_the_recipients_named_product_evidence(warm_sequence):
         assert spec["topic"] == expected
         [item] = spec["recipient_evidence"]
         assert item["claim"].startswith(name) and item["url"] == url
+
+
+def test_legacy_followups_reopen_with_a_use_case_impact_and_link(warm_sequence, monkeypatch):
+    run_id, trace = warm_sequence()
+    trace.update(mode="live", research_date="2026-12-01")
+    trace["report_summary"] = {"why_now": [{"reason": "Example launched a payments API.",
+        "url": "https://example.test/api", "event_date": "2026-11-12"}]}
+    contact = "c_james"
+    old = [d for d in trace["drafts"] if d["contact"] == contact and d["kind"] == "follow_up"]
+    for row, template in zip(old, ("T02_email2_new_angle", "T03_email3_better_offer"), strict=True):
+        row.pop("guide")
+        row.update(template_id=template, proof=None)
+        row["text"] = row["original"]["text"] = "Would a short task list be more useful?"
+    core.save_trace(trace)
+    monkeypatch.setattr(drafts.outreach_writer, "_live_keys", lambda *_: {})
+    rows = core.regenerate(run_id, contact_id=contact, only_if_missing=True)
+    fresh = [d for d in rows if d["kind"] == "follow_up"]
+    assert [d["id"] for d in fresh] == [d["id"] for d in old]
+    assert [d["day"] for d in fresh] == [4, 7]
+    saved = core.load_trace(run_id)
+    for d in fresh:
+        assert "Devin could" in d["text"] and d["text"].count("?") == 1
+        assert d["proof"]["url"] in d["text"].split()
+        assert d["proof"]["name"] in d["text"] and "92%" in d["text"]
+        _, checks = check_plan(saved, core.load_sequence(run_id), [contact], d["touch"], {}, [])
+        assert next(c for c in checks if c["id"] == "sourced_claims")["result"] == "pass"
+    bad = next(d for d in saved["drafts"] if d["id"] == fresh[0]["id"])
+    bad["text"] = bad["text"].replace(bad["proof"]["url"], "")
+    _, checks = check_plan(saved, core.load_sequence(run_id), [contact], bad["touch"], {}, [])
+    assert next(c for c in checks if c["id"] == "sourced_claims")["result"] == "fail"

@@ -512,14 +512,14 @@ test('connectors appear under Engineering and count as selected without changing
   const html = run('renderContacts()');
   assert.match(html, /Engineering \/ platform <span>2/);
   assert.doesNotMatch(html, />Connectors <span>|Connectors are considered by routing/);
-  assert.match(html, /2 selected<\/strong> — Engineer, Maya &lt;Chen&gt;/);
+  assert.equal(run('selected().length'), 2);
   assert.match(html, /data-action="deprioritise-contact" data-id="maya"/);
   assert.doesNotMatch(html, /data-action="send-outreach" data-id="maya"/);
   assert.doesNotMatch(html, /<span class="tag ">Connector<\/span>/);
   assert.equal(run('state.view.contacts.buying_centres.Connectors.length'),1);
   assert.equal(run('state.view.contacts.buying_centres["Engineering / platform"].length'),1);
   run('state.view.trace.contacts[1].include_in_plan=false; state.view.contacts.buying_centres.Connectors[0].include_in_plan=false');
-  assert.match(run('renderContacts()'), /1 selected<\/strong> — Engineer/);
+  assert.equal(run('selected().length'), 1);
 });
 
 test('UOB buying-centre navigation has one current location without a selected-contact panel', () => {
@@ -583,6 +583,7 @@ test('Contacts shows global rank buttons and a collapsed direct-reports disclosu
     state.view={trace:{contacts:[second,child,first]},contacts:{buying_centres:{
       'Executive sponsor':[second,child],'Modernisation programme':[first]},direct_reports:{first:[],second:['first','third'],third:[]}}};`);
   const html = run('renderContacts()');
+  assert.doesNotMatch(html, /build-bar|Build outreach plan/);
   const first = html.indexOf('data-action="rank-contact" data-id="first"');
   const second = html.indexOf('data-action="rank-contact" data-id="second"');
   const third = html.indexOf('data-action="rank-contact" data-id="third"');
@@ -591,26 +592,6 @@ test('Contacts shows global rank buttons and a collapsed direct-reports disclosu
   assert.match(html, /<div class="contact-name"><button class="contact-rank"[^>]*>1<\/button><h3>First<\/h3>/);
   assert.doesNotMatch(html, /class="eyebrow">(?:Executive sponsor|Modernisation programme)</);
   assert.match(html, /<details class="contact-card-details contact-direct-reports"><summary>Direct reports \(2\)<\/summary>[\s\S]*Third &lt;rep&gt; — Lead &amp; engineer/);
-});
-
-test('Build outreach plan reroutes without replacing existing drafts after a rank change', async () => {
-  const calls = [], handlers = {};
-  const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;}}});
-  const start = source.indexOf("document.addEventListener('click'");
-  run(source.slice(start,source.indexOf("document.addEventListener('submit'",start)));
-  run(`work=async (_name,callback)=>callback();navigate=()=>{};render=()=>{};
-    const paths=[{id:'maya',target_id:'old',intro_gate:true}];
-    state.view={trace:{route:{name:'partner_or_warm_intro'},paths:{connectors:paths},drafts:[
-      {contact:'old',kind:'intro_note',route:'warm_intro',recipient:'Maya',text:'Saved edit'}]}};
-    action=async name=>calls.push(name);`);
-  const build = () => handlers.click({target:{closest:selector=>selector === '[data-action]' ?
-    {dataset:{action:'build-plan'}} : null}});
-  await build();
-  assert.deepEqual(calls, ['reroute']);
-  assert.equal(run('trace().drafts[0].text'), 'Saved edit');
-  run('trace().drafts=[]');
-  await build();
-  assert.deepEqual(calls, ['reroute','reroute']);
 });
 
 test('Contacts rank button opens a move dialog and submits the chosen position to Core', async () => {
@@ -834,7 +815,7 @@ test('report hierarchy survives malformed cycles and labels connectors without i
   assert.doesNotMatch(html, /Economic buyer|Champion|<rep>/);
 });
 
-test('Contacts includes centre counts, safe sourced cards, collapsed details and plan footer', () => {
+test('Contacts includes centre counts, safe sourced cards, and collapsed details', () => {
   const run = browser();
   run(`const lead={id:'a',name:'Lead <script>',title:'CTO',rank:1,role_status:'confirmed',include_in_plan:true,
     profile_url:'https://example.test/lead',reason:'Owns the <team>.',likely_cares:['Platform reliability']};
@@ -846,7 +827,7 @@ test('Contacts includes centre counts, safe sourced cards, collapsed details and
   for (const title of ['All contacts <span>2','Executive sponsor <span>1','Security / risk (supporting) <span>None',
     'Why this person','What they likely care about','Platform reliability','Suggested opener','<h4>Cold outreach</h4>',
     'Child — Head of platform','currently 1">1</button>','Relationship: Not supplied','Channel: Not supplied',
-    'Last touch: Not supplied by CRM','Email: not enriched','1 selected','Lead &lt;script&gt;','Build outreach plan']) {
+    'Last touch: Not supplied by CRM','Email: not enriched','Lead &lt;script&gt;']) {
     assert.ok(html.includes(title), title);
   }
   assert.match(html, /href="https:\/\/example.test\/lead"/);
@@ -920,7 +901,7 @@ test('Contacts opens and cancels the inline reason, then saves and restores the 
   assert.match(html, />Deprioritised:<.*Revisit &lt;next&gt; quarter\./s);
   assert.match(html, /data-action="restore-contact" data-id="a">Restore/);
   assert.doesNotMatch(html, /data-action="send-outreach"/);
-  assert.match(html, /0 selected/);
+  assert.equal(run('selected().length'), 0);
   await click('restore-contact');
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), ['reason focus','reset','button focus','reason focus',
     ['deprioritise-contact',{contact_id:'a',reason:'Revisit <next> quarter.'}],

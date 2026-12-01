@@ -2205,7 +2205,6 @@ function contactGroups() {
 
 function renderContacts() {
   const groups = Object.entries(contactGroups()).map(([name, rows], index) => ({id:`group-${index}`, name, rows}));
-  const included = selected();
   const missing = state.view?.contacts?.missing_roles || [];
   const navigation = [['all-contacts','All contacts',contacts().length],
     ...groups.map(({id,name,rows}) => [id,name,rows.length || 'None']),
@@ -2225,7 +2224,7 @@ function renderContacts() {
     })).join('')}
     <p id="empty-contact-centre" class="empty"${(centre ? centre.rows.length : cards.length) ? ' hidden' : ''}>No public contact found. No name has been inferred.</p></section>
     ${renderPartnerEvidence()}</section>
-  </div><div class="build-bar"><p><strong>${included.length} selected</strong>${included.length ? ` — ${included.map(row => escape(row.name)).join(', ')}` : ''} · No email or phone enrichment.</p><button class="primary" data-action="build-plan" ${selected().length ? '' : 'disabled'}>Build outreach plan</button></div>`;
+  </div>`;
 }
 
 function routeBanner() {
@@ -2607,7 +2606,7 @@ function renderSequence() {
   const steps = sequenceFor(contact.id).filter(row => state.outreachPath !== 'direct' || !row.route || row.route === 'direct');
   const draft = activeDraft();
   const path = state.outreachPath || (draft && ['warm_intro', 'partner'].includes(draft.route) ? 'introduction' : 'direct');
-  const heading = (tags = '') => `<div class="heading"><div><button data-action="navigate" data-screen="drafts">‹ Outreach plan</button><h1 style="margin-top:17px">${escape(contact.name)}</h1><p class="subtitle">${researchProse(contact.title)}</p>${tags}</div><div class="spacer"></div><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div>`;
+  const heading = (tags = '') => `<div class="heading"><div><h1>${escape(contact.name)}</h1><p class="subtitle">${researchProse(contact.title)}</p>${tags}</div></div>`;
   if (state.outreachPath === 'introduction' && contact.centre !== 'connector') {
     return heading() + outreachPaths(contact, path) +
       `<section class="sequence-layout"><div class="sequence-main">${renderIntroduction(contact)}</div>${renderUsefulInformation(contact)}</section>`;
@@ -3683,11 +3682,6 @@ document.addEventListener('click', async event => {
         openDialog('Add a contact',
           `<form id="add-contact-form"><label class="field">Name<input name="name" required maxlength="200"></label><label class="field">Role / title<input name="title" required maxlength="300"></label><label class="field">Public profile URL (optional)<input name="url" type="url" placeholder="https://"></label><label class="check-label" style="margin-top:16px"><input type="checkbox" name="connector">A connector I know</label><p class="note-hint">Starts as predicted until you verify the role. No email or phone lookup.</p><div class="form-actions"><button class="primary" type="submit">Add contact</button></div></form>`
           );
-        break;
-      case 'build-plan':
-        navigate('drafts');
-        await action('reroute');
-        render();
         break;
       case 'regenerate-contact':
         await action('regenerate', {

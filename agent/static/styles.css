@@ -1688,7 +1688,7 @@ body:has(#main > .start) > footer {
 
 .contact-card-head .contact-title {
   margin-top: 3px;
-  font-size: var(--type-subheading);
+  font-size: var(--type-body);
   line-height: 1.4;
 }
 
@@ -3806,4 +3806,18 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
 @media (max-width: 620px) {
   #research-content > .detail-card.summary-next-step { grid-template-columns: minmax(0, 1fr) }
   #research-content .next-step-cta { justify-self: start }
+}
+
+/* Contact cards use the same three type roles in their open and closed states. */
+.contact-card,
+.contact-card :is(p, li, input, h4, summary, .detail-body) {
+  font-size: var(--type-body);
+}
+
+.contact-card .contact-name h3 {
+  font-size: var(--type-subheading);
+}
+
+.contact-card :is(button, select, .tag, .small, .source, .field) {
+  font-size: var(--type-caption);
 }

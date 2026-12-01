@@ -120,7 +120,7 @@ def test_picker_reaches_all_twelve_templates(number, stage, fields, context):
     slot = {"kind": "first_email", "route": "direct", "channel": "email", **fields}
     template_id = pick_template(slot, stage=stage, **{"icp": "mid", **context})
     assert template_id.startswith(f"T{number}_")
-    assert template_id in load_yaml("config/outreach-templates.yml")["templates"]
+    assert template_id in load_yaml("docs/archive/outreach/legacy-templates.yml")["templates"]
     assert all(not any(char.isdigit() for char in line) for line in TEMPLATE_LINES[template_id].values())
 
 

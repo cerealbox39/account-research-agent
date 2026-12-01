@@ -1,0 +1,135 @@
+"""Render the canonical outreach Markdown with sourced facts and verified customer proof."""
+import re
+
+from .cold_email import TOPICS, matched_proof, proof_record, register_proof, verified_proof
+from .config import ROOT
+from .evidence_sources import iso_day, recorded_research_date, signal_recency
+from .sources import public_url
+from .report_facts import why_now
+from .outreach_copy import draftable_fact
+
+GUIDE = ROOT / "config/devin-outreach.md"
+TOUCHES = ((1, "email", "first_email", "Day 1 · Email 1"),
+           (1, "linkedin", "linkedin_note", "Day 1 · LinkedIn connection note"),
+           (4, "email", "follow_up", "Day 4 · Email 2"),
+           (7, "email", "follow_up", "Day 7 · Email 3"))
+NEWS = "5. Recent Why Now news"
+
+
+def templates():
+    chapters = {}
+    for chapter in re.split(r"^## ", GUIDE.read_text(encoding="utf-8"), flags=re.M)[1:]:
+        title, _, content = chapter.partition("\n")
+        blocks = re.split(r"^### (.+)$", content, flags=re.M)
+        chapters[title] = {key: body.strip() for key, body in zip(blocks[1::2], blocks[2::2])}
+    return chapters
+
+
+def event_for(claim, name):
+    person = rf"(?<!\w){re.escape(name)}(?!\w)"
+    if name and re.search(rf"{person}\s+(?:(?:has|recently)\s+)*(?:joined|became|(?:was |has been )(?:appointed|named|promoted))\b|"
+                          rf"\b(?:appointed|named|promoted)\s+{person}", claim, re.I):
+        return "1. New role"
+    if re.search(r"\b(raised|secured|closed|announced)\b.{0,90}\b(funding|financing|series [a-z]|investment round)\b", claim, re.I):
+        return "2. Funding round"
+    if re.search(r"\b(?:expand(?:ed|s|ing)|expansion)\s+(?:its .{1,35} )?(?:into|in|to)\b|\benter(?:ed|s) (?:the )?[A-Z][a-z]+ market", claim, re.I):
+        return "4. New market expansion"
+    if (re.search(r"\b(launched|launches|unveiled|released)\b", claim, re.I)
+            and not re.search(r"\b(earnings|results|report|investigation|lawsuit|campaign)\b", claim, re.I)):
+        return "3. New product launch"
+    return NEWS
+
+
+def select_context(trace, contact, ordered, facts):
+    reference = recorded_research_date(trace)
+    reasons = (trace.get("report_summary") or {}).get("why_now") or []
+    why = {(r.get("url"), r.get("event_date")) for r in [*reasons, *why_now(trace)]}
+    candidates = [(key, claim) for key, claim in ordered if key in facts and public_url(facts[key]["url"])
+                  and reference and signal_recency(iso_day(facts[key]["event_date"]), reference) == "current"
+                  and draftable_fact(facts[key]["claim"]) and not key.startswith("f_outreach_case_")]
+    candidates.sort(key=lambda row: facts[row[0]]["event_date"], reverse=True)
+    for key, claim in candidates:
+        event = event_for(claim, contact["name"])
+        if event != NEWS:
+            break
+    else:
+        event = NEWS
+        key, claim = next(((k, c) for k, c in candidates if (facts[k]["url"], facts[k]["event_date"]) in why),
+                          next(((k,c) for k,c in candidates if k.startswith("f_pressure_")), ("", "")))
+    pilot = (trace.get("report_summary") or {}).get("devin_use_case") or {}
+    context = claim + " " + (pilot.get("claim", "") if public_url(pilot.get("url")) else "")
+    if not any(pattern and re.search(pattern, context, re.I) for _, _, pattern in TOPICS.values()):
+        context += " " + " ".join(c for k, c in candidates if k != key)
+    topic = next((k for k, (_, _, pattern) in TOPICS.items() if pattern and re.search(pattern, context, re.I)), "backlog")
+    case = matched_proof(trace, topic, context, industry_fallback=True)
+    proof = proof_record(case) if case else None
+    if proof:
+        register_proof(trace, proof)
+    return {"event": event, "trigger": key, "topic": topic, "work": TOPICS[topic][1]}, proof
+
+
+def render(trace, row, facts):
+    guide = templates()
+    spec = row["guide"]
+    event, block = spec["event"], spec["block"]
+    raw = guide[event][block] if block != "Follow-up" else guide["Additional emails"][block]
+    name = row["recipient"].split()[0]
+    company = trace["input"].get("name") or trace["input"]["domain"]
+    work = TOPICS[spec["topic"]][1]
+    fact = facts.get(spec["trigger"], {})
+    news = fact.get("claim", "") if spec["trigger"] in row["facts_used"] else ""
+    proof_id = (row.get("proof") or {}).get("fact_id")
+    case = verified_proof(proof_id, facts[proof_id]) if proof_id in row["facts_used"] and proof_id in facts else None
+    proof = f'{case["name"]} reports “{case["first_touch_result"]}” with Devin.' if case else ""
+    funding = re.search(r"\bSeries [A-Z](?:[0-9]+)?\b", news)
+    market = re.search(r"\b(?:into|entered) (?:the )?([A-Z][\w-]*(?: [A-Z][\w-]*){0,2})", news)
+    product = re.search(r"\b(?:launched|released|unveiled) ([A-Z][\w-]*(?: [A-Z][\w-]*){0,2})", news)
+    values = {
+        "Name":name, "Company":company, "Role": next((c.get("title") for c in trace["contacts"] if c["id"] == row["contact"]), None) or "a new role",
+        "round": funding[0] if funding else "funding round", "Market":market[1] if market else "new market",
+        "Product":product[1] if product else "your new product", "initiative":"this initiative",
+        "specific engineering task":work, "specific engineering work":work, "specific rollout task":work,
+        "proof":proof, "news":news,
+    }
+    values["Series B"] = values["round"]
+    def fill(paragraph):
+        def value(match):
+            key = match[1]
+            return work if "e.g." in key else values[key]
+        return re.sub(r"\[([^]]+)\]", value, paragraph).strip()
+
+    subject = fill(guide[event]["Day 1 · Email 1"].splitlines()[0].removeprefix("**Subject — ").removesuffix("**"))
+    if row["channel"] == "linkedin":
+        if event == NEWS:
+            opening, closing = "Hi [Name],", raw.split("[proof]")[-1].strip()
+        else:
+            opening, _, rest = raw.partition("!")
+            opening += "!"
+            closing = rest.rsplit(". ", 1)[-1]
+        pieces = [fill(opening), news, proof, closing]
+        for optional in (2, 1):
+            note = " ".join(filter(None, pieces))
+            if len(note) <= 300:
+                return "", note
+            pieces[optional] = ""
+        return "", " ".join(filter(None, pieces))
+
+    parts = []
+    for paragraph in raw.split("\n\n"):
+        if paragraph.startswith("**Subject"):
+            continue
+        if block.endswith("Email 1") and event != NEWS:
+            if paragraph.startswith("Congrats"):
+                parts.extend([fill(paragraph.partition("!")[0])+"!", news])
+                continue
+            if paragraph.startswith(("I saw", "If ")):
+                fallback = guide["Personalisation rules"]["Work hypothesis"]
+                parts.extend([fill(fallback), proof])
+                continue
+        if "[Customer]" in paragraph:
+            parts.extend([proof, "Would a short example be useful?"])
+            continue
+        if paragraph.startswith("You mentioned [growth priority]"):
+            paragraph = paragraph.partition(". ")[2]
+        parts.append(fill(paragraph))
+    return subject, "\n\n".join(filter(None, parts))

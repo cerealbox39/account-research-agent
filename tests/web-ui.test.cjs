@@ -988,10 +988,7 @@ test('Contacts opens saved buyer drafts and reviews saved connector drafts witho
   assert.equal(run("draftsFor('a').find(row=>row.id==='cold').text"), 'Saved edit');
   assert.match(dialog.innerHTML, /data-recipient="c" value="connector@example\.test"/);
   await run("intro.channel='whatsapp'; calls.length=0;");
-  await click('message-connector','c');
-  assert.equal(run('state.channel'), 'whatsapp');
-  assert.match(dialog.innerHTML, /Prepare WhatsApp copy/);
-  assert.equal(calls[0].prefer_email, false);
+  await assert.rejects(click('message-connector','c'), /No open introduction/);
 });
 
 test('reason for interest and notepad persist separately without crossing account boundaries', async () => {
@@ -1181,12 +1178,14 @@ test('outreach separates a mutual acquaintance introduction from the contact’s
         recipient:'Morgan',text:'Existing warm message.'},
       {id:'direct',contact:'target',route:'direct',kind:'first_email',touch:2,channel:'email',
         recipient:'Dana Test',text:'Direct message to Dana.'}]}};`);
-  run("state.outreachPath='introduction'; state.introductionNames.target='Morgan'");
+  run("state.outreachPath='introduction'; state.introductionNames.target='Morgan';state.view.introduction_templates={'Personal Connection':'Hi [Connector], would you be comfortable introducing me to [Contact] at [Company]?','Cognition Partner':'Hi [Connector], could we work through our Cognition partnership to reach [Contact]?'}");
   const intro = run('renderSequence()');
   assert.match(intro, /Find existing warm connections to introduce us on LinkedIn/);
   assert.match(intro, /href="https:\/\/www.linkedin.com\/in\/dana-test"[^>]*>Dana Test on LinkedIn/);
   assert.match(intro, /Hi Morgan,[\s\S]*introducing me to Dana Test at Acme/);
   assert.doesNotMatch(intro, /Direct message to Dana/);
+  run("state.introductionKinds.target='Cognition Partner'");
+  assert.match(run('renderSequence()'), /Hi Morgan, could we work through our Cognition partnership to reach Dana Test/);
   run("state.outreachPath='direct'");
   assert.match(run('renderSequence()'), /Direct message to Dana/);
   assert.doesNotMatch(run('renderSequence()'), /Existing warm message|Mutual acquaintance/);
@@ -1705,8 +1704,7 @@ test('all dynamic choice labels are capitalized without changing stored values',
   for (const option of html.matchAll(/<option[^>]*>([^<]+)<\/option>/g)) {
     assert.equal(option[1][0], option[1][0].toUpperCase());
   }
-  assert.match(html, /<option value="short" selected>Short<\/option>/);
-  assert.match(html, /name="tone" required value="Conversational"/);
+  assert.match(html, /Day 1 email and LinkedIn · Day 4 email · Day 7 email/);
   assert.equal(run("storedTone('Conversational')"), 'conversational');
   assert.equal(run("storedTone('A warmer tone')"), 'A warmer tone');
   assert.equal(run("label('named_migration')"), 'Named migration');
@@ -2071,10 +2069,7 @@ test('Contacts can open a warm intro review with the matching connector email', 
   assert.deepEqual({...calls[1].data.recipient_emails}, {wei:'wei@uob.example'});
   assert.equal(calls[1].data.touch, 2);
   run(`state.view.trace.drafts[1].channel='whatsapp';`);
-  await run('window.openReviewDialog("mei",2,{via:"wei"})');
-  assert.match(calls[2].html, /Prepare WhatsApp copy/);
-  assert.doesNotMatch(calls[2].html, /data-recipient|Open in Gmail/);
-  assert.equal(calls[3].data.prefer_email, false);
+  await assert.rejects(run('window.openReviewDialog("mei",2,{via:"wei"})'), /No open introduction/);
 });
 
 test('WhatsApp-only approval still prepares copy without Gmail or a recipient address', async () => {
@@ -2488,92 +2483,12 @@ test('delivered steps do not offer editing in the sequence view', () => {
   assert.match(edit, /disabled/);
 });
 
-test('WhatsApp is visible but disabled with Core’s reason for cold contacts', async () => {
+test('only email and LinkedIn can be selected for new outreach', async () => {
   const run = browser();
-  run(`state.contact='james';state.view={rules:{},sequence:[],
-    whatsapp_eligibility:{james:{eligible:false,reason:'A warm introduction is required.'}},
-    trace:{contacts:[{id:'james',name:'James'}],drafts:[]}}`);
-  const html = run('renderSequence()');
-  const button = html.match(/<button[^>]*data-channel="whatsapp"[^>]*>/)?.[0];
-  assert.ok(button, 'WhatsApp channel must be discoverable');
-  assert.match(button, /disabled/);
-  assert.match(button, /aria-describedby="channel-help"/);
-  assert.match(html, /A warm introduction is required\./);
-  run("action = () => { throw new Error('Cold contacts must not request WhatsApp'); }");
+  run("state.contact='lead';state.view={trace:{contacts:[{id:'lead',name:'Lead'}],drafts:[]}}");
+  assert.doesNotMatch(run('channelRowHTML()'), /WhatsApp|whatsapp/);
+  run("action=()=>{throw new Error('Retired channel called')}");
   await run("selectChannel('whatsapp')");
-});
-
-test('warm WhatsApp selects its own draft and keeps the review gate', async () => {
-  const run = browser();
-  run(`state.contact='linh';state.view={rules:{},sequence:[],
-    whatsapp_eligibility:{linh:{eligible:true,reason:null}},trace:{run_id:'demo',
-    contacts:[{id:'linh',name:'Linh'}],drafts:[
-      {id:'email',contact:'linh',touch:1,channel:'email',text:'Email copy.'},
-      {id:'whatsapp',contact:'linh',touch:8,channel:'whatsapp',text:'Warm copy.'}
-    ]}};render=()=>{};
-    action=async()=>trace().drafts.find(draft=>draft.channel==='whatsapp');`);
-  await run("selectChannel('whatsapp')");
-  assert.equal(run('activeDraft().id'), 'whatsapp');
-  const html = run('renderSequence()');
-  assert.match(html, /Review WhatsApp draft/);
-  assert.match(html, /WhatsApp drafts are copy-only\. Nothing is delivered\./);
-  assert.match(html, /data-action="approve-contact"/);
-  await run("selectChannel('email')");
-  assert.equal(run('activeDraft().id'), 'email');
-});
-
-test('WhatsApp fails closed without Core eligibility even on a warm route', () => {
-  const run = browser();
-  run(`state.contact='linh';state.view={rules:{},sequence:[],trace:{
-    route:{name:'partner_or_warm_intro'},paths:{connectors:[{target_id:'linh',intro_gate:true}]},
-    contacts:[{id:'linh',name:'Linh'}],drafts:[]}}`);
-  const html = run('renderSequence()');
-  assert.match(html.match(/<button[^>]*data-channel="whatsapp"[^>]*>/)?.[0] || '', /disabled/);
-});
-
-test('WhatsApp copy stays unavailable until Core approves the draft', () => {
-  const run = browser();
-  run(`state.contact='linh';state.view={rules:{},whatsapp_eligibility:{linh:{eligible:true}},
-    sequence:[{id:'intro',contact:'linh',touch:1,channel:'whatsapp',status:'draft'}],
-    trace:{contacts:[{id:'linh',name:'Linh'}],drafts:[
-      {id:'intro',contact:'linh',touch:1,channel:'whatsapp',text:'Unsupported claim.'}
-    ]}};`);
-  assert.doesNotMatch(run('renderSequence()'), /data-action="copy-draft"/);
-  assert.equal(run('canCopyDraft()'), false);
-  run("state.view.sequence[0].status='copy_ready'");
-  assert.match(run('renderSequence()'), /data-action="copy-draft"/);
-  assert.equal(run('canCopyDraft()'), true);
-});
-
-test('choosing WhatsApp prepares the same Core intro rather than fabricating a draft', async () => {
-  const calls = [];
-  const run = browser({calls});
-  run(`state.contact='linh';state.view={whatsapp_eligibility:{linh:{eligible:true}},
-    trace:{run_id:'demo',contacts:[{id:'linh'}],drafts:[
-      {id:'intro',contact:'linh',touch:1,channel:'email',text:'Sourced intro.'}
-    ]}};render=()=>{};
-    action=async(operation,data)=>{
-      calls.push({operation,...data});
-      const draft=trace().drafts[0];draft.channel='whatsapp';draft.subject='';return draft;
-    };`);
-  await run("selectChannel('whatsapp')");
-  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{operation:'prepare-whatsapp',contact_id:'linh'}]);
-  assert.equal(run('activeDraft().id'), 'intro');
-  assert.equal(run('state.touch'), 1);
-  assert.equal(run('state.channel'), 'whatsapp');
-});
-
-test('historical WhatsApp cannot hide the current connector’s new intro', async () => {
-  const run = browser();
-  run(`state.contact='linh';state.touch=1;state.view={whatsapp_eligibility:{linh:{eligible:true}},
-    trace:{run_id:'demo',contacts:[{id:'linh'}],drafts:[
-      {id:'old',contact:'linh',touch:1,channel:'whatsapp',recipient:'Maya',text:'Old intro.'},
-      {id:'current',contact:'linh',touch:8,channel:'email',recipient:'New connector',text:'Current intro.'}
-    ]}};render=()=>{};
-    action=async()=>{const current=trace().drafts[1];current.channel='whatsapp';return current;};`);
-  await run("selectChannel('whatsapp')");
-  assert.equal(run('activeDraft().id'), 'current');
-  assert.equal(run('state.touch'), 8);
 });
 
 test('Legacy account figures appear in the Snapshot without source links', () => {

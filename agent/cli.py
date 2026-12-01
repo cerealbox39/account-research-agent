@@ -454,7 +454,7 @@ def cmd_approve(args):
 
 CONFIG_FILES = (
     "config/connectors.yml", "config/contact_hierarchy.yml", "config/drafts.yml",
-    "config/outreach-templates.yml", "config/partners.yml", "config/rep_prefs.yml",
+    "config/partners.yml", "config/rep_prefs.yml",
     "config/routing.yml", "config/run.yml", "config/signals.yml",
 )
 

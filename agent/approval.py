@@ -6,6 +6,7 @@ from textwrap import shorten
 
 import yaml
 
+from . import outreach_guide
 from .cold_email import STYLE as FIRST_TOUCH_STYLE, first_touch_lines, verified_proof
 from .config import ROOT
 from .contacts import name_key
@@ -254,6 +255,13 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
                           for key in ("subject", "offer", "cta", "short_cta", "cold_subject") if key in variant}
         intro_asks = {variant[key] for variant in [fixed, *translated]
                       for key in ("intro_ask", "intro_ask_short") if key in variant}
+        guide = row.get("guide")
+        guide_ask = None
+        if guide:
+            expected_subject, expected = outreach_guide.render(trace, row, facts)
+            allowed = set(expected.splitlines())
+            fixed_subjects = {expected_subject}
+            guide_ask = next((line for line in expected.splitlines() if line.startswith("Open to 15 minutes")), None)
         greeting, signoff = fixed.get("greeting"), fixed["signoff"]
         is_intro = row["kind"] == "intro_note"
         intro = split_intro(text) if is_intro else None
@@ -291,8 +299,12 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
         # Fixed cold-outreach templates carry no account claims beyond their pre-approved
         # lines, so they satisfy the required-claim check the way generic openers do.
         legacy_cold = row.get("cold_template") in {"first_email", "follow_up"}
-        has_required_claims = (True if is_generic or legacy_cold and not is_intro
+        has_required_claims = (True if guide or is_generic or legacy_cold and not is_intro
                                else (blurb_sourced if is_intro else any(mapped)))
+        if guide and guide["event"] != outreach_guide.NEWS:
+            trigger = guide["trigger"]
+            has_required_claims = (trigger in row["facts_used"] and trigger in facts and
+                                   outreach_guide.event_for(facts[trigger]["claim"], row["recipient"]) == guide["event"])
         saved_proof = (row.get("proof") or {}).get("fact_id")
         missing_proof = first_touch and saved_proof in row["facts_used"] and fixed.get("proof_line") not in body
         if ("greeting" not in fixed or is_intro and not has_intro_ask
@@ -303,7 +315,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
                 or unsupported
                 or subject and subject not in fixed_subjects and not mapped_line(subject, quotes)):
             claim_errors.append(row["id"])
-        if unverified_numbers(text, subject, "\n".join(quotes), meeting_ask=fixed.get("cold_cta") if role_led else None):
+        if unverified_numbers(text, subject, "\n".join(quotes), meeting_ask=fixed.get("cold_cta") if role_led else guide_ask):
             number_errors.append(row["id"])
         contact = contacts[row["contact"]]
         role_used, used_facts = draft_specificity(row, contact, quotes, fixed, grounded)
@@ -361,8 +373,8 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
         result("role_status", "fail" if any(value not in {"confirmed", "rep-confirmed", "predicted"} for value in role)
                else "warn" if "predicted" in role else "pass", "Acknowledge any predicted roles before Send"),
         result("whatsapp_warm", "fail" if any(row["channel"] == "whatsapp"
-               and (row["route"] != "warm_intro" or not warm_connectors(trace, row["contact"])) for row in drafts) else "pass",
-               "WhatsApp requires a confirmed warm path"),
+               for row in drafts) else "pass",
+               "WhatsApp outreach has been retired."),
         result("warm_path_checked", "pass" if trace["paths"]["warm_path_checked"] in {"found", "none_found", "public_only"} else "fail",
                "Warm-path research must be recorded"),
         result("swap_the_name", "pass" if specificity else "warn", specificity or missing_specificity),

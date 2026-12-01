@@ -1,0 +1,67 @@
+import pytest
+
+from agent import core, drafts, outreach_guide
+from agent.approval import check_plan
+
+
+@pytest.mark.parametrize("event,claim", [
+    ("1. New role", "Example appointed James Whitfield as Head of Platform."),
+    ("2. Funding round", "Example announced a Series H funding round for payments integrations."),
+    ("3. New product launch", "Example launched Atlas for small business customers."),
+    ("4. New market expansion", "Example expanded into Singapore to serve local businesses."),
+    (outreach_guide.NEWS, "Example reported accelerating adoption of its payments API."),
+])
+def test_event_drives_all_four_touches_and_pre_send_checks(warm_sequence, event, claim):
+    _, trace = warm_sequence()
+    trace.update(evidence=[], facts=[], drafts=[], research_date="2026-12-01")
+    trace["report_summary"] = {"why_now":[{"reason":claim, "url":"https://example.test/news",
+                                          "event_date":"2026-11-25"}]}
+    rows = drafts.research_drafts(trace, {}, contact_id="c_james")
+    assert [(r["day"], r["channel"]) for r in rows] == [(1,"email"), (1,"linkedin"), (4,"email"), (7,"email")]
+    assert {r["guide"]["event"] for r in rows} == {event}
+    assert claim in rows[0]["text"]
+    assert all("[" not in r["text"] for r in rows)
+    steps = [dict(row, status="scheduled") for row in rows]
+    for row in rows:
+        _, checks = check_plan(trace, steps, ["c_james"], row["touch"], {}, [])
+        assert all(c["result"] == "pass" for c in checks if c["id"] in {"sourced_claims","verified_numbers","hard_rules"})
+
+
+def test_append_email_persists_and_retries_and_stops_after_reply(warm_sequence):
+    run_id, trace = warm_sequence()
+    cid = "c_james"
+    initial = core.load_sequence(run_id, contact_id=cid)
+    row = core.append_outreach_email(run_id,cid,10,initial[-1]["touch"])
+    assert row["channel"] == "email" and row["day"] == 10
+    assert core.append_outreach_email(run_id,cid,10,initial[-1]["touch"])["id"] == row["id"]
+    assert len(core.load_sequence(run_id,contact_id=cid)) == len(initial)+1
+    core.regenerate(run_id,contact_id=cid)
+    assert core.load_sequence(run_id,contact_id=cid)[-1]["day"] == 10
+    core.record_outcome(run_id,cid,1,status="sent")
+    core.record_outcome(run_id,cid,1,status="replied",reply_tag="Interested")
+    with pytest.raises(ValueError, match="paused"):
+        core.append_outreach_email(run_id,cid,13,row["touch"])
+
+
+def test_edit_and_delivery_history_survive_add_email_on_legacy_run(warm_sequence):
+    run_id, trace = warm_sequence()
+    cid = "c_james"
+    for row in trace["drafts"]:
+        row.pop("guide", None)
+        if row["contact"] == cid:
+            row["text"] += "\n\nPreviously saved edit."
+    core.save_trace(trace)
+    core.record_outcome(run_id, cid, 1, status="sent")
+    before = core.load_trace(run_id)["drafts"]
+    steps = core.load_sequence(run_id, contact_id=cid)
+
+    added = core.append_outreach_email(run_id, cid, 11, max(s["touch"] for s in steps))
+
+    assert added["guide"]["block"] == "Follow-up"
+    assert [r for r in core.load_trace(run_id)["drafts"] if r["id"] != added["id"]] == before
+    assert core.load_sequence(run_id, contact_id=cid)[0]["status"] == "sent"
+
+
+def test_event_does_not_congratulate_the_wrong_person_or_call_earnings_a_launch():
+    assert outreach_guide.event_for("Alex Tan appointed Robin to lead engineering.", "Alex Tan") == outreach_guide.NEWS
+    assert outreach_guide.event_for("Example released its annual results.", "Alex Tan") == outreach_guide.NEWS

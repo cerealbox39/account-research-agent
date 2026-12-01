@@ -5,6 +5,8 @@ from collections import defaultdict, deque
 import yaml
 
 from .cold_email import STYLE as FIRST_TOUCH_STYLE, compose_first_touch, role_angle
+from . import outreach_guide
+from .report_facts import why_now
 from .company import evidence_date
 from .config import ROOT, document_version, load_yaml
 from .contact_research import add_source
@@ -100,7 +102,7 @@ def settings_for(drafts=None):
             raise ValueError("Unknown draft setting")
         settings.update(drafts)
     days = settings["days"]
-    if (not isinstance(days, list) or not 1 <= len(days) <= 3 or any(type(day) is not int or day < 0 for day in days)
+    if days != [1, 1, 4, 7] and (not isinstance(days, list) or not 1 <= len(days) <= 3 or any(type(day) is not int or day < 0 for day in days)
             or days[0] != 0 or days != sorted(set(days))):
         raise ValueError("Draft days must start at 0, increase, and have one to three entries")
     for field, allowed in {"language": ("en", "id", "vi"), "length": ("short", "standard"), "subject_mode": ("ai", "templated")}.items():
@@ -248,14 +250,14 @@ def add_report_outreach_facts(trace):
     sections = (trace.get("ai_overview") or {}).get("sections") or {}
     report = (trace.get("business_report") or {}).get("sections") or {}
     findings = [*(trace.get("report_summary") or {}).get("why_now", []),
-                *sections.get("signals", []), *sections.get("deploy", []), *report.get("news", [])]
+                *why_now(trace), *sections.get("signals", []), *sections.get("deploy", []), *report.get("news", [])]
     urls = {row["url"]: row for row in trace["sources"] if row.get("url")}
     ratings = trace.get("evidence_relevance", {})
     rejected = {row["claim"].casefold() for row in trace["facts"] if ratings.get(row["id"]) == "no"}
     for row in findings:
         url, day = public_url(row.get("url")), iso_day(row.get("event_date"))
-        claim = " ".join((row.get("claim") or "").split())
-        if (not url or not scope(url, domain) or signal_recency(day, reference) != "current"
+        claim = " ".join((row.get("claim") or row.get("reason") or "").split())
+        if (not url or signal_recency(day, reference) != "current"
                 or row.get("devin_relevance") == "no" or claim.casefold() in rejected
                 or not claim.endswith((".", "!", "?")) or not draftable_fact(claim)
                 or SECURITY_LEAD.search(claim) or redact(claim) != claim):
@@ -692,7 +694,7 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
     else:
         prompt = INTRO_PROMPT if any(row["kind"] == "intro_note" for row in slots) else PROMPT
     if templates is not None:
-        definitions = load_yaml("config/outreach-templates.yml")["templates"]
+        definitions = load_yaml("docs/archive/outreach/legacy-templates.yml")["templates"]
         prompt += (" Follow the supplied template guidance without adding claims or removing required placeholders."
                    " Active rep rules may change the order of the offer and fact, but verified case studies still lead.")
         for spec in inputs["slots"]:
@@ -863,8 +865,7 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
                     previous_steps=(), include_linkedin=False):
     positioning = (ROOT / "knowledge" / "positioning.md").read_text(encoding="utf-8")
     rules_text = (ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8")
-    rules, settings = active_rules(rules_text), settings_for()
-    _, banned = hard_limits(rules)
+    rules = active_rules(rules_text)
     trace["versions"].update(positioning=document_version(positioning), rules=document_version(rules_text))
     evidence = evidence_summary(trace, preserve_batch_job=False)
     cards = evidence["cards"]
@@ -882,107 +883,65 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
                       key=lambda row: (row["rank"], row["id"]))
     existing = {row["contact"]: row["focus_signal"] for row in trace["drafts"]}
     delivered = {row["id"] for row in previous_steps if row["status"] in DELIVERED_STATES}
-    sent_claims = {row["id"]: next(iter(row["facts_used"]), None) for row in trace["drafts"] if row["id"] in delivered}
     existing.update((row["contact"], row["focus_signal"]) for row in trace["drafts"] if row["id"] not in delivered)
     existing.update((row["contact"], row["focus_signal"]) for row in previous_steps if row["status"] == "blocked")
-    snapshots = Snapshots(trace["mode"] == "offline")
-    if not snapshots.offline:
-        add_report_outreach_facts(trace)
-        readable = evidence_facts(trace, for_outreach=True)
-        cards = [{**card, "facts": [key for key in card["facts"] if key in readable]}
-                 for card in cards if any(key in readable for key in card["facts"])]
-    spend = Spend(config["max_spend"] if max_spend is None else max_spend)
-    spend.add(trace["totals"])
-    fallback_facts = [] if cards else company_news_facts(trace)
+    add_report_outreach_facts(trace)
     new = []
-    try:
-        for subject in selected:
-            wanted = focus_signal or existing.get(subject["id"])
-            focus = next((row for row in cards if row["id"] == wanted), cards[0]) if cards else None
-            all_facts = evidence_facts(trace, for_outreach=True)
-            base_ordered = ordered_facts(cards, focus, all_facts) if focus else sorted(
-                fallback_facts, key=lambda row: report_opener_priority(row, subject),
-            )
-            ordered = list(base_ordered)
-            if focus and len(ordered) < len(settings["days"]) + 1:
-                seen = {" ".join(re.findall(r"\w+", claim.casefold())) for _, claim in ordered}
-                for key, claim in company_news_facts(trace):
-                    ident = " ".join(re.findall(r"\w+", claim.casefold()))
-                    if ident not in seen:
-                        seen.add(ident)
-                        ordered.append((key, claim))
-            strength, strength_label, angle = draft_signal_metadata(
-                evidence, focus, has_facts=bool(ordered), target_name=subject["name"], facts=all_facts,
-            )
-            allow_generic = angle == "generic_opener"
-            match = match_customer(trace, [focus] if focus else [], for_outreach=True)
-            icp = match["strength"] if match else "weak"
-
-            def generate(*, legacy, facts_list=None):
-                active_ordered = ordered if facts_list is None else facts_list
-                plan = list(slot_plan(trace, subject, settings["days"], active_ordered, allow_generic=allow_generic,
-                                      template_sequence=not legacy, include_linkedin=include_linkedin and not snapshots.offline))
-                if sent_claims:
-                    keep_sequence_identities(plan, [row for row in previous_steps if row["contact"] == subject["id"]])
-                plan = plan_permitted_claims(plan, active_ordered, banned, sent_claims, allow_generic=allow_generic)
-                if not snapshots.offline and role_angle(subject) == "gatekeeper":
-                    if settings["language"] != "en":
-                        raise ValueError("Select English to draft a review-focused email for a gatekeeper.")
-                    plan = [row for row in plan if live_first_email(trace, settings, row)]
-                proof = None
-                if focus and angle == "pilot" and any(row["kind"] == "intro_note" or
-                        row["kind"] == "first_email" and not live_first_email(trace, settings, row) for row in plan):
-                    proof = proof_for(trace, focus, cards, snapshots, spend) if legacy else crm_proof(trace, match, snapshots, spend)
-                facts = evidence_facts(trace, for_outreach=True)
-                if proof and (proof_id := proof.get("fact_id")) and (
-                    proof_id not in facts or icp != "strong"
-                    or contains_banned_phrase(fact_copy(facts[proof_id]["claim"]), banned)
-                ):
-                    proof = {**proof, "fact_id": None, "published_metric": None} if legacy else None
-                templates = None if legacy else select_templates(
-                    trace, subject, plan, facts, focus, proof, icp, settings["days"], angle,
-                )
-                return generated_drafts(
-                    trace, subject, plan, focus, facts, proof, positioning, rules,
-                    settings, snapshots, spend, notes, blocked_steps=blocked_steps, crm_strength=icp, templates=templates,
-                    signal_strength=strength, signal_strength_label=strength_label, outreach_angle=angle,
-                    delivered_ids=delivered,
-                )
-
-            prior = [row for row in (*trace["drafts"], *previous_steps) if row["contact"] == subject["id"]]
-            if snapshots.offline and prior and not any(row.get("template_id") for row in prior):
-                try:
-                    new.extend(generate(legacy=True))
-                except MissingSnapshot:
-                    if len(ordered) == len(base_ordered):
-                        raise
-                    new.extend(generate(legacy=True, facts_list=base_ordered))
-            else:
-                source_count, fact_count = len(trace["sources"]), len(trace["facts"])
-                try:
-                    new.extend(generate(legacy=False))
-                except MissingSnapshot:
-                    if not snapshots.offline:
-                        raise
-                    del trace["sources"][source_count:]
-                    del trace["facts"][fact_count:]
-                    try:
-                        new.extend(generate(legacy=True))
-                    except MissingSnapshot:
-                        if len(ordered) == len(base_ordered):
-                            raise
-                        del trace["sources"][source_count:]
-                        del trace["facts"][fact_count:]
-                        try:
-                            new.extend(generate(legacy=False, facts_list=base_ordered))
-                        except MissingSnapshot:
-                            del trace["sources"][source_count:]
-                            del trace["facts"][fact_count:]
-                            new.extend(generate(legacy=True, facts_list=base_ordered))
-        trace["drafts"] = [{**LEGACY_DRAFT_DEFAULTS, **row} for row in trace["drafts"]
-                           if contact_id and row["contact"] != contact_id] + new
-    finally:
-        trace["totals"] = {"tokens_in": spend.tokens_in, "tokens_out": spend.tokens_out, "cost_usd": round(spend.cost, 8)}
+    for subject in selected:
+        focus = next((card for card in cards if card["id"] == (focus_signal or existing.get(subject["id"]))), None)
+        if focus is None:
+            focus = next((card for card in cards if subject["id"] in card.get("contacts", ())), None)
+        prior = [r for r in previous_steps if r["contact"] == subject["id"]]
+        extras = [(r["day"], "email", "follow_up", "Follow-up") for r in prior
+                  if r.get("template_id") == "guide_extra"]
+        facts = evidence_facts(trace, for_outreach=True)
+        ordered = company_news_facts(trace)
+        if focus:
+            ranked = ordered_facts(cards, focus, facts)
+            ordered = ranked + [r for r in ordered if r not in ranked]
+        strength, signal_label, angle = draft_signal_metadata(
+            evidence, focus, has_facts=bool(ordered), target_name=subject["name"], facts=facts)
+        match = match_customer(trace, [focus] if focus else [], for_outreach=True)
+        context, proof = outreach_guide.select_context(trace, subject, ordered, facts)
+        facts = evidence_facts(trace)
+        plan = []
+        for touch, (day, channel, kind, block) in enumerate([*outreach_guide.TOUCHES, *extras], 1):
+            row = {"id": f"d_{subject['id']}_{touch:02}", "contact": subject["id"], "recipient": subject["name"],
+                   "day": day, "touch": touch, "channel": channel, "kind": kind, "route": "direct",
+                   "label": "PRIMARY", "collapsed": False, "focus_signal": focus["id"] if focus else None,
+                   "icp_badge": match["strength"] if match else "weak", "icp_branch": "light_touch_opener",
+                   "signal_strength": strength, "signal_strength_label": signal_label, "outreach_angle": angle,
+                   "template_id": "guide_extra" if block == "Follow-up" else "guide_sequence",
+                   "guide": {**context, "block": block}, "proof": proof, "facts_used": [],
+                   "offer": "", "model_response_key": None}
+            plan.append(row)
+        keep_sequence_identities(plan, prior)
+        for row in plan:
+            if row["id"] in delivered:
+                continue
+            row["facts_used"] = [key for key in (context["trigger"], proof and proof["fact_id"]) if key]
+            title, text = outreach_guide.render(trace, row, facts)
+            if row["kind"] == "first_email" and proof and len(text.split()) > hard_limits(rules)[0]:
+                row["proof"] = None
+                title, text = outreach_guide.render(trace, row, facts)
+            if proof and proof["published_metric"] not in text:
+                row["proof"] = None
+                row["facts_used"].remove(proof["fact_id"])
+            ask = next((line for line in text.splitlines() if line.startswith("Open to 15 minutes")), None)
+            try:
+                count = validate_copy(text, title, row, hard_limits(rules), meeting_ask=ask,
+                                      allowed_number_text=" ".join([row["recipient"], trace["input"]["name"] or "",
+                                                                  *(facts[k]["claim"] for k in row["facts_used"])]))
+            except ValueError as exc:
+                if blocked_steps is None:
+                    raise
+                blocked_steps.append({**row, "status": "blocked", "reason": str(exc)})
+                continue
+            row.update(text=text, subject=title, word_count=count, edit_diff="",
+                       original={"text": text, "subject": title, "facts_used": list(row["facts_used"])})
+            new.append(row)
+    trace["drafts"] = [{**LEGACY_DRAFT_DEFAULTS, **r} for r in trace["drafts"]
+                       if r["id"] in delivered or contact_id and r["contact"] != contact_id] + new
     return new
 
 
@@ -997,7 +956,7 @@ def edit_saved_draft(trace, contact_id, channel, touch, text, subject=None, fact
         raise ValueError("Unknown contact, channel, or touch")
     facts = evidence_facts(trace)
     keys = list(dict.fromkeys(facts_used)) if facts_used is not None else draft["facts_used"]
-    allow_empty = draft.get("outreach_angle") == "generic_opener" or bool(draft.get("first_touch"))
+    allow_empty = draft.get("outreach_angle") == "generic_opener" or bool(draft.get("first_touch") or draft.get("guide"))
     if (not keys and not allow_empty) or any(key not in facts for key in keys):
         raise ValueError("Map the draft claims to known facts with source URLs and event dates")
     current_subject = draft["subject"] if subject is None else subject
@@ -1006,6 +965,9 @@ def edit_saved_draft(trace, contact_id, channel, touch, text, subject=None, fact
     rules = active_rules((ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8"))
     meeting_ask = (outreach_lines(trace, {**draft, "facts_used": keys}).get("cold_cta")
                    if draft.get("cold_template") == ROLE_LED_FIRST_EMAIL else None)
+    if draft.get("guide"):
+        _, canonical = outreach_guide.render(trace, draft, facts)
+        meeting_ask = next((line for line in canonical.splitlines() if line.startswith("Open to 15 minutes")), None)
     count = validate_copy(text, current_subject, draft, hard_limits(rules),
                           allowed_number_text="\n".join([draft["offer"], *(facts[key]["claim"] for key in keys)]),
                           meeting_ask=meeting_ask)

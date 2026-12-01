@@ -58,7 +58,7 @@ class KeyStatus(TypedDict):
 __all__ = [
     "RunStepError", "search_accounts", "start_run", "rerun_with_source", "list_runs", "load_trace", "save_trace", "company_summary",
     "PartnerEvidence", "contact_summary", "add_contact", "set_included", "verify_contact", "evidence_summary", "export_run",
-    "reroute", "whatsapp_eligibility", "prepare_whatsapp_draft", "edit_draft", "regenerate",
+    "reroute", "append_outreach_email", "whatsapp_eligibility", "prepare_whatsapp_draft", "edit_draft", "regenerate",
     "refresh_positioning", "approve_positioning",
     "run_checks", "send", "load_sequence", "next_steps", "record_outcome",
     "submit_feedback", "list_rules", "approve_rule", "edit_rule",
@@ -359,19 +359,57 @@ def whatsapp_eligibility(run_id: str, contact_id: str) -> Record:
 
 
 def prepare_whatsapp_draft(run_id: str, contact_id: str) -> Record:
+    raise ValueError("WhatsApp outreach has been retired.")
+
+
+def append_outreach_email(run_id: str, contact_id: str, day: int, after_touch: int) -> Record:
+    from . import outreach_guide
+    from .evidence import evidence_facts
+
     trace = load_trace(run_id)
-    path = trace_path(run_id).with_name("sequence.yml")
-    steps = read_sequence(path)
-    draft, reason = _whatsapp_intro(trace, contact_id, steps)
-    if draft is None:
-        raise ValueError(reason)
-    if draft["channel"] != "whatsapp":
-        use_whatsapp_copy(draft)
-        step = next(row for row in steps if row["id"] == draft["id"])
-        step["channel"] = "whatsapp"
-        save_trace(trace)
-        save_sequence(path, trace, load_run_config()["send_mode"], steps)
-    return draft
+    steps = load_sequence(run_id)
+    own = [r for r in steps if r["contact"] == contact_id]
+    drafts = [r for r in trace["drafts"] if r["contact"] == contact_id and r["route"] == "direct"]
+    if not drafts or trace["input"]["view"] == "abm":
+        raise ValueError("Generate a direct outreach sequence first.")
+    if any(r["status"] in {"paused", "stopped"} for r in own) or any(
+        o["contact"] == contact_id and o["status"] == "replied" for o in trace["outcomes"]
+    ):
+        raise ValueError("Follow-ups are paused after a reply.")
+    if not own:
+        raise ValueError("Generate a direct outreach sequence first.")
+    latest = max(r["touch"] for r in own)
+    repeat = next((r for r in drafts if r.get("added_after") == after_touch and r["day"] == day), None)
+    if repeat:
+        if not any(step["id"] == repeat["id"] for step in steps):
+            write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, load_run_config()["send_mode"],
+                           blocked_steps=[r for r in steps if r["status"] == "blocked"])
+        return repeat
+    if latest != after_touch:
+        raise ValueError("The sequence changed. Refresh before adding an email.")
+    if type(day) is not int or day <= max(r["day"] for r in own):
+        raise ValueError("Choose a day after the last step.")
+    base = next((r for r in drafts if r.get("guide")), None)
+    if not base:
+        from .drafts import add_report_outreach_facts, company_news_facts
+        contact = next(c for c in trace["contacts"] if c["id"] == contact_id)
+        add_report_outreach_facts(trace)
+        guide, _ = outreach_guide.select_context(trace, contact, company_news_facts(trace), evidence_facts(trace))
+        base = {**LEGACY_DRAFT_DEFAULTS, **drafts[0], "guide": guide, "recipient": contact["name"],
+                "label": "PRIMARY", "collapsed": False}
+        for field in ("cold_template", "first_touch"):
+            base.pop(field, None)
+    row = {**base, "id": f"d_{contact_id}_{latest+1:02}", "touch": latest+1, "day": day,
+           "channel": "email", "kind": "follow_up", "added_after": latest, "proof": None,
+           "template_id": "guide_extra", "guide": {**base["guide"], "block": "Follow-up"}, "edit_diff": ""}
+    row["facts_used"] = [base["guide"]["trigger"]] if base["guide"]["trigger"] else []
+    title, body = outreach_guide.render(trace, row, evidence_facts(trace))
+    row.update(subject=title, text=body, word_count=len(body.split()), original={"text":body,"subject":title,"facts_used":list(row["facts_used"])})
+    trace["drafts"].append(row)
+    save_trace(trace)
+    write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, load_run_config()["send_mode"],
+                   blocked_steps=[r for r in steps if r["status"] == "blocked"])
+    return row
 
 
 def edit_draft(
@@ -412,18 +450,11 @@ def regenerate(
     trace["drafts"] = [row for row in trace["drafts"] if row["kind"] != "forwardable" or row["id"] in delivered]
     trace["route"]["actions"] = [action for action in trace["route"]["actions"] if action != "forwardable_blurb"]
     blocked_steps = [row for row in steps if row["status"] == "blocked" and contact_id and row["contact"] != contact_id]
+    before_copy = {row["id"]: copy_contents(row) for row in trace["drafts"]}
     history = {row["id"]: row for row in trace["drafts"] if row["id"] in delivered}
-    whatsapp_before = {row["id"]: row for row in trace["drafts"] if row["channel"] == "whatsapp"}
     notes = [{key: row[key] for key in ("section", "quote", "text")} for row in research_items(trace, "research_note")] if use_notes else ()
     drafts = research_drafts(trace, config, contact_id=contact_id, focus_signal=focus_signal, notes=notes,
                             blocked_steps=blocked_steps, previous_steps=steps, include_linkedin=include_linkedin)
-    whatsapp_steps = {(row["id"], row["recipient"]) for row in steps if row["channel"] == "whatsapp"}
-    changed_copy_ids = set()
-    for row in drafts:
-        if (row["id"], row["recipient"]) in whatsapp_steps and row["route"] == "warm_intro" and row["kind"] == "intro_note":
-            use_whatsapp_copy(row)
-            if (prior := whatsapp_before.get(row["id"])) and copy_contents(row) != copy_contents(prior):
-                changed_copy_ids.add(row["id"])
     if history:
         restored = [{**LEGACY_DRAFT_DEFAULTS, **row} for row in history.values()]
         trace["drafts"] = [row for row in trace["drafts"] if row["id"] not in history] + restored
@@ -433,8 +464,9 @@ def regenerate(
     if FALLBACK.get().used:
         trace["model_fallback"] = GEMINI_FALLBACK_MODEL
     save_trace(trace)
-    write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"], blocked_steps=blocked_steps,
-                   changed_copy_ids=changed_copy_ids)
+    changed = {r["id"] for r in drafts if r["id"] in before_copy and before_copy[r["id"]] != copy_contents(r)}
+    write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"],
+                   blocked_steps=blocked_steps, changed_copy_ids=changed)
     return drafts
 
 

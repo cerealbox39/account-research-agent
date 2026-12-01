@@ -81,7 +81,7 @@ def proof_catalog():
             yield row
 
 
-def matched_proof(trace, topic, context):
+def matched_proof(trace, topic, context, *, industry_fallback=False):
     from .company import account_display_name, sourced_industry
 
     industry = (sourced_industry(trace) or {}).get("value") or ""
@@ -93,6 +93,8 @@ def matched_proof(trace, topic, context):
     names = {name_key(company.get("name") or ""), name_key(account_display_name(trace)),
              name_key((company.get("domain") or "").partition(".")[0])}
     matches = [row for row in proof_catalog() if topic in row["first_touch_topics"] and name_key(row["name"]) not in names]
+    if not matches and industry_fallback and sector:
+        matches = [row for row in proof_catalog() if row["industry"] == sector and name_key(row["name"]) not in names]
     def rank(row):
         overlap = sum(bool(re.search(rf"(?<!\w){re.escape(term)}(?!\w)", context, re.I))
                       for term in row.get("first_touch_cues", ()))

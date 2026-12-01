@@ -593,7 +593,7 @@ test('Contacts shows global rank buttons and a collapsed direct-reports disclosu
   const third = html.indexOf('data-action="rank-contact" data-id="third"');
   assert.ok(first >= 0 && first < second && second < third);
   assert.match(html, /data-id="first" aria-label="Change reach-out rank for First, currently 1">1<\/button>/);
-  assert.match(html, /<div class="contact-name"><button class="contact-rank"[^>]*>1<\/button><h3>First<\/h3>/);
+  assert.match(html, /<div class="contact-name"><button class="contact-rank"[^>]*>1<\/button><h3><a [^>]*>First<\/a><\/h3>/);
   assert.doesNotMatch(html, /class="eyebrow">(?:Executive sponsor|Modernisation programme)</);
   assert.match(html, /<details class="contact-card-details contact-direct-reports"><summary>Direct reports \(2\)<\/summary>[\s\S]*Third &lt;rep&gt; — Lead &amp; engineer/);
 });
@@ -3139,7 +3139,7 @@ test('Contacts links the name to a known profile and keeps search available for 
   assert.match(html, /<h3><a href="https:\/\/www.linkedin.com\/in\/cam-example"[^>]*>Cam Smith<\/a><\/h3>/);
   assert.doesNotMatch(html, />LinkedIn profile<|>Search LinkedIn</);
   run("delete state.view.trace.contacts[0].linkedin_url");
-  assert.match(run('renderContactCard(person("cam"))'), /<h3>Cam Smith<\/h3>[\s\S]*>Search LinkedIn</);
+  assert.match(run('renderContactCard(person("cam"))'), /<h3><a href="https:\/\/www\.linkedin\.com\/search\/results\/people\/[^"]*"[^>]*aria-label="Search LinkedIn for Cam Smith"[^>]*>Cam Smith<\/a><\/h3>/);
 });
 
 test('a pending LinkedIn review withholds Copy only for the affected note', () => {

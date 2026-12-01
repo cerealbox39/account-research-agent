@@ -25,7 +25,7 @@ def lint_reporting_person(row):
     if (not 1 <= len(words) <= 8 or not all(
             all(c.isalpha() or unicodedata.category(c).startswith("M") or c in "-’'" for c in word) or
             (len(word) == 2 and word[0].isalpha() and word[1] == ".") for word in words)
-            or re.search(r"\b(?:employees?|workforce|committee|staff|teams?|managers|workers|roles)\b", name, re.I)):
+            or re.search(r"\b(?:employees?|workforce|committee|staff|teams?|managers|workers|officers|roles)\b", name, re.I)):
         return "name"
     title = row.get("role") or row.get("detail") or ""
     if (not isinstance(title, str) or not title.strip() or len(title) > 120 or len(title.split()) > 16

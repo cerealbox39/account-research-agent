@@ -223,10 +223,10 @@ function contactLinkedIn(contact) {
 
 function contactProfileLink(contact, nameLabel = false) {
   const profile = contactLinkedIn(contact);
-  if (profile) return link(profile, nameLabel ? contact.name : 'LinkedIn profile', nameLabel ? '' : 'source');
+  if (profile) return link(profile, nameLabel ? contact.name : 'LinkedIn profile', nameLabel ? 'contact-profile-name' : 'source', contact.name + ' on LinkedIn');
   const query = [contact.name, trace().input?.name].filter(Boolean).join(' ');
   return link('https://www.linkedin.com/search/results/people/?keywords=' + encodeURIComponent(query), nameLabel ? contact.name : 'Search LinkedIn',
-    nameLabel ? '' : 'source', nameLabel ? 'Search LinkedIn for ' + query : '');
+    nameLabel ? 'contact-profile-name' : 'source', nameLabel ? 'Search LinkedIn for ' + query : '');
 }
 
 function personSource(value, date) {
@@ -2055,7 +2055,7 @@ function reportChartRows(overview, verified) {
     const title = (node.role || node.detail || '').trim();
     const personLabel = /^(?:[\p{L}\p{M}’'-]+\.?)(?:\s+[\p{L}\p{M}’'-]+\.?){0,7}$/u.test(name)
       && !/\p{L}{2,}\.(?:\s|$)/u.test(name)
-      && !/\b(?:employees?|workforce|committee|staff|teams?|managers|workers|roles|identified|given)\b/i.test(name);
+      && !/\b(?:employees?|workforce|committee|staff|teams?|managers|workers|officers|roles|identified|given)\b/i.test(name);
     const roleLabel = title && title.length <= 120 && title.split(/\s+/).length <= 16
       && !/(?:https?:|www\.|\]\(|[;%!?]|\.\s+[A-Z]|\b(?:reported|announced|rolled out|retired|had started)\b)/i.test(title);
     if (!excluded.has(key) && (person || (personLabel && roleLabel))) {
@@ -2322,13 +2322,12 @@ function renderContactCard(contact, {id: group, hidden} = {}) {
   const id = escape(contact.id);
   const deprioritised = Boolean(contact.deprioritised_reason);
   const rank = contactRank(contact);
-  const profile = contactLinkedIn(contact);
   const manager = person(contact.reports_to || contact.possible_reports_to);
   return `<article class="contact-card contact-row"${group ? ` data-contact-group="${escape(group)}"` : ''}${hidden ? ' hidden' : ''}>
     <header class="contact-card-head"><div>
     <div class="contact-name">${Number.isFinite(rank) ?
-      `<button class="contact-rank" data-action="rank-contact" data-id="${id}" aria-label="Change reach-out rank for ${escape(contact.name)}, currently ${escape(rank)}">${escape(rank)}</button>` : ''}<h3>${profile ? link(profile, contact.name, 'contact-profile-name', contact.name + ' on LinkedIn') : escape(contact.name)}</h3></div>
-    <p class="contact-title">${researchProse(contact.title)}</p>${profile ? '' : contactProfileLink(contact)}</div><div class="tags">${contactCardBadges(contact)}</div></header>
+      `<button class="contact-rank" data-action="rank-contact" data-id="${id}" aria-label="Change reach-out rank for ${escape(contact.name)}, currently ${escape(rank)}">${escape(rank)}</button>` : ''}<h3>${contactProfileLink(contact, true)}</h3></div>
+    <p class="contact-title">${researchProse(contact.title)}</p></div><div class="tags">${contactCardBadges(contact)}</div></header>
     <p class="small contact-reason">${researchProse(contact.reason || 'No selection reason supplied.')}</p>
     ${manager ? `<p class="small contact-reason">${contact.reports_to && contact.reporting_evidence?.url ? 'Reports to' : 'Possible report to'} <strong>${escape(manager.name)}</strong></p>` : ''}
     ${deprioritised ? `<p class="contact-deprioritised"><strong>Deprioritised:</strong> ${escape(contact.deprioritised_reason)}</p>` : ''}
@@ -2659,7 +2658,7 @@ function renderOutreachHistory() {
     </article>`).join('');
   return `<section class="compact outreach-history">
     <div class="heading"><div><div class="eyebrow">${escape(account.name || account.domain || 'Account')}</div>
-      <h1>Outreach results</h1><p class="subtitle">${trace().demo_fixture ? 'Sample outreach and replies from the offline demo.' : 'Review outreach and replies for this account.'}</p></div>
+      <h1>Outreach results</h1><p class="subtitle">${trace().demo_fixture ? 'Outreach recorded in this demo run.' : 'Review outreach and replies for this account.'}</p></div>
       <button type="button" data-action="refresh-outreach-history" ${state.outreachHistoryLoading ? 'disabled' : ''}>Refresh</button></div>
     ${state.gmailSyncError ? `<p role="alert">${escape(state.gmailSyncError)}</p>` : ''}
     ${state.outreachHistoryLoading ? '<p class="empty" role="status">Loading outreach history…</p>' :
@@ -2831,8 +2830,8 @@ function renderSequence() {
   const intro = state.outreachPath === 'introduction' && contact.centre !== 'connector';
   const role = label(contact.role_status);
   const active = intro ? 'introduction' : draft?.channel === 'linkedin' ? 'linkedin' : 'email';
-  const header = `<header class="outreach-identity"><h1>${escape(contact.name)}</h1>
-    <p>${researchProse(contact.title)}</p>${!draft?.recipient || draft.recipient === contact.name ? contactProfileLink(contact) : ''}<div class="tags">${tag(label(draft?.route || trace().route?.name || 'Not routed'))}
+  const header = `<header class="outreach-identity"><h1>${!draft?.recipient || draft.recipient === contact.name ? contactProfileLink(contact, true) : escape(contact.name)}</h1>
+    <p>${researchProse(contact.title)}</p><div class="tags">${tag(label(draft?.route || trace().route?.name || 'Not routed'))}
     ${tag(['confirmed','rep-confirmed'].includes(contact.role_status) ? '✓ ' + role : role)}${paused ? tag('Auto-paused', 'amber') : ''}</div></header>`
     + reachSelector(contact, active);
   if (intro) return header + `<section class="sequence-layout"><div class="sequence-main">${renderIntroduction(contact)}</div>${renderUsefulInformation(contact)}</section>`;

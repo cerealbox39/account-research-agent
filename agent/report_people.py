@@ -41,7 +41,7 @@ def profile_person(row):
     name = clean_text(row.get("name") or row.get("person"), 100)
     title = clean_text(row.get("role") or row.get("detail"), 120)
     person, _, suffix = name.partition(", ")
-    if suffix and re.search(r"\b(?:chief|CIO|CTO|director|head|VP|president)\b", suffix, re.I):
+    if suffix and re.search(r"\b(?:chief|C[A-Z]{1,3}O|director|head|VP|president)\b", suffix, re.I):
         return person, suffix
     return name, title
 
@@ -70,6 +70,11 @@ def include_reported_contacts(trace):
     if not source or not scope(source, "imagine.ai"):
         return
     contacts = trace.setdefault("contacts", [])
+    # Older saved runs kept the executive suffix inside the recipient name.
+    # Keep the contact ID so saved sequences and deep links still resolve.
+    for row in contacts:
+        if row.get("profile_reported") and ", " in row["name"]:
+            row["name"], row["title"] = profile_person({"name": row["name"], "role": row["title"]})
     seen = {name_key(row["name"]) for row in contacts}
     seen.update(name_key(name) for name in overview.get("excluded_profile_names", []))
     config = hierarchy(live=True)

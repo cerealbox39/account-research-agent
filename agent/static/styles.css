@@ -1883,6 +1883,8 @@ button.contact-rank {
   color: var(--muted)
 }
 
+.step .small { white-space: normal; overflow-wrap: anywhere }
+
 .step:hover {
   background: #ffffff70
 }
@@ -3836,7 +3838,7 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   font-size: var(--type-body);
 }
 
-.contact-profile-name, .contact-profile-name:hover { text-decoration: none }
+.contact-profile-name, .contact-profile-name:hover { color: var(--link); text-decoration: none }
 .contact-profile-name:hover { color: var(--action-hover) }
 
 .contact-card .contact-name h3 {

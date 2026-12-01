@@ -544,5 +544,18 @@ def test_dbs_demo_replays_the_same_account_in_two_clean_workspaces(tmp_path, mon
             assert view["sequence"] == view["trace"]["drafts"] == []
             history = client.get(f"/api/runs/{rid}/outreach-history").json()["entries"]
             assert history == []
+            roster = {row["name"]: row for row in view["trace"]["contacts"]}
+            assert set(roster) == {"Soh Kian Tiong", "Derrick Goh", "Nimish Panchmatia"}
+            assert roster["Nimish Panchmatia"]["linkedin_url"].endswith("/in/nimish-panchmatia-998919")
+            if laptop == "second":
+                # Exercises opening an existing contact card saved before title normalization.
+                saved = run.load_trace(rid)
+                old = next(row for row in saved["contacts"] if row["name"] == "Soh Kian Tiong")
+                old.update(name="Soh Kian Tiong, CRO", title="Risk Management", id="legacy-soh")
+                run.save_trace(saved)
+            contact_id = "legacy-soh" if laptop == "second" else roster["Soh Kian Tiong"]["id"]
+            generated = post(client, view, "regenerate", contact_id=contact_id, only_if_missing=True)
+            assert len(generated) == 4
+            assert all(row["text"].startswith("Hi Kian Tiong,") for row in generated)
             snapshots.append(json.dumps([view, history], sort_keys=True).replace(rid, "RUN"))
     assert snapshots[0] == snapshots[1]

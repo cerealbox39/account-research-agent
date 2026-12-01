@@ -37,9 +37,33 @@ def credentials_path():
         if candidate.is_file():
             return candidate
     raise GmailSetupError(
-        "Gmail is not set up. Follow docs/gmail-setup.md and place credentials.json at "
+        "In Connections, choose your Google Desktop OAuth JSON file, or place credentials.json at "
         f"{CONFIG_DIR / 'credentials.json'} (or set GOOGLE_APPLICATION_CREDENTIALS)."
     )
+
+
+def install_desktop_client(document):
+    client = document.get("installed") if isinstance(document, dict) else None
+    if not isinstance(client, dict):
+        raise GmailSetupError("Choose the JSON downloaded for a Google Desktop app OAuth client.")
+    client_id, secret = client.get("client_id"), client.get("client_secret")
+    if (not isinstance(client_id, str) or not client_id.endswith(".apps.googleusercontent.com")
+            or not isinstance(secret, str) or not secret.strip()):
+        raise GmailSetupError("The Desktop OAuth file is missing a valid client ID or client secret.")
+    # Only use Google's authorization and token endpoints, irrespective of uploaded fields.
+    installed = {"client_id": client_id, "client_secret": secret,
+                 "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                 "token_uri": "https://oauth2.googleapis.com/token", "redirect_uris": ["http://localhost"]}
+    CONFIG_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = CONFIG_DIR / "credentials.json"
+    with NamedTemporaryFile(mode="w", dir=CONFIG_DIR, encoding="utf-8") as tmp:
+        json.dump({"installed": installed}, tmp)
+        tmp.flush()
+        try:
+            os.link(tmp.name, path)
+        except FileExistsError:
+            raise GmailSetupError("A Desktop OAuth client is already installed. Click Connect Gmail.") from None
+    return reply_status()
 
 
 def _read_token(key=KEYRING_KEY, path=TOKEN_FALLBACK):

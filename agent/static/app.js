@@ -2366,6 +2366,10 @@ async function loadOutreachHistory({sync = false} = {}) {
 
 function gmailConnectionControls() {
   const connected = state.gmail?.connected;
+  if (state.gmail?.configured === false && !connected) {
+    return `<p>Download your Desktop app OAuth client JSON from <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Google Cloud</a>, then choose it here.</p>
+      <label>Google Desktop OAuth file <input type="file" accept=".json,application/json" data-gmail-client></label>`;
+  }
   return `<div class="actions">
     <button type="button" data-action="connect-gmail" ${state.gmailConnectionBusy ? 'disabled' : ''}>${state.gmailConnectionBusy ? 'Waiting for Gmail…' : connected ? 'Reconnect Gmail' : 'Connect Gmail'}</button>
     ${connected ? `<button type="button" data-action="disconnect-gmail" ${state.gmailConnectionBusy || state.outreachHistoryLoading ? 'disabled' : ''}>Disconnect</button>` : ''}
@@ -4102,6 +4106,23 @@ document.addEventListener('input', event => {
 });
 document.addEventListener('change', async event => {
   const control = event.target;
+  if (control.matches?.('[data-gmail-client]')) {
+    const file = control.files?.[0];
+    if (!file) return;
+    try {
+      if (file.size > 65536) throw new Error('Choose the small JSON file downloaded from Google Cloud.');
+      let data;
+      try { data = JSON.parse(await file.text()); }
+      catch { throw new Error('Choose a valid Google Desktop OAuth JSON file.'); }
+      state.gmail = await api('/api/connections/gmail/client', {method:'POST', data});
+      render();
+      notice('OAuth file saved. Click Connect Gmail to sign in.');
+    } catch (error) {
+      control.value = '';
+      notice(error.message);
+    }
+    return;
+  }
   if (control.id === 'gtm-account') {
     state.gtmAccount = control.value;
     render();

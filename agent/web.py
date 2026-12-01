@@ -170,6 +170,22 @@ def create_app(backend=None, *, offline=False):
 
         return reply_status()
 
+    @app.post("/api/connections/gmail/client")
+    async def install_gmail_client(request: Request):
+        from .gmail import install_desktop_client
+        import json
+
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > 65536:
+                raise HTTPException(413, "Choose the small JSON file downloaded from Google Cloud.")
+            raw.extend(chunk)
+        try:
+            document = json.loads(raw)
+        except (ValueError, UnicodeError):
+            raise HTTPException(400, "Choose a valid Google Desktop OAuth JSON file.") from None
+        return install_desktop_client(document)
+
     @app.post("/api/connections/gmail")
     def change_gmail_connection(body: GmailConnectionChange):
         from .gmail import connect_replies, disconnect_replies

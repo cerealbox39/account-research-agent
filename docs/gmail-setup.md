@@ -38,7 +38,7 @@ These steps are shared by reply sync and the optional CLI sending modes.
 5. Create the OAuth client: go to **APIs and services → Credentials → Create credentials → OAuth client ID**.
    - Application type: **Desktop app**. Name: anything.
    - Download the JSON file when offered.
-6. Save the downloaded file as `credentials.json` outside this repo — we recommend `~/.config/account-research-agent/credentials.json`. Alternatively, point `GOOGLE_APPLICATION_CREDENTIALS` to the file.
+6. Open **Connections** in Account Cracker and choose the downloaded file under **Google Desktop OAuth file**. Click **Connect Gmail**. For manual setup, save the downloaded file as `credentials.json` outside this repo — we recommend `~/.config/account-research-agent/credentials.json`. Alternatively, point `GOOGLE_APPLICATION_CREDENTIALS` to the file.
 
 ### What happens after
 

@@ -312,3 +312,28 @@ def test_provider_validation_surfaces_core_error_without_partial_save(tmp_path, 
     assert response.json()["detail"] == error
     assert "dummy-" not in response.text
     assert path.read_text() == original
+
+
+def test_install_gmail_desktop_client(tmp_path, monkeypatch):
+    import asyncio
+    import json
+    import httpx
+    from agent import gmail
+    from agent.web import create_app
+
+    monkeypatch.setattr(gmail, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(gmail, "_read_token", lambda *_: None)
+    monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
+
+    async def check():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://localhost") as client:
+            url = "/api/connections/gmail/client"
+            assert (await client.post(url, json={"web": {}})).status_code == 400
+            doc = {"installed": {"client_id": "test.apps.googleusercontent.com", "client_secret": "test-secret"}}
+            response = await client.post(url, json=doc)
+            assert response.json() == {"configured": True, "connected": False}
+            path = gmail.credentials_path()
+            assert path.stat().st_mode & 0o777 == 0o600
+            assert json.loads(path.read_text())["installed"]["client_id"] == doc["installed"]["client_id"]
+            assert (await client.post(url, json=doc)).status_code == 400
+    asyncio.run(check())

@@ -1,4 +1,5 @@
 """Shared application API for the CLI and local UI."""
+from contextlib import nullcontext
 from functools import partial
 from hashlib import sha256
 from typing import Any, Iterable, Literal, TypedDict
@@ -28,7 +29,8 @@ from .model import (
 from .partner_evidence import PartnerEvidence
 from .positioning import apply_positioning, propose_positioning
 from .rep_rules import apply_candidate, clean_rule_text, enforceable, read_rulebook, update_rule
-from .research_overview import report_sections_view, research_report_sections
+from .research_execution import EXECUTION, REPORT_PARTS, ResearchExecution
+from .research_overview import report_sections_view, research_report_sections, section_state
 from .routing import research_route, write_connectors
 from .run import iter_run_records, list_runs, load_trace, normalize_company, offline_company_name, save_trace, start_trace, trace_path
 from .sources import (
@@ -97,7 +99,7 @@ def search_accounts(query: str, *, offline: bool = False, max_spend: float | Non
 def start_run(
     company: str, *, domain: str | None = None, offline: bool = False,
     max_spend: float | None = None, view: str = "ae",
-    manual_sources: tuple[Record, ...] = (), generate_drafts: bool = True,
+    manual_sources: tuple[Record, ...] = (), generate_drafts: bool = True, on_ready=None, lookup_metrics=None,
 ) -> tuple[str, Record]:
     config = load_run_config()
     if manual_sources and (offline or config["mode"] == "offline"):
@@ -105,6 +107,32 @@ def start_run(
     run_id, trace = start_trace(company, domain=domain, offline=offline, max_spend=max_spend, view=view)
     if manual_sources:
         trace["input"]["manual_sources"] = list(manual_sources)
+    execution = None
+    if trace["mode"] == "live":
+        execution = ResearchExecution(save_trace, ready=on_ready, prior_stages=lookup_metrics)
+    token = EXECUTION.set(execution)
+    try:
+        if execution:
+            execution.checkpoint(trace)
+        elif on_ready:
+            on_ready(run_id)
+        return _finish_run(trace, config, max_spend, generate_drafts, execution)
+    except Exception:
+        if execution and execution.state == "running":
+            execution.checkpoint(trace, state="failed")
+        raise
+    finally:
+        EXECUTION.reset(token)
+
+
+RESEARCH_PHASES = {
+    "company": "identifying_account", "contacts": "finding_contacts", "evidence": "checking_evidence",
+    "route": "planning_outreach", "drafts": "creating_summary",
+}
+
+
+def _finish_run(trace, config, max_spend, generate_drafts, execution):
+    run_id = trace["run_id"]
     name = trace["input"]["name"]
     alias = offline_company_name(name) if trace["mode"] == "offline" else name
     for attempt in dict.fromkeys((name, alias)):
@@ -121,7 +149,8 @@ def start_run(
             stages.append(("drafts", partial(research_drafts, blocked_steps=blocked_steps)))
         for step, research in stages:
             try:
-                research(trace, config, max_spend)
+                with execution.stage(step) if execution else nullcontext():
+                    research(trace, config, max_spend)
             except ResearchError as exc:
                 if attempt != alias and isinstance(exc, MissingSnapshot):
                     break
@@ -136,6 +165,9 @@ def start_run(
                 save_trace(trace)
                 raise RunStepError(run_id, step, exc) from exc
             trace["pipeline_status"][step] = "complete"
+            if execution:
+                next_step = next((name for name, _ in stages if trace["pipeline_status"][name] == "pending"), None)
+                execution.checkpoint(trace, RESEARCH_PHASES.get(next_step, "building_reports"))
         else:
             break
     report_spend = Spend(config["max_spend"] if max_spend is None else max_spend)
@@ -146,13 +178,68 @@ def start_run(
         research_report_sections(trace, spend=report_spend)
     except (ResearchError, OSError) as exc:
         trace.setdefault("business_report", {"sections": {}, "status": str(exc)})
-    trace["totals"] = {"cost_usd": round(report_spend.cost, 8), "tokens_in": report_spend.tokens_in,
-                       "tokens_out": report_spend.tokens_out}
-    if fallback.used:
-        trace["model_fallback"] = GEMINI_FALLBACK_MODEL
-    save_trace(trace)
+    save_report_usage(trace, report_spend)
     write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"], blocked_steps=blocked_steps)
+    if execution:
+        for part, status in execution.parts.items():
+            if status in {"pending", "running"}:
+                execution.parts[part] = section_state(trace, part)
+        execution.checkpoint(trace, "complete", state="complete")
+    else:
+        save_trace(trace)
     return run_id, load_trace(run_id)
+
+
+def save_report_usage(trace, spend):
+    trace["totals"] = {"cost_usd": round(spend.cost, 8), "tokens_in": spend.tokens_in, "tokens_out": spend.tokens_out}
+    if FALLBACK.get().used:
+        trace["model_fallback"] = GEMINI_FALLBACK_MODEL
+
+
+@model_fallback_scope()
+def retry_report_section(run_id: str, section: str) -> None:
+    trace = load_trace(run_id)
+    if trace["mode"] != "live" or not trace["input"].get("domain") or section not in REPORT_PARTS:
+        raise ValueError("Choose a supported report section from a Live run.")
+    previous = trace.get("research_execution") or {}
+    sections = {part: section_state(trace, part) for part in REPORT_PARTS}
+    if sections[section] != "gap":
+        raise ValueError("This report section already has supported findings.")
+    spend = Spend(load_run_config()["max_spend"])
+    spend.add(trace["totals"])
+    FALLBACK.get().report_spend = spend
+
+    def save_checkpoint(updated):
+        metrics = updated["research_execution"]
+        # Preserve original run timings and record a targeted retry separately.
+        attempts = previous.get("section_retries", [])
+        retry = {"section": section, "phase": metrics["phase"], "stages": metrics["stages"]}
+        if "settled_ms" in metrics:
+            retry.update(elapsed_ms=metrics["settled_ms"], result=metrics["sections"][section])
+            attempts = [*attempts[-9:], retry]
+        updated["research_execution"] = {
+            **previous, "state": metrics["state"], "phase": metrics["phase"], "sections": metrics["sections"],
+            "revision": previous.get("revision", 0) + metrics["revision"], "section_retries": attempts,
+        }
+        updated["research_execution"].setdefault("first_result_ms", metrics["first_result_ms"])
+        if metrics["state"] == "running":
+            updated["research_execution"]["retrying"] = section
+        save_trace(updated)
+
+    execution = ResearchExecution(save_checkpoint, first_result=previous.get("first_result_ms"))
+    execution.parts.update(sections)
+    token = EXECUTION.set(execution)
+    try:
+        research_report_sections(trace, spend=spend, only=section)
+        save_report_usage(trace, spend)
+        execution.checkpoint(trace, "complete", state="complete")
+    except Exception:
+        execution.parts[section] = section_state(trace, section)
+        save_report_usage(trace, spend)
+        execution.checkpoint(trace, "complete", state="complete")
+        raise
+    finally:
+        EXECUTION.reset(token)
 
 
 def rerun_with_source(run_id: str, *, url: str, pdf: bytes | None = None,

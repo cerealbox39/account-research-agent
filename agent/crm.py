@@ -266,6 +266,10 @@ def social_proof_line(trace, cards):
 
 def outreach_case_examples(trace, claim):
     """Prefer industry peers and use relevant engineering work to fill gaps."""
+    return [row for row, _, _ in matching_customer_cases(trace, claim)]
+
+
+def matching_customer_cases(trace, claim):
     from .company import account_display_name, sourced_industry
     from .contacts import name_key
     from .report_synthesis import work_matches
@@ -290,8 +294,8 @@ def outreach_case_examples(trace, claim):
         if same_sector or shared_work:
             candidates.append((not same_sector, -shared_work, row["name"].casefold(), row))
     examples = {}
-    for _, _, _, row in sorted(candidates, key=lambda match: match[:3]):
-        examples.setdefault(row["name"], row)
+    for other_sector, negative_matches, _, row in sorted(candidates, key=lambda match: match[:3]):
+        examples.setdefault(row["name"], (row, not other_sector, bool(negative_matches)))
         if len(examples) == 2:
             break
     return list(examples.values())

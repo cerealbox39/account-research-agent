@@ -3,12 +3,18 @@
 No research, ranking, routing, approval, or send decisions live here. Missing
 pipeline chunks stay visibly unavailable; they never become demo successes.
 """
+from concurrent.futures import ThreadPoolExecutor
 from inspect import signature
+import logging
 from threading import RLock
+from uuid import uuid4
 
 
 from ._keys import _NAMES
 from .company import COMPANY_IDENTITY_FIELDS, UOB_OFFLINE_DOMAINS, preferred_company_identity
+from .research_execution import EXECUTION, REPORT_PARTS, ResearchExecution
+
+log = logging.getLogger(__name__)
 
 
 def _require_demo_account(company, domain=None):
@@ -61,6 +67,8 @@ class CoreBackend:
         self.offline = offline
         self._lock = RLock()
         self._searched_company_names = {}
+        self._jobs = {}
+        self._pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="research")
 
     def _call(self, function, *args, **kwargs):
         # Validate only the public call boundary, not errors inside core code.
@@ -79,27 +87,39 @@ class CoreBackend:
         offline = self.offline
         if offline:
             _require_demo_account(query)
-        candidates = self._call(self.core.search_accounts, query.strip(), offline=offline)
+        measurements = None
+        if offline:
+            candidates = self._call(self.core.search_accounts, query.strip(), offline=offline)
+        else:
+            lookup = ResearchExecution(None)
+            token = EXECUTION.set(lookup)
+            try:
+                with lookup.stage("account_lookup"):
+                    candidates = self._call(self.core.search_accounts, query.strip(), offline=offline)
+            finally:
+                EXECUTION.reset(token)
+            measurements = lookup.measurements()
         with self._lock:
             if offline != self.offline:
                 return candidates
             for row in candidates:
                 key = (row["name"], row["domain"])
                 self._searched_company_names.pop(key, None)
-                if row.get("legal_name"):
-                    self._searched_company_names[key] = {field: row[field] for field in COMPANY_IDENTITY_FIELDS if field in row}
+                identity = {field: row[field] for field in COMPANY_IDENTITY_FIELDS if field in row} if row.get("legal_name") else {}
+                self._searched_company_names[key] = (identity, measurements)
             while len(self._searched_company_names) > 50:
                 del self._searched_company_names[next(iter(self._searched_company_names))]
         return candidates
 
-    def start(self, company, *, domain=None, view="ae"):
+    def start(self, company, *, domain=None, view="ae", on_ready=None, return_view=True):
         with self._lock:
             offline = self.offline
-            identity = self._searched_company_names.get((company, domain))
+            identity, lookup = self._searched_company_names.get((company, domain), ({}, None))
         if offline:
             _require_demo_account(company, domain)
         run_id, trace = self._call(
             self.core.start_run, company, domain=domain, view=view, offline=offline, generate_drafts=False,
+            **({"on_ready": on_ready, "lookup_metrics": lookup} if on_ready else {}),
         )
         if identity:
             researched = trace.get("company_identity")
@@ -108,7 +128,69 @@ class CoreBackend:
                 trace["company_identity"] = preferred
                 with self._lock:
                     self.core.save_trace(trace)
-        return self.get(run_id)
+        return self.get(run_id) if return_view else None
+
+    def _queue(self, operation, *, run_id=None):
+        with self._lock:
+            if run_id:
+                self._ensure_writable(run_id)
+            if sum(job["state"] == "running" for job in self._jobs.values()) >= 2:
+                raise ValueError("Two research runs are already active. Wait for one to finish.")
+            if len(self._jobs) >= 30:
+                oldest = next(key for key, job in self._jobs.items() if job["state"] != "running")
+                del self._jobs[oldest]
+            job_id = uuid4().hex
+            job = self._jobs[job_id] = {"state": "running", "run_id": run_id, "job_id": job_id}
+
+        def ready(assigned_id):
+            with self._lock:
+                job["run_id"] = assigned_id
+
+        def run_job():
+            error = None
+            try:
+                operation(ready)
+            except (ValueError, CoreRequestError, FileNotFoundError) as exc:
+                error = str(exc)
+            except Exception:
+                log.exception("Research job failed")
+                error = "Research stopped unexpectedly. Open Run history for any results already saved."
+            finally:
+                with self._lock:
+                    job.update(state="failed" if error else "complete", error=error)
+
+        self._pool.submit(run_job)
+        return {"job_id": job_id}
+
+    def start_job(self, company, *, domain=None, view="ae"):
+        return self._queue(lambda ready: self.start(company, domain=domain, view=view, on_ready=ready, return_view=False))
+
+    def retry_section(self, run_id, section):
+        trace = self.trace(run_id)
+        if self.offline or trace["mode"] != "live" or section not in REPORT_PARTS:
+            raise ValueError("Choose a supported report section in Live mode.")
+        return self._queue(lambda _: self._call(self.core.retry_report_section, run_id, section), run_id=run_id)
+
+    def job(self, job_id, *, after):
+        with self._lock:
+            job = self._jobs.get(job_id) or next((job for job in reversed(self._jobs.values())
+                                                 if job["run_id"] == job_id), None)
+            if job is None:
+                raise FileNotFoundError(job_id)
+            result = dict(job)
+            if run_id := result["run_id"]:
+                trace = self.trace(run_id)
+                metrics = trace.get("research_execution") or {}
+                result["revision"] = metrics.get("revision", 0)
+                result["phase"] = metrics.get("phase")
+                result["first_result"] = metrics.get("first_result_ms") is not None
+                if result["revision"] != after or result["state"] != "running":
+                    result["view"] = self.get(run_id, trace=trace)
+            return result
+
+    def _ensure_writable(self, run_id):
+        if any(job["run_id"] == run_id and job["state"] == "running" for job in self._jobs.values()):
+            raise ValueError("Wait for the active report update before editing this run.")
 
     def trace(self, run_id):
         with self._lock:
@@ -140,9 +222,9 @@ class CoreBackend:
         with self._lock:
             update_history(run_id, outcome_id, **data)
 
-    def get(self, run_id):
+    def get(self, run_id, *, trace=None):
         with self._lock:
-            trace = self.trace(run_id)
+            trace = trace if trace is not None else self.trace(run_id)
             unavailable = []
 
             def optional(name, default, **kwargs):
@@ -175,6 +257,8 @@ class CoreBackend:
         with self._lock:
             if operation not in self.operations:
                 raise ValueError("Unknown action")
+            if operation not in {"notes", "rules", "sequence"}:
+                self._ensure_writable(run_id)
             if "run_id" in data:
                 raise ValueError("The run is set by the request URL")
             if operation == "bug-feedback":

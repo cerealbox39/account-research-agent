@@ -2946,3 +2946,28 @@ test('a saved draft outage tells the user how to retry without rerunning researc
   run("state.view.trace.pipeline_status.drafts='complete'");
   assert.doesNotMatch(run('renderResearch()'), /Outreach drafts are unavailable/);
 });
+
+test('ongoing research shows saved findings beside placeholders and exposes only failed section retries', () => {
+  const run = browser();
+  run(`state.view={trace:{mode:'live',input:{domain:'acme.test'},research_execution:{
+    state:'running',sections:{company:'ready',financial:'running',ai_overview:'running'}}},
+    business_report:{sections:{company:[{claim:'Acme provides financial services.',url:'https://acme.test/about'}]}}};`);
+  const running = run('renderDetailedReport()');
+  assert.match(running, /Acme provides financial services/);
+  assert.match(running, /Research in progress/);
+  assert.doesNotMatch(running, /Retry Financial/);
+  const finished = run(`trace().research_execution.state='complete';
+    trace().research_execution.sections.financial='gap'; renderDetailedReport()`);
+  assert.match(finished, /data-section-id="financial"[^>]*>Retry Financial/);
+  assert.doesNotMatch(finished, /Retry Company/);
+});
+
+test('GTM Engineer timing shows provider calls, retries, cache reuse and first findings', () => {
+  const run = browser();
+  const report = run(`renderResearchTiming({first_result_ms:12500,full_report_ms:42000,stages:{
+    detailed_report:{elapsed_ms:28000,calls:{Tavily:5,OpenAI:2},retries:{OpenAI:1},reused_pages:3}}})`);
+  assert.match(report, /First findings 12\.5 s · Full report 42\.0 s/);
+  assert.match(report, /Detailed Report.*28\.0 s/);
+  assert.match(report, /Tavily 5, OpenAI 2/);
+  assert.match(report, /OpenAI 1<\/td><td>3/);
+});

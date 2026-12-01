@@ -1,6 +1,7 @@
 """Company research: bounded source discovery and sourced fact extraction."""
 import re
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import date
 from unicodedata import normalize
 from urllib.parse import urlsplit
@@ -15,6 +16,7 @@ from .report_facts import (
     recent_news, tech_stack, unresolved_partnership_reference, why_now,
 )
 from .run import normalize_company
+from .research_execution import EXECUTION
 from .sources import (
     DOMAIN, CompanySite, Exa, ResearchSearch, ResearchSite, MissingSnapshot, ResearchError, Snapshots, Spend,
     _live_keys, _required_live_keys, ascii_hostname, host, public_url, redact, research_source, scope, stable_key,
@@ -421,9 +423,10 @@ def company_candidates_from_results(name, exa, search):
     unresolved = [row for _, row in ranked if "legal_name" not in row]
     if not exa.snapshots.offline and unresolved:
         with ThreadPoolExecutor(max_workers=min(5, len(unresolved))) as pool:
-            identities = pool.map(lambda row: candidate_page_name(row, name, ResearchSite(exa.snapshots, exa.spend)), unresolved)
+            site = ResearchSite(exa.snapshots, exa.spend)
+            identities = [pool.submit(copy_context().run, candidate_page_name, row, name, site) for row in unresolved]
             for row, identity in zip(unresolved, identities):
-                row.update(identity)
+                row.update(identity.result())
     rows = []
     seen = set()
     for _, row in ranked:
@@ -1025,15 +1028,6 @@ def research_company(trace, config, max_spend=None, *, root=None):
         trace["sources"], pages, publication_dates, detail_facts = collect_company_sources(
             domain, snapshots, exa, resolution, manual_sources=trace["input"].get("manual_sources", ()),
         )
-        model_error = None
-        try:
-            trace["facts"] = extract_company_facts(
-                domain, pages, snapshots, spend, model,
-                account_name=trace["input"]["name"], publication_dates=publication_dates, versions=trace["versions"],
-            )
-        except ModelUnavailable as exc:
-            model_error = exc
-        trace["facts"].extend(fact for fact in detail_facts if not any(row["id"] == fact["id"] for row in trace["facts"]))
         company_name = trace["input"]["name"]
         identity_pages = dict(pages)
         for source in trace["sources"]:
@@ -1053,6 +1047,18 @@ def research_company(trace, config, max_spend=None, *, root=None):
         identity = preferred_company_identity(identity, candidate_identity)
         if identity:
             trace["company_identity"] = identity
+        if (execution := EXECUTION.get()) and detail_facts:
+            trace["facts"] = list(detail_facts)
+            execution.checkpoint(trace)
+        model_error = None
+        try:
+            trace["facts"] = extract_company_facts(
+                domain, pages, snapshots, spend, model,
+                account_name=trace["input"]["name"], publication_dates=publication_dates, versions=trace["versions"],
+            )
+        except ModelUnavailable as exc:
+            model_error = exc
+        trace["facts"].extend(fact for fact in detail_facts if not any(row["id"] == fact["id"] for row in trace["facts"]))
         news_sources, news_facts = collect_recent_news(trace, domain, exa)
         trace["sources"].extend(row for row in news_sources if not any(src["id"] == row["id"] for src in trace["sources"]))
         trace["facts"].extend(fact for fact in news_facts if not any(row["id"] == fact["id"] for row in trace["facts"]))

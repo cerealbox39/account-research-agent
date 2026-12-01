@@ -107,6 +107,22 @@ def create_app(backend=None, *, offline=False):
             raise HTTPException(400, "Enter a company name or domain")
         return backend.start(body.company.strip(), domain=body.domain, view=body.view)
 
+    @app.post("/api/research-jobs", status_code=202)
+    def start_job(body: StartRun):
+        if not body.company.strip():
+            raise HTTPException(400, "Enter a company name or domain")
+        return backend.start_job(body.company.strip(), domain=body.domain, view=body.view)
+
+    @app.get("/api/research-jobs/{job_id}")
+    def research_job(job_id: str, after: int | None = Query(default=None, ge=0)):
+        validate_run_id(job_id)
+        return backend.job(job_id, after=after)
+
+    @app.post("/api/runs/{run_id}/retry-section/{section}", status_code=202)
+    def retry_section(run_id: str, section: str):
+        validate_run_id(run_id)
+        return backend.retry_section(run_id, section)
+
     def validate_run_id(run_id):
         import re
 

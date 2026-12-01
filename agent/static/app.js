@@ -83,6 +83,7 @@ function saveCollapsedSections() {
 const state = {
   view: null,
   settings: {},
+  researchWatch: null,
   screen: 'start',
   editingDraft: null,
   draftEdit: {},
@@ -376,6 +377,7 @@ async function loadGtmEngineer() {
 async function openSavedRun(id) {
   await loadRun(id);
   navigate('research');
+  resumeResearchWatch(id);
 }
 async function action(operation, data = {}, refresh = true) {
   const result = await api(`/api/runs/${encodeURIComponent(runID())}/${operation}`, {
@@ -528,24 +530,100 @@ async function searchHeaderCompanies() {
   }
 }
 
-async function startCandidateRun(candidate, accountView = 'ae') {
-  if (!candidate) return;
-  $$('.candidate, .header-search-item').forEach(button => button.disabled = true);
-  notice('Researching the account…', 'progress', true);
-  const view = await api('/api/runs', {
-    method: 'POST',
-    data: {
-      company: candidate.name,
-      domain: candidate.domain,
-      view: accountView
-    }
-  });
+const researchPhases = {
+  identifying_account: 'Identifying the account',
+  finding_contacts: 'Finding key contacts',
+  checking_evidence: 'Checking evidence',
+  planning_outreach: 'Assessing outreach options',
+  building_reports: 'Building the Detailed Report and AI Overview',
+  creating_summary: 'Creating the summary',
+};
+
+function openResearchView(view) {
   resetRunState();
   if ($('#dialog')?.open) closeDialog();
   state.view = view;
   state.contact = orderedContacts()[0]?.id;
-  $('#notice').hidden = true;
   navigate('research');
+}
+
+async function watchResearch(jobId, {run = null, section = null} = {}) {
+  const watch = {jobId, run, initialScreen: state.screen, previousRun: runID()};
+  state.researchWatch = watch;
+  let revision = run ? trace().research_execution?.revision ?? null : null;
+  let phase;
+  try {
+    while (state.researchWatch === watch) {
+      const query = revision == null ? '' : `?after=${revision}`;
+      const job = await api(`/api/research-jobs/${encodeURIComponent(jobId)}${query}`);
+      if (state.researchWatch !== watch) return;
+      if (watch.run && runID() !== watch.run) return;
+      revision = job.revision ?? revision;
+      if (job.view && (job.first_result || job.state !== 'running' || watch.run)) {
+        if (!watch.run) {
+          if (state.screen !== watch.initialScreen || runID() !== watch.previousRun) {
+            notice('Research is saved in Run history and will continue in the background.', 'info');
+            return;
+          }
+          watch.run = job.run_id;
+          openResearchView(job.view);
+        } else {
+          state.view = job.view;
+          if (!person(state.contact)) state.contact = orderedContacts()[0]?.id || null;
+          if (['research', 'contacts'].includes(state.screen) && !$('#dialog')?.open) render();
+        }
+      }
+      if (job.state !== 'running') {
+        const message = job.error || (section && trace().research_execution?.sections?.[section] !== 'ready'
+          ? 'This section still has no new supported findings.' : section ? 'Report section updated.' : '');
+        if (message) notice(message, job.error ? 'error' : 'info', Boolean(job.error));
+        else if ($('#notice')?.dataset.kind === 'progress') $('#notice').hidden = true;
+        return;
+      }
+      if (job.phase !== phase) {
+        phase = job.phase;
+        if ($('#notice')?.dataset.kind === 'progress' && !$('#notice').hidden && !section && researchPhases[phase]) {
+          notice(`${researchPhases[phase]}…`, 'progress', true);
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 1200));
+    }
+  } finally {
+    if (state.researchWatch === watch) state.researchWatch = null;
+  }
+}
+
+function resumeResearchWatch(id) {
+  if (state.researchWatch?.run === id || trace().research_execution?.state !== 'running') return;
+  void watchResearch(id, {run: id}).catch(() => {
+    if (runID() !== id) return;
+    trace().research_execution.state = 'interrupted';
+    render();
+    notice('Research is no longer running. The latest saved results are shown.', 'info');
+  });
+}
+
+async function startCandidateRun(candidate, accountView = 'ae') {
+  if (!candidate) return;
+  $$('.candidate, .header-search-item').forEach(button => button.disabled = true);
+  notice('Researching the account…', 'progress', true);
+  const request = {method: 'POST', data: {company: candidate.name, domain: candidate.domain, view: accountView}};
+  if (state.settings.offline === false) {
+    const job = await api('/api/research-jobs', request);
+    await watchResearch(job.job_id);
+  } else {
+    openResearchView(await api('/api/runs', request));
+    $('#notice').hidden = true;
+  }
+}
+
+async function retryResearchSection(section) {
+  const run = runID();
+  if (trace().research_execution?.state === 'running') return;
+  const job = await api(`/api/runs/${encodeURIComponent(run)}/retry-section/${encodeURIComponent(section)}`, {method: 'POST'});
+  if (runID() !== run) return;
+  notice(`Retrying ${section === 'ai_overview' ? 'AI Overview' : label(section)}…`, 'progress', true);
+  await watchResearch(job.job_id, {run, section});
 }
 
 function renderChrome() {
@@ -620,6 +698,32 @@ function renderHistory() {
     <section class="panel history-list" aria-label="Saved research" aria-busy="${state.historyLoading}">${content}</section></section>`;
 }
 
+const stageNames = {
+  account_lookup: 'Company search and domain lookup', company: 'Company facts', contacts: 'Contacts', evidence: 'Evidence', route: 'Outreach plan',
+  drafts: 'Drafts', detailed_report: 'Detailed Report', ai_overview: 'AI Overview',
+  synthesis: 'Synthesis', product_sources: 'Devin product sources',
+};
+
+function renderResearchTiming(metrics) {
+  if (!metrics) return '';
+  const duration = value => Number.isFinite(value) ? `${(value / 1000).toFixed(1)} s` : '—';
+  const rows = stages => Object.entries(stages || {}).map(([stage, value]) => {
+    const calls = Object.entries(value.calls || {}).map(([provider, count]) => `${provider} ${count}`).join(', ');
+    const retries = Object.entries(value.retries || {}).map(([provider, count]) => `${provider} ${count}`).join(', ');
+    return `<tr><td>${escape(stageNames[stage] || label(stage))}</td><td>${duration(value.elapsed_ms)}</td>
+      <td>${escape(calls || '—')}</td><td>${escape(retries || '—')}</td><td>${value.reused_pages || 0}</td></tr>`;
+  });
+  const timings = [`First findings ${duration(metrics.first_result_ms)}`,
+    Number.isFinite(metrics.full_report_ms) ? `Full report ${duration(metrics.full_report_ms)}`
+      : Number.isFinite(metrics.settled_ms) ? `Run finished ${duration(metrics.settled_ms)}` : ''].filter(Boolean);
+  return `<details class="research-timing"><summary>${timings.join(' · ')}</summary>
+    ${reportDetailTable('Stage timings', ['Stage', 'Time', 'Provider calls', 'Retries', 'Reused pages'], rows(metrics.stages), 'Timings are still being recorded.')}
+    ${(metrics.section_retries || []).map(attempt => `<p>Retry · ${escape(stageNames[attempt.section] || label(attempt.section))} · ${duration(attempt.elapsed_ms)} ·
+      ${attempt.result === 'ready' ? 'Found evidence' : 'Still missing evidence'}</p>
+      ${reportDetailTable('Retry timings', ['Stage', 'Time', 'Provider calls', 'Retries', 'Reused pages'], rows(attempt.stages), '')}`).join('')}
+    </details>`;
+}
+
 function renderGtmEngineer() {
   const {runs, requests} = state.gtmDashboard;
   const accounts = new Map();
@@ -634,7 +738,8 @@ function renderGtmEngineer() {
     .map(status => [status, live.filter(row => row.status === status).length]));
   const finished = outcomes.success + outcomes.partial + outcomes.failed;
   const rate = finished ? `${Math.round(100 * outcomes.success / finished)}%` : '—';
-  const statusLabels = {success:'Completed', partial:'Partial', failed:'Failed', unfinished:'Unfinished'};
+  const usableRate = finished ? `${Math.round(100 * (outcomes.success + outcomes.partial) / finished)}%` : '—';
+  const statusLabels = {success:'Completed', partial:'Usable with gaps', failed:'Failed', unfinished:'Unfinished'};
   const feedbackLabels = {draft:'Draft feedback', research:'Research feedback', bug:'App bug'};
   const inboxHTML = inbox.map(item => {
     const context = [item.company || item.domain, feedbackLabels[item.category], item.contact, item.section].filter(Boolean).join(' · ');
@@ -649,12 +754,12 @@ function renderGtmEngineer() {
         ${item.source_url ? source(item.source_url) : ''}</div>
     </div></article>`;
   }).join('');
-  const historyHTML = historyRows.map(row => `<button class="row history-run" type="button" data-action="open-run" data-id="${escape(row.run_id)}">
+  const historyHTML = historyRows.map(row => `<div class="history-entry"><button class="row history-run" type="button" data-action="open-run" data-id="${escape(row.run_id)}">
     <span class="row-body"><strong>${escape(row.company || row.domain || 'Unnamed account')}</strong>
       <span class="small muted">${escape(row.domain || 'Domain unknown')} · ${row.mode === 'offline' ? 'Demo' : 'Live'}</span>
-      <span class="small">${escape(statusLabels[row.status] || 'Unfinished')}${row.status_detail ? ` · ${escape(row.status_detail)}` : ''}</span>
+      <span class="small">${escape(row.mode === 'offline' ? 'Demo run' : (statusLabels[row.status] || 'Unfinished'))}${row.status_detail ? ` · ${escape(row.status_detail)}` : ''}</span>
       <time class="small muted" datetime="${escape(row.updated_at)}">Updated ${escape(timestamp(row.updated_at))}</time>
-    </span><span aria-hidden="true">↗</span></button>`).join('');
+    </span><span aria-hidden="true">↗</span></button>${renderResearchTiming(row.timing)}</div>`).join('');
   return `<section class="gtm-engineer">
     <div class="heading"><div><h1>GTM Engineer</h1><p class="subtitle">Feedback requests and research history</p></div>
       <div class="spacer"></div><button data-action="refresh-gtm-engineer" ${state.gtmLoading ? 'disabled' : ''}>Refresh</button></div>
@@ -665,9 +770,11 @@ function renderGtmEngineer() {
     </select></label>
     <div class="metrics report-metrics gtm-metrics" aria-busy="${state.gtmLoading}">
       <div class="metric"><div class="eyebrow">Live research success rate</div><strong>${rate}</strong>
-        <p>${outcomes.success} of ${finished} finished Live runs completed</p></div>
-      <div class="metric"><div class="eyebrow">Live run outcomes</div><strong>${outcomes.partial} partial · ${outcomes.failed} failed</strong>
-        <p>${outcomes.unfinished} unfinished</p></div>
+        <p>${outcomes.success} of ${finished} finished Live runs completed</p>
+        <p>${usableRate} usable, including runs with gaps</p></div>
+      <div class="metric"><div class="eyebrow">Live run outcomes</div><strong>${outcomes.success} completed</strong>
+        <p>${outcomes.partial} usable with gaps · ${outcomes.failed} failed</p>
+        <p>${outcomes.unfinished} unfinished · ${historyRows.length - live.length} demo</p></div>
       <div class="metric"><div class="eyebrow">Feedback requests</div><strong>${inbox.length}</strong>
         <p>${inbox.filter(item => item.status !== 'approved').length} need review</p></div>
     </div>
@@ -1063,10 +1170,11 @@ function renderResearchMetrics() {
     : state.view?.company?.account_details?.employee_count?.value ?? employeeInput?.value;
   const employees = employeeValue == null ? 'Unknown' : typeof employeeValue === 'number' ? employeeValue.toLocaleString('en-US') : employeeValue;
   const industry = state.view?.company?.account_details?.industry;
+  const peers = lookalikeRows();
   return `<div class="metrics report-metrics" role="group" aria-label="Account summary metrics">
     <div class="metric"><div class="eyebrow">Company size</div><div class="metric-facts"><p>Employees <strong>${escape(employees)}</strong></p><p>Annual revenue <strong>${escape(annualRevenueMetricText())}</strong></p><p class="metric-industry">Industry <strong>${escape(safeURL(industry?.url) && industry.value || 'Unknown')}</strong></p></div></div>
     <div class="metric"><div class="eyebrow">Buying signals</div><strong>${summary.drafts_enabled_by_default === undefined ? 'Not assessed' : summary.drafts_enabled_by_default ? 'Strong' : 'Light-touch'}</strong><p>${evidence().filter(card => card.tier === 'top').length} top · ${evidence().filter(card => card.tier === 'mid').length} mid</p></div>
-    <div class="metric"><div class="eyebrow">ICP match</div><strong>${escape(label(summary.icp_strength || 'Unknown'))}</strong><p>${escape(summary.lookalike?.name || 'No close customer match.')}</p></div>
+    <div class="metric"><div class="eyebrow">ICP match</div><strong>${escape(label(summary.icp_strength || 'Unknown'))}</strong><p>${peers.length ? peers.map(row => link(row.url, row.name)).join(', ') : 'No close customer match.'}</p></div>
   </div>`;
 }
 
@@ -1226,7 +1334,8 @@ function renderSimilarAccounts() {
   const rows = lookalikeRows();
   if (!rows.length) return '<p class="muted">No won-account records available for this research.</p>';
   return `${rows.map(row => `<p><strong>${link(row.url,row.name)}.</strong> ${researchText(row.work_summary,'similar-accounts') || 'No completed play supplied.'}
-      ${datedDay(row.work_date) ? `<time class="small muted" datetime="${escape(row.work_date)}">${escape(row.work_date)}</time>` : ''}</p>`).join('')}
+      ${datedDay(row.work_date) ? `<time class="small muted" datetime="${escape(row.work_date)}">${escape(row.work_date)}</time>` : ''}
+      ${row.label === 'Published Devin customer story' ? `<span class="small muted">${escape(row.why)}</span>` : ''}</p>`).join('')}
     ${fixtureNote(rows)}`;
 }
 
@@ -1290,7 +1399,10 @@ function renderResearch() {
   try {
     return `${accountHeading({showRoute:true, displayName:state.view?.company?.display_name})}<div class="layout">${railHTML()}<section id="research-content">
     ${draftFailureNotice()}
+    ${trace().research_execution?.state === 'running' ? `<p class="research-part-status" role="status"><span class="notice-spinner" aria-hidden="true"></span>
+      ${escape(researchPhases[trace().research_execution.phase] || 'Researching the account')}…</p>` : ''}
     ${renderResearchMetrics()}
+    ${trace().synthesis_status ? `<div class="research-part-status"><p class="muted">${escape(trace().synthesis_status)}</p>${researchPartStatus('summary', 'Summary')}</div>` : ''}
     ${renderSummarySection()}
     ${reportPanel('detail','2. Detailed report',renderDetailedReport())}
     ${reportPanel('ai-overview','3. AI Overview',renderAIOverview())}
@@ -1370,6 +1482,32 @@ function financialPeriod(row) {
   return fiscal ? `${fiscal[1]}-12-31` : datedDay(row.event_date) ? row.event_date.slice(0, 10) : '';
 }
 
+function researchPartStatus(part, title) {
+  const execution = trace().research_execution;
+  let status = execution?.sections?.[part];
+  if (execution?.state === 'interrupted' && status !== 'ready') status = 'gap';
+  if (!status) {
+    if (part === 'summary') {
+      status = trace().synthesis_status ? 'gap' : 'ready';
+    } else if (part === 'ai_overview') {
+      const overview = trace().ai_overview;
+      const available = overview?.snapshot_metrics?.length || Object.entries(overview?.sections || {})
+        .some(([key, rows]) => key !== 'questions' && rows?.length);
+      status = available && !overview?.status ? 'ready' : 'gap';
+    } else {
+      status = state.view?.business_report?.sections?.[part]?.length ? 'ready' : 'gap';
+    }
+  }
+  if (execution?.state === 'running' && (status === 'pending' || status === 'running')) {
+    if (part === 'summary') return '';
+    return '<p class="research-part-status muted"><span class="notice-spinner" aria-hidden="true"></span>Research in progress</p>';
+  }
+  if (state.settings.offline || trace().mode !== 'live' || !trace().input?.domain || status !== 'gap') return '';
+  const busy = execution?.state === 'running';
+  return `<button class="retry-report-part" data-action="retry-report-section" data-section-id="${escape(part)}"
+    ${busy ? 'disabled' : ''}>Retry ${escape(title)}</button>`;
+}
+
 function groupedBusinessCard(id, title, rows) {
   const definitions = businessGroups[id];
   if (!definitions) return reportCard(title, rows, `detailed-${id}`, 'No sourced findings for this section.');
@@ -1401,13 +1539,16 @@ function groupedBusinessCard(id, title, rows) {
     return items.length ? `<section class="business-group"><h4>${heading}</h4>${reportBullets(items.slice(0, limit), `detailed-${id}`)}</section>` : '';
   }).join('');
   return `<section class="detail-card"><h3>${title}</h3>
-    ${content || reportBullets(ungrouped, `detailed-${id}`, 'No sourced findings for this section.')}</section>`;
+    ${content || reportBullets(ungrouped, `detailed-${id}`,
+      trace().research_execution?.state === 'running' ? '' : 'No sourced findings for this section.')}
+    ${researchPartStatus(id, title)}</section>`;
 }
 
 function renderDetailedReport() {
   const report = state.view?.business_report;
   const headings = [['company', 'Company'], ['industry', 'Industry'], ['financial', 'Financial'], ['news', 'News']];
-  const status = report?.status || (!report ? 'Re-run in Live mode to generate the Tavily report.' : '');
+  const running = trace().research_execution?.state === 'running';
+  const status = report?.status || (!report && !running ? 'Re-run in Live mode to generate the Tavily report.' : '');
   const details = state.view?.company?.account_details || {};
   const coreFacts = (fields) => fields.flatMap(([key, title]) => {
     const row = details[key];
@@ -1522,6 +1663,10 @@ function renderRecentJobPostings() {
 function renderAIOverview() {
   const overview = state.view?.ai_overview;
   const sections = overview?.sections || {};
+  const progress = researchPartStatus('ai_overview', 'AI Overview');
+  const execution = trace().research_execution;
+  if (execution?.state === 'running' && !['ready', 'gap'].includes(execution.sections?.ai_overview)
+      && !trace().ai_overview) return `<div class="detail-report-grid">${progress}</div>`;
   const employee = state.view?.company?.account_details?.employee_count;
   const metrics = overview?.snapshot_metrics?.length ? overview.snapshot_metrics
     : (employee?.url && employee.value != null ? [{label: 'Employees',
@@ -1536,6 +1681,7 @@ function renderAIOverview() {
   return `<div class="detail-report-grid">
     ${overview?.provider === 'OpenAI web search' ? '<p class="muted">Based on public sources found with OpenAI web search.</p>' : !overview?.imagine_url ? '<p class="muted">Based on available account research.</p>' : ''}
     ${overview?.status ? `<p class="muted">${escape(overview.status)}</p>` : ''}
+    ${progress}
     ${sections.intro?.length ? reportCard('Introduction', sections.intro, 'ai-intro', '') : ''}
     ${renderReportSnapshot(metrics)}
     ${reportCard('How They Deploy', sections.deploy, 'ai-deploy', 'No sourced deployment details.')}
@@ -2949,6 +3095,9 @@ document.addEventListener('click', async event => {
   const busyKey = ['start-demo-research', 'start-live-research'].includes(name) ? 'research-mode' : name;
   await work(busyKey, async () => {
     switch (name) {
+      case 'retry-report-section':
+        await retryResearchSection(control.dataset.sectionId);
+        break;
       case 'dismiss-notice':
         $('#notice').hidden = true;
         break;
@@ -2965,6 +3114,7 @@ document.addEventListener('click', async event => {
         if (name !== 'new-search') {
           await setting({operation: name === 'start-demo-research' ? 'enable-demo-research' : 'enable-live-research'});
         }
+        state.researchWatch = null;
         resetRunState();
         state.searchVersion += 1;
         state.searchController?.abort();
@@ -3706,6 +3856,7 @@ async function readRoute() {
     return;
   }
   render();
+  if (id && id === runID()) resumeResearchWatch(id);
   if (state.screen === 'history') await loadRunHistory();
   if (state.screen === 'gtm-engineer') await loadGtmEngineer();
   if (state.screen === 'approve') await runChecks();

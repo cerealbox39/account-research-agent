@@ -8,7 +8,7 @@ from .config import load_yaml
 from .contact_research import add_source
 from .crm import SECTORS, official_customer_url
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
-from .model import ModelUnavailable, openai_json
+from .model import openai_json
 from .openai_research import clean_text, list_field
 from .sources import CompanySite, ResearchError, host, public_url
 
@@ -88,7 +88,7 @@ def relevant_cases(trace, evidence):
 def account_evidence(trace):
     inputs = (
         ("detailed", trace.get("business_report", {}).get("sections") or {}),
-        ("overview", trace["ai_overview"].get("sections") or {}),
+        ("overview", trace.get("ai_overview", {}).get("sections") or {}),
         ("overview", {"jobs": [{**job, "claim": f"{job['title']}. {job.get('use_case', '')}".strip()}
                                for job in trace.get("report_jobs", [])]}),
     )
@@ -139,11 +139,8 @@ def summarize_account(trace, snapshots, key, spend, product):
     def indexed(rows):
         return [{"id": idx, **row} for idx, row in enumerate(rows)]
 
-    try:
-        result = openai_json(snapshots, spend, key, prompt, {"account": trace["input"]["name"],
-            "account_evidence": indexed(evidence), "devin_products": indexed(product), "customer_cases": indexed(cases)})
-    except ModelUnavailable:
-        return {}
+    result = openai_json(snapshots, spend, key, prompt, {"account": trace["input"]["name"],
+        "account_evidence": indexed(evidence), "devin_products": indexed(product), "customer_cases": indexed(cases)})
 
     def lookup(row, field, items):
         idx = row.get(field) if isinstance(row, dict) else None

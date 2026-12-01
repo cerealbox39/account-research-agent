@@ -3038,6 +3038,14 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
 .summary-next-step h3 {
   margin: 0 0 8px;
   color: inherit;
+  font-size: clamp(1.35rem, 2.7cqi, 1.85rem);
+  line-height: 1.2;
+  letter-spacing: -.02em;
+}
+
+.summary-next-step h3 + p {
+  font-size: 1.08rem;
+  font-weight: 700;
 }
 
 .summary-next-step .next-step-pilot {
@@ -3312,4 +3320,34 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   .detail-card .account-details {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.research-part-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.research-part-status .notice-spinner {
+  flex: 0 0 18px;
+  height: 18px;
+}
+
+.retry-report-part {
+  justify-self: start;
+  margin-top: 10px;
+}
+
+.research-timing {
+  padding: 0 12px 12px;
+}
+
+.research-timing summary {
+  cursor: pointer;
+  font-size: .875rem;
+  color: var(--muted);
+}
+
+.research-timing .table-wrap {
+  margin-top: 10px;
 }

@@ -11,6 +11,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from ._keys import _KeyStoreError, _resolve_key_group
 from .openai_pricing import OPENAI_PRIMARY_MODEL, OPENAI_REASONING_EFFORT, OPENAI_TOKEN_RATES, terra_cost, terra_reserve
+from .research_execution import EXECUTION
 from .sources import ResearchError, Spend, _live_keys, _required_live_keys, json_request, redact, source_result, stable_key
 
 DEFAULT_MODEL = "gpt-4o-mini"
@@ -365,6 +366,8 @@ def openai_json(snapshots, spend, key, prompt, inputs, *, schema=None):
                     state.reserved_cost += estimate
             usage = {}
             try:
+                if attempt and (execution := EXECUTION.get()):
+                    execution.activity("OpenAI", calls=0, retries=1)
                 reply = json_request(f"{DEFAULT_BASE_URL}/chat/completions", headers=headers, payload=payload)
                 data = reply.get("data")
                 usage = chat_completion_usage(data)
@@ -413,9 +416,19 @@ def model_json(snapshots, spend, model, prompt, inputs, *, schema=None):
             "max_tokens": MAX_COMPLETION_TOKENS, "provider": {"require_parameters": True},
             "messages": [{"role": "system", "content": prompt}, {"role": "user", "content": data}],
         }
+        execution = EXECUTION.get()
+        attempts = 0
+
+        def send(body):
+            nonlocal attempts
+            if attempts and execution:
+                execution.activity("OpenRouter", calls=0, retries=1)
+            attempts += 1
+            return json_request(OPENROUTER_URL, headers=headers, payload=body)
+
         try:
             for attempt in range(2):
-                reply = json_request(OPENROUTER_URL, headers=headers, payload=payload)
+                reply = send(payload)
                 if attempt or "data" in reply or reply["reason"] not in TRANSIENT_ERRORS:
                     break
                 time.sleep(1)
@@ -424,14 +437,14 @@ def model_json(snapshots, spend, model, prompt, inputs, *, schema=None):
             }:
                 # The free pool may not have a route that supports strict schemas.
                 payload = {**payload, "response_format": {"type": "json_object"}}
-                reply = json_request(OPENROUTER_URL, headers=headers, payload=payload)
+                reply = send(payload)
             if "data" not in reply and reply["reason"] in {"HTTP 400", "HTTP 404", "HTTP 422"}:
                 plain = {k: v for k, v in payload.items() if k not in {"response_format", "provider", "temperature"}}
                 shape = json.dumps(response_format.get("json_schema", {}).get("schema", {}))
                 plain["messages"] = [{"role": "system", "content": f"{prompt}\nReturn only a JSON object. Schema: {shape}"},
                                      payload["messages"][1]]
                 payload = plain
-                reply = json_request(OPENROUTER_URL, headers=headers, payload=payload)
+                reply = send(payload)
             for attempt in range(2):
                 if "data" not in reply and reply["reason"] != "Invalid JSON response":
                     break
@@ -444,9 +457,8 @@ def model_json(snapshots, spend, model, prompt, inputs, *, schema=None):
                     raise OpenRouterUnavailable("OpenRouter did not return a complete JSON object")
                 system, user = payload["messages"]
                 correction = "Return one complete JSON object. Omit lower-priority entries if needed to fit."
-                reply = json_request(OPENROUTER_URL, headers=headers,
-                                     payload={**payload, "max_tokens": RECOVERY_COMPLETION_TOKENS,
-                                              "messages": [{**system, "content": f"{system['content']}\n{correction}"}, user]})
+                reply = send({**payload, "max_tokens": RECOVERY_COMPLETION_TOKENS,
+                              "messages": [{**system, "content": f"{system['content']}\n{correction}"}, user]})
         except ValueError:
             raise ResearchError("Unable to send the OpenRouter request.") from None
         reason = reply["reason"]

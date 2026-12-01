@@ -1,0 +1,150 @@
+from threading import Event
+from time import monotonic, sleep
+
+from fastapi.testclient import TestClient
+
+from agent import core, research_overview as report, run, sources
+from agent.evidence import evidence_summary
+from agent.feedback import research_run_status
+from agent.research_execution import EXECUTION, ResearchExecution
+from agent.web import create_app
+
+
+def test_web_publishes_finished_sections_and_retries_only_the_gap(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    for step in ("company", "contacts", "evidence", "route"):
+        monkeypatch.setattr(core, f"research_{step}", lambda *_: None)
+    monkeypatch.setattr(report, "current_devin_product", lambda *_: [])
+    monkeypatch.setattr(report, "report_model_key", lambda *_: None)
+    ai_started = Event()
+    finish_ai = Event()
+    financial_started = Event()
+    finish_financial = Event()
+    calls = []
+    source = {"claim": "Acme builds software for businesses.", "url": "https://acme.example/about"}
+
+    def business(trace, *args, search, category=None, on_section=None):
+        calls.append(category or "all")
+        if category:
+            assert category == "financial"
+            return {"sections": {category: [source]}, "status": ""}
+        assert ai_started.wait(4), "AI Overview must run alongside the Detailed Report"
+        on_section("company", [source], [])
+        financial_started.set()
+        assert finish_financial.wait(4)
+        return {"sections": {"company": [source], "industry": [source], "news": [source], "financial": []},
+                "status": "Financial research could not finish."}
+
+    def overview(trace, *_):
+        ai_started.set()
+        assert finish_ai.wait(4)
+        trace["ai_overview"] = {"sections": {"intro": [source]}}
+
+    monkeypatch.setattr(report, "business_report", business)
+    monkeypatch.setattr(report, "research_ai_overview", overview)
+
+    def await_job(client, ticket, predicate):
+        deadline = monotonic() + 4
+        while monotonic() < deadline:
+            response = client.get(f"/api/research-jobs/{ticket}")
+            assert response.status_code == 200, response.text
+            job = response.json()
+            if predicate(job):
+                return job
+            assert job["state"] == "running", job.get("error")
+            sleep(0.01)
+        raise AssertionError("Expected a research checkpoint before the deadline")
+
+    with TestClient(create_app(), base_url="http://localhost") as client:
+        response = client.post("/api/research-jobs", json={"company": "Acme", "domain": "acme.example"})
+        assert response.status_code == 202
+        ticket = response.json()["job_id"]
+        try:
+            assert financial_started.wait(4)
+            early = await_job(client, ticket, lambda job: job["first_result"])
+            assert early["state"] == "running"
+            assert early["view"]["business_report"]["sections"] == {"company": [source]}
+            assert early["view"]["trace"]["research_execution"]["sections"]["ai_overview"] == "running"
+            response = client.get(f"/api/research-jobs/{ticket}?after={early['revision']}")
+            assert "view" not in response.json()
+            finish_financial.set()
+            await_job(client, ticket, lambda job: job["view"]["business_report"].get("status"))
+        finally:
+            finish_ai.set()
+            finish_financial.set()
+        partial = await_job(client, ticket, lambda job: job["state"] == "complete")
+        trace = partial["view"]["trace"]
+        before = trace["research_execution"]
+        assert research_run_status(trace)[0] == "partial"
+        assert before["first_result_ms"] <= before["settled_ms"]
+        assert "full_report_ms" not in before
+        assert {"company", "evidence", "detailed_report", "ai_overview", "synthesis"} <= before["stages"].keys()
+
+        new_ticket = client.post(f"/api/runs/{partial['run_id']}/retry-section/financial")
+        assert new_ticket.status_code == 202
+        completed = await_job(client, new_ticket.json()["job_id"], lambda job: job["state"] == "complete")
+        refreshed = completed["view"]["trace"]
+        assert calls == ["all", "financial"]
+        assert refreshed["ai_overview"] == trace["ai_overview"]
+        assert refreshed["business_report"]["sections"] == {key: [source] for key in report.BUSINESS_SECTIONS}
+        assert refreshed["research_execution"]["first_result_ms"] == before["first_result_ms"]
+        assert refreshed["research_execution"]["section_retries"][0]["result"] == "ready"
+        assert research_run_status(refreshed)[0] == "success"
+
+
+def test_extracted_markdown_is_reused_across_adapters_with_provenance(tmp_path, monkeypatch):
+    url = "https://acme.example/about"
+    monkeypatch.setattr(sources, "_live_keys", lambda *_: {"TAVILY_API_KEY": "test-only"})
+    requests = []
+
+    def request(endpoint, *, headers, payload):
+        requests.append((endpoint, payload))
+        return 200, {}, b'{"results":[{"url":"https://acme.example/about","raw_content":"# Acme [Bank](/bank)"}]}'
+
+    monkeypatch.setattr(sources, "request", request)
+    execution = ResearchExecution(None)
+    token = EXECUTION.set(execution)
+    try:
+        with execution.stage("company"):
+            first = sources.ResearchSite(sources.Snapshots(False, tmp_path)).fetch(url, "acme.example")
+        with execution.stage("ai_overview"):
+            second = sources.ResearchSearch(sources.Snapshots(False, tmp_path), sources.Spend(0)).extract_pages(
+                [url], preserve_markdown=True,
+            )
+    finally:
+        EXECUTION.reset(token)
+    assert len(requests) == 1
+    assert first["text"] == "Acme Bank"
+    assert first["links"] == ["https://acme.example/bank"]
+    assert second["results"][0]["text"] == "# Acme [Bank](/bank)"
+    assert second["results"][0]["snapshot"] == first["snapshot"]
+    metrics = execution.measurements()
+    assert metrics["company"]["calls"] == {"Tavily": 1}
+    assert metrics["ai_overview"]["reused_pages"] == 1
+
+
+def test_model_outage_needs_saved_findings_to_count_as_usable():
+    trace = {
+        "pipeline_status": {"company": "OpenRouter request failed", "contacts": "deferred"},
+        "research_model_unavailable": {"step": "company"},
+    }
+    assert research_run_status(trace)[0] == "failed"
+    trace["business_report"] = {"sections": {"company": [{"claim": "Acme builds payment infrastructure."}]}}
+    assert research_run_status(trace)[0] == "partial"
+    trace["research_execution"] = {"state": "running"}
+    assert research_run_status(trace)[0] == "unfinished"
+
+
+def test_fintech_research_and_outreach_use_same_verified_peers(tmp_path, monkeypatch):
+    from agent.crm import outreach_case_examples
+
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    _, trace = run.start_trace("Airwallex", domain="airwallex.com")
+    trace["company_brief"] = {"details": {"industry": {"value": "Fintech", "url": "https://airwallex.com/about"}}}
+    claim = "Build payment provider integrations for the engineering team."
+    trace["report_summary"] = {"devin_use_case": {"task": claim}}
+    research = evidence_summary(trace)
+    outreach = outreach_case_examples(trace, claim)
+    assert [row["name"] for row in research["lookalike_rows"]] == [row["name"] for row in outreach]
+    assert research["lookalike"]["name"] == "EBANX"
+    assert research["icp_strength"] == "strong"

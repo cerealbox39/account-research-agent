@@ -1,11 +1,13 @@
 """Run the pinned Company Research Agent in its own Python environment."""
 import asyncio
+from collections import Counter
 from contextlib import redirect_stdout
 from datetime import date
 from email.utils import parsedate_to_datetime
 import json
 from pathlib import Path
 import sys
+from urllib.parse import urlsplit, urlunsplit
 
 if __package__:
     from .business_guidance import SECTION_GUIDANCE, TOPICS, report_source_priority
@@ -99,7 +101,7 @@ async def compose(state, categories, config, domain, research_date):
     results = await asyncio.gather(*(summarize(category) for category in categories), return_exceptions=True)
     briefings = {category: result for category, result in zip(categories, results) if isinstance(result, str) and result}
     edited = ""
-    if briefings:
+    if len(briefings) > 1:
         try:
             editor = Editor(config)
             editor.context.update({key: state[key] for key in editor.context})
@@ -112,12 +114,13 @@ async def compose(state, categories, config, domain, research_date):
     return {"briefings": briefings, "edited": edited, "references": {number: url for url, number in references.items()}}
 
 
-def openai_worker(payload):
+def model_worker(payload, calls):
     from langchain_core.callbacks import BaseCallbackHandler
     from langchain_openai import ChatOpenAI
 
     max_output = 4800
     budget = payload["model_budget"]
+    paid = payload.get("provider") == "openai"
 
     class OpenAIUsage(BaseCallbackHandler):
         raise_error = True
@@ -128,13 +131,23 @@ def openai_worker(payload):
             self.reserved = {}
 
         def on_chat_model_start(self, serialized, messages, *, run_id, **kwargs):
+            if not paid:
+                calls["OpenRouter"] += 1
+                return
             bytes_in = sum(len(str(message.content).encode("utf-8")) + 16 for batch in messages for message in batch)
             reserve = terra_reserve(bytes_in + 64, max_output)
             if self.usage["cost_usd"] + sum(self.reserved.values()) + reserve > budget:
                 raise ValueError("The run’s spend cap prevents more OpenAI report analysis.")
             self.reserved[run_id] = reserve
+            calls["OpenAI"] += 1
+
+        def on_llm_error(self, error, *, run_id, **kwargs):
+            self.reserved.pop(run_id, None)
 
         def on_llm_end(self, response, *, run_id, **kwargs):
+            self.reserved.pop(run_id, None)
+            if not paid:
+                return
             billed = (response.llm_output or {}).get("token_usage") or {}
             tokens_in, tokens_out = billed.get("prompt_tokens") or 0, billed.get("completion_tokens") or 0
             details = billed.get("prompt_tokens_details") or {}
@@ -143,11 +156,16 @@ def openai_worker(payload):
                 self.usage["tokens_out"] += tokens_out
                 self.usage["cost_usd"] += terra_cost(tokens_in, tokens_out, cached=details.get("cached_tokens"),
                                                      cache_write=details.get("cache_write_tokens"))
-                self.reserved.pop(run_id, None)
 
     meter = OpenAIUsage()
 
     def create_llm(role, config=None, *, streaming=False):
+        if not paid:
+            return ChatOpenAI(model=payload["model"], api_key=payload["model_key"],
+                              base_url="https://openrouter.ai/api/v1", temperature=0, streaming=streaming,
+                              default_headers={"HTTP-Referer": "https://github.com/guy-hartstein/company-research-agent",
+                                               "X-Title": "Company Research Agent"},
+                              max_retries=0, callbacks=[meter])
         return ChatOpenAI(
             model=payload["model"], api_key=payload["model_key"], base_url="https://api.openai.com/v1",
             reasoning_effort=OPENAI_REASONING_EFFORT, use_responses_api=False, store=False, service_tier="default",
@@ -173,22 +191,39 @@ async def collect(payload):
     from backend.nodes.researchers import CompanyAnalyzer, FinancialAnalyst, IndustryAnalyzer, NewsScanner
 
     model = payload["model"]
-    meter = None
+    calls = Counter()
     if payload.get("provider") == "openai":
-        meter = openai_worker(payload)
         config = LLMConfig()
     else:
         if model != "openrouter/free" and not model.endswith(":free"):
             raise ValueError("Expected a free OpenRouter model.")
         config = LLMConfig.resolve(payload.get("model_key") or payload.get("openrouter_key"), model)
+    meter = model_worker(payload, calls)
     key = payload["tavily_key"]
     analysts = {"company": CompanyAnalyzer, "industry": IndustryAnalyzer,
                 "financial": FinancialAnalyst, "news": NewsScanner}
+    if category := payload.get("category"):
+        analysts = {category: analysts[category]}
     state = await GroundingNode().run(payload["account"])
+
+    def page_key(url):
+        parts = urlsplit(url)
+        return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path or "/", parts.query, ""))
+
+    cache = payload.get("cached_pages") or {}
+    extracted, pending = {}, {}
+    reused = 0
 
     async def research(category, factory):
         try:
             analyst = factory(key, config)
+            search = analyst.tavily_client.search
+
+            async def counted_search(*args, **kwargs):
+                calls["Tavily"] += 1
+                return await search(*args, **kwargs)
+
+            analyst.tavily_client.search = counted_search
             generate = None if payload.get("retrieval_only") else analyst.generate_queries
             analyst.generate_queries = resilient_planner(generate, category)
             process = analyst._process_search_result
@@ -219,7 +254,54 @@ async def collect(payload):
     state.update({f"{category}_data": result or {} for category, result in zip(analysts, results)})
     state = await Collector().run(state)
     state = await Curator().run(state)
-    state = await Enricher(key).run(state)
+    enricher = Enricher(key)
+    extract_slots = asyncio.Semaphore(3)
+
+    async def download(batch):
+        async with extract_slots:
+            calls["Tavily"] += 1
+            try:
+                result = await enricher.tavily_client.extract(batch, extract_depth="advanced", format="markdown")
+            except Exception:
+                # The upstream enricher also keeps the original search excerpt on extraction errors.
+                return {}
+        found = {}
+        requested = {page_key(url) for url in batch}
+        for row in result.get("results", []):
+            if not isinstance(row.get("url"), str) or not (text := row.get("raw_content")) or not isinstance(text, str):
+                continue
+            cache_key = page_key(row["url"])
+            if cache_key in requested:
+                found[cache_key] = text
+                extracted[cache_key] = {"url": row["url"], "text": text[:100000]}
+        return found
+
+    async def fetch_shared(urls, on_enriched=None):
+        nonlocal reused
+        missing = {}
+        for url in urls:
+            cache_key = page_key(url)
+            if cache_key in cache or cache_key in pending or cache_key in missing:
+                reused += 1
+            else:
+                missing[cache_key] = url
+        keys = list(missing)
+        for offset in range(0, len(keys), enricher.batch_size):
+            group = keys[offset:offset + enricher.batch_size]
+            task = asyncio.create_task(download([missing[key] for key in group]))
+            pending.update(dict.fromkeys(group, task))
+        results = {}
+        for url in urls:
+            cache_key = page_key(url)
+            row = cache.get(cache_key)
+            text = row["text"] if row else (await pending[cache_key]).get(cache_key, "")
+            results[url] = text
+            if text and on_enriched:
+                on_enriched()
+        return results
+
+    enricher.fetch_raw_content = fetch_shared
+    state = await enricher.run(state)
     report = {
         "categories": {
             category: [{"url": url, "title": doc.get("title", ""),
@@ -238,8 +320,10 @@ async def collect(payload):
         except Exception:
             # Retrieval can still be summarized if editorial initialization fails.
             pass
-    if meter:
-        report["model_usage"] = meter.usage
+    report["model_usage"] = meter.usage
+    report["provider_calls"] = dict(calls)
+    report["extracted_pages"] = list(extracted.values())
+    report["reused_pages"] = reused
     return report
 
 

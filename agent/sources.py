@@ -24,6 +24,8 @@ from xml.etree import ElementTree
 
 from ._keys import _KeyStoreError, _resolve_keys
 from .config import ROOT, load_run_config
+from .research_execution import EXECUTION, provider_activity
+from .trace import atomic_text
 
 USER_AGENT = "AccountResearchAgent/0.1"
 MAX_BYTES = 25_000_000
@@ -116,7 +118,7 @@ class Snapshots:
             record = redact(live())
             record["fetched_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+            atomic_text(path, json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
         return {**record, "snapshot": relative, "cached": cached}
 
     def read_source(self, relative):
@@ -261,6 +263,7 @@ def request(url, *, headers=None, payload=None, public_only=False):
 
 
 def json_request(url, *, headers=None, payload=None):
+    provider_activity(url)
     code, _, body = request(url, headers=headers, payload=payload)
     if not 200 <= code < 300:
         return source_result("blocked", f"HTTP {code}" if code else "Request failed or timed out")
@@ -778,8 +781,26 @@ class ResearchSearch(Exa):
         return self._backup(result, lambda: super(ResearchSearch, self).contents(url))
 
     def extract_pages(self, urls, *, text_chars=24000, preserve_markdown=False):
-        return self._tavily("extract", {"urls": urls, "format": "markdown", "extract_depth": "advanced"},
-                            text_chars=text_chars, preserve_markdown=preserve_markdown)
+        def load(targets, limit, markdown):
+            result = self._tavily("extract", {"urls": targets, "format": "markdown", "extract_depth": "advanced"},
+                                  text_chars=limit, preserve_markdown=markdown)
+            provenance = {key: result[key] for key in ("snapshot", "fetched_at") if key in result}
+            return {**result, "results": [{**row, **provenance} for row in result.get("results", [])]}
+
+        execution = EXECUTION.get()
+        if not execution or self.snapshots.offline:
+            return load(urls, text_chars, preserve_markdown)
+        result = execution.page_batch(urls, lambda targets: load(targets, 100000, True))
+        for row in result["results"]:
+            text = row["text"]
+            if not preserve_markdown:
+                url = row["url"]
+                row["links"] = list(dict.fromkeys(link for raw in re.findall(r"\]\(([^\s)]+)\)", text)
+                                                 if (link := join_public_url(url, raw))))
+                text = re.sub(r"!?\[([^\]]+)\]\([^\s)]+\)", r"\1", text)
+                text = re.sub(r"^\s{0,3}#{1,6}\s+|\*\*|__", "", text, flags=re.M)
+            row["text"] = text[:text_chars]
+        return result
 
 
 class ResearchSite(CompanySite):
@@ -797,5 +818,6 @@ class ResearchSite(CompanySite):
             target = row["url"]
             if not scope(target, domain) or not (text := row.get("text")):
                 continue
-            return {**result, "url": target, "text": text, "links": row.get("links", [])}
+            return {**result, **{key: row[key] for key in ("snapshot", "fetched_at") if key in row},
+                    "url": target, "text": text, "links": row.get("links", [])}
         return {**result, "url": url, "status": result["status"] if result["status"] != "ok" else "empty"}

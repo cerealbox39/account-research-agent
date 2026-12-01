@@ -10,7 +10,7 @@ from .config import load_signals_config, load_yaml
 from .contact_research import DATES, add_source, digest_pages, event_date
 from .contacts import contact_summary
 from .use_case_fit import score_use_case_fit
-from .crm import lookalike_summary, match_customer
+from .crm import lookalike_summary, match_customer, matching_customer_cases
 from .evidence_sources import (
     ats_jobs, github_versions, iso_day, lifecycle, linked_boards_and_repos, recency_cutoff, recorded_research_date,
     report_job_links, signal_recency,
@@ -815,16 +815,30 @@ def evidence_summary(trace, *, preserve_batch_job=True):
             "axis": row["axis"], "label": row["label"], "score": row["score"], "evidence_ids": ids,
             "evidence": [{"id": fact_id, **facts[fact_id]} for fact_id in ids],
         })
-    match = match_customer(trace, cards)
-    lookalike = lookalike_summary(match)
+    customer_examples = []
+    if trace.get("mode") == "live":
+        recommendations = trace.get("report_summary") or {}
+        pilot = recommendations.get("devin_use_case") or {}
+        claim = " ".join([pilot.get("task", ""), *(card["suggested_pilot"] for card in cards
+                            if card.get("suggested_pilot") and card.get("devin_relevance") != "no")])
+        for customer, same_sector, same_work in matching_customer_cases(trace, claim):
+            reason = "Industry and engineering work" if same_sector and same_work else (
+                "Industry" if same_sector else "Engineering work"
+            )
+            customer_examples.append({
+                "name": customer["name"], "url": customer["url"], "label": "Published Devin customer story",
+                "why": f"Matched on {reason.lower()}.", "work_summary": customer["summary"],
+                "strength": "strong" if same_sector and same_work else "mid",
+            })
+    lookalike = customer_examples[0] if customer_examples else lookalike_summary(match_customer(trace, cards))
     return {
         "cards": cards, "dropped": trace["dropped_evidence"], "inactive_evidence": inactive,
         **({"fallback_signals": trace["evidence_fallback"]} if "evidence_fallback" in trace else {}), "signal_score": score,
         "use_case_fit": use_case_fit_rows,
         "drafts_enabled_by_default": score >= cutoff,
         "verdict": verdict,
-        "lookalike": lookalike, "lookalike_rows": [lookalike] if lookalike else [],
-        "icp_strength": match["strength"] if match else "weak",
+        "lookalike": lookalike, "lookalike_rows": customer_examples or ([lookalike] if lookalike else []),
+        "icp_strength": lookalike["strength"] if lookalike else "weak",
         "tech_stack": tech_stack, "regulatory_context": regulation,
         "ai_footprint": {"angle": angle, "sources": tools, "tools": named_tools,
                          "devin_position": position, "devin_position_basis": basis}, "source_health": trace["sources"],

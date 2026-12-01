@@ -7,6 +7,7 @@ from .config import ROOT
 from .model import model_json
 from .outreach_copy import PHOTO_POSITION_NOTE
 from .rep_rules import clean_rule_text, enforceable
+from .research_execution import useful_research
 from .sources import CompanySite, ResearchError, Snapshots, Spend, public_url, redact, scope, stable_key
 
 TAGS = {"too long", "wrong person", "weak evidence", "wrong angle", "don't lead with security"}
@@ -133,16 +134,27 @@ def queue_research(trace, *, kind, section, quote, fact_id, text, source_url):
 def research_run_status(trace):
     pipeline = trace.get("pipeline_status") or {}
     stages = {step: pipeline.get(step) for step in ("company", "contacts", "evidence", "route")}
+    execution = trace.get("research_execution") or {}
+    if execution.get("state") == "running":
+        return "unfinished", None
+    model_failure = trace.get("research_model_unavailable") or {}
     for step, status in stages.items():
-        if status not in (None, "pending", "complete", "deferred"):
+        if status not in (None, "pending", "complete", "deferred") and step != model_failure.get("step"):
             return "failed", f"{step.capitalize()}: {redact(str(status))}"
-    if "deferred" in stages.values() or trace.get("research_model_unavailable"):
-        return "partial", "Some research steps could not finish."
+    if execution.get("state") == "failed":
+        return "failed", "Research stopped before it could finish."
+    if model_failure or "deferred" in stages.values():
+        return ("partial", "Some research steps could not finish.") if useful_research(trace) else (
+            "failed", "The model was unavailable and no supported findings were saved.")
     if not all(status == "complete" for status in stages.values()):
         return "unfinished", None
     for report in ("business_report", "ai_overview"):
         if status := (trace.get(report) or {}).get("status"):
-            return "partial", redact(str(status))
+            return ("partial" if useful_research(trace) else "failed"), redact(str(status))
+    if trace.get("synthesis_status"):
+        return ("partial" if useful_research(trace) else "failed"), redact(trace["synthesis_status"])
+    if any(status == "gap" for status in (execution.get("sections") or {}).values()):
+        return ("partial" if useful_research(trace) else "failed"), "Some report sections have no supported findings."
     return "success", None
 
 
@@ -153,7 +165,8 @@ def engineer_dashboard(records):
         if not account:
             account = "name:" + " ".join((row["company"] or "Unnamed account").casefold().split())
         status, detail = research_run_status(trace)
-        runs.append({**row, "account": account, "status": status, "status_detail": detail})
+        runs.append({**row, "account": account, "status": status, "status_detail": detail,
+                     **({"timing": metrics} if (metrics := trace.get("research_execution")) else {})})
         for item in trace.get("feedback") or ():
             kind = item.get("type")
             if kind not in {"draft_feedback", "research_review"}:

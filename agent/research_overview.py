@@ -1,11 +1,14 @@
 """Company Research Agent retrieval and source-backed report summaries."""
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import nullcontext
 from contextvars import copy_context
 from copy import deepcopy
 from datetime import date
 import json
+import logging
 import os
 from pathlib import Path
+from queue import Queue
 import re
 import subprocess
 from urllib.parse import urlsplit
@@ -15,15 +18,17 @@ from .config import ROOT
 from .contact_research import add_source
 from .imagine_leadership import html_outline, markdown_outline
 from .model import (
-    FALLBACK, OPENAI_PRIMARY_MODEL, OPENROUTER_LIMITS, OPENROUTER_URL, TRANSIENT_ERRORS, ModelUnavailable,
+    FALLBACK, OPENAI_PRIMARY_MODEL, OPENROUTER_LIMITS, OPENROUTER_URL, TRANSIENT_ERRORS, ModelFallback, ModelUnavailable,
     gemini_fallback_json, live_model, note_openrouter_failure, openai_json, structured_object, using_gemini_fallback,
 )
 from .evidence_sources import company_careers_url, iso_day, recorded_research_date, recency_cutoff, report_job_links, signal_recency
 from .openai_research import search_overview
 from .report_people import enrich_people_and_jobs, report_contact_groups
+from .research_execution import EXECUTION, overview_findings
 from .report_synthesis import current_devin_product, summarize_account
 from .sources import PageParser, ResearchError, ResearchSearch, ResearchSite, Snapshots, Spend, _live_keys, json_request, public_url, redact, scope
 
+LOG = logging.getLogger(__name__)
 ORIGIN = "https://imagine.ai"
 AI_SECTIONS = {
     "intro": "Introduction", "snapshot": "Snapshot", "deploy": "How They Deploy",
@@ -430,7 +435,7 @@ def report_model_key(keys, model):
     return keys.get("OPENAI_API_KEY" if model == OPENAI_PRIMARY_MODEL else "OPENROUTER_API_KEY")
 
 
-def run_tavily(trace, keys, model):
+def run_tavily(trace, keys, model, *, category=None):
     key = report_model_key(keys, model)
     if not keys["TAVILY_API_KEY"] or not key:
         return {}, "Add Tavily and an OpenAI or OpenRouter key to generate this report."
@@ -453,6 +458,11 @@ def run_tavily(trace, keys, model):
                "account": {"company": account_display_name(trace), "company_url": "https://" + account["domain"],
                            "industry": (details.get("industry") or {}).get("value") or "Unknown",
                            "hq_location": (details.get("hq_location") or {}).get("value") or "Unknown"}}
+    execution = EXECUTION.get()
+    if execution:
+        payload["cached_pages"] = execution.extracted_pages()
+    if category:
+        payload["category"] = category
     try:
         result = subprocess.run([str(interpreter), str(Path(__file__).with_name("tavily_worker.py"))],
                                 cwd=upstream, input=json.dumps(payload), text=True, capture_output=True,
@@ -462,6 +472,11 @@ def run_tavily(trace, keys, model):
         return {}, "Company Research Agent could not finish. Check Tavily and your model provider."
     if not isinstance(data, dict) or not isinstance(data.get("categories"), dict):
         return {}, "Company Research Agent did not return usable results."
+    if execution:
+        for provider, calls in data.get("provider_calls", {}).items():
+            execution.activity(provider, calls=calls)
+        execution.remember_pages(data.get("extracted_pages", ()))
+        execution.reused(data.get("reused_pages", 0))
     if paid and spend is not None and isinstance(usage := data.get("model_usage"), dict):
         spend.add(usage)
     failed = [section.capitalize() for section in BUSINESS_SECTIONS if section in (data.get("failed") or [])]
@@ -562,18 +577,19 @@ def cited_business_rows(markdown, references, pools, domain, reference, category
     return sections
 
 
-def business_report(trace, snapshots, keys, model, *, search=None):
+def business_report(trace, snapshots, keys, model, *, search=None, category=None, on_section=None):
     from .report_facts import _page_default_day
 
     source_only = bool(trace.get("research_model_unavailable"))
-    raw, status = run_tavily(trace, keys, model)
+    categories = (category,) if category else BUSINESS_SECTIONS
+    raw, status = run_tavily(trace, keys, model, **({"category": category} if category else {}))
     search = search if search is not None else ResearchSearch(snapshots, Spend(0))
     account = trace["input"]
     domain = account["domain"]
     name = trace.get("company_identity", {}).get("legal_name") or account["name"]
     reference = recorded_research_date(trace)
     pools = {}
-    for section in BUSINESS_SECTIONS:
+    for section in categories:
         rows = [row for row in raw.get("categories", {}).get(section, [])
                 if public_url(row.get("url")) and report_source_priority(row["url"], domain) >= 0]
         official = section in {"company", "financial"}
@@ -644,16 +660,31 @@ def business_report(trace, snapshots, keys, model, *, search=None):
             rows.sort(key=lambda row: row.get("event_date") or "", reverse=True)
         return rows[:6]
 
+    sections = {}
+    sources = tuple(trace["sources"])
+
+    def accept(section, rows):
+        sections[section] = rows
+        if on_section:
+            on_section(section, rows, sources)
+
     if source_only:
-        sections = {section: fill(section) for section in BUSINESS_SECTIONS}
+        for section in categories:
+            accept(section, fill(section))
         if any(sections.values()):
             status = "AI analysis could not finish. Showing relevant source excerpts and headlines."
         elif not status:
             status = "AI analysis could not finish and no relevant source excerpts were found."
     else:
-        with ThreadPoolExecutor(max_workers=len(BUSINESS_SECTIONS)) as executor:
-            tasks = {section: executor.submit(copy_context().run, fill, section) for section in BUSINESS_SECTIONS}
-            sections = {section: task.result() for section, task in tasks.items()}
+        with ThreadPoolExecutor(max_workers=len(categories)) as executor:
+            tasks = {executor.submit(copy_context().run, fill, section): section for section in categories}
+            for task in as_completed(tasks):
+                try:
+                    rows = task.result()
+                except (ResearchError, OSError):
+                    rows = []
+                accept(tasks[task], rows)
+    sections = {section: sections[section] for section in categories}
     if all(sections.values()) and not source_only:
         status = ""
     elif not status:
@@ -827,6 +858,8 @@ def summary_signals(trace, snapshots, key, model, sections, fallback):
     )
     result = free_json(snapshots, key, model, prompt, {"account": trace["input"]["name"],
                        "signals": [{**row, "id": idx} for idx, row in enumerate(sources)]})
+    if not result:
+        raise ModelUnavailable("The model did not return a usable summary.")
 
     def resolve(row, field):
         if not isinstance(row, dict) or type(row.get("id")) is not int or not 0 <= row["id"] < len(sources):
@@ -895,21 +928,10 @@ def find_ai_provider_evidence(trace, search, company):
     return rows
 
 
-def research_report_sections(trace, *, spend):
+def research_ai_overview(trace, snapshots, keys, model, site, spend):
     from .company import account_display_name
 
-    if trace.get("mode") == "offline":
-        return
-    snapshots = Snapshots(False)
-    site = ResearchSite(snapshots, spend)
-    keys = _live_keys("TAVILY_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "SERPAPI_API_KEY")
-    product = current_devin_product(trace, site)
-    model = live_model(keys)
     fallback = fallback_overview(trace)
-    try:
-        trace["business_report"] = business_report(trace, snapshots, keys, model, search=site.search)
-    except (ResearchError, OSError):
-        trace["business_report"] = {"sections": {}, "status": "Company Research Agent could not save the Detailed Report."}
     key = None if trace.get("research_model_unavailable") else report_model_key(keys, model)
     try:
         profile = locate_profile(trace, snapshots, search=site.search)
@@ -946,12 +968,164 @@ def research_report_sections(trace, *, spend):
     if keys.get("TAVILY_API_KEY"):
         trace["ai_overview"]["provider_evidence"] = find_ai_provider_evidence(trace, site.search, company)
     enrich_people_and_jobs(trace, site, keys, spend, company)
-    if key and keys.get("OPENAI_API_KEY"):
-        summary = summarize_account(trace, snapshots, keys["OPENAI_API_KEY"], spend, product)
-        if summary:
-            trace["report_summary"] = summary
-    elif key:
-        trace["report_summary"] = summary_signals(trace, snapshots, key, model, sections, fallback)
+
+
+def merge_sources(trace, branch):
+    existing = {row["id"] for row in trace["sources"]}
+    for row in branch["sources"]:
+        if row["id"] not in existing:
+            trace["sources"].append(row)
+            existing.add(row["id"])
+
+
+def section_state(trace, part):
+    if part == "summary":
+        return "gap" if trace.get("synthesis_status") else "ready"
+    if part == "ai_overview":
+        overview = trace.get("ai_overview") or {}
+        return "ready" if overview_findings(overview) and not overview.get("status") else "gap"
+    rows = ((trace.get("business_report") or {}).get("sections") or {}).get(part)
+    return "ready" if rows else "gap"
+
+
+def research_report_sections(trace, *, spend, only=None):
+    if trace.get("mode") == "offline":
+        return
+    snapshots = Snapshots(False)
+    keys = _live_keys("TAVILY_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "SERPAPI_API_KEY")
+    model = live_model(keys)
+    execution = EXECUTION.get()
+    fallback = FALLBACK.get()
+    detailed = not only or only in BUSINESS_SECTIONS
+    overview = not only or only == "ai_overview"
+    stages = [stage for stage, enabled in (("detailed_report", detailed), ("ai_overview", overview)) if enabled]
+    parts = () if only == "summary" else (only,) if only else (*BUSINESS_SECTIONS, "ai_overview")
+    summaries = (not only or only == "summary" or "report_summary" in trace
+                 or all(name in trace for name in ("business_report", "ai_overview")))
+    updates = Queue()
+    if execution:
+        for part in parts:
+            execution.parts[part] = "running"
+        execution.checkpoint(trace, "creating_summary" if only == "summary" else "building_reports")
+
+    def publish_section(section, rows, sources):
+        if rows:
+            updates.put(("section", (section, rows, sources)))
+
+    def run_lane(stage, branch, lane_spend):
+        child = ModelFallback(openrouter_unavailable=bool(fallback and fallback.openrouter_unavailable),
+                              report_spend=lane_spend)
+        token = FALLBACK.set(child)
+        try:
+            with execution.stage(stage) if execution else nullcontext():
+                site = ResearchSite(snapshots, lane_spend)
+                try:
+                    if stage == "detailed_report":
+                        branch["business_report"] = business_report(
+                            branch, snapshots, keys, model, search=site.search,
+                            **({"category": only} if only else
+                               {"on_section": publish_section} if execution else {}),
+                        )
+                    elif stage == "ai_overview":
+                        research_ai_overview(branch, snapshots, keys, model, site, lane_spend)
+                    else:
+                        return branch, lane_spend, child, current_devin_product(branch, site)
+                except Exception as exc:
+                    if not isinstance(exc, (ResearchError, OSError)):
+                        LOG.exception("%s research stopped", stage)
+                    if stage == "product_sources":
+                        return branch, lane_spend, child, []
+                    status = ("Company Research Agent could not save the Detailed Report." if stage == "detailed_report"
+                              else "Some AI Overview research could not finish.")
+                    field = "business_report" if stage == "detailed_report" else stage
+                    if stage == "detailed_report":
+                        branch["business_report"] = {"sections": {}, "status": status}
+                    else:
+                        branch.setdefault(field, {"sections": {}})["status"] = status
+            return branch, lane_spend, child, []
+        finally:
+            FALLBACK.reset(token)
+
+    remaining = max(0.0, spend.maximum - spend.cost)
+    # Give each lane its own reservation so simultaneous calls respect the run cap.
+    allowance = remaining * (0.45 if len(stages) == 2 else 0.9)
+    product = []
+    with ThreadPoolExecutor(max_workers=len(stages) + int(summaries)) as pool:
+        active_stages = stages + (["product_sources"] if summaries else [])
+        for stage in active_stages:
+            branch = deepcopy(trace)
+            if only:
+                branch.pop("research_model_unavailable", None)
+                if stage == "ai_overview":
+                    branch.pop("ai_overview", None)
+            lane_spend = Spend(0 if stage == "product_sources" else allowance)
+            task = pool.submit(copy_context().run, run_lane, stage, branch, lane_spend)
+            task.add_done_callback(lambda completed, name=stage: updates.put((name, completed)))
+        remaining_stages = len(active_stages)
+        while remaining_stages:
+            stage, item = updates.get()
+            if stage == "section":
+                section, rows, sources = item
+                merge_sources(trace, {"sources": sources})
+                trace.setdefault("business_report", {"sections": {}})["sections"][section] = rows
+                execution.parts[section] = "ready"
+                execution.checkpoint(trace)
+                continue
+            remaining_stages -= 1
+            branch, lane_spend, child, result = item.result()
+            spend.add({"tokens_in": lane_spend.tokens_in, "tokens_out": lane_spend.tokens_out,
+                       "cost_usd": lane_spend.cost})
+            if fallback:
+                fallback.used |= child.used
+                fallback.openrouter_unavailable |= child.openrouter_unavailable
+            merge_sources(trace, branch)
+            if stage == "product_sources":
+                product = result
+                continue
+            if stage == "detailed_report":
+                report = branch["business_report"]
+                if only:
+                    previous = trace.setdefault("business_report", {"sections": {}})
+                    rows = report["sections"].get(only)
+                    if rows:
+                        previous["sections"][only] = rows
+                    gaps = [part.capitalize() for part in BUSINESS_SECTIONS if not previous["sections"].get(part)]
+                    previous["status"] = f"Research did not find supported findings for {', '.join(gaps)}." if gaps else ""
+                else:
+                    sections = {**trace.get("business_report", {}).get("sections", {}), **report["sections"]}
+                    trace["business_report"] = {**report, "sections": sections}
+            else:
+                if not only or section_state(branch, "ai_overview") == "ready" or not trace.get("ai_overview"):
+                    for field in ("ai_overview", "contacts", "group_contact_priority", "account_partners", "report_jobs"):
+                        if field in branch:
+                            trace[field] = branch[field]
+            if execution:
+                for part in ((only,) if only else BUSINESS_SECTIONS if stage == "detailed_report" else ("ai_overview",)):
+                    execution.parts[part] = section_state(trace, part)
+                execution.checkpoint(trace)
+
+    if summaries:
+        if execution:
+            execution.parts["summary"] = "running"
+            execution.checkpoint(trace, "creating_summary")
+        with execution.stage("synthesis") if execution else nullcontext():
+            key = None if not only and trace.get("research_model_unavailable") else report_model_key(keys, model)
+            try:
+                if key and keys.get("OPENAI_API_KEY"):
+                    if summary := summarize_account(trace, snapshots, keys["OPENAI_API_KEY"], spend, product):
+                        trace["report_summary"] = summary
+                elif key:
+                    sections = (trace.get("ai_overview") or {}).get("sections", {})
+                    if summary := summary_signals(trace, snapshots, key, model, sections, fallback_overview(trace)):
+                        trace["report_summary"] = summary
+                elif only == "summary":
+                    raise ModelUnavailable("Add an OpenAI or OpenRouter key to retry the summary.")
+            except (ResearchError, OSError):
+                trace["synthesis_status"] = "The model could not finish the summary. Sourced findings remain available."
+            else:
+                trace.pop("synthesis_status", None)
+        if execution:
+            execution.parts["summary"] = section_state(trace, "summary")
 
 
 def report_sections_view(trace):

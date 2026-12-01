@@ -7,7 +7,7 @@ import yaml
 
 from .config import ROOT, load_yaml
 from .evidence_sources import iso_day
-from .sources import host, public_url, scope
+from .sources import host, public_url, scope, stable_key
 
 CASE_LABEL = "example — verify before use"
 MOCK_LABEL = "Mock fixture"
@@ -115,7 +115,10 @@ def proprietary_context(trace):
     partner_contacts = []
     for row in account.get("partner_contacts") or []:
         if isinstance(row, dict) and all(text_value(row.get(key)) for key in ("company", "name", "role")):
-            partner_contacts.append({key: text_value(row.get(key)) for key in ("company", "name", "role", "given_name")})
+            partner = {key: text_value(row.get(key)) for key in ("company", "name", "role", "given_name")}
+            partner["id"] = "crm_partner_" + stable_key(partner["company"].casefold(), partner["name"].casefold())[:16]
+            partner["deprioritised_reason"] = trace.get("crm_partner_priorities", {}).get(partner["id"])
+            partner_contacts.append(partner)
     if partner_contacts:
         crm["partner_contacts"] = partner_contacts
         crm["partner_contacts_label"] = LOCAL_LABEL if "partner_contacts" in local else MOCK_LABEL

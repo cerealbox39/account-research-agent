@@ -1761,6 +1761,8 @@ button.contact-rank {
   margin-top: var(--space-2)
 }
 
+.existing-crm-contacts, .crm-conclusion { margin-top: var(--space-4) }
+
 .partner-evidence {
   padding: 22px 24px;
   margin-top: 22px

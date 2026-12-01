@@ -303,7 +303,21 @@ class CoreBackend:
                 return self._call(self._bug_feedback, run_id, **data)
             if operation in self.CONTACT_ACTIONS:
                 trace = self.trace(run_id)
-                result = self._call(getattr(self.core, self.CONTACT_ACTIONS[operation]), trace, **data)
+                action_trace = trace
+                partner_id = data.get("contact_id")
+                partner_action = (operation in {"deprioritise-contact", "restore-contact"}
+                                  and str(partner_id).startswith("crm_partner_"))
+                if partner_action:
+                    from .crm import proprietary_context
+                    _, crm = proprietary_context(trace)
+                    action_trace = {"contacts": crm.get("partner_contacts", [])}
+                result = self._call(getattr(self.core, self.CONTACT_ACTIONS[operation]), action_trace, **data)
+                if partner_action:
+                    priorities = trace.setdefault("crm_partner_priorities", {})
+                    if result.get("deprioritised_reason"):
+                        priorities[partner_id] = result["deprioritised_reason"]
+                    else:
+                        priorities.pop(partner_id, None)
                 self.core.save_trace(trace)
                 return result
             if operation in self.RUN_ACTIONS:

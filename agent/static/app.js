@@ -244,7 +244,8 @@ const contacts = () => {
   return (trace().contacts || []).map(row => ({...row,...annotated.get(row.id)}));
 };
 const selected = () => contacts().filter(contact => contact.include_in_plan);
-const person = id => contacts().find(contact => contact.id === id);
+const crmPartner = id => state.view?.company?.crm?.partner_contacts?.find(row => row.id === id);
+const person = id => contacts().find(contact => contact.id === id) || crmPartner(id);
 const contactId = row => row ? (row.contact ?? row.contact_id) : null;
 const contactRank = row => row.reach_out_rank ?? row.rank ?? Infinity;
 const orderedContacts = () => contacts().sort((a, b) => contactRank(a) - contactRank(b));
@@ -2251,16 +2252,10 @@ function renderPartnerEvidence() {
   const findings = partners.filter(row => ['confirmed-with-source', 'possible-unconfirmed'].includes(row.status));
   const crm = state.view.company?.crm || {};
   const partnersInTouch = crm.partner_contacts || [];
-  const targets = orderedContacts().filter(row => row.centre !== 'connector');
-  const directory = partnersInTouch.length ? `<h3>Partners we're in contact with</h3>
-    ${crm.partner_contacts_label === 'Mock fixture' ? '<p class="small muted">Fictional CRM data</p>' : ''}
-    <ul class="partner-list">${partnersInTouch.map((partner, index) => `<li class="partner-row">
-      <strong>${escape(partner.company)}</strong><p>${escape(partner.name)} · ${escape(partner.role)}</p>
-      ${targets.length ? `<form data-form="partner-intro" data-index="${index}" class="actions">
-        <label class="field">Request introduction to<select name="target">${targets.map(row =>
-          `<option value="${escape(row.id)}">${escape(row.name)}</option>`).join('')}</select></label>
-        <button class="primary" type="submit">Draft warm introduction</button></form>` : '<p class="small muted">Add an account contact to request an introduction.</p>'}
-    </li>`).join('')}</ul>` : '';
+  const directory = partnersInTouch.map(partner => `<article class="contact-card contact-row">
+    <header><h3>${escape(partner.name)}</h3><p class="contact-title">${escape(partner.company)} · ${escape(partner.role)}</p></header>
+    ${contactActions(partner)}
+  </article>`).join('');
   const account = trace().input?.name || trace().input?.domain || 'this account';
   const published = existingPartners();
   const publishedList = published.length ? `<details><summary>Published partnerships</summary>
@@ -2328,9 +2323,23 @@ function outreachButton(contact, className = '') {
   return `<button type="button"${className ? ` class="${className}"` : ''} data-action="send-outreach" data-id="${escape(contact.id)}"${trace().input?.view === 'abm' ? ' disabled' : ''}>Draft outreach</button>`;
 }
 
-function renderContactCard(contact, {id: group, hidden} = {}) {
+function contactActions(contact) {
   const id = escape(contact.id);
   const deprioritised = Boolean(contact.deprioritised_reason);
+  return `${deprioritised ? `<p class="contact-deprioritised"><strong>Deprioritised:</strong> ${escape(contact.deprioritised_reason)}</p>` : ''}
+    <div class="actions contact-actions">
+      ${outreachButton(contact, 'primary')}
+      ${deprioritised ? `<button data-action="restore-contact" data-id="${id}">Restore</button>` :
+        `<button data-action="deprioritise-contact" data-id="${id}" aria-controls="deprioritise-contact-${id}">Deprioritise</button>`}
+    </div>
+    ${deprioritised ? '' : `<form class="contact-deprioritise-form" id="deprioritise-contact-${id}" data-form="deprioritise-contact-form" data-id="${id}" hidden>
+      <label class="field">Reason<input name="reason" required maxlength="1000"></label>
+      <div class="actions"><button class="primary" type="submit">Save</button><button type="button" data-action="cancel-deprioritise">Cancel</button></div>
+    </form>`}`;
+}
+
+function renderContactCard(contact, {id: group, hidden} = {}) {
+  const id = escape(contact.id);
   const rank = contactRank(contact);
   const manager = person(contact.reports_to || contact.possible_reports_to);
   return `<article class="contact-card contact-row"${group ? ` data-contact-group="${escape(group)}"` : ''}${hidden ? ' hidden' : ''}>
@@ -2340,16 +2349,7 @@ function renderContactCard(contact, {id: group, hidden} = {}) {
     <p class="contact-title">${researchProse(contact.title)}</p></div><div class="tags">${contactCardBadges(contact)}</div></header>
     <p class="small contact-reason">${researchProse(contact.reason || 'No selection reason supplied.')}</p>
     ${manager ? `<p class="small contact-reason">${contact.reports_to && contact.reporting_evidence?.url ? 'Reports to' : 'Possible report to'} <strong>${escape(manager.name)}</strong></p>` : ''}
-    ${deprioritised ? `<p class="contact-deprioritised"><strong>Deprioritised:</strong> ${escape(contact.deprioritised_reason)}</p>` : ''}
-    <div class="actions contact-actions">
-      ${outreachButton(contact, 'primary')}
-      ${deprioritised ? `<button data-action="restore-contact" data-id="${id}">Restore</button>` :
-        `<button data-action="deprioritise-contact" data-id="${id}" aria-controls="deprioritise-contact-${id}">Deprioritise</button>`}
-    </div>
-    ${deprioritised ? '' : `<form class="contact-deprioritise-form" id="deprioritise-contact-${id}" data-form="deprioritise-contact-form" data-id="${id}" hidden>
-      <label class="field">Reason<input name="reason" required maxlength="1000"></label>
-      <div class="actions"><button class="primary" type="submit">Save</button><button type="button" data-action="cancel-deprioritise">Cancel</button></div>
-    </form>`}
+    ${contactActions(contact)}
     <details class="contact-card-details"><summary>Details</summary><div class="detail-body">${renderContactDetails(contact)}</div></details>
     ${renderDirectReports(contact)}
     </article>`;
@@ -2421,13 +2421,10 @@ function renderContacts() {
       id:group.id, hidden:Boolean(centre && group !== centre)
     })).join('')}
     <p id="empty-contact-centre" class="empty"${(centre ? centre.rows.length : cards.length) ? ' hidden' : ''}>${centre ? 'No contacts in this buying centre.' : 'No named outreach contacts in this report.'}</p></section>
-    ${crmRelationships().length ? `<article class="panel"><h2>Existing CRM Contacts</h2>
+    ${crmRelationships().length ? `<article class="panel existing-crm-contacts"><h2>Existing CRM Contacts</h2>
       ${crmRelationships().some(row => row.label === 'Mock fixture') ? '<p class="small muted">Includes fictional CRM data.</p>' : ''}
       ${renderCRMRelationships()}
-      ${ae ? `<form data-form="ping-account-ae" class="actions">
-        <label class="field">CRM contact<select name="contact">${crmRelationships().map((row, index) =>
-          `<option value="${index}">${escape(row.name)}</option>`).join('')}</select></label>
-        <button type="submit" class="primary">Ping ${escape(ae)} (AE) for warm intro or collaboration opportunity</button></form>` : ''}</article>` : ''}
+      ${ae ? `<p class="crm-conclusion"><strong>Conclusion</strong> · Ping ${escape(ae)} (AE) for warm intro or collaboration opportunity.</p>` : ''}</article>` : ''}
     ${renderPartnerEvidence()}
     ${renderMissingRoles()}</section>
   </div>`;
@@ -2501,6 +2498,10 @@ async function prepareContactDrafts(contact, run) {
 async function openContactOutreach(id) {
   const contact = person(id);
   if (!contact || contact.deprioritised_reason || contact.centre === 'connector' || trace().input?.view === 'abm') return;
+  if (crmPartner(id)) {
+    navigate('sequence', id);
+    return;
+  }
   const run = runID();
   const drafts = () => draftsFor(id).filter(row => ['email', 'linkedin'].includes(row.channel));
   if (!drafts().length || state.view?.stale_openers?.[id]) {
@@ -2822,9 +2823,22 @@ function draftBody(draft) {
   return body.split(url).map(escape).join(link(url, (draft.proof.name || 'Customer') + ' case study', 'source'));
 }
 
+function renderPartnerSequence(partner) {
+  const targets = orderedContacts().filter(row => row.centre !== 'connector' && !row.deprioritised_reason);
+  const target = targets[0];
+  return `<header class="outreach-identity"><h1>${escape(partner.name)}</h1><p>${escape(partner.company)} · ${escape(partner.role)}</p></header>
+    <section class="sequence-layout"><article class="panel"><h2>Warm introduction</h2>
+    ${partner.deprioritised_reason ? '<p>This partner has been deprioritised.</p>' : !target ? '<p>Add an account contact to request an introduction.</p>' :
+      `<form id="copy-partner-intro"><label class="field">Request introduction to<select name="target" data-partner="${escape(partner.id)}">
+        ${targets.map(row => `<option value="${escape(row.id)}">${escape(row.name)}</option>`).join('')}</select></label>
+        <label class="field">Message to ${escape(partner.name)}<textarea name="message" rows="8" required>${escape(introductionMessage(target, partner.given_name || partner.name, 'Cognition Partner'))}</textarea></label>
+        <div class="form-actions"><button type="submit" class="primary">Copy introduction request</button></div></form>`}</article></section>`;
+}
+
 function renderSequence() {
   const contact = person(state.contact);
   if (!contact) return '<p class="empty">Select a contact from the outreach plan.</p>';
+  if (crmPartner(contact.id)) return renderPartnerSequence(contact);
   const steps = sequenceFor(contact.id).filter(row => row.channel !== 'whatsapp' && (state.outreachPath !== 'direct' || !row.route || row.route === 'direct'));
   const draft = activeDraft();
   const step = steps.find(item => Number(item.touch) === Number(draft?.touch) && item.channel === draft?.channel) ||
@@ -4170,32 +4184,6 @@ document.addEventListener('submit', async event => {
   const name = form.dataset?.form || form.id;
   await work(name, async () => {
     switch (name) {
-      case 'ping-account-ae': {
-        const ae = state.view.company?.crm?.account_ae;
-        const contact = crmRelationships()[data.get('contact')];
-        if (!ae || !contact) throw new Error('Select a CRM contact.');
-        const account = trace().input?.name || trace().input?.domain;
-        const name = contact.name.replace(/ \(demo\)$/i, '');
-        const message = `Hi ${ae},
-
-I saw that ${name} (${contact.role}) is in our CRM for ${account}. Is there an opportunity I could help you with? If a separate conversation makes sense, would you introduce us?`;
-        openDialog('Coordinate with the account AE', `<form id="copy-crm-message">
-          <label class="field">Message to ${escape(ae)} (AE)<textarea name="message" rows="6" required>${escape(message)}</textarea></label>
-          <div class="form-actions"><button class="primary" type="submit">Copy message</button></div></form>`);
-        break;
-      }
-      case 'partner-intro': {
-        const partner = state.view.company?.crm?.partner_contacts?.[form.dataset.index];
-        const target = person(data.get('target'));
-        if (!partner || !target) throw new Error('Choose an account contact for this introduction.');
-        const message = introductionMessage(target, partner.given_name || partner.name, 'Cognition Partner');
-        openDialog('Warm introduction', `<form id="copy-partner-intro">
-          <label class="field">Message to ${escape(partner.name)} · ${escape(partner.company)}
-            <textarea name="message" rows="8" required>${escape(message)}</textarea></label>
-          <div class="form-actions"><button class="primary" type="submit">Copy introduction request</button></div></form>`);
-        break;
-      }
-      case 'copy-crm-message':
       case 'copy-partner-intro':
         await copyText(String(data.get('message')).trim());
         break;
@@ -4449,6 +4437,12 @@ document.addEventListener('input', event => {
 });
 document.addEventListener('change', async event => {
   const control = event.target;
+  if (control.matches?.('select[data-partner]')) {
+    const partner = crmPartner(control.dataset.partner);
+    const target = person(control.value);
+    if (partner && target) control.form.elements.message.value = introductionMessage(target, partner.given_name || partner.name, 'Cognition Partner');
+    return;
+  }
   if (control.id === 'view-as') {
     navigate(control.value);
     return;

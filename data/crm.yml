@@ -43,30 +43,30 @@ accounts:
       - name: Jamie Lin (demo)
         role: Platform engineering lead
         status: replied
-        owner: Demo account lead
+        owner: Crystal Lim
         rep_notes: [Asked to see how engineers review a generated test change.]
       - name: Morgan Teo (demo)
         role: Payments test lead
         status: replied
-        owner: Demo solutions engineer
+        owner: Crystal Lim
         rep_notes: [Offered to provide a synthetic payment API specification.]
     prior_touches:
       - date: '2026-11-05'
         contact: Jamie Lin (demo)
         type: Discovery call
-        owner: Demo account lead
+        owner: Crystal Lim
         what: Discussed the manual test updates that follow payment API changes.
         outcome: Jamie suggested a walkthrough with the payments test lead.
       - date: '2026-11-12'
         contact: Morgan Teo (demo)
         type: Workshop
-        owner: Demo solutions engineer
+        owner: Crystal Lim
         what: Reviewed a sample change to a payment status field.
         outcome: Morgan requested a test for how older clients handle the new value.
       - date: '2026-11-19'
         contact: Jamie Lin (demo)
         type: Follow-up email
-        owner: Demo account lead
+        owner: Crystal Lim
         what: Shared the example test diff for engineering review.
         outcome: Awaiting feedback on coverage for older clients.
   dbs.com.sg: *dbs

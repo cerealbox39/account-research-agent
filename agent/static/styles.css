@@ -3837,3 +3837,19 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
 .contact-card :is(button, select, .tag, .small, .source, .field) {
   font-size: var(--type-caption);
 }
+
+.active-rules summary {
+  font-size: var(--type-section);
+  font-weight: var(--weight-strong);
+  cursor: pointer;
+}
+.active-rules form { margin-top: var(--space-4) }
+.active-rules textarea, .feedback-queue .empty { font-size: var(--type-body) }
+.active-rules textarea { width: 100%; line-height: 1.6; margin-bottom: var(--space-3) }
+@media (min-width: 621px) {
+  .heading:has(.account-route [data-action="track-account"]) { padding-inline-end: calc(var(--space-6) + 1px) }
+  #research-content .next-step-cta { justify-self: end }
+}
+
+.tools button.primary[data-screen="accounts"] { background: var(--blue); color: var(--canvas) }
+.tools button.primary[data-screen="accounts"]:hover { background: var(--action-hover) }

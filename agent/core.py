@@ -33,7 +33,7 @@ from .model import (
 from .openai_research import search_reservation
 from .partner_evidence import PartnerEvidence
 from .positioning import apply_positioning, propose_positioning
-from .rep_rules import apply_candidate, clean_rule_text, enforceable, read_rulebook, update_rule
+from .rep_rules import apply_candidate, clean_rule_text, enforceable, read_rulebook, replace_active_rules, update_rule
 from .research_execution import EXECUTION, REPORT_PARTS, ResearchExecution
 from .research_overview import (
     early_ai_research, early_profile_discovery, report_sections_view, research_report_sections,
@@ -791,7 +791,7 @@ def approve_research_feedback(run_id: str, item_id: str, *, refresh_source: bool
 def get_settings(section: str | None = None) -> Record:
     files = ("routing", "signals", "partners", "connectors", "rep_prefs")
     if section is None:
-        return {name: get_settings(name) for name in ("run", *files, "drafts", "versions")}
+        return {name: get_settings(name) for name in ("run", *files, "drafts", "versions", "active_rules")}
     if section == "run":
         config = load_run_config()
         return {key: config.get(key) for key in ("mode", "send_mode", "max_spend", "model")}
@@ -799,12 +799,17 @@ def get_settings(section: str | None = None) -> Record:
         return load_yaml(f"config/{section}.yml") or {}
     if section == "drafts":
         return settings_for()
+    if section == "active_rules":
+        _, version, rules = read_rulebook(ROOT)
+        return {"version": version, "rules": rules}
     if section == "versions":
         return {"rules": rules_version(), "positioning": positioning_version()}
     raise ValueError(f"Unknown settings section: {section}")
 
 
 def update_settings(section: str, changes: Record) -> Record:
+    if section == "active_rules":
+        return replace_active_rules(changes.get("text"), changes.get("version"), root=ROOT)
     if section == "connectors":
         return write_connectors(changes)
     if section == "drafts":

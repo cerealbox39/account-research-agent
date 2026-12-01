@@ -735,10 +735,10 @@ function renderChrome() {
   const navigation = pages.map(screen =>
     `<button data-action="navigate" data-screen="${screen}" class="${active === screen ? 'active' : ''}" ${active === screen ? 'aria-current="page"' : ''}>${pageNames[screen]}</button>`).join('');
   $('#header').innerHTML =
-    `<button class="brand" data-action="new-search" aria-label="Account Cracker, new search"><img class="logo" src="/static/cracker.svg" alt="" width="29" height="29">Account Cracker <span class="local">LOCAL</span></button><nav class="nav" aria-label="Main navigation">${navigation}${viewSelector}</nav><div class="spacer"></div>${showHeaderSearch ? renderHeaderSearch() : ''}<div class="tools">${showHeaderSearch ? `<button type="button" class="mobile-search-toggle${state.headerSearchOpen ? ' active' : ''}" data-action="toggle-header-search" aria-label="Search another company" aria-expanded="${state.headerSearchOpen ? 'true' : 'false'}">${searchIcon}</button>` : ''}<button data-action="navigate" data-screen="accounts" ${active === 'accounts' ? 'aria-current="page"' : ''}>Accounts</button><button data-action="navigate" data-screen="feedback">Feedback</button><button data-action="navigate" data-screen="settings">Connections</button></div>`;
+    `<button class="brand" data-action="new-search" aria-label="Account Cracker, new search"><img class="logo" src="/static/cracker.svg" alt="" width="29" height="29">Account Cracker</button><nav class="nav" aria-label="Main navigation">${navigation}${viewSelector}</nav><div class="spacer"></div>${showHeaderSearch ? renderHeaderSearch() : ''}<div class="tools">${showHeaderSearch ? `<button type="button" class="mobile-search-toggle${state.headerSearchOpen ? ' active' : ''}" data-action="toggle-header-search" aria-label="Search another company" aria-expanded="${state.headerSearchOpen ? 'true' : 'false'}">${searchIcon}</button>` : ''}<button class="primary" data-action="navigate" data-screen="accounts" ${active === 'accounts' ? 'aria-current="page"' : ''}>Tracked accounts</button><button data-action="navigate" data-screen="feedback">Feedback</button><button data-action="navigate" data-screen="settings">Connections</button></div>`;
   if (typeof window !== 'undefined') $('#header').classList.toggle('scrolled', window.scrollY > 4);
   $('#footer').innerHTML = state.view && !['start', ...accountScreens, 'gtm-engineer'].includes(state.screen) ?
-    `<span>${escape(trace().input?.name)}${trace().input?.domain?.endsWith('.example') ? ' · Fictional demo' : ''}</span><span>Routing thresholds are placeholders.</span><span>${escape(trace().mode || '')} research · $${Number(trace().totals?.cost_usd || 0).toFixed(4)} actual cost</span>` :
+    `<span>${escape(trace().input?.name)}${trace().input?.domain?.endsWith('.example') ? ' · Fictional demo' : ''}</span><span>Routing thresholds are placeholders.</span>` :
     '<span>Account Cracker · Local</span><span>No login. No enrichment.</span>';
   $('#mobile-notes-button').hidden = !state.view || !['research','contacts'].includes(state.screen);
 }
@@ -854,7 +854,7 @@ function renderAccounts() {
         <details><summary>Saved runs (${runs.length})</summary>${runs.map(historyRun).join('')}</details>` : '<p class="small muted">No saved runs are available for this account.</p>'}
     </article>`;
   }).join('');
-  return `<section class="compact"><div class="heading"><h1>Accounts</h1></div>
+  return `<section class="compact"><div class="heading"><h1>Tracked accounts</h1></div>
     ${state.historyError ? `<p role="alert">${escape(state.historyError)}</p><button data-action="refresh-history">Try again</button>` : ''}
     ${state.historyLoading ? '<p role="status">Loading accounts…</p>' : content ||
       '<p class="empty">No tracked accounts yet. Choose Track account in Search history or on a research report.</p>'}</section>`;
@@ -1302,8 +1302,10 @@ function annualRevenueText(row) {
 function annualRevenueMetricText() {
   const row = annualRevenueRow();
   if (!row) return 'Unknown';
-  const period = /^annual$/i.test(row.period.trim()) ? '' : ` for ${row.period}`;
-  return `${annualRevenueAmount(row)}${period}${row.estimated === true ? ' (estimated)' : ''}`;
+  const code = row.currency.toUpperCase();
+  const prefix = currencyPrefixes[code]?.[0] || code + ' ';
+  const compact = new Intl.NumberFormat('en-US', {notation:'compact', maximumFractionDigits:2}).format(row.value);
+  return prefix + compact;
 }
 
 function renderAnnualRevenue(inFactBox = false) {
@@ -1913,7 +1915,7 @@ function renderAIOrgMap(overview, sections) {
   return `<section class="detail-card ai-org-map"><h3>AI Org Map</h3>
     <div class="org-map-columns"><section class="org-map-block"><h4>How engineering is organised</h4>
       ${reportBullets(organisation, 'ai-org', 'No sourced organisation details.')}</section>
-    ${chart ? `<section class="org-map-block"><div class="reporting-lines-heading"><h4>Reporting lines</h4><button type="button" data-action="navigate" data-screen="contacts">Draft outreach</button></div>
+    ${chart ? `<section class="org-map-block"><div class="reporting-lines-heading"><h4>Reporting lines</h4><button class="primary" type="button" data-action="navigate" data-screen="contacts">Draft outreach</button></div>
       <p class="small muted">Dashed lines show inferred reporting relationships.</p>${chart}</section>` : ''}</div>
     </section>`;
 }
@@ -2229,8 +2231,8 @@ function renderContacts() {
       id:group.id, hidden:Boolean(centre && group !== centre)
     })).join('')}
     <p id="empty-contact-centre" class="empty"${(centre ? centre.rows.length : cards.length) ? ' hidden' : ''}>No public contact found. No name has been inferred.</p></section>
-    ${renderMissingRoles()}
-    ${renderPartnerEvidence()}</section>
+    ${renderPartnerEvidence()}
+    ${renderMissingRoles()}</section>
   </div>`;
 }
 
@@ -2636,9 +2638,7 @@ function renderSequence() {
     ${tag(['confirmed','rep-confirmed'].includes(contact.role_status) ? '✓ ' + role : role)}${paused ? tag('Auto-paused', 'amber') : ''}</div></header>`
     + reachSelector(contact, active);
   if (intro) return header + `<section class="sequence-layout"><div class="sequence-main">${renderIntroduction(contact)}</div>${renderUsefulInformation(contact)}</section>`;
-  return header + `<section class="sequence-layout"><div class="sequence-main">${renderTimeline(steps.filter(item => !item.collapsed), draft)}${draft && draftsFor(contact.id).some(row => row.route === 'direct') && !paused && trace().input?.view !== 'abm' ? `<form id="append-email-form" class="actions">
-      <label>Day <input type="number" name="day" required min="${Math.max(...steps.map(s => s.day), 7)+1}" value="${Math.max(...steps.map(s => s.day), 7)+3}"></label>
-      <button type="submit">Add email</button></form>` : ''}${steps.some(item => item.collapsed) ? `<details class="cold-backup"><summary>Cold backup · fallback only</summary>${renderTimeline(steps.filter(item => item.collapsed), draft)}</details>` : ''}<article class="panel"><div class="panel-head"><h2>${draft ? `Step ${escape(draft.touch)} · ${escape(channelName(draft.channel))}` : 'Next-step draft'}</h2>${draft && !editing ? `<button class="icon" data-action="edit-draft" aria-label="Edit draft" ${['sent','opened','replied','bounced'].includes(step?.status) ? 'disabled title="Delivered drafts are read-only"' : ''}>✎</button>` : ''}</div>${editing ? renderEditDraft(draft) : `${draft ? `<div class="tags">${signalStrengthTag(draft)}</div>${draft.subject ? `<div class="subject">Subject: ${escape(draft.subject)}</div>` : ''}<div class="draft">${escape(draft.text || draft.body || '')}</div>${firstTouchContext(draft)}` : `<p class="empty">${unavailable('load_sequence') ? 'Drafting and sequences are awaiting the shared core.' : 'No draft for this contact yet.'}</p>`}<div class="actions"><button class="primary" data-action="approve-contact" ${!draft || paused || ['sent','opened','copy_ready'].includes(step?.status) ? 'disabled' : ''}>${draft?.channel === 'whatsapp' ? 'Review WhatsApp draft' : `Review step ${escape(draft?.touch || 1)}`}</button>${gmailCompose ? link(gmailCompose.compose_url, 'Open in Gmail ↗', 'secondary-link') : ''}${canRegenerate ? '<button data-action="regenerate-contact">Regenerate</button>' : '<button data-action="navigate" data-screen="contacts">Go to Draft outreach</button>'}${canCopyDraft(draft) ? '<button data-action="copy-draft">Copy</button>' : ''}${draft?.channel === 'linkedin' ? (recipientProfile ? link(recipientProfile,'Open profile ↗','secondary-link') : '<span class="small muted">Recipient profile not supplied.</span>') : ''}</div>${gmailCompose ? `<p class="note-hint">Click Send in Gmail. The app can't confirm delivery.</p>` : ''}`}${paused ? '<p class="note-hint">Later steps stay paused after a reply. Nothing will be sent.</p>' : ''}<details><summary>Focus signal · My notes · Proof · Rules · Sequence details</summary>${canRegenerate ? `<form id="regenerate-form" class="detail-body"><label class="field">Focus signal<select name="focus_signal"><option value="">Use current focus</option>${evidence().map(card=>`<option value="${escape(card.id)}">${escape(label(card.signal))}</option>`).join('')}</select></label><label class="check-label" style="margin-top:15px"><input type="checkbox" name="use_notes">Use My notes when regenerating</label><div class="form-actions"><button type="submit">Regenerate with choices</button></div></form>` : ''}<div class="detail-body"><p>Rules version ${escape(state.view.rules?.version || trace().versions?.rules || 'Unknown')}</p><pre>${escape(JSON.stringify(draft?.facts_used || [],null,2))}</pre></div></details></article><article class="panel reply"><div class="panel-head"><h2>Latest reply</h2>${reply ? tag(label(reply.reply_tag || reply.status),'amber') : ''}</div>${reply ? `<p>${escape(reply.text || reply.reply || label(reply.reply_tag))}</p><p class="small muted" style="margin-top:13px">${escape(reply.next_action || 'Remaining steps are paused after a reply.')}</p>${reply.suggested_referral ? `<button style="margin-top:14px" data-action="open-contact" data-id="${escape(reply.suggested_referral)}">View ${escape(person(reply.suggested_referral)?.name || 'suggested referral')} ↗</button>` : ''}` : '<p class="empty">No reply recorded.</p>'}<details><summary>Record an outcome · Simulate a reply</summary><form id="outcome-form" class="detail-body"><div class="form-row"><label class="field">Outcome<select name="status"><option value="replied">Replied</option><option value="sent">Sent</option><option value="bounced">Bounced</option></select></label><label class="field">Reply tag<select name="reply_tag"><option value="Interested">Interested</option><option value="Not now">Not now</option><option value="Wrong person">Wrong person</option><option value="Unsubscribe">Unsubscribe</option></select></label></div><p class="note-hint">Save an outcome manually, or use <button type="button" data-action="navigate" data-screen="outreach">Outreach results</button> to sync Gmail replies.</p><div class="form-actions"><button type="submit" ${!draft ? 'disabled' : ''}>Save outcome</button></div></form></details></article></div>${renderUsefulInformation(contact)}</section>`;
+  return header + `<section class="sequence-layout"><div class="sequence-main">${renderTimeline(steps.filter(item => !item.collapsed), draft)}${steps.some(item => item.collapsed) ? `<details class="cold-backup"><summary>Cold backup · fallback only</summary>${renderTimeline(steps.filter(item => item.collapsed), draft)}</details>` : ''}<article class="panel"><div class="panel-head"><h2>${draft ? `Step ${escape(draft.touch)} · ${escape(channelName(draft.channel))}` : 'Next-step draft'}</h2>${draft && !editing ? `<button class="icon" data-action="edit-draft" aria-label="Edit draft" ${['sent','opened','replied','bounced'].includes(step?.status) ? 'disabled title="Delivered drafts are read-only"' : ''}>✎</button>` : ''}</div>${editing ? renderEditDraft(draft) : `${draft ? `<div class="tags">${signalStrengthTag(draft)}</div>${draft.subject ? `<div class="subject">Subject: ${escape(draft.subject)}</div>` : ''}<div class="draft">${escape(draft.text || draft.body || '')}</div>${firstTouchContext(draft)}` : `<p class="empty">${unavailable('load_sequence') ? 'Drafting and sequences are awaiting the shared core.' : 'No draft for this contact yet.'}</p>`}<div class="actions"><button class="primary" data-action="approve-contact" ${!draft || paused || ['sent','opened','copy_ready'].includes(step?.status) ? 'disabled' : ''}>${draft?.channel === 'whatsapp' ? 'Review WhatsApp draft' : `Review step ${escape(draft?.touch || 1)}`}</button>${gmailCompose ? link(gmailCompose.compose_url, 'Open in Gmail ↗', 'secondary-link') : ''}${canRegenerate ? '<button data-action="regenerate-contact">Regenerate</button>' : '<button data-action="navigate" data-screen="contacts">Go to Draft outreach</button>'}${canCopyDraft(draft) ? '<button data-action="copy-draft">Copy</button>' : ''}${draft?.channel === 'linkedin' ? (recipientProfile ? link(recipientProfile,'Open profile ↗','secondary-link') : '<span class="small muted">Recipient profile not supplied.</span>') : ''}</div>${gmailCompose ? `<p class="note-hint">Click Send in Gmail. The app can't confirm delivery.</p>` : ''}`}${paused ? '<p class="note-hint">Later steps stay paused after a reply. Nothing will be sent.</p>' : ''}<details><summary>Focus signal · My notes · Proof · Rules · Sequence details</summary>${canRegenerate ? `<form id="regenerate-form" class="detail-body"><label class="field">Focus signal<select name="focus_signal"><option value="">Use current focus</option>${evidence().map(card=>`<option value="${escape(card.id)}">${escape(label(card.signal))}</option>`).join('')}</select></label><label class="check-label" style="margin-top:15px"><input type="checkbox" name="use_notes">Use My notes when regenerating</label><div class="form-actions"><button type="submit">Regenerate with choices</button></div></form>` : ''}<div class="detail-body"><p>Rules version ${escape(state.view.rules?.version || trace().versions?.rules || 'Unknown')}</p><pre>${escape(JSON.stringify(draft?.facts_used || [],null,2))}</pre></div></details></article><article class="panel reply"><div class="panel-head"><h2>Latest reply</h2>${reply ? tag(label(reply.reply_tag || reply.status),'amber') : ''}</div>${reply ? `<p>${escape(reply.text || reply.reply || label(reply.reply_tag))}</p><p class="small muted" style="margin-top:13px">${escape(reply.next_action || 'Remaining steps are paused after a reply.')}</p>${reply.suggested_referral ? `<button style="margin-top:14px" data-action="open-contact" data-id="${escape(reply.suggested_referral)}">View ${escape(person(reply.suggested_referral)?.name || 'suggested referral')} ↗</button>` : ''}` : '<p class="empty">No reply recorded.</p>'}<details><summary>Record an outcome · Simulate a reply</summary><form id="outcome-form" class="detail-body"><div class="form-row"><label class="field">Outcome<select name="status"><option value="replied">Replied</option><option value="sent">Sent</option><option value="bounced">Bounced</option></select></label><label class="field">Reply tag<select name="reply_tag"><option value="Interested">Interested</option><option value="Not now">Not now</option><option value="Wrong person">Wrong person</option><option value="Unsubscribe">Unsubscribe</option></select></label></div><p class="note-hint">Save an outcome manually, or use <button type="button" data-action="navigate" data-screen="outreach">Outreach results</button> to sync Gmail replies.</p><div class="form-actions"><button type="submit" ${!draft ? 'disabled' : ''}>Save outcome</button></div></form></details></article></div>${renderUsefulInformation(contact)}</section>`;
 }
 
 const checkNames = {
@@ -3018,18 +3018,29 @@ async function submitFeedback(data) {
   }
 }
 
+function activeRulesEditor(book) {
+  if (!book || !Array.isArray(book.rules)) return '';
+  const lines = book.rules.filter(rule => rule.enabled !== false).map(rule => rule.text).join('\n');
+  return `<details class="panel active-rules"><summary>Active rules</summary>
+    <form id="active-rules-form" data-version="${escape(book.version)}">
+      <label class="field">One rule per line<textarea name="rules" rows="10">${escape(lines)}</textarea></label>
+      <button class="primary" type="submit">Save rules</button>
+    </form></details>`;
+}
+
 function renderFeedback() {
   if (!state.view) return `<section class="compact"><div class="heading"><h1>Feedback & rules</h1></div>
-    ${renderDraftPreferences()}<p class="note-hint">Open a research run to give feedback on its drafts.</p></section>`;
+    ${renderDraftPreferences()}${activeRulesEditor(state.settings.active_rules)}<p class="note-hint">Open a research run to give feedback on its drafts.</p></section>`;
   const rules = state.view.rules || {};
-  const activeRules = rules.rules || [];
-  const candidateRows = (rules.candidates || trace().rule_candidates || []).map(rule => {
-    const applied = rule.status === 'approved' && activeRules.some(active => active.id === rule.rule_id && active.enabled !== false);
-    return `<article class="row rule-row"><div class="row-body"><p style="color:var(--ink)">${escape(rule.text)}</p><div class="meta">${escape(label(rule.kind))} · ${escape(typeof rule.origin === 'string' ? rule.origin : JSON.stringify(rule.origin))} · ${escape(rule.status)} · ${tag(applied ? 'Applied' : 'Not applied')}</div>${rule.status === 'pending' ? `<div class="actions"><button class="primary" data-action="approve-rule" data-id="${escape(rule.id)}">Approve rule</button><button class="icon" data-action="edit-rule" data-id="${escape(rule.id)}" aria-label="Edit candidate rule">✎</button><button class="danger" data-action="delete-rule" data-id="${escape(rule.id)}">Reject</button></div>` : ''}</div></article>`;
-  }).join('') || '<p class="empty">No candidates yet.</p>';
-  return `${accountHeading()}<section class="compact"><div class="heading"><div><h1>Feedback & rules</h1><p class="subtitle">Candidates need your approval before they affect drafts.</p></div><div class="spacer"></div>${tag(`Version ${rules.version || trace().versions?.rules || 'Unknown'}`)}</div><section class="panel">${renderFeedbackForm()}<details><summary>Saved draft edits</summary><div class="detail-body">${(trace().drafts || []).filter(draft=>draft.diff || draft.edit_diff).map(draft=>`<h3>${escape(person(contactId(draft))?.name || contactId(draft))}</h3><pre>${escape(typeof (draft.diff || draft.edit_diff) === 'string' ? draft.diff || draft.edit_diff : JSON.stringify(draft.diff || draft.edit_diff,null,2))}</pre>`).join('') || '<p>No saved draft edits.</p>'}</div></details></section>
+  const candidateRows = (rules.candidates || trace().rule_candidates || []).filter(rule => rule.status === 'pending').map(rule => {
+    return `<article class="row rule-row"><div class="row-body"><p>${escape(rule.text)}</p>
+      <div class="actions"><button class="primary" data-action="approve-rule" data-id="${escape(rule.id)}">Approve rule</button>
+      <button class="icon" data-action="edit-rule" data-id="${escape(rule.id)}" aria-label="Edit candidate rule">✎</button>
+      <button class="danger" data-action="delete-rule" data-id="${escape(rule.id)}">Reject</button></div></div></article>`;
+  }).join('');
+  return `${accountHeading()}<section class="compact"><div class="heading"><div><h1>Feedback & rules</h1><p class="subtitle">Candidates need your approval before they affect drafts.</p></div><div class="spacer"></div>${tag(`Version ${rules.version || trace().versions?.rules || 'Unknown'}`)}</div><section class="panel">${renderFeedbackForm()}${candidateRows ? `<details><summary>Review suggested rules</summary>${candidateRows}</details>` : ''}<details><summary>Saved draft edits</summary><div class="detail-body">${(trace().drafts || []).filter(draft=>draft.diff || draft.edit_diff).map(draft=>`<h3>${escape(person(contactId(draft))?.name || contactId(draft))}</h3><pre>${escape(typeof (draft.diff || draft.edit_diff) === 'string' ? draft.diff || draft.edit_diff : JSON.stringify(draft.diff || draft.edit_diff,null,2))}</pre>`).join('') || '<p>No saved draft edits.</p>'}</div></details></section>
     ${renderDraftPreferences()}
-    <section class="panel"><div class="panel-head"><h2>Candidate rules</h2></div>${candidateRows}</section><section class="panel"><div class="panel-head"><h2>Active rules</h2></div>${activeRules.map(rule=>`<article class="row rule-row"><div class="row-body"><p style="color:var(--ink)">${escape(rule.text)}</p><div class="meta">${escape(label(rule.kind))} · ${escape(typeof rule.origin === 'string' ? rule.origin : JSON.stringify(rule.origin))}</div><div class="actions"><label class="check-label"><input type="checkbox" data-action="toggle-rule" data-id="${escape(rule.id)}" ${rule.enabled !== false ? 'checked' : ''}>Enabled</label><button class="icon" data-action="edit-rule" data-id="${escape(rule.id)}" aria-label="Edit rule">✎</button></div></div></article>`).join('') || '<p class="empty">Rules are awaiting the shared core.</p>'}</section><section class="panel"><h2>Research & app feedback queue</h2>${(state.view.research_feedback || []).map(item=>`<article class="row"><div class="row-body"><h3>${escape(item.section)} · ${escape(item.kind)}</h3><p>${escape(item.text || item.quote)}</p><div class="meta">${escape(item.status)}</div>${item.status !== 'approved' && item.section !== 'Application bug' ? `<div class="actions" style="margin-top:10px"><button data-action="approve-research-feedback" data-id="${escape(item.id)}">Approve review</button>${item.source_url ? `<button data-action="refresh-research-source" data-id="${escape(item.id)}">Approve & refresh source</button>` : ''}</div>` : ''}</div></article>`).join('') || '<p class="empty">No queued reviews.</p>'}<p class="note-hint">View requests across accounts in the GTM Engineer inbox.</p></section></section>`;
+    ${activeRulesEditor(rules.rules ? rules : state.settings.active_rules)}<section class="panel feedback-queue"><h2>Research & app feedback queue</h2>${(state.view.research_feedback || []).map(item=>`<article class="row"><div class="row-body"><h3>${escape(item.section)} · ${escape(item.kind)}</h3><p>${escape(item.text || item.quote)}</p><div class="meta">${escape(item.status)}</div>${item.status !== 'approved' && item.section !== 'Application bug' ? `<div class="actions" style="margin-top:10px"><button data-action="approve-research-feedback" data-id="${escape(item.id)}">Approve review</button>${item.source_url ? `<button data-action="refresh-research-source" data-id="${escape(item.id)}">Approve & refresh source</button>` : ''}</div>` : ''}</div></article>`).join('') || '<p class="empty">No queued reviews.</p>'}<p class="note-hint">View requests across accounts in the GTM Engineer inbox.</p></section></section>`;
 }
 
 function sourcesTable(inReport = false) {
@@ -3131,7 +3142,6 @@ function renderSettings() {
 function renderDraftPreferences() {
   const drafts = state.settings.drafts || {};
   return `<article class="panel"><h2>Draft preferences</h2>
-      <p>Day 1 email and LinkedIn · Day 4 email · Day 7 email.</p>
       <form id="draft-preferences-form" class="detail-body">
         <div class="form-row">
           <label class="field">Tone<input name="tone" required value="${escape(capitalize(drafts.tone || 'conversational'))}"></label>
@@ -3911,19 +3921,6 @@ document.addEventListener('submit', async event => {
   const name = form.dataset?.form || form.id;
   await work(name, async () => {
     switch (name) {
-      case 'append-email-form': {
-        const id = state.contact;
-        const result = await action('append-email', {contact_id:id, day:Number(new FormData(form).get('day')),
-          after_touch:Math.max(...sequenceFor(id).map(row => row.touch))});
-        if (state.contact === id) {
-          state.touch = result.touch;
-          state.channel = 'email';
-          state.editingDraft = draftKey(result);
-          state.draftEdit = {};
-          render();
-        }
-        break;
-      }
       case 'introduction-form': {
         const contact = person(form.dataset.id);
         const acquaintance = String(data.get('acquaintance') || '').trim();
@@ -4047,6 +4044,12 @@ document.addEventListener('submit', async event => {
         });
         closeDialog();
         notice('Reply logged.');
+        break;
+      case 'active-rules-form':
+        await setting({section:'active_rules', changes:{text:String(data.get('rules') || ''), version:Number(form.dataset.version)}});
+        if (state.view) state.view.rules = {...state.view.rules, ...state.settings.active_rules};
+        render();
+        notice('Active rules saved.');
         break;
       case 'draft-preferences-form': {
         const instructions = {...(state.settings.drafts?.instructions || {})};

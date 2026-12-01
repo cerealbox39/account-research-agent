@@ -679,7 +679,10 @@ test('annual revenue is sourced, escaped and explicit about estimates and missin
   run(`state.view={company:{annual_revenue:{value:1840000000,display:'S$1.84 billion',currency:'SGD',period:'FY2026',
     url:'https://example.test/results',event_date:'2026-10-12',recency:'current',estimated:false}}};`);
   const metrics = run('renderResearchMetrics()');
-  assert.match(metrics, /Annual revenue <strong>S\$1.84 billion for FY2026/);
+  assert.match(metrics, /Annual revenue <strong>S\$1.84B/);
+  run("Object.assign(state.view.company.annual_revenue,{value:1056000000,currency:'USD'})");
+  assert.equal(run('annualRevenueMetricText()'), 'US$1.06B');
+  run("Object.assign(state.view.company.annual_revenue,{value:1840000000,currency:'SGD'})");
   assert.doesNotMatch(metrics, /<a\s|href=|Engineers|deal band|inputs known/i);
   assert.match(run('renderAnnualRevenue()'), /href="https:\/\/example.test\/results"[\s\S]*2026-10-12 · Current/);
   assert.doesNotMatch(run('renderAnnualRevenue()'), /estimated|Undated/);
@@ -786,7 +789,7 @@ test('Summary uses slim sizing cards and Company Overview awaits Tavily on older
       {id:'one',signal:'eng_hiring',tier:'top',facts:['f1'],why_it_matters:'A named <capacity> gap.',suggested_pilot:'Try a <pilot>.'},
       {id:'two',signal:'funding',tier:'mid',facts:[]}]}};`);
   const metrics = run('renderResearchMetrics()');
-  assert.match(metrics, /<div class="metric"><div class="eyebrow">Company size<\/div><div class="metric-facts"><p>Employees <strong>12,000<\/strong><\/p><p>Annual revenue <strong>US\$500 million for FY2026<\/strong><\/p><\/div><\/div>\s*<div class="metric metric-industry"><div class="eyebrow">Industry<\/div><strong>Unknown<\/strong>/);
+  assert.match(metrics, /<div class="metric"><div class="eyebrow">Company size<\/div><div class="metric-facts"><p>Employees <strong>12,000<\/strong><\/p><p>Annual revenue <strong>US\$500M<\/strong><\/p><\/div><\/div>\s*<div class="metric metric-industry"><div class="eyebrow">Industry<\/div><strong>Unknown<\/strong>/);
   for (const text of ['The company is hiring engineering staff','Recent funding may support new priorities','Comparable &lt;bank&gt;']) assert.ok(metrics.includes(text), text);
   assert.doesNotMatch(metrics, /Similarity heuristic|1 top · 1 mid/);
   assert.doesNotMatch(metrics, /<a\s|href=|Engineers|Series|Large deal band|8 points|inputs known/i);
@@ -1704,7 +1707,7 @@ test('all dynamic choice labels are capitalized without changing stored values',
   for (const option of html.matchAll(/<option[^>]*>([^<]+)<\/option>/g)) {
     assert.equal(option[1][0], option[1][0].toUpperCase());
   }
-  assert.match(html, /Day 1 email and LinkedIn · Day 4 email · Day 7 email/);
+  assert.doesNotMatch(html, /Day 1 email and LinkedIn · Day 4 email · Day 7 email/);
   assert.equal(run("storedTone('Conversational')"), 'conversational');
   assert.equal(run("storedTone('A warmer tone')"), 'A warmer tone');
   assert.equal(run("label('named_migration')"), 'Named migration');
@@ -2453,7 +2456,7 @@ test('rejected candidates are read-only while pending ones remain actionable', (
   assert.match(run('renderFeedback()'), /data-action="approve-rule"/);
 });
 
-test('candidate badges reflect whether each approved rule is enabled in the rulebook', () => {
+test('Feedback places pending suggestions beside feedback and groups active rules in one editor', () => {
   const run = browser();
   run(`state.view = {rules:{
     rules:[{id:'r_enabled',enabled:true},{id:'r_disabled',enabled:false}],
@@ -2465,11 +2468,10 @@ test('candidate badges reflect whether each approved rule is enabled in the rule
       {id:'rc_rejected',status:'rejected',text:'Rejected rule'}
     ]
   }}`);
-  const panel = run('renderFeedback()').split('<h2>Candidate rules</h2>')[1].split('</section>')[0];
-  const [header, ...rows] = panel.split('<article class="row rule-row">');
-  assert.doesNotMatch(header, /class="tag/);
-  assert.deepEqual(rows.map(row => row.match(/<span class="tag[^"]*">([^<]+)<\/span>/)?.[1]),
-    ['Applied', 'Not applied', 'Not applied', 'Not applied', 'Not applied']);
+  const html = run('renderFeedback()');
+  assert.match(html, /Review suggested rules[\s\S]*Pending rule/);
+  assert.match(html, /<details class="panel active-rules"><summary>Active rules/);
+  assert.doesNotMatch(html, /<h2>Candidate rules|Disabled rule|Rejected rule/);
 });
 
 test('delivered steps do not offer editing in the sequence view', () => {
@@ -2952,7 +2954,7 @@ test('Sales Rep and GTM Engineer share a view switcher and Accounts sits beside 
   run("state.screen='start'; renderChrome()");
   const landing = nodes.get('#header').innerHTML;
   assert.match(landing, /value="start" selected>Sales Rep/);
-  assert.match(landing, /class="tools">[^]*data-screen="accounts"[^<]*>Accounts<\/button><button[^>]*data-screen="feedback"/);
+  assert.match(landing, /class="tools">[^]*data-screen="accounts"[^<]*>Tracked accounts<\/button><button[^>]*data-screen="feedback"/);
   run("state.screen='gtm-engineer'; renderChrome()");
   assert.match(nodes.get('#header').innerHTML, /value="gtm-engineer" selected>GTM Engineer/);
   run("state.view={trace:{input:{}}}");
@@ -3022,7 +3024,7 @@ test('History groups runs by account and Accounts exposes the latest report and 
   assert.match(collapsed, /<details data-history-company="acme.example">/);
   assert.match(collapsed, /<details data-history-company="other.example" open>/);
   const accounts = run('renderAccounts()');
-  assert.match(accounts, /<h1>Accounts<\/h1>/);
+  assert.match(accounts, /<h1>Tracked accounts<\/h1>/);
   assert.match(accounts, /data-id="newer" data-screen="outreach">Outreach results/);
   assert.doesNotMatch(accounts, /Another bank/);
 });

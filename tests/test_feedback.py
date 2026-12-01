@@ -226,3 +226,19 @@ def test_research_comment_accepts_why_now_excerpt_without_photo_notes():
     with pytest.raises(ValueError, match="known fact and excerpt"):
         feedback.comment(trace, quote="UOB and Mr Someone Else", section="why-now",
                          author="Rep", text="Not in the fact", fact_id="f_mou")
+
+
+def test_bulk_active_rules_reach_writer_and_guard_stale_edits(tmp_path, monkeypatch):
+    from agent.drafts import active_rules
+    from agent.rep_rules import RULES_PATH
+    path = tmp_path / RULES_PATH
+    path.parent.mkdir()
+    path.write_text("# Rep rules (version 1)\n\n## Hard\n- Do not include unverified numbers.\n\n## Soft\n- Old style.\n")
+    monkeypatch.setattr(core, "ROOT", tmp_path)
+    changes = {"text": "Do not include unverified numbers.\nMaximum first-email word count: 65\nUse short paragraphs.", "version": 1}
+    core.update_settings("active_rules", changes)
+    assert active_rules(path.read_text()) == {"hard": changes["text"].splitlines()[:2],
+                                             "soft": ["Use short paragraphs."]}
+    assert core.get_settings("active_rules")["version"] == 2
+    with pytest.raises(ValueError, match="rules changed"):
+        core.update_settings("active_rules", changes)

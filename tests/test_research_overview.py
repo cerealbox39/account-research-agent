@@ -362,7 +362,7 @@ def test_snapshot_preserves_value_context_and_badge_without_model():
     assert metrics[0] == {"label": "Employees", "value": "3,800 FTE", "badge": "",
                           "context": "June 30, 2026"}
     assert (metrics[1]["label"], metrics[1]["value"]) == ("Technology spend", "Not published")
-    assert (metrics[2]["value"], metrics[2]["badge"]) == ("Not disclosed", "est.")
+    assert (metrics[2]["value"], metrics[2]["badge"]) == ("Not disclosed", "")
     excerpts = report.profile_excerpts(profile)
     assert excerpts["intro"][0]["claim"] == "Acme builds payments software."
     assert excerpts["leadership"][0]["claim"] == "Kim Acme — Chief Information Officer"

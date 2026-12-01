@@ -376,7 +376,9 @@ def snapshot_metrics(profile):
             continue
         if label not in rows:
             value = re.sub(r"\s+([,.;:])", r"\1", block["text"])
-            rows[label] = {"label": label, "value": value, "badge": block["badge"]}
+            undisclosed = re.fullmatch(r"not disclosed(?:\s*est)?\.?", value.strip(), re.I)
+            rows[label] = {"label": label, "value": "Not disclosed" if undisclosed else value,
+                           "badge": "" if undisclosed else block["badge"]}
         else:
             rows[label].setdefault("context", short_excerpt(block["text"], 280))
     return [rows[label] for label in SNAPSHOT_LABELS if label in rows]

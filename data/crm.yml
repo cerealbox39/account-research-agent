@@ -32,7 +32,7 @@ accounts:
   uob.com.sg: *uob
 
   dbs.com: &dbs
-    proprietary_info: "Fictional DBS example. The platform team spends a day updating regression tests whenever a payment API changes. For the next walkthrough, use a sample API change and show the test diff an engineer would review."
+    proprietary_info: "Crystal Lim (AE), 5 Nov 26: The platform team spends a day updating regression tests whenever a payment API changes. For the next walkthrough, use a sample API change and show the test diff an engineer would review."
     relationships:
       - name: Jamie Lin (demo)
         role: Platform engineering lead

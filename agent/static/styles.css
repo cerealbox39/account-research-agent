@@ -3773,7 +3773,6 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   letter-spacing: normal;
 }
 #report-ai-overview .snapshot-value { font-size: var(--type-subheading) }
-#report-internal .crm-notes { max-width: 72ch }
 #report-internal .report-table-wrap { margin: 0 }
 
 .org-map-columns {

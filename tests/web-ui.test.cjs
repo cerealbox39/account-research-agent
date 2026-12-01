@@ -1826,6 +1826,8 @@ test('Snapshot fills missing AI platforms and models from sourced partner eviden
     ]}};`);
   const undisclosed = run("renderReportSnapshot([{label:'Employees',value:'Not disclosed',badge:'est.'}])");
   assert.match(undisclosed, /<dd class="snapshot-value">Not disclosed<\/dd>/);
+  const saved = run("renderReportSnapshot([{label:'AI/ML headcount',value:'Not disclosedest.'}])");
+  assert.match(saved, /<dd class="snapshot-value">Not disclosed<\/dd>/);
   const snapshot = run("renderReportSnapshot([{label:'Platform',value:'No sourced value'}])");
   assert.match(snapshot, /<dt>Platform<\/dt>\s*<dd[^>]*>Claude connector, Vertex AI/);
   assert.match(snapshot, /<dt>Models<\/dt>\s*<dd[^>]*>Claude, Gemini/);

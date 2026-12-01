@@ -2947,19 +2947,54 @@ test('a saved draft outage tells the user how to retry without rerunning researc
   assert.doesNotMatch(run('renderResearch()'), /Outreach drafts are unavailable/);
 });
 
-test('ongoing research shows saved findings beside placeholders and exposes only failed section retries', () => {
+test('report cards leave waiting to the research notice and preserve failed section retries', () => {
   const run = browser();
   run(`state.view={trace:{mode:'live',input:{domain:'acme.test'},research_execution:{
     state:'running',sections:{company:'ready',financial:'running',ai_overview:'running'}}},
     business_report:{sections:{company:[{claim:'Acme provides financial services.',url:'https://acme.test/about'}]}}};`);
   const running = run('renderDetailedReport()');
   assert.match(running, /Acme provides financial services/);
-  assert.match(running, /Research in progress/);
+  assert.doesNotMatch(running, /Research in progress|notice-spinner/);
   assert.doesNotMatch(running, /Retry Financial/);
   const finished = run(`trace().research_execution.state='complete';
     trace().research_execution.sections.financial='gap'; renderDetailedReport()`);
   assert.match(finished, /data-section-id="financial"[^>]*>Retry Financial/);
   assert.doesNotMatch(finished, /Retry Company/);
+});
+
+test('research and section retries apply the report only after the job finishes', async () => {
+  for (const section of [null, 'financial']) {
+    let resume;
+    let polling;
+    const waiting = new Promise(resolve => { polling = resolve; });
+    const requests = [];
+    const run = browser({
+      setTimeout: callback => { resume = callback; polling(); },
+      document: {querySelector: () => ({})},
+      fetch: async path => {
+        requests.push(path);
+        const running = requests.length === 1;
+        return {ok: true, json: async () => ({
+          state: running ? 'running' : 'complete', first_result: true,
+          view: {trace: {run_id: 'saved', contacts: []}, payload: running ? 'partial' : 'final'},
+        })};
+      },
+    });
+    run(`state.screen='research'; state.view={trace:{run_id:'saved',contacts:[]},payload:'old'};
+      state.renderCount=0;
+      render=()=>{state.renderCount += 1};
+      notice=()=>{};
+      openResearchView=view=>{state.view=view; render()};`);
+    const completed = run(`watchResearch('job', ${JSON.stringify(section ? {run:'saved', section} : {})})`);
+    await waiting;
+    assert.equal(run('state.view.payload'), 'old');
+    assert.equal(run('state.renderCount'), 0);
+    resume();
+    await completed;
+    assert.equal(run('state.view.payload'), 'final');
+    assert.equal(run('state.renderCount'), 1);
+    assert.deepEqual(requests, Array(2).fill('/api/research-jobs/job?final_only=true'));
+  }
 });
 
 test('GTM Engineer timing shows provider calls, retries, cache reuse and first findings', () => {

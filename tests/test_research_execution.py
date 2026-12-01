@@ -67,6 +67,9 @@ def test_web_publishes_finished_sections_and_retries_only_the_gap(tmp_path, monk
             assert early["view"]["trace"]["research_execution"]["sections"]["ai_overview"] == "running"
             response = client.get(f"/api/research-jobs/{ticket}?after={early['revision']}")
             assert "view" not in response.json()
+            response = client.get(f"/api/research-jobs/{ticket}?final_only=true")
+            assert response.json()["state"] == "running"
+            assert "view" not in response.json()
             finish_financial.set()
             await_job(client, ticket, lambda job: job["view"]["business_report"].get("status"))
         finally:

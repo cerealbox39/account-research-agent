@@ -256,6 +256,7 @@ async function api(path, {
     const error = new Error(response.status === 503 ? 'This action is not available in the shared core yet.' :
       detail || `Request failed (${response.status})`);
     error.runId = body.run_id;
+    error.status = response.status;
     throw error;
   }
   return asText ? response.text() : response.json();
@@ -293,7 +294,7 @@ async function work(key, callback, button) {
     if (error.name === 'AbortError') return;
     notice(error.message, 'error', true);
     if (error.runId) {
-      await loadRun(error.runId).then(() => navigate('research')).catch(() => {});
+      await loadRun(error.runId).then(loaded => { if (loaded !== false) navigate('research'); }).catch(() => {});
     }
   } finally {
     state.busy.delete(key);
@@ -336,8 +337,27 @@ function resetRunState() {
   resetHeaderSearch();
 }
 async function loadRun(id = runID()) {
+  const screen = state.screen;
+  const currentRun = runID();
+  let view = await api(`/api/runs/${encodeURIComponent(id)}`);
+  if (view.trace?.research_execution?.state === 'running') {
+    notice('Researching the account…', 'progress', true);
+    try {
+      const job = await waitForResearch(id, () => state.screen === screen && runID() === currentRun);
+      if (!job) {
+        clearResearchNotice();
+        return false;
+      }
+      view = job.view;
+      showResearchResult(job);
+    } catch (error) {
+      if (error.status !== 404) throw error;
+      view.trace.research_execution.state = 'interrupted';
+      notice('Research was interrupted. Showing the saved findings.', 'info');
+    }
+  }
   if (id !== runID()) resetRunState();
-  state.view = await api(`/api/runs/${encodeURIComponent(id)}`);
+  state.view = view;
   if (!person(state.contact)) state.contact = orderedContacts()[0]?.id || null;
 }
 
@@ -375,9 +395,7 @@ async function loadGtmEngineer() {
 }
 
 async function openSavedRun(id) {
-  await loadRun(id);
-  navigate('research');
-  resumeResearchWatch(id);
+  if (await loadRun(id) !== false) navigate('research');
 }
 async function action(operation, data = {}, refresh = true) {
   const result = await api(`/api/runs/${encodeURIComponent(runID())}/${operation}`, {
@@ -530,15 +548,6 @@ async function searchHeaderCompanies() {
   }
 }
 
-const researchPhases = {
-  identifying_account: 'Identifying the account',
-  finding_contacts: 'Finding key contacts',
-  checking_evidence: 'Checking evidence',
-  planning_outreach: 'Assessing outreach options',
-  building_reports: 'Building the Detailed Report and AI Overview',
-  creating_summary: 'Creating the summary',
-};
-
 function openResearchView(view) {
   resetRunState();
   if ($('#dialog')?.open) closeDialog();
@@ -547,60 +556,49 @@ function openResearchView(view) {
   navigate('research');
 }
 
+async function waitForResearch(jobId, isCurrent) {
+  while (isCurrent()) {
+    const job = await api(`/api/research-jobs/${encodeURIComponent(jobId)}?final_only=true`);
+    if (job.state !== 'running') return isCurrent() ? job : null;
+    await new Promise(resolve => setTimeout(resolve, 1200));
+  }
+  return null;
+}
+
+function clearResearchNotice() {
+  const target = $('#notice');
+  if (target?.dataset?.kind === 'progress') target.hidden = true;
+}
+
+function showResearchResult(job, section) {
+  if (job.error) notice(job.error, 'error', true);
+  else if (section) {
+    const ready = job.view?.trace?.research_execution?.sections?.[section] === 'ready';
+    notice(ready ? 'Report section updated.' : 'This section still has no new supported findings.', 'info');
+  } else clearResearchNotice();
+}
+
 async function watchResearch(jobId, {run = null, section = null} = {}) {
-  const watch = {jobId, run, initialScreen: state.screen, previousRun: runID()};
+  const watch = {run, screen: state.screen, previousRun: runID()};
   state.researchWatch = watch;
-  let revision = run ? trace().research_execution?.revision ?? null : null;
-  let phase;
+  const isCurrent = () => state.researchWatch === watch &&
+    (run ? runID() === run : state.screen === watch.screen && runID() === watch.previousRun);
   try {
-    while (state.researchWatch === watch) {
-      const query = revision == null ? '' : `?after=${revision}`;
-      const job = await api(`/api/research-jobs/${encodeURIComponent(jobId)}${query}`);
-      if (state.researchWatch !== watch) return;
-      if (watch.run && runID() !== watch.run) return;
-      revision = job.revision ?? revision;
-      if (job.view && (job.first_result || job.state !== 'running' || watch.run)) {
-        if (!watch.run) {
-          if (state.screen !== watch.initialScreen || runID() !== watch.previousRun) {
-            notice('Research is saved in Run history and will continue in the background.', 'info');
-            return;
-          }
-          watch.run = job.run_id;
-          openResearchView(job.view);
-        } else {
-          state.view = job.view;
-          if (!person(state.contact)) state.contact = orderedContacts()[0]?.id || null;
-          if (['research', 'contacts'].includes(state.screen) && !$('#dialog')?.open) render();
-        }
-      }
-      if (job.state !== 'running') {
-        const message = job.error || (section && trace().research_execution?.sections?.[section] !== 'ready'
-          ? 'This section still has no new supported findings.' : section ? 'Report section updated.' : '');
-        if (message) notice(message, job.error ? 'error' : 'info', Boolean(job.error));
-        else if ($('#notice')?.dataset.kind === 'progress') $('#notice').hidden = true;
-        return;
-      }
-      if (job.phase !== phase) {
-        phase = job.phase;
-        if ($('#notice')?.dataset.kind === 'progress' && !$('#notice').hidden && !section && researchPhases[phase]) {
-          notice(`${researchPhases[phase]}…`, 'progress', true);
-        }
-      }
-      await new Promise(resolve => setTimeout(resolve, 1200));
+    const job = await waitForResearch(jobId, isCurrent);
+    if (!job) {
+      if (state.researchWatch === watch) clearResearchNotice();
+      return;
     }
+    if (job.view && !run) openResearchView(job.view);
+    else if (job.view) {
+      state.view = job.view;
+      if (!person(state.contact)) state.contact = orderedContacts()[0]?.id || null;
+      if (['research', 'contacts'].includes(state.screen) && !$('#dialog')?.open) render();
+    }
+    showResearchResult(job, section);
   } finally {
     if (state.researchWatch === watch) state.researchWatch = null;
   }
-}
-
-function resumeResearchWatch(id) {
-  if (state.researchWatch?.run === id || trace().research_execution?.state !== 'running') return;
-  void watchResearch(id, {run: id}).catch(() => {
-    if (runID() !== id) return;
-    trace().research_execution.state = 'interrupted';
-    render();
-    notice('Research is no longer running. The latest saved results are shown.', 'info');
-  });
 }
 
 async function startCandidateRun(candidate, accountView = 'ae') {
@@ -1399,8 +1397,6 @@ function renderResearch() {
   try {
     return `${accountHeading({showRoute:true, displayName:state.view?.company?.display_name})}<div class="layout">${railHTML()}<section id="research-content">
     ${draftFailureNotice()}
-    ${trace().research_execution?.state === 'running' ? `<p class="research-part-status" role="status"><span class="notice-spinner" aria-hidden="true"></span>
-      ${escape(researchPhases[trace().research_execution.phase] || 'Researching the account')}…</p>` : ''}
     ${renderResearchMetrics()}
     ${trace().synthesis_status ? `<div class="research-part-status"><p class="muted">${escape(trace().synthesis_status)}</p>${researchPartStatus('summary', 'Summary')}</div>` : ''}
     ${renderSummarySection()}
@@ -1498,10 +1494,6 @@ function researchPartStatus(part, title) {
       status = state.view?.business_report?.sections?.[part]?.length ? 'ready' : 'gap';
     }
   }
-  if (execution?.state === 'running' && (status === 'pending' || status === 'running')) {
-    if (part === 'summary') return '';
-    return '<p class="research-part-status muted"><span class="notice-spinner" aria-hidden="true"></span>Research in progress</p>';
-  }
   if (state.settings.offline || trace().mode !== 'live' || !trace().input?.domain || status !== 'gap') return '';
   const busy = execution?.state === 'running';
   return `<button class="retry-report-part" data-action="retry-report-section" data-section-id="${escape(part)}"
@@ -1539,16 +1531,14 @@ function groupedBusinessCard(id, title, rows) {
     return items.length ? `<section class="business-group"><h4>${heading}</h4>${reportBullets(items.slice(0, limit), `detailed-${id}`)}</section>` : '';
   }).join('');
   return `<section class="detail-card"><h3>${title}</h3>
-    ${content || reportBullets(ungrouped, `detailed-${id}`,
-      trace().research_execution?.state === 'running' ? '' : 'No sourced findings for this section.')}
+    ${content || reportBullets(ungrouped, `detailed-${id}`, 'No sourced findings for this section.')}
     ${researchPartStatus(id, title)}</section>`;
 }
 
 function renderDetailedReport() {
   const report = state.view?.business_report;
   const headings = [['company', 'Company'], ['industry', 'Industry'], ['financial', 'Financial'], ['news', 'News']];
-  const running = trace().research_execution?.state === 'running';
-  const status = report?.status || (!report && !running ? 'Re-run in Live mode to generate the Tavily report.' : '');
+  const status = report?.status || (!report ? 'Re-run in Live mode to generate the Tavily report.' : '');
   const details = state.view?.company?.account_details || {};
   const coreFacts = (fields) => fields.flatMap(([key, title]) => {
     const row = details[key];
@@ -1663,10 +1653,6 @@ function renderRecentJobPostings() {
 function renderAIOverview() {
   const overview = state.view?.ai_overview;
   const sections = overview?.sections || {};
-  const progress = researchPartStatus('ai_overview', 'AI Overview');
-  const execution = trace().research_execution;
-  if (execution?.state === 'running' && !['ready', 'gap'].includes(execution.sections?.ai_overview)
-      && !trace().ai_overview) return `<div class="detail-report-grid">${progress}</div>`;
   const employee = state.view?.company?.account_details?.employee_count;
   const metrics = overview?.snapshot_metrics?.length ? overview.snapshot_metrics
     : (employee?.url && employee.value != null ? [{label: 'Employees',
@@ -1681,7 +1667,7 @@ function renderAIOverview() {
   return `<div class="detail-report-grid">
     ${overview?.provider === 'OpenAI web search' ? '<p class="muted">Based on public sources found with OpenAI web search.</p>' : !overview?.imagine_url ? '<p class="muted">Based on available account research.</p>' : ''}
     ${overview?.status ? `<p class="muted">${escape(overview.status)}</p>` : ''}
-    ${progress}
+    ${researchPartStatus('ai_overview', 'AI Overview')}
     ${sections.intro?.length ? reportCard('Introduction', sections.intro, 'ai-intro', '') : ''}
     ${renderReportSnapshot(metrics)}
     ${reportCard('How They Deploy', sections.deploy, 'ai-deploy', 'No sourced deployment details.')}
@@ -3115,6 +3101,7 @@ document.addEventListener('click', async event => {
           await setting({operation: name === 'start-demo-research' ? 'enable-demo-research' : 'enable-live-research'});
         }
         state.researchWatch = null;
+        clearResearchNotice();
         resetRunState();
         state.searchVersion += 1;
         state.searchController?.abort();
@@ -3840,7 +3827,7 @@ async function readRoute() {
   state.feedbackCategory = 'drafts';
   const contact = params.get('contact');
   if (id && !['history', 'gtm-engineer'].includes(state.screen) && id !== runID()) {
-    try { await loadRun(id); } catch (error) {
+    try { if (await loadRun(id) === false) return; } catch (error) {
       state.view = null;
       state.screen = 'start';
       render();
@@ -3856,7 +3843,6 @@ async function readRoute() {
     return;
   }
   render();
-  if (id && id === runID()) resumeResearchWatch(id);
   if (state.screen === 'history') await loadRunHistory();
   if (state.screen === 'gtm-engineer') await loadGtmEngineer();
   if (state.screen === 'approve') await runChecks();

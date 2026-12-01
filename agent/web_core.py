@@ -171,13 +171,15 @@ class CoreBackend:
             raise ValueError("Choose a supported report section in Live mode.")
         return self._queue(lambda _: self._call(self.core.retry_report_section, run_id, section), run_id=run_id)
 
-    def job(self, job_id, *, after):
+    def job(self, job_id, *, after, final_only=False):
         with self._lock:
             job = self._jobs.get(job_id) or next((job for job in reversed(self._jobs.values())
                                                  if job["run_id"] == job_id), None)
             if job is None:
                 raise FileNotFoundError(job_id)
             result = dict(job)
+            if final_only and result["state"] == "running":
+                return result
             if run_id := result["run_id"]:
                 trace = self.trace(run_id)
                 metrics = trace.get("research_execution") or {}

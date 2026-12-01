@@ -114,9 +114,9 @@ def create_app(backend=None, *, offline=False):
         return backend.start_job(body.company.strip(), domain=body.domain, view=body.view)
 
     @app.get("/api/research-jobs/{job_id}")
-    def research_job(job_id: str, after: int | None = Query(default=None, ge=0)):
+    def research_job(job_id: str, after: int | None = Query(default=None, ge=0), final_only: bool = False):
         validate_run_id(job_id)
-        return backend.job(job_id, after=after)
+        return backend.job(job_id, after=after, final_only=final_only)
 
     @app.post("/api/runs/{run_id}/retry-section/{section}", status_code=202)
     def retry_section(run_id: str, section: str):

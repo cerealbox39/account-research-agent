@@ -3328,11 +3328,6 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   gap: 10px;
 }
 
-.research-part-status .notice-spinner {
-  flex: 0 0 18px;
-  height: 18px;
-}
-
 .retry-report-part {
   justify-self: start;
   margin-top: 10px;

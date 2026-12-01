@@ -190,6 +190,10 @@ def test_first_email_uses_saved_report_and_names_customer_work(monkeypatch, warm
     assert expected_opener in first["text"]
     assert " uses Devin to " in first["text"]
     assert " uses it to " in first["text"]
+    assert "Exa uses" not in first["text"] and "Crossmint uses" not in first["text"]
+    if include_platform:
+        assert "EBANX uses Devin to build payment provider integrations" in first["text"]
+        assert "Ramp uses it to fix slow and flaky tests" in first["text"]
     assert first["facts_used"][0].startswith("f_outreach_report_")
     grounded = {}
     assert outreach_lines(trace, first, grounded=grounded)["personalized_opener"] == expected_opener

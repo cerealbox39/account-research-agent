@@ -687,7 +687,7 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
             objective=objective, title=subject.get("title"))
         if cold:
             row["cold_template"] = cold
-        personalized = (not snapshots.offline and not is_pilot and slot["kind"] == "first_email"
+        personalized = (trace.get("mode") == "live" and not is_pilot and slot["kind"] == "first_email"
                         and slot["route"] == "direct" and settings["language"] == "en" and fact_id)
         if personalized:
             row["personalized_email"] = True
@@ -864,7 +864,7 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
                 evidence, focus, has_facts=bool(ordered), target_name=subject["name"], facts=all_facts,
             )
             allow_generic = angle == "generic_opener"
-            match = match_customer(trace, [focus] if focus else [])
+            match = match_customer(trace, [focus] if focus else [], for_outreach=True)
             icp = match["strength"] if match else "weak"
 
             def generate(*, legacy, facts_list=None):

@@ -64,7 +64,7 @@
   - software delivery
   summary: Introduced Devin through a production engineering project and expanded it into the payment engineering
     workflow.
-  outreach_work: support its payment engineering workflow
+  outreach_work: build payment provider integrations
   url: https://devin.ai/customers/ebanx
 - name: AngelList
   industry: finance
@@ -85,7 +85,7 @@
   - regression testing
   - technical debt
   summary: Delegated maintenance and test performance work.
-  outreach_work: maintain its codebase and improve test performance
+  outreach_work: fix slow and flaky tests
   url: https://devin.ai/customers/ramp
 - name: Citi
   industry: finance

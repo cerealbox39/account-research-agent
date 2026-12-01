@@ -15,13 +15,14 @@ LOCAL_LABEL = "Local CRM"
 LOG = logging.getLogger(__name__)
 RELATIONSHIP_STATUSES = {"past_champion", "current_user", "replied"}
 OFFICIAL_HOSTS = {"devin.ai", "cognition.com", "www.citigroup.com", "news.cognizant.com"}
+OUTREACH_EXCLUDED_CUSTOMERS = {"crossmint", "exa"}
 WORK = {
     "named_migration": "bounded_migration",
     "legacy_stack_hiring": "tech_debt",
     "dependency_maintenance": "tech_debt",
 }
 SECTORS = {
-    "finance": r"bank(?:ing|s)?|fintech|financial services|insurance",
+    "finance": r"bank(?:ing|s)?|fintech|financial (?:services|technology)|insurance|payments",
     "technology": r"software|tech(?:nology)?|artificial intelligence",
     "retail": r"retail|e[- ]?commerce",
     "logistics": r"logistics|freight|shipping",
@@ -118,7 +119,7 @@ def official_customer_url(value):
     return url if url and urlsplit(url).scheme == "https" and host(url) in OFFICIAL_HOSTS else None
 
 
-def match_customer(trace, cards):
+def match_customer(trace, cards, *, for_outreach=False):
     fixture = _read_fixture("crm.yml")
     customers = fixture.get("customers", ())
     profile = _account(fixture, trace).get("profile", {})
@@ -149,7 +150,8 @@ def match_customer(trace, cards):
     score = 0
     for customer in customers:
         url = official_customer_url(customer.get("source"))
-        if not url or name_key(account) in {name_key(name) for name in [customer["name"], *customer.get("aliases", [])]}:
+        if (not url or (for_outreach and customer["name"].casefold() in OUTREACH_EXCLUDED_CUSTOMERS)
+                or name_key(account) in {name_key(name) for name in [customer["name"], *customer.get("aliases", [])]}):
             continue
         same_industry = industry is not None and customer.get("industry") == industry
         same_region = region is not None and customer.get("region") == region
@@ -226,7 +228,8 @@ def ranked_customer_rows(trace, cards):
     scored = []
     for customer in customers:
         url = official_customer_url(customer.get("source"))
-        if not url or name_key(account) in {name_key(name) for name in [customer["name"], *customer.get("aliases", [])]}:
+        if (not url or customer["name"].casefold() in OUTREACH_EXCLUDED_CUSTOMERS
+                or name_key(account) in {name_key(name) for name in [customer["name"], *customer.get("aliases", [])]}):
             continue
         same_industry = industry is not None and customer.get("industry") == industry
         same_region = region is not None and customer.get("region") == region
@@ -272,10 +275,11 @@ def outreach_case_examples(trace, claim):
     sector = next((key for key, pattern in SECTORS.items()
                    if re.search(rf"\b(?:{pattern})\b", industry, re.I)), None)
     company = trace["input"].get("name", "").casefold()
+    excluded = OUTREACH_EXCLUDED_CUSTOMERS | {company}
     candidates = [row for row in load_yaml("data/devin_case_studies.yml") if row.get("outreach_work")
-                  and official_customer_url(row.get("url")) and row["name"].casefold() != company]
+                  and official_customer_url(row.get("url")) and row["name"].casefold() not in excluded]
     matches = sorted(candidates, key=lambda row: (
-        -len(work.intersection(row["use_cases"])), row["industry"] != sector, row["name"],
+        row["industry"] != sector, -len(work.intersection(row["use_cases"])), row["name"],
     ))
     examples = {}
     for row in matches:

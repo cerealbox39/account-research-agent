@@ -8,8 +8,8 @@ from .gmail import GmailSetupError
 
 
 def _header(message, name):
-    return next((row["value"] for row in message.get("payload", {}).get("headers", [])
-                 if row["name"].casefold() == name.casefold()), "")
+    return next((row.get("value") or "" for row in message.get("payload", {}).get("headers", [])
+                 if (row.get("name") or "").casefold() == name.casefold()), "")
 
 
 def _addresses(value):

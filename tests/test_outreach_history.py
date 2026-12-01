@@ -173,3 +173,15 @@ def test_gmail_refresh_imports_only_replies_to_matched_sent_outreach(tmp_path, m
     assert again["gmail_sync"]["imported"] == 0 and len(queries) == 1
     assert len(core.load_trace("current")["outcomes"]) == 2
     assert not outreach_history.load_history("other")["entries"][0]["replies"]
+
+
+def test_sync_distinguishes_disabled_api_from_missing_consent():
+    from types import SimpleNamespace
+    from agent.outreach_history import _sync_error
+
+    error = Exception()
+    error.resp = SimpleNamespace(status=403)
+    error.content = b'{"error":{"details":[{"reason":"SERVICE_DISABLED"}]}}'
+    assert "disabled" in _sync_error(error, "reading Gmail")
+    error.content = b'{"error":{"errors":[{"reason":"insufficientPermissions"}]}}'
+    assert "read permission" in _sync_error(error, "reading Gmail")

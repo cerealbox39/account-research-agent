@@ -128,6 +128,33 @@ def _millis(value):
         return 0
 
 
+def _sync_error(error, stage):
+    status = getattr(getattr(error, "resp", None), "status", None)
+    if status == 403:
+        try:
+            detail = json.loads(getattr(error, "content", b"{}"))["error"]
+            reasons = {row.get("reason") for key in ("errors", "details")
+                       for row in detail.get(key, []) if isinstance(row, dict)}
+        except (ValueError, TypeError, AttributeError, KeyError):
+            reasons = set()
+        if reasons & {"accessNotConfigured", "SERVICE_DISABLED"}:
+            return "Google reports that Gmail API is disabled for the project that issued your OAuth file. Enable it in that project, wait a few minutes, then refresh."
+        if reasons & {"rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded"}:
+            return "Gmail's request limit was reached. Wait a few minutes before refreshing."
+        if reasons & {"insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT"}:
+            return "Google reports missing Gmail read permission. Use Reconnect Gmail and approve read-only access."
+        return "Google denied mailbox access (HTTP 403). Check the Gmail API and Google Workspace app access settings for your OAuth project."
+    if status == 401:
+        return "Google rejected the saved sign-in (HTTP 401). Use Reconnect Gmail for the mailbox that sent the outreach."
+    if status == 429 or isinstance(status, int) and 500 <= status < 600:
+        return f"Gmail is temporarily unavailable (HTTP {status}). Wait a few minutes before refreshing."
+    if isinstance(status, int):
+        return f"Google returned HTTP {status} while {stage}."
+    if isinstance(error, OSError) and stage == "reading Gmail":
+        return "Account Cracker could not reach Gmail. Check the network connection on the computer running the app."
+    return f"Reply sync failed while {stage} ({type(error).__name__}). Include this message when reporting the issue."
+
+
 def sync_gmail(run_id):
     from .gmail import reply_service, reply_status
     from .gmail_replies import lookup_replies
@@ -153,8 +180,10 @@ def sync_gmail(run_id):
         return {**load_history(run_id), "gmail_sync": {"checked": 0, "imported": 0, "unmatched": 0}}
 
     checked = imported = 0
+    stage = "reading Gmail"
     try:
         for entry, match, messages in lookup_replies(reply_service(), entries, seen):
+            stage = "saving outreach history"
             rid, oid = entry["run_id"], entry["id"]
             notes = notes_by_run[rid]
             saved = notes.setdefault(oid, {})
@@ -180,12 +209,13 @@ def sync_gmail(run_id):
                 imported += 1
             _write_notes(rid, notes)
             checked += 1
+            stage = "reading Gmail"
     except ImportError:
         raise GmailSetupError("Install Gmail support with pip install -e '.[gmail]' and try again.") from None
     except GmailSetupError:
         raise
-    except Exception:
-        raise GmailSetupError("Gmail sync did not finish. Refresh to retry or reconnect Gmail.") from None
+    except Exception as error:
+        raise GmailSetupError(_sync_error(error, stage)) from None
 
     return {**load_history(run_id), "gmail_sync": {"checked": checked, "imported": imported,
                                                   "unmatched": len(entries) - checked}}

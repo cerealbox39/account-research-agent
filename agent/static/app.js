@@ -857,7 +857,7 @@ function renderHistoryGroups() {
 
 function renderHistory() {
   return `<section class="compact"><div class="heading"><div><h1>Search history</h1><p class="subtitle">Saved on this computer · newest first</p></div></div>
-    <div class="actions history-search"><input type="search" id="history-query" aria-label="Search saved companies" placeholder="Search by company or domain" value="${escape(state.historyQuery)}"><button data-action="refresh-history" ${state.historyLoading ? 'disabled' : ''}>Refresh</button><button type="button" data-action="clear-history" ${state.historyLoading || !visibleHistoryRuns().length ? 'disabled' : ''}>Clear all</button></div>
+    <div class="actions history-search"><input type="search" id="history-query" aria-label="Search saved companies" placeholder="Search by company or domain" value="${escape(state.historyQuery)}"><button type="button" data-action="clear-history" ${state.historyLoading || !visibleHistoryRuns().length ? 'disabled' : ''}>Clear all</button></div>
     <section class="panel history-list" id="history-results" aria-label="Saved research" aria-busy="${state.historyLoading}">${renderHistoryGroups()}</section></section>`;
 }
 

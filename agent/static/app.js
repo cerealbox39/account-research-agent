@@ -978,9 +978,9 @@ function renderResearchMetrics() {
     : state.view?.company?.account_details?.employee_count?.value ?? employeeInput?.value;
   const employees = employeeValue == null ? 'Unknown' : typeof employeeValue === 'number' ? employeeValue.toLocaleString('en-US') : employeeValue;
   return `<div class="metrics report-metrics" role="group" aria-label="Account summary metrics">
-    <div class="metric"><div class="eyebrow">Company size</div><div class="metric-facts"><p><strong>Employee:</strong> ${escape(employees)}</p><p><strong>Annual revenue:</strong> ${escape(annualRevenueMetricText())}</p></div></div>
+    <div class="metric"><div class="eyebrow">Company size</div><div class="metric-facts"><p>Employees <strong>${escape(employees)}</strong></p><p>Annual revenue <strong>${escape(annualRevenueMetricText())}</strong></p></div></div>
     <div class="metric"><div class="eyebrow">Buying signals</div><strong>${summary.drafts_enabled_by_default === undefined ? 'Not assessed' : summary.drafts_enabled_by_default ? 'Strong' : 'Light-touch'}</strong><p>${evidence().filter(card => card.tier === 'top').length} top · ${evidence().filter(card => card.tier === 'mid').length} mid</p></div>
-    <div class="metric"><div class="eyebrow">ICP match</div><strong>${escape(label(summary.icp_strength || 'Unknown'))}</strong><p>${escape(summary.lookalike?.name || 'No close customer match.')}</p>${summary.lookalike ? `<div class="tags">${tag('Similarity heuristic','amber')}</div>` : ''}</div>
+    <div class="metric"><div class="eyebrow">ICP match</div><strong>${escape(label(summary.icp_strength || 'Unknown'))}</strong><p>${escape(summary.lookalike?.name || 'No close customer match.')}</p></div>
   </div>`;
 }
 
@@ -1071,26 +1071,32 @@ function renderSummarySection() {
       </div>
       ${useCase}
       <div class="detail-card-pair">
-        <div class="detail-card">${renderExistingPartners()}</div>
+        <div class="detail-card">${renderAIPartners()}</div>
         <section class="detail-card"><h3>Similarity to current clients</h3>${renderSimilarAccounts()}</section>
       </div>
     </div>`);
 }
 
 function renderAccountNextStep(task, useSavedPilot) {
-  const owner = orderedContacts().find(row => row.name && row.centre !== 'connector' && row.include_in_plan !== false);
-  const pilot = task?.task || (useSavedPilot && evidence().find(row => row.devin_relevance === 'yes' && row.suggested_pilot)?.suggested_pilot);
+  const eligible = orderedContacts().filter(row => row.name && !row.deprioritised_reason && !['connector', 'security_risk'].includes(row.centre));
+  const owner = eligible.find(row => row.include_in_plan !== false) || eligible[0];
+  const signal = useSavedPilot && evidence().find(row => row.devin_relevance === 'yes' && row.suggested_pilot);
+  const pilot = task?.task || signal?.suggested_pilot;
   const conditionalPilot = !pilot && evidence().find(card => card.devin_relevance !== 'no' && card.suggested_pilot)?.suggested_pilot;
   const route = state.view?.company?.route_display;
   const warm = route?.category === 'warm_intro' && route.detail?.startsWith('via ');
   const action = pilot && owner
-    ? `${warm ? `Ask for an introduction to ${owner.name} ${route.detail}` : `Contact ${owner.name}`} to scope a small Devin pilot.`
+    ? `${warm ? `Ask for an introduction to ${owner.name} ${route.detail}` : `Contact ${owner.name}`} about the proposed pilot.`
     : owner ? `Confirm the engineering priority with ${owner.name} before proposing a pilot.`
       : pilot ? 'Identify the owner of the proposed pilot before drafting outreach.'
         : 'Identify the engineering owner and confirm a priority before drafting outreach.';
+  const citation = task?.url ? source(task.url, task.event_date)
+    : signal?.sources?.[0]?.url ? source(signal.sources[0].url, signal.sources[0].event_date) : '';
   return `<section class="detail-card summary-next-step" data-commentable data-section="next-action">
-    <h3>Recommended next step</h3><p>${escape(action)}</p>
-    ${conditionalPilot ? `<p>${researchProse(conditionalPilot)}</p>` : ''}</section>`;
+    <div><h3>Recommended next step</h3><p>${escape(action)}</p>
+      ${pilot ? `<p class="next-step-pilot">${researchProse(pilot)}</p>${citation}`
+        : conditionalPilot ? `<p>${researchProse(conditionalPilot)}</p>` : ''}</div>
+    ${owner ? outreachButton(owner, 'next-step-cta') : ''}</section>`;
 }
 
 function renderTechStack() {
@@ -1123,8 +1129,7 @@ function fixtureNote(rows) {
 function renderSimilarAccounts() {
   const rows = lookalikeRows();
   if (!rows.length) return '<p class="muted">No won-account records available for this research.</p>';
-  return `<div class="tags">${tag('Similarity heuristic','amber')}</div>
-    ${rows.map(row => `<p><strong>${link(row.url,row.name)}.</strong> ${researchText(row.work_summary,'similar-accounts') || 'No completed play supplied.'}
+  return `${rows.map(row => `<p><strong>${link(row.url,row.name)}.</strong> ${researchText(row.work_summary,'similar-accounts') || 'No completed play supplied.'}
       ${datedDay(row.work_date) ? `<time class="small muted" datetime="${escape(row.work_date)}">${escape(row.work_date)}</time>` : ''}</p>`).join('')}
     ${fixtureNote(rows)}`;
 }
@@ -1226,6 +1231,71 @@ function renderReportSnapshot(rows) {
     }).join('')}</dl></section>`;
 }
 
+const businessGroups = {
+  company: [
+    ['Company at a glance', /\b(?:founded|established|headquartered|based in)\b/i, 1],
+    ['Main value proposition', /\b(?:helps?|enables?|lets?|allows?|designed to|value proposition)\b/i, 1],
+    ['Key products and metrics', /\b(?:products?|services?|platform|payments|accounts|customers|transactions?|merchants|users|employees)\b/i, 2],
+    ['Business model', /\b(?:business model|revenue model|earn(?:s|ed)? fees|subscription|pricing|moneti[sz]|transaction fees?|interchange)\b/i, 1],
+    ['Main leaders', /\b(?:leadership|CEO|CFO|COO|CTO|CIO|chief|co-founder|executive officer)\b/i, 1],
+  ],
+  financial: [
+    ['Latest funding round', /\b(?:series\s+[A-Z]|funding (?:round|stage)|financing round|seed round|venture round|initial public offering)\b/i, 1],
+    ['Latest revenue growth', /\b(?:revenue|income|sales|ARR)\b.*\b(?:grew|growth|up|down|rose|increased|fell|YoY|year[- ]on[- ]year|year[- ]over[- ]year)\b|\b(?:growth|increase|decline)\b.*\b(?:revenue|income|sales|ARR)\b/i, 1],
+    ['Other financial metrics', /./, 4],
+  ],
+  news: [
+    ['Market expansion', /\b(?:enter(?:s|ed|ing)?|expand\w*|new market|market launch|new office|cross-border expansion|licen[cs]e)\b/i, 2],
+    ['Product expansions', /\b(?:launch\w*|roll(?:ed|s)? out|unveil\w*|introduc\w*|release\w*|feature|product expansion)\b/i, 2],
+    ['AI news', /\b(?:AI|artificial intelligence|agentic|machine learning|Claude|Gemini)\b/i, 2],
+    ['New or key partnerships', /\b(?:partner\w*|collaborat\w*|joint venture|teamed up|agreement|alliance)\b/i, 2],
+  ],
+};
+
+function financialPeriod(row) {
+  const claim = row.claim;
+  const fiscal = /\b(?:FY\s*|fiscal(?: year)?\s+)(20\d{2})\b/i.exec(claim);
+  const quarter = /\bQ([1-4])\s*(?:FY\s*)?(20\d{2})\b/i.exec(claim);
+  const half = /\bH([12])\s*(?:FY\s*)?(20\d{2})\b/i.exec(claim);
+  if (quarter) return `${quarter[2]}-${String(Number(quarter[1]) * 3).padStart(2, '0')}-28`;
+  if (half) return `${half[2]}-${half[1] === '1' ? '06-30' : '12-30'}`;
+  return fiscal ? `${fiscal[1]}-12-31` : datedDay(row.event_date) ? row.event_date.slice(0, 10) : '';
+}
+
+function groupedBusinessCard(id, title, rows) {
+  const definitions = businessGroups[id];
+  if (!definitions) return reportCard(title, rows, `detailed-${id}`, 'No sourced findings for this section.');
+  const priorities = {company:[0, 4, 3, 1, 2], financial:[0, 1, 2], news:[3, 2, 0, 1]}[id];
+  const groups = definitions.map(() => []);
+  const ungrouped = [];
+  for (const row of rows) {
+    if (!row.claim || (id === 'news' && /\b(?:series\s+[A-Z]|funding round|valuation)\b/i.test(row.claim.split(/(?<=\.)\s+/)[0]))) continue;
+    const group = priorities.find(index => definitions[index][1].test(row.claim));
+    if (group !== undefined) groups[group].push(row);
+    else if (id === 'company') groups[2].push(row);
+    else ungrouped.push(row);
+  }
+  const content = definitions.map(([heading, , limit], index) => {
+    let items = groups[index];
+    if (id !== 'company') {
+      const date = row => id === 'financial' && index !== 0 ? financialPeriod(row) : row.event_date || financialPeriod(row);
+      items = [...items].sort((a, b) => date(b).localeCompare(date(a)));
+    }
+    if (id === 'financial' && index === 2) {
+      const seen = new Set();
+      items = items.filter(row => {
+        const kind = /\b(?:net income|net profit|total income|net interest margin|capital ratio|EBITDA|annualized revenue|annualised revenue|ARR|revenue|profit|assets|deposits|dividends?|cash flow)\b/i.exec(row.claim)?.[0].toLowerCase();
+        if (kind && seen.has(kind)) return false;
+        if (kind) seen.add(kind);
+        return true;
+      });
+    }
+    return items.length ? `<section class="business-group"><h4>${heading}</h4>${reportBullets(items.slice(0, limit), `detailed-${id}`)}</section>` : '';
+  }).join('');
+  return `<section class="detail-card"><h3>${title}</h3>
+    ${content || reportBullets(ungrouped, `detailed-${id}`, 'No sourced findings for this section.')}</section>`;
+}
+
 function renderDetailedReport() {
   const report = state.view?.business_report;
   const headings = [['company', 'Company'], ['industry', 'Industry'], ['financial', 'Financial'], ['news', 'News']];
@@ -1242,11 +1312,21 @@ function renderDetailedReport() {
     industry: coreFacts([['industry', 'Industry'], ['market_position', 'Market position']]),
     financial: coreFacts([['funding_stage', 'Funding stage']]),
   };
+  const overview = state.view?.company?.account_overview;
+  const headquarters = details.hq_location;
+  const overviewSources = (overview?.sources || []).map(row => safeURL(row.url)).filter(Boolean);
+  const atGlance = overview?.founded_year && overview?.services && overview.services.length <= 115
+    && headquarters?.value && safeURL(headquarters.url) && overviewSources.length
+    ? {claim:`Founded in ${overview.founded_year} and based in ${headquarters.value}, the company offers ${overview.services.replace(/[.!?]+$/, '')}.`,
+      url:overviewSources[0], citations:[...new Set([...overviewSources.slice(1), headquarters.url])].filter(url => url !== overviewSources[0])}
+    : null;
   return `<div class="detail-report-grid">${status ? `<p class="muted">${escape(status)}</p>` : ''}
-    <div class="detail-card-pair">${headings.map(([id, title]) =>
-      reportCard(title, report?.sections?.[id]?.length ? report.sections[id] : fallback[id], `detailed-${id}`,
-        'No sourced findings for this section.', id === 'financial' && !report?.sections?.financial?.length && annualRevenueRow()
-          ? renderAnnualRevenue() : '')).join('')}</div></div>`;
+    <div class="detail-card-pair">${headings.map(([id, title]) => {
+      const rows = report?.sections?.[id]?.length ? report.sections[id] : fallback[id] || [];
+      const revenue = id === 'financial' && !report?.sections?.financial?.length && annualRevenueRow();
+      const additions = id === 'company' && atGlance ? [atGlance] : revenue ? [{...revenue, claim:annualRevenueText(revenue)}] : [];
+      return groupedBusinessCard(id, title, [...additions, ...rows]);
+    }).join('')}</div></div>`;
 }
 
 function renderProfilePeople(people) {
@@ -1339,8 +1419,10 @@ function renderAIOverview() {
     : (employee?.url && employee.value != null ? [{label: 'Employees',
       value: typeof employee.value === 'number' ? employee.value.toLocaleString() : employee.value, context: employee.event_date}] : []);
   const headings = [
-    ['use-cases', 'Use Cases'], ['signals', 'Recent Signals'], ['answers', 'Quick Answers'], ['questions', 'Open Questions'],
+    ['use-cases', 'Internal AI Use Cases'], ['signals', 'Recent Signals'],
   ];
+  const internalCases = (sections['use-cases'] || []).filter(row =>
+    !/\b(?:customer-facing|for (?:customers|merchants)|(?:customers|merchants) (?:can|use))\b/i.test(row.claim || ''));
   const externalSources = [...new Map((overview?.original_sources || []).filter(row => safeURL(row.url))
     .map(row => [row.url, row])).values()];
   return `<div class="detail-report-grid">
@@ -1352,13 +1434,35 @@ function renderAIOverview() {
     ${renderProfileLeadership(overview, sections)}
     ${renderAIOrgMap(overview, sections)}
     <div class="detail-card-pair">${headings.map(([id, title]) =>
-      reportCard(title, sections[id], `ai-${id}`, 'No sourced findings for this section.')).join('')}
+      reportCard(title, id === 'use-cases' ? internalCases : sections[id], `ai-${id}`, 'No sourced findings for this section.')).join('')}
     ${renderRecentJobPostings()}</div>
+    <section class="detail-card"><h3>Tech stack</h3>${renderTechStack()}</section>
+    ${renderMeetingPointers(sections)}
     ${externalSources.length ? `<details class="detail-card detail-disclosure"><summary>Original sources</summary>
       <div class="detail-body"><ul>${externalSources.map(row => `<li>${link(row.url, row.label || sourceLabel(row.url))}</li>`).join('')}</ul></div></details>` : ''}
-    ${!overview?.imagine_url && (state.view?.company?.tech_stack || []).length
-      ? `<details class="detail-card detail-disclosure"><summary>Tech stack sources</summary><div class="detail-body">${renderTechStack()}</div></details>` : ''}
   </div>`;
+}
+
+function renderMeetingPointers(sections) {
+  const questionByGap = {
+    'what they build': 'Which products or platforms are the biggest engineering priorities right now?',
+    'how engineering is organised': 'How are your engineering teams organised, and who owns platform work?',
+    'current pressure': 'Which engineering deadlines or backlogs are putting the most pressure on your team?',
+    'non-obvious hook': 'What recurring engineering task would you most like to take off your team’s plate?',
+  };
+  const questions = (sections.questions || []).flatMap(row => {
+    const claim = (row.claim || '').trim();
+    if (claim.endsWith('?')) return [{...row, claim}];
+    const gap = /^No dated source found for:\s*(.+?)\.?$/i.exec(claim);
+    const opener = gap && questionByGap[gap[1].toLowerCase()];
+    return opener ? [{...row, claim: opener}] : [];
+  });
+  return `<section class="detail-card meeting-pointers"><h3>Meeting Pointers</h3>
+    <p>Key insights AEs and SDRs should know going into client meetings</p>
+    <div class="detail-card-pair">
+      <section class="business-group"><h4>Quick Answers</h4>${reportBullets(sections.answers, 'ai-answers', 'No sourced answers for this section.')}</section>
+      <section class="business-group"><h4>Potential conversation openers</h4>${reportBullets(questions, 'ai-questions', 'No conversation openers surfaced in this research.')}</section>
+    </div></section>`;
 }
 
 function existingPartners() {
@@ -1366,11 +1470,61 @@ function existingPartners() {
   return Array.isArray(supplied) ? supplied.filter(row => row.name && row.claim && safeURL(row.url)) : [];
 }
 
-function renderExistingPartners() {
-  const partners = existingPartners().slice(0, 3).map(row => ({...row, claim: row.name,
-    event_date: datedDay(row.event_date) ? row.event_date : null}));
-  return `<div class="report-subsection" id="report-partners" tabindex="-1"><h3>Existing partners</h3>
-    ${reportBullets(partners, 'partners', 'No sourced existing partner found.')}</div>`;
+function aiPartners() {
+  const vendors = [
+    ['Google Cloud (Gemini)', /\bGemini\b/i],
+    ['Google Cloud', /\b(?:Vertex AI|Google Cloud AI)\b/i],
+    ['Anthropic (Claude)', /\b(?:Anthropic|Claude(?: Code)?)\b/i],
+    ['OpenAI', /\b(?:OpenAI|ChatGPT|GPT-[\w.]+)\b/i],
+    ['Microsoft', /\b(?:Azure OpenAI|Azure AI|Microsoft Copilot|GitHub Copilot)\b/i],
+    ['AWS', /\b(?:Amazon Bedrock|AWS Bedrock|Amazon Q)\b/i],
+    ['Cognition (Devin)', /\b(?:Cognition|Devin)\b/i],
+  ];
+  const partners = new Map();
+  const add = (row, label, relationship) => {
+    const url = safeURL(row.linked_url) || safeURL(factURL(row));
+    if (!url || /(^|\.)imagine\.ai$/i.test(new URL(url).hostname)) return;
+    const day = datedDay(row.event_date) ? row.event_date : null;
+    const prior = partners.get(label);
+    if (prior && (prior.priority > relationship || (prior.priority === relationship && (prior.event_date || '') >= (day || '')))) return;
+    partners.set(label, {...row, url, linked_url:url, event_date:day, priority:relationship,
+      claim:`${label} — ${['Reported technology use', 'Product integration', 'Sourced partnership'][relationship]}`});
+  };
+  for (const row of existingPartners()) {
+    const vendor = vendors.find(([, pattern]) => pattern.test(row.name));
+    if (vendor || /\b(?:artificial intelligence|generative AI|AI platform|AI partner|language model)\b/i.test(row.claim)) {
+      add(row, vendor?.[0] || row.name, 2);
+    }
+  }
+  for (const row of state.view?.company?.tech_stack ?? trace().tech_stack ?? []) {
+    const vendor = vendors.find(([, pattern]) => pattern.test(row.name || ''));
+    if (vendor && row.usage_status === 'confirmed_engineering_use') add(row, vendor[0], 0);
+  }
+  const profile = state.view?.ai_overview || {};
+  const overview = profile.sections || {};
+  const business = state.view?.business_report?.sections || {};
+  for (const row of [...(overview.deploy || []), ...(overview['use-cases'] || []), ...(overview.signals || []),
+    ...(business.news || []), ...(profile.provider_evidence || [])]) {
+    if (!row.claim || /\b(?:evaluat\w*|consider\w*|plans? to|could use|may use|no longer)\b/i.test(row.claim)) continue;
+    for (const [label, pattern] of vendors) {
+      const match = pattern.exec(row.claim);
+      if (!match) continue;
+      if (label === 'Google Cloud' && /\bGemini\b/i.test(row.claim)) continue;
+      const before = row.claim.slice(0, match.index).slice(-120);
+      const after = row.claim.slice(match.index + match[0].length);
+      const partnership = /\b(?:partner(?:s|ed|ship)? with|collaborat\w+ with)\s+(?:the\s+)?$/i.test(before)
+        || /^\s+(?:(?:has|have)\s+)?(?:partner(?:s|ed)?|collaborat\w+) with\b/i.test(after);
+      const integration = /\b(?:connector|plugin|available (?:in|through)|product integration)\b/i.test(row.claim);
+      const use = /\b(?:uses?|using|powered by|built (?:with|on)|run(?:s|ning)? on|deploy\w*|integrat\w+)\b/i.test(row.claim);
+      if (partnership || integration || use) add(row, label, partnership ? 2 : integration ? 1 : 0);
+    }
+  }
+  return [...partners.values()].sort((a, b) => b.priority - a.priority);
+}
+
+function renderAIPartners() {
+  return `<div class="report-subsection" id="report-partners" tabindex="-1"><h3>AI Partners</h3>
+    ${reportBullets(aiPartners(), 'partners', 'No sourced AI partnerships, integrations, or technology use found.')}</div>`;
 }
 
 
@@ -1379,14 +1533,18 @@ function renderPartnerEvidence() {
   const partners = state.view.contacts?.partner_evidence || [];
   const findings = partners.filter(row => ['confirmed-with-source', 'possible-unconfirmed'].includes(row.status));
   const params = new URLSearchParams({run:runID() || '',screen:'research',fact:'report-partners'});
-  const reference = existingPartners().length ? `<p>Sourced partners are listed in the <a class="report-reference" href="#${escape(params.toString())}">Existing partners summary ↗</a>.</p>` : '';
+  const reference = aiPartners().length ? `<p>See the <a class="report-reference" href="#${escape(params.toString())}">AI Partners summary ↗</a> for AI vendors and integrations.</p>` : '';
   const account = trace().input?.name || trace().input?.domain || 'this account';
+  const published = existingPartners();
+  const publishedList = published.length ? `<details><summary>Published partnerships</summary>
+    <div class="detail-body">${reportBullets(published.map(row => ({...row, claim:row.name})), 'partners')}</div></details>` : '';
   const empty = partners.length ?
     `No public sources in this research confirm a partner working with ${account}.` :
     'Partner evidence is not available for this saved research.';
   return `<article class="panel partner-evidence" aria-labelledby="partner-evidence-title">
     <h2 id="partner-evidence-title">Partner evidence</h2>
     ${reference}
+    ${publishedList}
     ${findings.length ? `<ul class="partner-list">${findings.map(row => {
       const confirmed = row.status === 'confirmed-with-source';
       const date = confirmed && row.event_date ? new Date(`${row.event_date}T00:00:00Z`) : null;
@@ -1400,7 +1558,7 @@ function renderPartnerEvidence() {
           <div class="partner-source">${safeURL(row.source_url) ? link(row.source_url, 'View source', 'source') : '<span class="small muted">Source unavailable.</span>'}${eventDate}</div>` :
           '<p>A possible link was found, but the work is not confirmed by a dated public source.</p>'}
       </li>`;
-    }).join('')}</ul>` : reference ? '' : `<p>${escape(empty)}</p>`}
+    }).join('')}</ul>` : reference || published.length ? '' : `<p>${escape(empty)}</p>`}
   </article>`;
 }
 

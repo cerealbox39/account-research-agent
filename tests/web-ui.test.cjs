@@ -137,26 +137,33 @@ test('research references share sentences, not whole paragraphs, and never turn 
   run(`researchClaims=null;`);
 });
 
-test('Summary lists sourced account partners with dates', () => {
+test('Summary sources AI partnerships, product integrations and confirmed engineering use', () => {
   const run = browser();
   run(`state.view={company:{partners:[{name:'FPT',role:'Technology delivery partner',
-    claim:'UOB and FPT signed a technology partnership.',url:'https://uob.com.sg/fpt',event_date:'2026-05-29'}]}};`);
-  const html = run('renderExistingPartners()');
-  assert.match(html, /<h3>Existing partners<\/h3>/);
-  assert.match(html, /<p>FPT<\/p>/);
+    claim:'UOB and FPT signed a partnership for generative AI.',url:'https://uob.com.sg/fpt',event_date:'2026-05-29'}],
+    tech_stack:[{name:'Gemini',usage_status:'confirmed_engineering_use',url:'https://cloud.google.com/customers/uob'}]},
+    ai_overview:{provider_evidence:[{claim:'The developer connector brings account documentation into Claude.',
+      url:'https://claude.com/connectors/example'},{claim:'The team is evaluating Devin.',
+      url:'https://example.test/evaluation'}]}};`);
+  const html = run('renderAIPartners()');
+  assert.match(html, /<h3>AI Partners<\/h3>/);
+  assert.match(html, /FPT — Sourced partnership/);
+  assert.match(html, /Anthropic \(Claude\) — Product integration/);
+  assert.match(html, /Google Cloud \(Gemini\) — Reported technology use/);
+  assert.doesNotMatch(html, /Devin|evaluation/);
   assert.match(html, /href="https:\/\/uob.com.sg\/fpt"[^>]*>uob.com.sg · 2026-05-29/);
-  run('state.view.company.partners=[]');
-  assert.match(run('renderExistingPartners()'), /No sourced existing partner found/);
+  run('state.view={}');
+  assert.match(run('renderAIPartners()'), /No sourced AI partnerships/);
 });
 
 test('partner rows escape names and reject unsafe sources and invalid dates', () => {
   const run = browser();
-  run(`state.view={company:{partners:[{name:'Partner <script>',claim:'Sourced claim.',
+  run(`state.view={company:{partners:[{name:'Partner <script>',claim:'An AI platform partnership.',
     url:'https://example.test/partnership',event_date:'2026-02-30'},
     {name:'Unsafe',claim:'Bad source.',url:'javascript:alert(1)'},
     {name:'Credentials',claim:'Private source.',url:'https://user:password@example.test'},
     {name:'Protocol relative',claim:'No scheme.',url:'//example.test'}]}};`);
-  const html = run('renderExistingPartners()');
+  const html = run('renderAIPartners()');
   assert.match(html,/Partner &lt;script&gt;/);
   assert.doesNotMatch(html,/<script>|Unsafe|Credentials|Protocol relative|password|2026-02-30/);
 });
@@ -285,11 +292,11 @@ test('Detailed Report has four Tavily lanes and AI Overview uses the shared cont
   assert.match(detail, /href="https:\/\/example.test\/filing"/);
   const overview = run('renderAIOverview()');
   assert.deepEqual([...overview.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map(match=>match[1]), [
-    'Introduction', 'Snapshot', 'How They Deploy', 'Key contacts', 'AI Org Map', 'Use Cases',
-    'Recent Signals', 'Quick Answers', 'Open Questions', 'Recent Job Postings']);
+    'Introduction', 'Snapshot', 'How They Deploy', 'Key contacts', 'AI Org Map', 'Internal AI Use Cases',
+    'Recent Signals', 'Recent Job Postings', 'Tech stack', 'Meeting Pointers']);
   assert.equal((overview.match(/class="snapshot-metric"/g) || []).length, 8);
   assert.match(overview, /39,892 FTE[\s\S]*Jun 30, 2026/);
-  assert.match(run('renderResearchMetrics()'), /Employee:<\/strong> 39,892 FTE/);
+  assert.match(run('renderResearchMetrics()'), /Employees <strong>39,892 FTE/);
   assert.match(overview, /Since <time datetime="2026-04">Apr 2026<\/time>/);
   assert.match(overview, /data-action="send-outreach" data-id="cio"[^>]*>Send outreach/);
   assert.doesNotMatch(overview, /href="https:\/\/(?:imagine\.ai|example.test\/snapshot)/);
@@ -305,6 +312,7 @@ test('Detailed Report has four Tavily lanes and AI Overview uses the shared cont
   assert.doesNotMatch(overview, /Browse company careers/);
   assert.match(overview, /<strong>How do employees use AI\?<\/strong><\/p><p>Engineers use AI to draft tests\.<\/p>/);
   assert.match(overview, /<strong>What impact has AI had on delivery\?<\/strong>/);
+  assert.match(overview, /Tech stack[\s\S]*Meeting Pointers[\s\S]*Key insights AEs and SDRs should know going into client meetings[\s\S]*Potential conversation openers/);
 });
 
 test('source labels shorten company URLs and inline Markdown citations', () => {
@@ -322,13 +330,60 @@ test('source labels shorten company URLs and inline Markdown citations', () => {
   assert.match(run(`source(${JSON.stringify(careers)}, '2026-10-31')`), />Airwallex Careers · 2026-10-31</);
 });
 
+test('Detailed Report groups current metrics and separates the four kinds of news', () => {
+  const run = browser();
+  run(`const row=(claim,event_date)=>({claim,event_date,url:'https://example.test/release'});
+    state.view={trace:{},business_report:{sections:{
+      company:[
+        row('Acme was founded in 2014, is based in Singapore and builds payment tools.'),
+        row('Acme helps merchants accept local payment methods.'),
+        row('Acme offers business accounts and serves 50,000 merchants.'),
+        row('Acme earns fees on transfers and currency conversion.'),
+        row('Example Person is CEO and Another Person is CFO.'),
+      ],
+      financial:[
+        row('Acme raised $100 million in a Series F funding round.','2025-03-01'),
+        row('Acme raised $320 million in a Series H funding round.','2026-06-25'),
+        row('Revenue grew 10% in FY2024.','2026-06-01'),
+        row('Revenue grew 24% in FY2025.','2026-04-01'),
+        row('Net profit was $80 million in FY2024.','2026-06-01'),
+        row('Net profit was $100 million in FY2025.','2026-04-01'),
+      ],
+      news:[
+        row('Acme expanded into Japan.','2026-11-02'),
+        row('Acme launched its expense management product.','2026-09-01'),
+        row('Acme rolled out its internal AI review tool.','2026-08-01'),
+        row('Acme signed a new partnership with Partner Bank.','2026-07-01'),
+        row('Acme raised $320 million in a Series H funding round.','2026-06-25'),
+      ],
+    }}};`);
+  const html = run('renderDetailedReport()');
+  for (const heading of ['Company at a glance', 'Main value proposition', 'Key products and metrics', 'Business model',
+    'Main leaders', 'Latest funding round', 'Latest revenue growth', 'Other financial metrics', 'Market expansion',
+    'Product expansions', 'AI news', 'New or key partnerships']) assert.ok(html.includes(`<h4>${heading}</h4>`), heading);
+  assert.match(html, /grew 24% in FY2025/);
+  assert.match(html, /Net profit was \$100 million/);
+  assert.doesNotMatch(html, /Series F|grew 10%|Net profit was \$80 million/);
+  assert.equal((html.match(/Series H funding round/g) || []).length, 1);
+});
+
+test('Meeting Pointers turns saved evidence gaps into conversation questions', () => {
+  const run = browser();
+  const html = run(`renderMeetingPointers({questions:[
+    {claim:'No dated source found for: current pressure.'}, {claim:'Who owns release approvals?'},
+  ]})`);
+  assert.match(html, /Which engineering deadlines or backlogs are putting the most pressure on your team\?/);
+  assert.match(html, /Who owns release approvals\?/);
+  assert.doesNotMatch(html, /No dated source found for/);
+});
+
 test('Summary presents customer examples as prose and places the approach in the next step', () => {
   const run = browser();
   run(`state.view={trace:{},evidence:{cards:[{id:'pilot',devin_relevance:'weak',suggested_pilot:'If a suitable task comes up, propose a small pilot.'}],
     lookalike_rows:[{name:'Example customer',work_summary:'Migrated a service.',url:'https://example.test/case'}]}};`);
   const similar = run('renderSimilarAccounts()');
   assert.match(similar, /<p><strong>[\s\S]*Example customer[\s\S]*Migrated a service\./);
-  assert.doesNotMatch(similar, /<table|Recommended approach|If a suitable task/);
+  assert.doesNotMatch(similar, /<table|Recommended approach|If a suitable task|Similarity heuristic/);
   assert.match(run('renderAccountNextStep(null, true)'), /Recommended next step[\s\S]*If a suitable task comes up/);
 });
 
@@ -372,19 +427,20 @@ test('report sections collapse accessibly and remember the preference', () => {
 
 test('Summary concludes with one Devin task after the top pain points', () => {
   const run = browser();
-  run(`state.view={trace:{},company:{},contacts:{},
+  run(`state.view={trace:{contacts:[{id:'lead',name:'Engineering Lead',centre:'engineering_platform'}]},company:{},contacts:{},
     ai_overview:{sections:{intro:[{claim:'Acme processes payments.',quote:'Acme processes payments.',
       url:'https://imagine.ai/research/acme',source_kind:'Imagine.ai profile'}]}},
     report_summary:{why_now:[1,2,3,4].map(n=>({reason:'Signal '+n,url:'https://example.test/events'})),
       devin_use_case:{task:'Test the <bounded> ledger module.',url:'https://example.test/build'}},
     evidence:{cards:[]}};`);
   const html = run('renderSummarySection()');
-  const headings = ['Recommended next step','Brief description','Why now','Top pain points and signals','Top Devin use case','Existing partners'];
+  const headings = ['Recommended next step','Brief description','Why now','Top pain points and signals','Top Devin use case','AI Partners'];
   for (let i=1;i<headings.length;i++) assert.ok(html.indexOf(headings[i-1]) < html.indexOf(headings[i]),headings[i]);
   for (const text of ['Acme processes payments.', 'Signal 1', 'Signal 2', 'Signal 3', 'Test the &lt;bounded&gt; ledger module.'])
     assert.ok(html.includes(text), text);
   assert.doesNotMatch(html, /Signal 4|<bounded>|Top Devin use cases|What we don’t know|Competitive intel|Review contacts/);
   assert.match(html, /href="https:\/\/example.test\/build"/);
+  assert.match(html, /summary-next-step[\s\S]*Test the &lt;bounded&gt; ledger module\.[\s\S]*data-action="send-outreach" data-id="lead"[^>]*>Send outreach/);
 });
 
 test('sidebar arrangement hides the standalone Source health but preserves its shared preference slot', () => {
@@ -632,7 +688,7 @@ test('annual revenue is sourced, escaped and explicit about estimates and missin
   run(`state.view={company:{annual_revenue:{value:1840000000,display:'S$1.84 billion',currency:'SGD',period:'FY2026',
     url:'https://example.test/results',event_date:'2026-10-12',recency:'current',estimated:false}}};`);
   const metrics = run('renderResearchMetrics()');
-  assert.match(metrics, /<strong>Annual revenue:<\/strong> S\$1.84 billion \(SGD\) for FY2026/);
+  assert.match(metrics, /Annual revenue <strong>S\$1.84 billion \(SGD\) for FY2026/);
   assert.doesNotMatch(metrics, /<a\s|href=|Engineers|deal band|inputs known/i);
   assert.match(run('renderAnnualRevenue()'), /href="https:\/\/example.test\/results"[\s\S]*2026-10-12 · Current/);
   assert.doesNotMatch(run('renderAnnualRevenue()'), /estimated|Undated/);
@@ -737,8 +793,9 @@ test('Summary uses slim sizing cards and Detailed report awaits Tavily on older 
       {id:'one',signal:'eng_hiring',tier:'top',facts:['f1'],why_it_matters:'A named <capacity> gap.',suggested_pilot:'Try a <pilot>.'},
       {id:'two',signal:'funding',tier:'mid',facts:[]}]}};`);
   const metrics = run('renderResearchMetrics()');
-  assert.match(metrics, /<div class="metric"><div class="eyebrow">Company size<\/div><div class="metric-facts"><p><strong>Employee(?:s| count)?:<\/strong> 12,000<\/p><p><strong>Annual revenue:<\/strong> US\$500 million \(USD\) for FY2026<\/p><\/div><\/div>/);
-  for (const text of ['1 top · 1 mid','Comparable &lt;bank&gt;','Similarity heuristic']) assert.ok(metrics.includes(text), text);
+  assert.match(metrics, /<div class="metric"><div class="eyebrow">Company size<\/div><div class="metric-facts"><p>Employees <strong>12,000<\/strong><\/p><p>Annual revenue <strong>US\$500 million \(USD\) for FY2026<\/strong><\/p><\/div><\/div>/);
+  for (const text of ['1 top · 1 mid','Comparable &lt;bank&gt;']) assert.ok(metrics.includes(text), text);
+  assert.doesNotMatch(metrics, /Similarity heuristic/);
   assert.doesNotMatch(metrics, /<a\s|href=|Engineers|Series|Large deal band|8 points|inputs known/i);
   const detail = run('renderDetailedReport()');
   assert.match(detail, /Re-run in Live mode to generate the Tavily report/);
@@ -1502,7 +1559,7 @@ function partnerContacts(partners) {
   return run('renderContacts()');
 }
 
-test('UOB Contacts links to sourced existing partners instead of denying their relationships', () => {
+test('UOB Contacts keeps published partners that are outside the AI Partners summary', () => {
   for (const partner_evidence of [[], [{partner:'Example Consulting',status:'none'}],
     [{partner:'Another partner',status:'possible-unconfirmed'}]]) {
     const run = browser();
@@ -1514,14 +1571,13 @@ test('UOB Contacts links to sourced existing partners instead of denying their r
       ]},contacts:{partner_evidence},
     })};`);
     const html = run('renderContacts()');
-    assert.match(html, /href="#run=r_uob&amp;screen=research&amp;fact=report-partners"/);
-    assert.match(html, /Existing partners summary ↗/);
+    assert.match(html, /<summary>Published partnerships<\/summary>/);
     assert.doesNotMatch(html, /No public sources|Partner evidence is not available/);
     if (partner_evidence[0]?.status === 'possible-unconfirmed') assert.match(html,/Another partner/);
-    const report = run('renderExistingPartners()');
+    assert.match(html,/FPT[\s\S]*OurCrowd/);
+    const report = run('renderAIPartners()');
     assert.match(report,/id="report-partners" tabindex="-1"/);
-    assert.match(report,/FPT/);
-    assert.match(report,/OurCrowd/);
+    assert.doesNotMatch(report,/FPT|OurCrowd/);
   }
 });
 

@@ -1241,12 +1241,16 @@ details[open]>summary::before {
 }
 
 .report-metrics .metric-facts p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
   margin: 0
 }
 
 .report-metrics .metric-facts strong {
-  font-size: inherit;
-  line-height: inherit;
+  font-size: 24px;
+  line-height: 1.2;
   letter-spacing: inherit;
   text-transform: none
 }
@@ -2978,9 +2982,65 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
 }
 
 .summary-next-step {
-  background: #edf4ff;
-  border-color: #b3cef9;
-  border-inline-start: 4px solid #4679cc;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: clamp(18px, 3cqi, 26px);
+  background: #13315c;
+  border: 0;
+  color: #fff;
+}
+
+.summary-next-step > div {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.summary-next-step h3 {
+  margin: 0 0 8px;
+  color: inherit;
+}
+
+.summary-next-step .next-step-pilot {
+  margin-top: 10px;
+  font-weight: 650;
+}
+
+.summary-next-step a {
+  color: #d9e9ff;
+}
+
+.summary-next-step .next-step-cta {
+  background: #fff;
+  color: #13315c;
+  border: 1px solid #fff;
+  font-weight: 700;
+}
+
+.summary-next-step .next-step-cta:hover:not(:disabled) {
+  background: #e6f0ff;
+}
+
+.business-group + .business-group {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.business-group h4 {
+  margin: 0 0 6px;
+}
+
+.meeting-pointers > .detail-card-pair {
+  margin-top: 12px;
+}
+
+.meeting-pointers .business-group + .business-group {
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 .summary-next-step p,

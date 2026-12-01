@@ -3,20 +3,20 @@ from urllib.parse import urlsplit
 
 
 TOPICS = {
-    "company": ("official company profile core products services business segments geographic footprint",
-                "business model products customers markets operations"),
+    "company": ("official company profile founding year headquarters products business model leadership",
+                "value proposition products operating metrics business model management"),
     "industry": ("industry market outlook regulation sector trends", "market position direct competitors peer comparison"),
-    "financial": ("latest annual report and interim quarterly financial results revenue total income net profit",
-                  "investor relations earnings dividend latest funding round stock exchange filing"),
-    "news": ("newsroom latest dated company announcements earnings partnerships expansion",
-             "recent material news product launches technology strategy leadership"),
+    "financial": ("latest financial results revenue growth total income net profit and latest funding round",
+                  "investor relations annual and interim earnings growth metrics funding announcement"),
+    "news": ("newsroom latest dated market expansions product launches AI announcements and partnerships",
+             "recent country expansion product launches artificial intelligence announcements strategic partnerships"),
 }
 
 SECTION_GUIDANCE = {
-    "company": "Cover core products and services, business segments or revenue model, customer groups, and geographic footprint. Prioritize current operations over historical milestones.",
+    "company": "Use up to five short bullets. Combine the founding year, headquarters, and core product in one sentence when supported. Then cover the main value proposition, key products and scale metrics, how the company makes money, and the current leaders in separate bullets. Omit unsupported details.",
     "industry": "Cover named competitors and how they compare, market position, and sector-wide shifts or regulation. Omit standalone company earnings, spending, and announcements.",
-    "financial": "For public companies, prioritize the latest annual and interim results, currency, fiscal period, and meaningful changes in income, profit, or dividends. For private companies, cover disclosed financials and the latest priced funding. Preserve qualified ranges and distinguish earnings from funding.",
-    "news": "Cover material, dated developments in the last 12 months, newest first. Start each bullet with the event date or month and year. Omit static company facts, awards without material relevance, and undated items.",
+    "financial": "Use separate bullets for the latest priced funding round, latest revenue growth, and other notable financial metrics. Give each metric's currency and fiscal period where disclosed. Keep only the latest reported value of each metric and omit earlier rounds, annual results, or valuations when superseded. Keep annualised revenue and year-over-year growth distinct.",
+    "news": "Cover material, dated market expansions, product expansions, AI developments, and new or key partnerships in the last 12 months. Put each development in its own concise bullet, newest first, with its event date or month and year. Keep funding and financial results in Financial.",
 }
 
 

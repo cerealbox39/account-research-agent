@@ -27,6 +27,27 @@ def test_imagine_signals_keep_their_own_date_and_citation():
     assert metadata["profile_signals"][1]["links"] == ["https://acme.example/branch"]
 
 
+def test_ai_vendor_search_keeps_account_sources_and_excludes_unrelated_cases():
+    from types import SimpleNamespace
+
+    cloud = "https://cloud.google.com/customers/acme"
+    connector = "https://www.acme.example/docs/ai-connector"
+    irrelevant = "https://cloud.google.com/customers/unrelated"
+
+    def search(query, *, count, text_chars, include_domains):
+        assert '"Acme"' in query and "acme.example" in include_domains
+        return {"results": [
+            {"url": cloud, "title": "Acme case study", "text": "Acme uses Gemini for support triage."},
+            {"url": connector, "text": "The developer connector integrates Claude with Acme's sandbox."},
+            {"url": irrelevant, "text": "Another company uses Gemini for data processing."},
+        ]}
+
+    trace = {"input": {"domain": "acme.example"}, "sources": []}
+    rows = report.find_ai_provider_evidence(trace, SimpleNamespace(search=search), "Acme")
+    assert [row["url"] for row in rows] == [cloud, connector]
+    assert [row["url"] for row in trace["sources"]] == [cloud, connector]
+
+
 def test_report_summarizes_each_curated_tavily_category_with_free_openrouter(tmp_path, monkeypatch):
     claims = {
         "company": "Acme builds payments and invoicing software for retailers.",

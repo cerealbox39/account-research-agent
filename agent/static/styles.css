@@ -3157,18 +3157,26 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   margin: 4px 0;
 }
 
-.leadership-contacts > li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
+.leadership-contacts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  gap: var(--space-3);
+  padding: 0;
+  margin: 0;
+  list-style: none;
 }
 
-.leadership-contacts > li + li {
-  border-top: 1px solid var(--line);
-  margin-top: 10px;
-  padding-top: 10px;
+.leadership-contacts > li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--surface);
+  border: var(--border);
+  border-radius: var(--radius-control);
+  overflow-wrap: anywhere;
 }
 
 .report-bullets {
@@ -3692,7 +3700,7 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
 }
 #research-content :is(#report-detail, #report-ai-overview) .detail-card-pair {
   gap: var(--space-3);
-  align-items: start;
+  align-items: stretch;
 }
 #report-detail .business-group + .business-group {
   margin-top: var(--space-4);
@@ -3717,3 +3725,25 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
 #report-ai-overview .snapshot-value { font-size: var(--type-subheading) }
 #report-internal .crm-notes { max-width: 72ch }
 #report-internal .report-table-wrap { margin: 0 }
+
+.org-map-columns {
+  display: grid;
+  gap: var(--space-4);
+}
+@container (min-width: 621px) {
+  .org-map-columns:has(> :nth-child(2)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .org-map-columns .org-map-block + .org-map-block {
+    margin: 0;
+    padding: 0 0 0 var(--space-4);
+    border: 0;
+    border-inline-start: var(--border);
+  }
+}
+#research-content > .detail-card.summary-next-step {
+  border-inline-start: var(--space-1) solid var(--blue);
+}
+#research-content .summary-next-step .next-step-label {
+  color: var(--link);
+}

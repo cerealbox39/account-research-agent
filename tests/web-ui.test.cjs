@@ -214,7 +214,7 @@ test('The contact reporting view shows buying-centre contacts and predicted repo
     'Modernisation programme':[{id:'report',name:'Linh Example',title:'Head of Modernisation',reports_to:'lead',role_status:'confirmed'}]},
     direct_reports:{lead:['report'],report:[]}}};`);
   const html = run('renderReportingLines()');
-  assert.match(html, /Key contacts · Who to reach first/);
+  assert.match(html, /Key Contacts · Who to reach first/);
   assert.doesNotMatch(html, /Buying-centre leads and reporting lines/);
   assert.match(html, /Executive sponsor/);
   assert.match(html, /<h4>Priya Example<\/h4><p class="hierarchy-title">Chief Technology Officer<\/p>/);
@@ -225,7 +225,7 @@ test('The contact reporting view shows buying-centre contacts and predicted repo
   assert.match(html, /Reach out first/);
   assert.match(html, /<span class="tag ">Confirmed<\/span>/);
   assert.doesNotMatch(run('renderContacts()'), /View minus-one contacts/);
-  assert.doesNotMatch(run('renderDetailedReport()'), /Key contacts/);
+  assert.doesNotMatch(run('renderDetailedReport()'), /Key Contacts/);
 });
 
 test('reporting lines escape names and roles and never invent missing reports', () => {
@@ -295,7 +295,7 @@ test('Company Overview has four Tavily lanes and AI Overview uses the shared con
   assert.match(detail, /href="https:\/\/example.test\/filing"/);
   const overview = run('renderAIOverview()');
   assert.deepEqual([...overview.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map(match=>match[1]), [
-    'Snapshot', 'How They Deploy', 'Key contacts', 'AI Org Map', 'Internal AI Use Cases',
+    'Snapshot', 'How They Deploy', 'Key Contacts', 'AI Org Map', 'Internal AI Use Cases',
     'Recent Signals', 'Recent Job Postings', 'Tech stack', 'Meeting Pointers']);
   assert.equal((overview.match(/class="snapshot-metric"/g) || []).length, 8);
   assert.match(overview, /39,892 FTE[\s\S]*Jun 30, 2026/);

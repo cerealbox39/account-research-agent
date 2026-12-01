@@ -1181,8 +1181,8 @@ function renderReportingLines(includeMissing = true) {
         (profile ? `${profile} <span class="small muted">Profile only</span>`
           : '<span class="small muted">No reporting source supplied.</span>')}</td></tr>`;
   });
-  return `<section class="detail-card" id="report-contacts"><h3>Key contacts · Who to reach first</h3>
-    ${reportDetailTable('Key contacts', ['Priority','Person / role','Sponsor status','Evidence'], primary.map(row =>
+  return `<section class="detail-card" id="report-contacts"><h3>Key Contacts · Who to reach first</h3>
+    ${reportDetailTable('Key Contacts', ['Priority','Person / role','Sponsor status','Evidence'], primary.map(row =>
       `<tr><td>${Number.isFinite(contactRank(row)) ? escape(contactRank(row)) : '—'}</td>
         <td><strong>${escape(row.name)}</strong><p class="small muted">${researchProse(row.title || 'Role not supplied')}</p>
           ${centreName(row) ? `<p class="small muted">${escape(centreName(row))}</p>` : ''}</td>
@@ -1877,18 +1877,17 @@ function renderProfileLeadership(overview, sections) {
   const people = overview?.leadership_people || [];
   const {keys, reports} = reportContacts(overview, sections);
   const supporting = orderedContacts().filter(row => row.centre === 'security_risk' && !row.deprioritised_reason);
-  const list = people => `<ul class="report-bullets leadership-contacts">${newestFirst(people, row => row.role_since || '').map(row => {
+  const list = people => `<ul class="leadership-contacts">${newestFirst(people, row => row.role_since || '').map(row => {
       const profile = contactLinkedIn(row);
       const since = /^\d{4}-(?:0[1-9]|1[0-2])$/.test(row.role_since || '')
         ? new Intl.DateTimeFormat('en', {month:'short', year:'numeric', timeZone:'UTC'}).format(new Date(`${row.role_since}-01T00:00:00Z`)) : '';
-      return `<li><div><p><strong>${escape(row.name)}</strong> – ${researchProse(row.title)}
-        ${profile ? `(${link(profile, 'LinkedIn profile', '', `LinkedIn profile for ${row.name}`)})` : ''}</p>
+      return `<li><div><strong>${profile ? link(profile, row.name, '', `LinkedIn profile for ${row.name}`) : escape(row.name)}</strong><p>${researchProse(row.title)}</p>
         ${since ? `<p class="muted small">Since <time datetime="${escape(row.role_since)}">${escape(since)}</time></p>` : ''}
         ${row.linkedin_check_inconclusive ? '<p class="small muted">Company-sourced role · LinkedIn title unverified</p>' : ''}
         ${row.role_source ? source(row.role_source) : ''}</div>
         ${outreachButton(row)}</li>`;
     }).join('')}</ul>`;
-  return `<section class="detail-card"><h3>Key contacts</h3>
+  return `<section class="detail-card"><h3>Key Contacts</h3>
     ${keys.length ? list(keys) : ''}
     ${reports.length ? `<h4>Minus-one contacts</h4>${list(reports)}` : ''}
     ${!keys.length && !reports.length ? (overview?.linkedin_roles_checked ?
@@ -1929,10 +1928,10 @@ function renderAIOrgMap(overview, sections) {
   const organisation = sections.org?.length ? sections.org : (overview?.org_groups || [])
     .filter(group => group.context).map(group => ({claim: group.context, url: group.url}));
   return `<section class="detail-card ai-org-map"><h3>AI Org Map</h3>
-    <section class="org-map-block"><h4>How engineering is organised</h4>
+    <div class="org-map-columns"><section class="org-map-block"><h4>How engineering is organised</h4>
       ${reportBullets(organisation, 'ai-org', 'No sourced organisation details.')}</section>
     ${chart ? `<section class="org-map-block"><h4>Reporting lines</h4>
-      <p class="small muted">Dashed lines show inferred reporting relationships.</p>${chart}</section>` : ''}
+      <p class="small muted">Dashed lines show inferred reporting relationships.</p>${chart}</section>` : ''}</div>
     </section>`;
 }
 

@@ -3043,18 +3043,22 @@ test('Research includes security and compliance contacts under supporting contac
   assert.match(run('renderAccountNextStep(null, false)'), /Confirm the engineering priority with Engineering Lead/);
 });
 
-test('GTM Engineer appears in the landing navigation only', () => {
+test('Sales Rep and GTM Engineer share a view switcher and Accounts sits beside Feedback', () => {
   const nodes = new Map();
   const run = browser({document:{querySelector:selector=>{
     if (!nodes.has(selector)) nodes.set(selector,{});
     return nodes.get(selector);
   }}});
   run("state.screen='start'; renderChrome()");
-  assert.match(nodes.get('#header').innerHTML, /data-screen="gtm-engineer"/);
+  const landing = nodes.get('#header').innerHTML;
+  assert.match(landing, /value="start" selected>Sales Rep/);
+  assert.match(landing, /class="tools">[^]*data-screen="accounts"[^<]*>Accounts<\/button><button[^>]*data-screen="feedback"/);
+  run("state.screen='gtm-engineer'; renderChrome()");
+  assert.match(nodes.get('#header').innerHTML, /value="gtm-engineer" selected>GTM Engineer/);
   run("state.view={trace:{input:{}}}");
-  for (const screen of ['research', 'contacts', 'outreach', 'history', 'gtm-engineer']) {
+  for (const screen of ['research', 'contacts', 'outreach', 'history', 'accounts']) {
     run(`state.screen=${JSON.stringify(screen)}; renderChrome()`);
-    assert.doesNotMatch(nodes.get('#header').innerHTML, /data-screen="gtm-engineer"/, screen);
+    assert.doesNotMatch(nodes.get('#header').innerHTML, /id="view-as"/, screen);
   }
 });
 

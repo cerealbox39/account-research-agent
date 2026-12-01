@@ -241,6 +241,27 @@ h3 {
   gap: var(--space-1)
 }
 
+.view-selector {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+  font-size: var(--type-caption);
+  color: var(--muted)
+}
+
+.view-selector select {
+  width: auto;
+  font-size: inherit;
+  color: var(--ink);
+  padding: var(--space-1) var(--space-2)
+}
+
+.tools button[aria-current="page"] {
+  color: var(--link);
+  background: var(--tint)
+}
+
 .nav button {
   background: transparent;
   color: var(--muted);

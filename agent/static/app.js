@@ -717,12 +717,14 @@ function renderChrome() {
   const active = ['sequence', 'approve', 'drafts'].includes(state.screen) ? 'contacts' :
     state.screen === 'outreach-history' ? 'outreach' : state.screen;
   const showHeaderSearch = Boolean(!state.settings.offline && state.view && !['start', ...accountScreens, 'gtm-engineer'].includes(state.screen));
-  const pages = state.view ? ['research', 'contacts', 'outreach', 'history', 'accounts'] : ['history', 'accounts'];
-  if (state.screen === 'start') pages.push('gtm-engineer');
+  const pages = state.view ? ['research', 'contacts', 'outreach', 'history'] : ['history'];
+  const viewSelector = ['start', 'gtm-engineer'].includes(state.screen)
+    ? `<label class="view-selector">View as <select id="view-as"><option value="start" ${state.screen === 'start' ? 'selected' : ''}>Sales Rep</option><option value="gtm-engineer" ${state.screen === 'gtm-engineer' ? 'selected' : ''}>GTM Engineer</option></select></label>`
+    : '';
   const navigation = pages.map(screen =>
-    `<button data-action="navigate" data-screen="${screen}" class="${active === screen ? 'active' : ''}" ${active === screen ? 'aria-current="page"' : ''}>${screen === 'gtm-engineer' ? 'GTM Engineer' : label(screen)}</button>`).join('');
+    `<button data-action="navigate" data-screen="${screen}" class="${active === screen ? 'active' : ''}" ${active === screen ? 'aria-current="page"' : ''}>${label(screen)}</button>`).join('');
   $('#header').innerHTML =
-    `<button class="brand" data-action="new-search" aria-label="Account Cracker, new search"><img class="logo" src="/static/cracker.svg" alt="" width="29" height="29">Account Cracker <span class="local">LOCAL</span></button><nav class="nav" aria-label="Main navigation">${navigation}</nav><div class="spacer"></div>${showHeaderSearch ? renderHeaderSearch() : ''}<div class="tools">${showHeaderSearch ? `<button type="button" class="mobile-search-toggle${state.headerSearchOpen ? ' active' : ''}" data-action="toggle-header-search" aria-label="Search another company" aria-expanded="${state.headerSearchOpen ? 'true' : 'false'}">${searchIcon}</button>` : ''}<button data-action="navigate" data-screen="feedback">Feedback</button><button data-action="navigate" data-screen="settings">Connections</button></div>`;
+    `<button class="brand" data-action="new-search" aria-label="Account Cracker, new search"><img class="logo" src="/static/cracker.svg" alt="" width="29" height="29">Account Cracker <span class="local">LOCAL</span></button><nav class="nav" aria-label="Main navigation">${navigation}${viewSelector}</nav><div class="spacer"></div>${showHeaderSearch ? renderHeaderSearch() : ''}<div class="tools">${showHeaderSearch ? `<button type="button" class="mobile-search-toggle${state.headerSearchOpen ? ' active' : ''}" data-action="toggle-header-search" aria-label="Search another company" aria-expanded="${state.headerSearchOpen ? 'true' : 'false'}">${searchIcon}</button>` : ''}<button data-action="navigate" data-screen="accounts" ${active === 'accounts' ? 'aria-current="page"' : ''}>Accounts</button><button data-action="navigate" data-screen="feedback">Feedback</button><button data-action="navigate" data-screen="settings">Connections</button></div>`;
   if (typeof window !== 'undefined') $('#header').classList.toggle('scrolled', window.scrollY > 4);
   $('#footer').innerHTML = state.view && !['start', ...accountScreens, 'gtm-engineer'].includes(state.screen) ?
     `<span>${escape(trace().input?.name)}${trace().input?.domain?.endsWith('.example') ? ' · Fictional demo' : ''}</span><span>Routing thresholds are placeholders.</span><span>${escape(trace().mode || '')} research · $${Number(trace().totals?.cost_usd || 0).toFixed(4)} actual cost</span>` :
@@ -4112,6 +4114,10 @@ document.addEventListener('input', event => {
 });
 document.addEventListener('change', async event => {
   const control = event.target;
+  if (control.id === 'view-as') {
+    navigate(control.value);
+    return;
+  }
   if (control.matches?.('[data-gmail-client]')) {
     const file = control.files?.[0];
     if (!file) return;

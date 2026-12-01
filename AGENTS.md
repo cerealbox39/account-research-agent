@@ -1,5 +1,10 @@
 # Account Cracker agent instructions
 
+## Local startup
+
+- Read [STARTUP.md](STARTUP.md) before giving build, launch, or restart commands. Verify the entry point and flags against the CLI parser and `agent serve --help`, or `python -m agent.cli serve --help` when the entry point is unavailable.
+- The local web subcommand is `serve`. Match the browser URL to the port in the command, and update the startup guide and README if the entry point or defaults change.
+
 ## Git updates and merge conflicts
 
 - Before editing, check the working tree and fetch the tracked branch. Work from the latest shared commit when possible, and preserve any local edits and commits.

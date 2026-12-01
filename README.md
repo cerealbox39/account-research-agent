@@ -3,6 +3,8 @@ Local account research agent for Cognition AEs — research, buying centres, evi
 
 ## Account Cracker — local web interface
 
+See the [startup guide](STARTUP.md) for first-time setup, restart commands, state charts, and troubleshooting.
+
 ```sh
 python -m pip install -e '.[serve]'
 agent serve --offline

@@ -1934,10 +1934,9 @@ function renderMeetingPointers(sections) {
     return opener ? [{...row, claim: opener}] : [];
   });
   return `<section class="detail-card meeting-pointers"><h3>Meeting Pointers</h3>
-    <p>Key pointers AEs and SDRs should know about the company:</p>
     <div class="meeting-pointer-sections">
       <section class="meeting-pointer-segment"><h4>Quick Answers</h4>${reportBullets(sections.answers, 'ai-answers', 'No sourced answers for this section.')}</section>
-      <section class="meeting-pointer-segment"><h4>Open Questions: Potential Conversation Openers</h4>${reportBullets(questions, 'ai-questions', 'No conversation openers surfaced in this research.')}</section>
+      <section class="meeting-pointer-segment"><h4>Open Questions</h4>${reportBullets(questions, 'ai-questions', 'No conversation openers surfaced in this research.')}</section>
     </div></section>`;
 }
 

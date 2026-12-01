@@ -13,3 +13,7 @@
 - Own conflict resolution when you have access to the affected checkout. Inspect the merge base and both sides, combine compatible changes, and resolve equivalent edits once. Reuse a previously reviewed Git resolution when available and inspect the result.
 - Check for remaining unmerged files and conflict markers, review the staged diff, and finish the merge when the update is authorized. Resolve any divergence you can access before asking the user to pull or restart.
 - Avoid force pushes, hard resets, or accepting an entire side by default. Ask the user only if the conflicting changes require a product decision or if the conflict exists in a checkout you cannot access. In that case, request the smallest relevant diff and provide a resolution they can run directly.
+
+## Frontend design
+
+Apply the global UI design requirements to this project. Follow [DESIGN.md](DESIGN.md) for Account Cracker’s palette, wallpaper, typography, component dimensions and review criteria. Shared values live in `agent/static/tokens.css`.

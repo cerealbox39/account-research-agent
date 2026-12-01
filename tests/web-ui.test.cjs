@@ -313,8 +313,8 @@ test('Detailed Report has four Tavily lanes and AI Overview uses the shared cont
   assert.doesNotMatch(overview, /Browse company careers/);
   assert.match(overview, /<strong>How do employees use AI\?<\/strong><\/p><p>Engineers use AI to draft tests\.<\/p>/);
   assert.match(overview, /<strong>What impact has AI had on delivery\?<\/strong>/);
-  assert.match(overview, /Tech stack[\s\S]*Meeting Pointers[\s\S]*Key pointers AEs and SDRs should know about the company:[\s\S]*Open Questions: Potential Conversation Openers/);
-  assert.match(overview, /class="meeting-pointer-sections">[\s\S]*<h4>Quick Answers<\/h4>[\s\S]*<h4>Open Questions: Potential Conversation Openers<\/h4>/);
+  assert.match(overview, /Tech stack[\s\S]*Meeting Pointers[\s\S]*Open Questions/);
+  assert.match(overview, /class="meeting-pointer-sections">[\s\S]*<h4>Quick Answers<\/h4>[\s\S]*<h4>Open Questions<\/h4>/);
 });
 
 test('source labels shorten company URLs and inline Markdown citations', () => {

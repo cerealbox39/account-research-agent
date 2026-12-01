@@ -236,3 +236,9 @@ For example, write â€œEBANX reports that Devin authored 92% of its merged PRs.â€
 ### Work hypothesis
 
 If [specific engineering task] is on your backlog, Devin could take one ticket for review.
+
+### Client-ready copy
+
+For a LinkedIn connection note, fit one specific account fact and one verified customer result into 300 characters when both are available. Trim greetings and filler first.
+
+Read each email aloud. The opener, proposed work and peer example should lead naturally to one question the recipient can answer. Identify what the customer actually did, especially when their work differs from the proposed task. Revise copy that reads like a list of facts or a generic pilot pitch.

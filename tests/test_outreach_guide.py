@@ -82,9 +82,12 @@ def test_writing_pass_uses_feedback_and_pre_send_checks(warm_sequence, monkeypat
     monkeypatch.setattr(outreach_guide, "matched_proof", lambda *args, **kwargs: None)
     proposed = "Hi James,\n\nCongrats on the Series H. Which integration would you test first?\n\nBest,"
     def respond(snapshots, spend, key, prompt, payload):
-        first, fourth, seventh = payload["emails"]
+        if "revision_notes" in payload:
+            assert "d_c_james_01" not in payload["touches"]
+            return {}
+        first, linkedin, fourth, seventh = payload["touches"]
         assert payload["preferences"]["tone"] == "direct"
-        assert payload["emails"][first]["step_instruction"] == "Ask which integration to test."
+        assert payload["touches"][first]["step_instruction"] == "Ask which integration to test."
         assert payload["active_rules"]["hard"]
         if prompt == writer.VERIFY:
             assert seventh not in payload["proposals"]
@@ -109,11 +112,14 @@ def test_bank_email_uses_sidebar_reason_and_documented_bank_win(warm_sequence):
         "url": "https://dbs.com/news/skills", "event_date": "2026-08-24"}],
         "pain_points": [{"inference": "The credit-assessment tool rollout may require continued review.",
                          "url": "https://dbs.com/news/rollout"}]}
-    first, *_ = drafts.research_drafts(trace, {}, contact_id="c_james")
+    first, linkedin, *_ = drafts.research_drafts(trace, {}, contact_id="c_james")
+    assert reason in linkedin["text"] and len(linkedin["text"]) <= 300
+    proof_line = outreach_guide.proof_sentence(first["proof"]["name"], first["proof"]["published_metric"], first["guide"])
+    assert proof_line in linkedin["text"]
     assert reason in first["text"]
     assert first["guide"]["topic"] == "regression testing"
     assert first["proof"]["name"] in {"Nubank", "Itaú"}
-    assert first["proof"]["published_metric"] in first["text"]
+    assert proof_line in first["text"]
     assert first["proof"]["url"].startswith("https://devin.ai/customers/")
 
 
@@ -162,3 +168,31 @@ def test_opening_a_saved_run_preserves_manual_and_delivered_openers(warm_sequenc
         if step["contact"] != "c_james":
             step["status"] = "sent"
     assert outreach_guide.stale_openers(trace, steps) == {}
+
+
+def test_lint_rewrites_only_rejected_copy_and_verifies_it_again(warm_sequence, monkeypatch):
+    from agent import outreach_writer as writer
+    _, trace = warm_sequence()
+    trace.update(mode="live", facts=[], evidence=[], drafts=[])
+    monkeypatch.setattr(writer, "_live_keys", lambda *_: {"OPENAI_API_KEY": "test"})
+    monkeypatch.setattr(outreach_guide, "matched_proof", lambda *args, **kwargs: None)
+    attempts = []
+
+    def respond(snapshots, spend, key, prompt, payload):
+        first = "d_c_james_01"
+        retry = "revision_notes" in payload
+        if retry:
+            assert list(payload["touches"]) == [first]
+            assert payload["revision_notes"][first]["fix"] == "Connect the task to the closing question."
+        if prompt == writer.VERIFY:
+            return {k: "Connect the task to the closing question." if k == first and not retry else True
+                    for k in payload["proposals"]}
+        attempts.append(retry)
+        return {k: {"subject": v["subject"], "text": "Which maintenance ticket would you try first?" if retry else v["text"]}
+                for k, v in payload["touches"].items()}
+
+    monkeypatch.setattr(writer, "openai_json", respond)
+    first, linkedin, *_ = drafts.research_drafts(trace, {}, contact_id="c_james")
+    assert attempts == [False, True]
+    assert first["writing_pass"]["text"] == "Which maintenance ticket would you try first?"
+    assert linkedin["writing_pass"]["subject"] == ""

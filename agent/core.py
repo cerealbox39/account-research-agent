@@ -448,9 +448,9 @@ def regenerate(
         if drafts:
             from .outreach_guide import stale_openers
             steps = load_sequence(run_id)
-            if ident := stale_openers(trace, steps).get(contact_id):
+            if stale_ids := stale_openers(trace, steps).get(contact_id):
                 config = load_run_config()
-                research_drafts(trace, config, contact_id=contact_id, previous_steps=steps, refresh_id=ident)
+                research_drafts(trace, config, contact_id=contact_id, previous_steps=steps, refresh_ids=stale_ids)
                 save_trace(trace)
                 write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"],
                                blocked_steps=[s for s in steps if s["status"] == "blocked"])

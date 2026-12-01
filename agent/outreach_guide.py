@@ -8,7 +8,7 @@ from .sources import public_url
 from .report_facts import why_now
 from .outreach_copy import draftable_fact
 
-DRAFT_REVISION = 2
+DRAFT_REVISION = 3
 GUIDE = ROOT / "config/devin-outreach.md"
 TOUCHES = ((1, "email", "first_email", "Day 1 · Email 1"),
            (1, "linkedin", "linkedin_note", "Day 1 · LinkedIn connection note"),
@@ -18,7 +18,7 @@ NEWS = "5. Recent Why Now news"
 
 
 def stale_openers(trace, steps):
-    """Only untouched, unsent first emails from a previous guide are safe to replace on open."""
+    """Only untouched, unsent opening touches from a previous guide are safe to replace on open."""
     if trace.get("mode") != "live" or (trace.get("input") or {}).get("view") == "abm":
         return {}
     statuses = {s.get("id"): s.get("status") for s in steps}
@@ -26,12 +26,12 @@ def stale_openers(trace, steps):
     result = {}
     for row in trace.get("drafts", []):
         guide, original = row.get("guide"), row.get("original")
-        if (row.get("kind") == "first_email" and row.get("route") == "direct"
+        if (row.get("kind") in {"first_email", "linkedin_note"} and row.get("route") == "direct"
                 and guide and guide.get("revision", 0) < DRAFT_REVISION
                 and statuses.get(row["id"]) in {"draft", "scheduled"} and row["contact"] not in replied
                 and original and not row.get("edit_diff")
                 and all(row.get(k) == original.get(k) for k in ("subject", "text", "facts_used"))):
-            result[row["contact"]] = row["id"]
+            result.setdefault(row["contact"], []).append(row["id"])
     return result
 
 
@@ -97,6 +97,11 @@ def select_context(trace, contact, ordered, facts):
 
 
 def proof_sentence(name, result, guide):
+    if guide.get("revision", 0) >= 3:
+        migration = re.fullmatch(r"(\d+(?:\.\d+)?x) faster (\S+) -> (\S+) migration of (\d+) services", result)
+        if migration:
+            speed, old, new, count = migration.groups()
+            return f"{name} migrated {count} services from {old} to {new} {speed} faster with Devin."
     if guide.get("prose_proof"):
         share = re.fullmatch(r"(\d+(?:\.\d+)?%) Share of (.+) authored by Devin", result)
         if share:
@@ -136,6 +141,15 @@ def render(trace, row, facts):
 
     subject = fill(guide[event]["Day 1 · Email 1"].splitlines()[0].removeprefix("**Subject — ").removesuffix("**"))
     if row["channel"] == "linkedin":
+        if spec.get("revision", 0) >= 3:
+            # Keep both inputs for the writing pass even when the raw facts need compression.
+            parts = [f"Hi {name},", news, proof, "Open to connecting?"]
+            if not news and not proof:
+                parts.insert(1, f"Is {work} a priority for your team?")
+            note = " ".join(filter(None, parts))
+            if len(note) > 300 and news and proof:
+                note = f"{news} {proof}"
+            return "", note
         if event == NEWS:
             opening, closing = "Hi [Name],", raw.split("[proof]")[-1].strip()
         else:

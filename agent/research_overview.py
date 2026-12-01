@@ -26,7 +26,7 @@ from .openai_research import search_overview
 from .report_people import enrich_people_and_jobs, report_contact_groups
 from .research_execution import EXECUTION, overview_findings
 from .report_synthesis import current_devin_product, summarize_account
-from .sources import PageParser, ResearchError, ResearchSearch, ResearchSite, Snapshots, Spend, _live_keys, json_request, public_url, redact, scope
+from .sources import PageParser, ResearchError, ResearchSearch, ResearchSite, Snapshots, Spend, _live_keys, json_request, prefetch_pages, public_url, redact, scope
 
 LOG = logging.getLogger(__name__)
 ORIGIN = "https://imagine.ai"
@@ -770,7 +770,9 @@ def imagine_overview(trace, snapshots, key, model, profile, fallback, *, site):
                                if scope(link, trace["input"]["domain"]))
     originals = []
     pages = {}
-    for original in list(candidates)[:5]:
+    original_urls = list(candidates)[:5]
+    prefetch_pages(getattr(site, "search", None), original_urls)
+    for original in original_urls:
         result = site.fetch(original, urlsplit(original).hostname.removeprefix("www."))
         source = add_source(trace, "imagine_original", result.get("url", original), result)
         if result.get("status") == "ok" and result.get("text"):

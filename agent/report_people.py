@@ -388,13 +388,15 @@ def enrich_people_and_jobs(trace, site, keys, spend, company):
     candidates.extend({"name": row["name"], "title": row["title"],
                        "url": row.get("role_source") or row.get("profile_url")} for row in contacts)
     candidates.extend(seeds)
+    employers = contact_employer_keys(trace, {}) if domain else set()
+    if company:
+        employers.add(employer_key(EMPLOYER_SUFFIX.sub("", company)))
     if key and google_key:
-        for name, matches in match_google_profiles(site, google_key, key, spend, company, candidates).items():
-            profiles.setdefault(name, []).extend(matches)
+        unresolved = [row for row in candidates if not matched_profile(row, profiles, employers)]
+        if unresolved:
+            for name, matches in match_google_profiles(site, google_key, key, spend, company, unresolved).items():
+                profiles.setdefault(name, []).extend(matches)
     if domain:
-        employers = contact_employer_keys(trace, {})
-        if company:
-            employers.add(employer_key(EMPLOYER_SUFFIX.sub("", company)))
         # A missing public profile snippet is inconclusive. Keep a current
         # first-party role, but reject an observed title or employer mismatch.
         for row in contacts:

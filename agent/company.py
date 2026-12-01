@@ -19,7 +19,7 @@ from .run import normalize_company
 from .research_execution import EXECUTION
 from .sources import (
     DOMAIN, CompanySite, Exa, ResearchSearch, ResearchSite, MissingSnapshot, ResearchError, Snapshots, Spend,
-    _live_keys, _required_live_keys, ascii_hostname, host, public_url, redact, research_source, scope, stable_key,
+    _live_keys, _required_live_keys, ascii_hostname, host, prefetch_pages, public_url, redact, research_source, scope, stable_key,
 )
 
 SECTIONS = {
@@ -577,13 +577,19 @@ def collect_company_sources(domain, snapshots, exa, resolution, *, manual_source
 
     base = "https://" + domain
     primary_links = set()
-    for suffix, kind in (("/newsroom", "newsroom"), ("/investor-relations", "ir"), ("/", "company_site")):
+    entry_points = (("/newsroom", "newsroom"), ("/investor-relations", "ir"), ("/", "company_site"))
+    prefetch_pages(exa, (base + suffix for suffix, _ in entry_points))
+    for suffix, kind in entry_points:
         result = direct(base + suffix, kind)
         primary_links.update(url for url in result.get("links", []) if scope(url, domain))
-    for url in sorted(url for url in primary_links - visited if FEED.search(urlsplit(url).path))[:2]:
+    feeds = sorted(url for url in primary_links - visited if FEED.search(urlsplit(url).path))[:2]
+    prefetch_pages(exa, feeds)
+    for url in feeds:
         result = direct(url, "company_feed")
         primary_links.update(url for url in result.get("links", []) if scope(url, domain))
-    for url in sorted(url for url in primary_links - visited if FIRST_PARTY.search(urlsplit(url).path))[:4]:
+    first_party = sorted(url for url in primary_links - visited if FIRST_PARTY.search(urlsplit(url).path))[:4]
+    prefetch_pages(exa, first_party)
+    for url in first_party:
         direct(url)
 
     # Search locates pages; primary sources are read directly before indexed third-party text.
@@ -630,7 +636,9 @@ def collect_company_sources(domain, snapshots, exa, resolution, *, manual_source
                     record_indexed(url, "company_profile_coverage")
             if day := iso_day(hit.get("publishedDate")):
                 reported_dates.setdefault(url, set()).add(day.isoformat())
-    for url in [url for url in own if url not in visited][:6]:
+    own_pages = [url for url in own if url not in visited][:6]
+    prefetch_pages(exa, own_pages)
+    for url in own_pages:
         result = direct(url)
         if result.get("status") == "empty" and result.get("reason") == "No readable content":
             record_indexed(url)
@@ -642,6 +650,7 @@ def collect_company_sources(domain, snapshots, exa, resolution, *, manual_source
         record("edgar", None, {"status": "skipped", "reason": "No EDGAR archive filings surfaced during discovery"})
 
     third_party = sorted(url for url in hits if not scope(url, domain) and not scope(url, "sec.gov"))
+    prefetch_pages(exa, third_party[:4])
     for url in third_party[:4]:
         record_indexed(url)
 
@@ -975,9 +984,22 @@ def enrich_missing_company_fields(trace, pages, publication_dates, snapshots, ex
         return
     site = ResearchSite(snapshots, spend)
     profile_pages = {}
-    for field, terms in queries.items():
+    def search_field(field):
+        terms = queries[field]
         options = {"include_domains": [domain]} if field == "industry" else {}
-        result = exa.search(f"{company_name} {domain} {terms}", count=3, **options)
+        return exa.search(f"{company_name} {domain} {terms}", count=3, **options)
+
+    # Exa backup has a shared spend cap. Keep its check-and-charge sequence serial.
+    if len(queries) > 1 and not _live_keys("EXA_API_KEY")["EXA_API_KEY"]:
+        with ThreadPoolExecutor(max_workers=min(3, len(queries))) as pool:
+            tasks = {field: pool.submit(copy_context().run, search_field, field) for field in queries}
+            results = {field: task.result() for field, task in tasks.items()}
+    else:
+        results = {field: search_field(field) for field in queries}
+    prefetch_pages(exa, (url for field, result in results.items() for hit in result.get("results", [])
+                         if (url := public_url(hit.get("url"))) and url not in pages
+                         and (field != "industry" or scope(url, domain))))
+    for field, result in results.items():
         add_source(trace, f"exa_profile_{field}_search", "https://api.exa.ai/search", result)
         for hit in result.get("results", []):
             url = public_url(hit.get("url"))

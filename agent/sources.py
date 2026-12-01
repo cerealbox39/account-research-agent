@@ -803,6 +803,19 @@ class ResearchSearch(Exa):
         return result
 
 
+def prefetch_pages(search, urls):
+    """Warm the current run's extract cache for a known group of source URLs."""
+    if not EXECUTION.get() or not isinstance(search, ResearchSearch) or search.snapshots.offline:
+        return
+    targets = list(dict.fromkeys(urls))
+    for start in range(0, len(targets), 20):
+        try:
+            search.extract_pages(targets[start:start + 20])
+        except (ResearchError, OSError):
+            # Individual reads still use the normal per-page backup and validation.
+            continue
+
+
 class ResearchSite(CompanySite):
     def __init__(self, snapshots, spend=None):
         super().__init__(snapshots)

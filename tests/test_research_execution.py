@@ -170,3 +170,26 @@ def test_unsuccessful_section_retry_preserves_the_synthesis_and_skips_other_lane
     report.research_report_sections(trace, spend=sources.Spend(1), only="financial")
     assert trace["report_summary"] == {"why_now": [{"reason": "An existing supported reason."}]}
     assert trace["business_report"]["sections"]["company"] == [{"claim": "Acme builds software."}]
+
+
+def test_grouped_extracts_reuse_pages_and_retry_missing_url(tmp_path, monkeypatch):
+    search = sources.ResearchSearch(sources.Snapshots(False, tmp_path), sources.Spend(1))
+    first, second, missing = [f"https://example.com/{path}" for path in ("about", "news", "careers")]
+    calls = []
+
+    def extract(endpoint, payload, **kwargs):
+        urls = payload["urls"]
+        calls.append(urls)
+        return {"status": "ok", "results": [
+            {"url": url, "text": f"Source text for {url}"} for url in urls if url != missing or len(urls) == 1
+        ]}
+
+    monkeypatch.setattr(search, "_tavily", extract)
+    token = EXECUTION.set(ResearchExecution(lambda *_: None))
+    try:
+        sources.prefetch_pages(search, [first, second, first, missing])
+        for url in (first, second, missing):
+            assert search.contents(url)["results"][0]["text"] == f"Source text for {url}"
+    finally:
+        EXECUTION.reset(token)
+    assert calls == [[first, second, missing], [missing]]

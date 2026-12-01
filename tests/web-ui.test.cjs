@@ -755,6 +755,8 @@ test('Route header shows the plain-language route and never the unknown band', (
   const html = run(`accountHeading({showRoute:true})`);
   assert.match(html,/Route:<\/strong> CRM re-engagement · Devon Lim · current user/);
   assert.doesNotMatch(html,/Unknown|Direct/);
+  assert.doesNotMatch(run('renderContacts()'), /data-action="rerun-research"/);
+  assert.match(run('renderResearch()'), /data-action="rerun-research"/);
 
   run(`state.view.company.route_display={category:'warm_intro',label:'Warm intro',detail:'via Cognizant'};`);
   assert.match(run(`accountHeading({showRoute:true})`),/Route:<\/strong> Warm intro · via Cognizant/);
@@ -3090,6 +3092,11 @@ test('History groups runs by account and Accounts exposes the latest report and 
   assert.match(history, /Search saved companies/);
   assert.match(history, /<h2>Acme<\/h2>[\s\S]*Untrack account[\s\S]*data-id="newer"[\s\S]*data-id="older"/);
   assert.doesNotMatch(history, /Another bank|New research/);
+  assert.match(history, /<details data-history-company="acme.example" open>/);
+  run("state.collapsedHistoryCompanies.add('acme.example'); state.historyQuery=''");
+  const collapsed = run('renderHistory()');
+  assert.match(collapsed, /<details data-history-company="acme.example">/);
+  assert.match(collapsed, /<details data-history-company="other.example" open>/);
   const accounts = run('renderAccounts()');
   assert.match(accounts, /<h1>Accounts<\/h1>/);
   assert.match(accounts, /data-id="newer" data-screen="outreach">Outreach results/);

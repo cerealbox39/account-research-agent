@@ -126,6 +126,7 @@ const state = {
   runs: [],
   historyLoading: false,
   historyQuery: "",
+  collapsedHistoryCompanies: new Set(),
   trackedAccounts: null,
   trackedAccountsVersion: 0,
   historyError: '',
@@ -539,13 +540,13 @@ function navigate(screen, contact = state.contact, {feedbackExcerpt = null} = {}
   });
 }
 
-function accountHeading({showRoute = false, displayName = '', action = ''} = {}) {
+function accountHeading({showRoute = false, showRerun = false, displayName = '', action = ''} = {}) {
   const account = trace().input || {};
   const fictional = account.domain?.endsWith('.example');
   const hq = state.view?.company?.account_details?.hq_location?.value;
   const route = state.view?.company?.route_display || {};
   const routeText = [route.label, route.detail].filter(Boolean).join(' · ') || 'Cold outreach';
-  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(displayName || state.view?.company?.display_name || account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(routeText)}</p>${action ? '' : '<button class="primary" data-action="navigate" data-screen="drafts">Open drafts</button>'}<button data-action="rerun-research">Re-run</button>${action}</div>` : action && `<div class="actions account-heading-actions">${action}</div>`}</div>`;
+  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(displayName || state.view?.company?.display_name || account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(routeText)}</p>${action ? '' : '<button class="primary" data-action="navigate" data-screen="drafts">Open drafts</button>'}${showRerun ? '<button data-action="rerun-research">Re-run</button>' : ''}${action}</div>` : action && `<div class="actions account-heading-actions">${action}</div>`}</div>`;
 }
 
 function accountDetailValue(key, fallback, prefix = '', suffix = '') {
@@ -819,7 +820,10 @@ function renderHistoryGroups() {
     [row.company, row.domain].some(value => value?.toLowerCase().includes(query))) || !query);
   return groups.map(({key,name,domain,runs}) => `<article class="tracked-account">
     <div class="panel-head"><div><h2>${escape(name)}</h2>${domain ? `<p class="small muted">${escape(domain)}</p>` : ''}</div>
-      ${trackButton(runs[0].run_id, key)}</div>${runs.map(historyRun).join('')}</article>`).join('') ||
+      ${trackButton(runs[0].run_id, key)}</div>
+    <details data-history-company="${escape(key)}"${state.collapsedHistoryCompanies.has(key) ? '' : ' open'}>
+      <summary aria-label="Saved runs for ${escape(name)}">${runs.length} saved ${runs.length === 1 ? 'run' : 'runs'}</summary>
+      ${runs.map(historyRun).join('')}</details></article>`).join('') ||
     '<p class="empty">No saved companies match this search.</p>';
 }
 
@@ -1688,7 +1692,7 @@ function renderResearch() {
   const previous = researchClaims;
   researchClaims = new Map();
   try {
-    return `${accountHeading({showRoute:true, displayName:state.view?.company?.display_name,
+    return `${accountHeading({showRoute:true, showRerun:true, displayName:state.view?.company?.display_name,
       action:trackButton(runID(), accountKey(trace().input?.name, trace().input?.domain))})}<div class="layout">${railHTML()}<section id="research-content">
     ${draftFailureNotice()}
     ${trace().synthesis_status ? `<div class="research-part-status"><p class="muted">${escape(trace().synthesis_status)}</p>${researchPartStatus('summary', 'Summary')}</div>` : ''}
@@ -4081,6 +4085,14 @@ document.addEventListener('submit', async event => {
     }
   }, $('button[type="submit"]', form));
 });
+document.addEventListener('toggle', event => {
+  const group = event.target;
+  const key = group.dataset?.historyCompany;
+  if (!key || !group.isConnected) return;
+  if (group.open) state.collapsedHistoryCompanies.delete(key);
+  else state.collapsedHistoryCompanies.add(key);
+}, true);
+
 document.addEventListener('input', event => {
   if (event.target.id === 'history-query') {
     state.historyQuery = event.target.value;

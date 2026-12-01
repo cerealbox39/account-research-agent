@@ -142,18 +142,29 @@ def unverified_numbers(text, subject, sourced_text, *, meeting_ask=None):
     return set(NUMBERS.findall("\n".join([subject, *factual_lines]))) - set(NUMBERS.findall(sourced_text))
 
 
+class DraftWordLimitError(ValueError):
+    """Rendered copy exceeds a draft's configured word limit."""
+
+
+def email_body_limit(draft, first_email_limit, *, intro=False):
+    template_limit = email_word_limit(draft) if draft["channel"] == "email" and not intro else None
+    if draft["kind"] == "first_email":
+        return min(first_email_limit, template_limit) if template_limit is not None else first_email_limit
+    return template_limit
+
+
 def validate_copy(text, subject, draft, limits, *, allowed_number_text, meeting_ask=None):
     if not isinstance(text, str) or not text.strip() or redact(text) != text or not isinstance(subject, str) or redact(subject) != subject:
         raise ValueError("Draft must contain usable text without email addresses or phone numbers")
     count = len(text.split())
     limit, banned = limits
     intro = split_intro(text) if draft["kind"] == "intro_note" else None
-    template_limit = email_word_limit(draft)
-    if (draft["kind"] == "first_email" and count > limit
-            or draft["channel"] == "email" and not intro and template_limit is not None and count > template_limit
-            or draft["channel"] == "whatsapp" and intro and len(" ".join(intro[0]).split()) > 60
+    body_limit = email_body_limit(draft, limit, intro=bool(intro))
+    if body_limit is not None and count > body_limit:
+        raise DraftWordLimitError(f"Draft exceeds its word limit ({count} words, maximum {body_limit}).")
+    if (draft["channel"] == "whatsapp" and intro and len(" ".join(intro[0]).split()) > 60
             or intro and any(len(" ".join(section).split()) >= BLURB_WORD_LIMIT for section in intro)):
-        raise ValueError("Draft exceeds its word limit")
+        raise DraftWordLimitError("Draft exceeds its word limit")
     if draft["channel"] == "linkedin" and len(text) > 300:
         raise ValueError("LinkedIn note exceeds 300 characters")
     if contains_banned_phrase(text + "\n" + subject, banned):
@@ -163,6 +174,16 @@ def validate_copy(text, subject, draft, limits, *, allowed_number_text, meeting_
     if unverified_numbers(text, subject, allowed_number_text, meeting_ask=meeting_ask):
         raise ValueError("Draft contains a number not present in a supplied source or the proposed offer")
     return count
+
+
+def fit_email(paragraphs, limit, optional):
+    parts = list(filter(None, paragraphs))
+    for paragraph in optional:
+        if limit is None or len(" ".join(parts).split()) <= limit:
+            break
+        if paragraph in parts:
+            parts.remove(paragraph)
+    return "\n\n".join(parts)
 
 
 def fact_copy(claim):
@@ -679,15 +700,19 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
                                             allowed.get("forward_ask"), allowed.get("easy_out"), signoff,
                                             BLURB_START, blurb, BLURB_END]))
         else:
+            line_limit = email_body_limit(row, limits[0])
+            fixed_copy = None
             if cold == "first_email" and "cold_opener" in lines:
-                text = "\n\n".join(filter(None, [
-                    lines["cold_opener"], lines["cold_offer"], lines["cold_cta"], signoff,
-                ]))
+                fixed_copy = fit_email(
+                    [lines["cold_opener"], lines["cold_offer"], lines["cold_cta"], signoff], line_limit, [signoff])
             elif cold == "follow_up" and "cold2_opener" in lines:
-                text = "\n\n".join(filter(None, [
-                    lines["cold2_opener"], lines.get("cold2_case"), lines["cold2_interest"], lines["cold2_call"], signoff,
-                ]))
+                fixed_copy = fit_email([lines["cold2_opener"], lines.get("cold2_case"), lines["cold2_interest"],
+                                        lines["cold2_call"], signoff], line_limit, [signoff, lines.get("cold2_case")])
+            if fixed_copy is not None and (line_limit is None or len(fixed_copy.split()) <= line_limit):
+                text = fixed_copy
             else:
+                if fixed_copy is not None:
+                    row.pop("cold_template", None)
                 if is_generic:
                     body = [offer]
                 elif congrats:
@@ -700,12 +725,8 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
                         body = [offer, claim]
                 social = (lines.get("social_proof") if not public_modernisation_topic(facts.get(fact_id))
                           and not contains_banned_phrase(lines.get("social_proof", ""), limits[1]) else None)
-                text = "\n\n".join(filter(None, [greeting, *body, social, "" if social else cta, signoff]))
-            if templates is not None:
-                line_limit = min(email_word_limit(row), limits[0]) if slot["kind"] == "first_email" else email_word_limit(row)
-                for drop in (signoff, cta):
-                    if len(text.split()) > line_limit and drop:
-                        text = "\n\n".join(line for line in text.split("\n\n") if line != drop)
+                text = fit_email([greeting, *body, social, "" if social else cta, signoff],
+                                 line_limit, [signoff, cta, social, congrats])
         if slot["channel"] == "email" and not migration_copy:
             subject_keys = ("short_cta", "subject", "offer", "cta") if settings["language"] == "vi" else ("subject", "offer", "cta")
             subjects = [allowed[key] for key in subject_keys if key in allowed]
@@ -725,6 +746,12 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
         try:
             row["word_count"] = validate_copy(text, subject_text, row, limits,
                                                allowed_number_text=number_text, meeting_ask=meeting_ask)
+        except DraftWordLimitError as exc:
+            if blocked_steps is not None:
+                blocked_steps.append({**{field: row[field] for field in SEQUENCE_FIELDS}, "status": "blocked",
+                                      **({"template_id": row["template_id"]} if templates is not None else {}),
+                                      "reason": f"{str(exc).rstrip('.')}. Choose a shorter focus signal and regenerate."})
+            continue
         except ValueError as exc:
             raise ResearchError(f"Draft {slot['id']}: {exc}") from exc
         output.append(row)

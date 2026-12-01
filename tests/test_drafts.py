@@ -201,6 +201,37 @@ def test_inline_edit_diff_and_focus_regeneration_are_contact_scoped(tmp_path, mo
     assert next(row for row in changed if row["id"] == first["id"]) == edited
 
 
+def test_overlong_first_email_compacts_or_blocks_only_its_touch(monkeypatch, warm_sequence):
+    monkeypatch.setattr(drafts, "account_objective", lambda *_: None)
+    run_id, original = warm_sequence()
+    first = next(row for row in original["drafts"] if row["contact"] == "c_james" and row["kind"] == "first_email")
+    rules = drafts.active_rules((drafts.ROOT / "rules" / "rep-rules.md").read_text())
+    supported_body = first["text"].split("\n\n")[:3]
+    limit = len(" ".join(supported_body).split())
+
+    def limited_rules(_):
+        return {**rules, "hard": [*rules["hard"], f"Maximum first-email word count: {limit}"]}
+
+    monkeypatch.setattr(drafts, "active_rules", limited_rules)
+    compact = next(row for row in core.regenerate(run_id, contact_id="c_james") if row["id"] == first["id"])
+    assert compact["text"] == "\n\n".join(supported_body)
+    assert compact["facts_used"] == first["facts_used"]
+    assert compact["word_count"] == limit
+
+    limit = 1
+    regenerated = core.regenerate(run_id, contact_id="c_james")
+    assert regenerated and all(row["kind"] != "first_email" for row in regenerated)
+    step = next(row for row in core.load_sequence(run_id) if row["id"] == first["id"])
+    assert step["status"] == "blocked"
+    assert "maximum 1" in step["reason"]
+    assert any(row["contact"] == "c_linh" for row in core.load_trace(run_id)["drafts"])
+
+    blocked_run, trace = warm_sequence()
+    assert trace["pipeline_status"]["drafts"] == "complete"
+    assert trace["drafts"]
+    assert any(row["status"] == "blocked" for row in core.load_sequence(blocked_run))
+
+
 def test_offline_missing_new_settings_snapshot_does_not_overwrite_text(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     run_id, trace = core.start_run("UOB", offline=True)

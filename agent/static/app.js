@@ -1694,8 +1694,9 @@ async function selectChannel(channel) {
 function renderTimeline(steps, draft) {
   return `<div class="timeline" aria-label="Sequence timeline">${steps.map(item =>
     `<button class="step ${Number(item.touch) === Number(draft?.touch) && item.channel === draft?.channel ? 'active' : ''}"
-      data-action="select-step" data-touch="${escape(item.touch)}" data-channel="${escape(item.channel)}">
+      data-action="select-step" data-touch="${escape(item.touch)}" data-channel="${escape(item.channel)}"${item.status === 'blocked' ? ' disabled' : ''}>
       <strong>Day ${escape(item.day)}</strong>${escape(channelName(item.channel))}<br>${tag(label(item.status))}
+      ${item.status === 'blocked' && item.reason ? `<br><span class="small">${escape(item.reason)}</span>` : ''}
     </button>`).join('')}</div>`;
 }
 

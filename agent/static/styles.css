@@ -3535,7 +3535,8 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   margin-top: var(--space-2);
 }
 #research-content .metric-facts p {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(min-content, 1fr) minmax(0, 1fr);
+  overflow-wrap: normal;
   align-items: baseline;
   gap: var(--space-2);
   color: var(--muted);
@@ -3563,3 +3564,87 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   #research-content .account-summary-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   #research-content .detail-card-pair { gap: var(--space-4) }
 }
+
+.account-route [data-action="track-account"][aria-pressed="false"] {
+  background: var(--blue);
+  color: var(--canvas);
+}
+#research-content > .summary-next-step,
+#research-content .account-summary-metrics .metric,
+#research-content .summary-card-grid > .detail-card {
+  padding: var(--space-4);
+  background: var(--surface);
+  border: var(--border);
+  border-radius: var(--radius-card);
+}
+#research-content .account-summary-metrics {
+  gap: var(--space-3);
+  margin-block: var(--space-3);
+  border: 0;
+  background: transparent;
+}
+#research-content .next-step-use-case {
+  margin-top: var(--space-3);
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--blue);
+}
+#research-content .next-step-use-case :is(h3,h4,p) { margin: 0 }
+#research-content .next-step-use-case .detail-card { border: 0; padding: 0 }
+.summary-description ul { list-style: none; padding: 0 }
+.summary-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+#research-content .summary-card-grid h3 {
+  padding-bottom: var(--space-2);
+  border-bottom: var(--border);
+  margin: 0 0 var(--space-2);
+}
+.summary-card-grid .report-bullets { list-style: disc; padding-inline-start: var(--space-5) }
+.summary-card-grid .report-bullet { display: list-item }
+.summary-card-grid .why-now-list { list-style: disc; padding-inline-start: var(--space-5) }
+.summary-card-grid .why-now-list > li { display: list-item }
+.summary-card-grid .why-now-index { display: none }
+@media (max-width: 760px) {
+  .summary-card-grid { grid-template-columns: 1fr }
+}
+
+/* Research typography follows the five shared roles, including saved reports. */
+#main:has(#research-content) {
+  font-family: var(--font-ui);
+  letter-spacing: normal;
+}
+#main:has(#research-content) h1 { letter-spacing: -.025em }
+#main:has(#research-content) :is(strong, b, th) { font-weight: var(--weight-strong) }
+#research-content :is(h3, h4) {
+  font-size: var(--type-subheading);
+  font-weight: var(--weight-strong);
+  line-height: 1.4;
+  letter-spacing: normal;
+}
+#research-content .summary-next-step .next-step-label,
+#research-content .metric .eyebrow {
+  margin: 0 0 var(--space-2);
+  font-size: var(--type-body);
+  font-weight: var(--weight-strong);
+  line-height: 1.4;
+  color: var(--muted);
+  text-transform: none;
+  letter-spacing: normal;
+}
+#research-content .next-step-use-case :is(h3, h4, .eyebrow) {
+  font-size: var(--type-body);
+  letter-spacing: normal;
+  text-transform: none;
+}
+#research-content .next-step-use-case .eyebrow {
+  font-size: var(--type-caption);
+  font-weight: var(--weight-normal);
+}
+#research-content .metric > strong { text-transform: none; margin-top: 0 }
+#research-content .metric :is(p, .metric-signals) { font-size: var(--type-body) }
+#research-content .metric-facts strong { font-variant-numeric: tabular-nums }
+#research-content .summary-card-grid :is(p, li) { line-height: 1.55 }
+#research-content .summary-card-grid .source { font-size: var(--type-caption) }

@@ -538,7 +538,7 @@ function accountHeading({showRoute = false, displayName = '', action = ''} = {})
   const hq = state.view?.company?.account_details?.hq_location?.value;
   const route = state.view?.company?.route_display || {};
   const routeText = [route.label, route.detail].filter(Boolean).join(' · ') || 'Cold outreach';
-  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(displayName || state.view?.company?.display_name || account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(routeText)}</p><button class="primary" data-action="navigate" data-screen="drafts">Open drafts</button><button data-action="rerun-research">Re-run</button>${action}</div>` : action && `<div class="actions account-heading-actions">${action}</div>`}</div>`;
+  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(displayName || state.view?.company?.display_name || account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(routeText)}</p>${action ? '' : '<button class="primary" data-action="navigate" data-screen="drafts">Open drafts</button>'}<button data-action="rerun-research">Re-run</button>${action}</div>` : action && `<div class="actions account-heading-actions">${action}</div>`}</div>`;
 }
 
 function accountDetailValue(key, fallback, prefix = '', suffix = '') {
@@ -1096,7 +1096,10 @@ function renderEvidence(embedded = false) {
   const summary = state.view.evidence || {};
   const dates = new Map((trace().facts || []).map(fact => [fact.id, reportDate(fact)]));
   const cardDate = card => (card.facts || []).reduce((latest, id) => (dates.get(id) || '') > latest ? dates.get(id) : latest, '');
-  const cards = newestFirst(evidence(), cardDate).map(card => renderEvidenceCard(card, embedded ? 'h4' : 'h3')).join('');
+  const rows = newestFirst(evidence(), cardDate);
+  const cards = embedded && rows.length
+    ? `<ul class="report-bullets">${rows.map(card => `<li class="report-bullet">${renderEvidenceCard(card, 'h4')}</li>`).join('')}</ul>`
+    : rows.map(card => renderEvidenceCard(card, 'h3')).join('');
   const leads = !cards && embedded ? newestFirst((summary.fallback_signals ?? trace().evidence_fallback ?? [
     ...(state.view.company?.sections?.['Current pressure'] || []),
     ...(whyNowRows() || []),
@@ -1504,30 +1507,18 @@ function renderSummarySection() {
     || '<p class="muted">No sourced company description found.</p>';
   const whyNow = whyNowReport(renderWhyNow);
   const task = summary?.devin_use_case?.task ? summary.devin_use_case : null;
-  const useCase = task ? `<section class="detail-card"><h3>Top Devin use case</h3>
-    ${reportBullets([{...task, claim: plainPilotProposal(task.task)}], 'suggested-play')}
-    ${task.example && safeURL(task.example.url) ? `<p>${link(task.example.url, `Devin customer example · ${task.example.name}`, 'source')}</p>` : ''}
-    ${task.capability && safeURL(task.capability.url) ? `<p>${link(task.capability.url, task.capability.label, 'source')}</p>` : ''}
-    </section>`
-    : renderKeyInsight();
   const pains = summary?.pain_points?.length
     ? reportCard('Top pain points and signals', summary.pain_points, 'inferred-pain-points', '')
     : `<div class="detail-card">${renderEvidence(true)}</div>`;
-  return reportPanel('summary', '1. Summary', `
-    <div class="detail-report-grid">
-      ${renderAccountNextStep(task, !Array.isArray(summary?.pain_points))}
-      ${renderResearchMetrics()}
-      <section class="detail-card"><h3>Brief description</h3>${brief}</section>
-      <div class="detail-card-pair">
+  return renderAccountNextStep(task, !Array.isArray(summary?.pain_points)) + renderResearchMetrics()
+    + reportPanel('summary', '1. Summary', `
+      <div class="summary-description">${brief}</div>
+      <div class="summary-card-grid">
         <section class="detail-card"><h3>Why now</h3>${whyNow}</section>
         ${pains}
-      </div>
-      ${useCase}
-      <div class="detail-card-pair">
-        <div class="detail-card">${renderAIPartners()}</div>
         <section class="detail-card"><h3>Similarity to current clients</h3>${renderSimilarAccounts()}</section>
-      </div>
-    </div>`);
+        <div class="detail-card">${renderAIPartners()}</div>
+      </div>`);
 }
 
 function renderAccountNextStep(task, useSavedPilot) {
@@ -1547,8 +1538,11 @@ function renderAccountNextStep(task, useSavedPilot) {
     : signal?.sources?.[0]?.url ? source(signal.sources[0].url, signal.sources[0].event_date) : '';
   return `<section class="detail-card summary-next-step" data-commentable data-section="next-action">
     <div><h3 class="next-step-label">Recommended next step</h3><p class="next-step-action">${escape(action)}</p>
-      ${pilot ? `<p class="next-step-pilot">${researchProse(plainPilotProposal(pilot))}</p>${citation}`
-        : conditionalPilot ? `<p>${researchProse(conditionalPilot)}</p>` : ''}</div>
+      <div class="next-step-use-case">
+        ${pilot || conditionalPilot ? `<h4>Top Devin use case</h4><p data-commentable data-section="suggested-play">${researchProse(plainPilotProposal(pilot || conditionalPilot))}</p>${citation}` : renderKeyInsight()}
+        ${task?.example && safeURL(task.example.url) ? link(task.example.url, `Devin customer example · ${task.example.name}`, 'source') : ''}
+        ${task?.capability && safeURL(task.capability.url) ? link(task.capability.url, task.capability.label, 'source') : ''}
+      </div></div>
     ${owner ? outreachButton(owner, 'next-step-cta') : ''}</section>`;
 }
 
@@ -1582,9 +1576,9 @@ function fixtureNote(rows) {
 function renderSimilarAccounts() {
   const rows = lookalikeRows();
   if (!rows.length) return '<p class="muted">No won-account records available for this research.</p>';
-  return `${rows.map(row => `<p><strong>${link(row.url,row.name)}.</strong> ${researchText(row.work_summary,'similar-accounts') || 'No completed play supplied.'}
+  return `<ul class="report-bullets">${rows.map(row => `<li class="report-bullet"><strong>${link(row.url,row.name)}.</strong> ${researchText(row.work_summary,'similar-accounts') || 'No completed play supplied.'}
       ${datedDay(row.work_date) ? `<time class="small muted" datetime="${escape(row.work_date)}">${escape(row.work_date)}</time>` : ''}
-      ${row.label === 'Published Devin customer story' ? `<span class="small muted">${escape(row.why)}</span>` : ''}</p>`).join('')}
+      ${row.label === 'Published Devin customer story' ? `<span class="small muted">${escape(row.why)}</span>` : ''}</li>`).join('')}</ul>
     ${fixtureNote(rows)}`;
 }
 

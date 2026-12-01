@@ -388,12 +388,12 @@ test('Meeting Pointers turns saved evidence gaps into conversation questions', (
   assert.doesNotMatch(html, /No dated source found for/);
 });
 
-test('Summary presents customer examples as prose and places the approach in the next step', () => {
+test('Summary presents customer examples as bullets and places the approach in the next step', () => {
   const run = browser();
   run(`state.view={trace:{},evidence:{cards:[{id:'pilot',devin_relevance:'weak',suggested_pilot:'If a suitable task comes up, propose a small pilot.'}],
     lookalike_rows:[{name:'Example customer',work_summary:'Migrated a service.',url:'https://example.test/case'}]}};`);
   const similar = run('renderSimilarAccounts()');
-  assert.match(similar, /<p><strong>[\s\S]*Example customer[\s\S]*Migrated a service\./);
+  assert.match(similar, /<li class="report-bullet"><strong>[\s\S]*Example customer[\s\S]*Migrated a service\./);
   assert.doesNotMatch(similar, /<table|Recommended approach|If a suitable task|Similarity heuristic/);
   assert.match(run('renderAccountNextStep(null, true)'), /Recommended next step[\s\S]*If a suitable task comes up/);
 });
@@ -445,7 +445,7 @@ test('Summary concludes with one Devin task after the top pain points', () => {
       devin_use_case:{task:'Test the <bounded> ledger module.',url:'https://example.test/build'}},
     evidence:{cards:[]}};`);
   const html = run('renderSummarySection()');
-  const headings = ['Recommended next step','Brief description','Why now','Top pain points and signals','Top Devin use case','AI Partners'];
+  const headings = ['Recommended next step','Top Devin use case','Why now','Top pain points and signals','Similarity to current clients','AI Partners'];
   const titles = [...html.matchAll(/<h[2-4]\b[^>]*>([^<]+)<\/h[2-4]>/g)].map(match => match[1]);
   assert.deepEqual(titles.filter(title => headings.includes(title)), headings);
   assert.ok(html.indexOf('class="detail-card summary-next-step"') < html.indexOf('aria-label="Account summary metrics"'));

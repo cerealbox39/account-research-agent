@@ -155,7 +155,7 @@ test('Summary sources AI partnerships, product integrations and confirmed engine
   assert.match(html, /<strong>Anthropic \(Claude\)<\/strong> — Product integration/);
   assert.match(html, /<strong>Google Cloud \(Gemini\)<\/strong> — Reported technology use/);
   assert.doesNotMatch(html, /Devin|evaluation/);
-  assert.match(html, /href="https:\/\/uob.com.sg\/fpt"[^>]*>uob.com.sg · 2026-05-29/);
+  assert.match(html, /href="https:\/\/uob.com.sg\/fpt"[^>]*>UOB · 2026-05-29/);
   run('state.view={}');
   assert.match(run('renderAIPartners()'), /No sourced AI partnerships/);
 });
@@ -295,15 +295,12 @@ test('Company Overview has four Tavily lanes and AI Overview uses the shared con
   assert.match(detail, /href="https:\/\/example.test\/filing"/);
   const overview = run('renderAIOverview()');
   assert.deepEqual([...overview.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map(match=>match[1]), [
-    'Snapshot', 'How They Deploy', 'Key Contacts', 'AI Org Map', 'Internal AI Use Cases',
+    'Snapshot', 'How They Deploy', 'AI Org Map', 'Internal AI Use Cases',
     'Recent Signals', 'Recent Job Postings', 'Tech stack', 'Meeting Pointers']);
   assert.equal((overview.match(/class="snapshot-metric"/g) || []).length, 8);
   assert.match(overview, /39,892 FTE[\s\S]*Jun 30, 2026/);
   assert.match(run('renderResearchMetrics()'), /Employees <strong>39,892 FTE/);
-  assert.match(overview, /Since <time datetime="2026-04">Apr 2026<\/time>/);
-  assert.match(overview, /data-action="send-outreach" data-id="cio"[^>]*>Send outreach/);
-  assert.doesNotMatch(overview, /href="https:\/\/(?:imagine\.ai|example.test\/snapshot)/);
-  assert.match(overview, /Minus-one contacts[\s\S]*Engineering Test/);
+  assert.doesNotMatch(overview, /<h3>Key Contacts|Minus-one contacts/);
   const chart = overview.slice(overview.indexOf('<h3>AI Org Map</h3>'));
   assert.match(chart, /How engineering is organised[\s\S]*Group Technology owns the platform/);
   assert.match(chart, /Reporting lines[\s\S]*CIO Test[\s\S]*class="inferred-line"[\s\S]*<a href="https:\/\/www.linkedin.com\/in\/engineering-test"[^>]*>Engineering Test<\/a>[\s\S]*Engineering Manager/);
@@ -1507,7 +1504,7 @@ test('inactive evidence is labeled and kept out of ranked evidence', () => {
   assert.match(html, /No strong, sourced evidence found/);
   assert.match(html, /Inactive evidence \(context only\)/);
   assert.match(html, /2025-01-01 · Stale/);
-  assert.match(html, /example\.test · Undated/);
+  assert.match(html, /Example · Undated/);
   assert.doesNotMatch(html, /evidence-card/);
 });
 
@@ -1528,7 +1525,7 @@ test('the research report shows regulatory context with recency without ranking 
   const html = run('renderResearch()');
   assert.match(html, /Regulatory context \(context only\)/);
   assert.match(html, /MAS Notice FSM-N05/);
-  assert.match(html, />mas\.gov\.sg · 2024-05-10 · Stale/);
+  assert.match(html, />MAS · 2024-05-10 · Stale/);
   assert.doesNotMatch(html, /evidence-row/);
   assert.equal(run('evidence().length'), 0);
 });
@@ -1541,7 +1538,7 @@ test('shared wording does not change the source, date, or note target of an inac
   }};
   const archived = {claim:'Hiring a platform engineer.', url:'https://archive.example.test/jobs', event_date:'2024-11-12', recency:'stale'};`);
   let html = run("summaryClaimHTML(archived, 'inactive-evidence')");
-  assert.match(html, /archive\.example\.test · 2024-11-12 · Stale/);
+  assert.match(html, /Example · 2024-11-12 · Stale/);
   assert.doesNotMatch(html, /data-fact-id/);
 
   run(`state.view.trace.sources.push({id:'s2', url:archived.url});
@@ -1551,7 +1548,7 @@ test('shared wording does not change the source, date, or note target of an inac
       {id:'stale-job', source:'s2', claim:archived.claim, event_date:archived.event_date}
     );`);
   html = run("summaryClaimHTML(archived, 'inactive-evidence')");
-  assert.match(html, /archive\.example\.test · 2024-11-12 · Stale/);
+  assert.match(html, /Example · 2024-11-12 · Stale/);
   assert.match(html, /data-fact-id="stale-job"/);
 });
 
@@ -1564,7 +1561,7 @@ test('context sources stay on a separate line with or without a matching fact', 
         sources: [{id:'s1', url:context.url}]
       }};`);
     const html = run("summaryClaimHTML(context, 'inactive-evidence')");
-    assert.match(html, /<\/p><div><a [^>]*class="source"[^>]*>example\.test · Undated<\/a><\/div>/);
+    assert.match(html, /<\/p><div><a [^>]*class="source"[^>]*>Example · Undated<\/a><\/div>/);
     assert.doesNotMatch(html, /<\/p><a /);
     assert.equal(html.includes('data-fact-id="undated-update"'), matched);
     assert.match(html, /data-section="inactive-evidence"/);
@@ -2854,7 +2851,7 @@ test('the draft page and editor show the top three Why now signals beside the dr
   const items = [...aside.matchAll(/<li>([\s\S]*?)<\/li>/g)].map(match => match[1]);
   assert.equal(items.length, 3);
   assert.match(items[0], /^<span class="gap-index why-now-index" aria-hidden="true">1<\/span><div class="why-now-body"><span class="eyebrow">Legacy \/ migration hiring<\/span><p class="points"><span class="point">UOB is hiring a &lt;platform&gt; lead\.<\/span><\/p>/);
-  assert.match(items[0], /href="https:\/\/uob\.example\/jobs"[^>]*>uob\.example · 2026-11-16</);
+  assert.match(items[0], /href="https:\/\/uob\.example\/jobs"[^>]*>UOB · 2026-11-16</);
   assert.match(items[1], /UOB and FPT signed an MoU\./);
   assert.match(items[2], /aria-hidden="true">3<\/span>[\s\S]*<span class="eyebrow">Funding round<\/span><p class="points"><span class="point">UOB raised new capital\./);
   assert.doesNotMatch(aside, /future item|undated item|fourth signal/);
@@ -2926,7 +2923,7 @@ test('research normalizes displayed facts, claims and roles while retaining orig
   assert.equal(run('researchProse("example.test hosts the report.")'), 'example.test hosts the report.');
   assert.equal(run('researchProse("the chief technology officer works with apis.")'), 'The Chief Technology Officer works with APIs.');
   assert.match(run('researchProse("email cio@example.test or visit https://example.test/?role=cio")'),
-    /^Email cio@example\.test or visit <a href="https:\/\/example\.test\/\?role=cio"[^>]+>example\.test<\/a>$/);
+    /^Email cio@example\.test or visit <a href="https:\/\/example\.test\/\?role=cio"[^>]+>Example<\/a>$/);
   assert.equal(run('state.view.trace.contacts[0].title'), 'group chief information officer');
 });
 
@@ -3029,17 +3026,12 @@ test('GTM Engineer timing shows provider calls, retries, cache reuse and first f
   assert.match(report, /OpenAI 1<\/td><td>3/);
 });
 
-test('Research includes security and compliance contacts under supporting contacts', () => {
+test('Reporting lines and recommendations prioritise engineering contacts', () => {
   const run = browser();
   run(`state.view={trace:{contacts:[
     {id:'c_cio',name:'Engineering Lead',title:'Chief Information Officer',centre:'executive_sponsor',rank:2},
     {id:'c_compliance',name:'Carolyn Renzin',title:'Chief Regulatory and Compliance Officer',centre:'security_risk',rank:1}
   ]},ai_overview:{key_contact_ids:['c_cio','c_compliance']}};`);
-  const leadership = run('renderProfileLeadership(state.view.ai_overview, {})');
-  const [leads, supporting] = leadership.split('<h4>Supporting contacts in security, risk and compliance</h4>');
-  assert.match(leads, /Engineering Lead/);
-  assert.doesNotMatch(leads, /Carolyn Renzin/);
-  assert.match(supporting, /Carolyn Renzin/);
   assert.doesNotMatch(run('renderAIOrgMap(state.view.ai_overview, {})'), /Carolyn Renzin/);
   assert.match(run('renderAccountNextStep(null, false)'), /Confirm the engineering priority with Engineering Lead/);
 });
@@ -3156,7 +3148,14 @@ test('report bullets keep one dated citation per destination and preserve other 
   const html = run(`reportBullets([{claim:'A finding. ([example.test](https://example.test/jobs/?utm_source=feed))',
     url:'https://example.test/jobs',event_date:'2026-09-19',citations:['https://example.test/jobs','https://example.test/another']}], 'ai-deploy')`);
   assert.equal((html.match(/href=/g) || []).length, 2);
-  assert.match(html, /example.test · 2026-09-19/);
+  assert.match(html, /Example · 2026-09-19/);
   assert.match(html, /href="https:\/\/example.test\/another"/);
   assert.doesNotMatch(html, /utm_source|\(\s*\)/);
+});
+
+test('citation labels use saved publisher names and readable fallbacks for older reports', () => {
+  const run = browser();
+  run("state.view={trace:{},report_summary:{publisher_names:{'joinplank.com':'Plank'}}}");
+  assert.equal(run("sourceLabel('https://joinplank.com/news')"), 'Plank');
+  assert.equal(run("sourceLabel('https://www.forbes.com/article')"), 'Forbes');
 });

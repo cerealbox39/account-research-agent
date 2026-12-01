@@ -173,6 +173,7 @@ function safeURL(value) {
 
 function link(value, text, className = '', ariaLabel = '') {
   const url = safeURL(value);
+  if (url && (safeURL(text) || String(text).toLowerCase().replace(/^www\./, '') === new URL(url).hostname.replace(/^www\./, ''))) text = sourceLabel(url);
   const aria = ariaLabel ? ` aria-label="${escape(ariaLabel)}"` : '';
   return url ?
     `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer" class="${escape(className)}"${aria}>${escape(text)}</a>` :
@@ -192,7 +193,13 @@ function sourceLabel(value) {
     return `${shortName} ${careers ? 'Careers' : 'Site'}`;
   }
   if (/(^|\.)linkedin\.com$/i.test(site)) return 'LinkedIn';
-  return site;
+  const publisher = state.view?.report_summary?.publisher_names?.[site];
+  if (typeof publisher === 'string' && publisher) return publisher;
+  const parts = site.split('.');
+  const countrySuffix = /^(co|com|net|org|gov|edu)$/.test(parts.at(-2)) && parts.at(-1).length === 2;
+  const brand = parts.at(countrySuffix ? -3 : -2) || site;
+  if (['uob', 'mas', 'dbs', 'cnbc', 'bbc'].includes(brand)) return brand.toUpperCase();
+  return brand.split('-').map(capitalize).join(' ');
 }
 
 function source(value, date, recency) {
@@ -1855,14 +1862,6 @@ function renderDetailedReport() {
     }).join('')}</div></div>`;
 }
 
-function renderProfilePeople(people) {
-  return `<ul class="profile-people">${people.map(person => `<li>
-    <strong>${link(person.url, person.name)}</strong>
-    ${person.role ? `<p>${researchProse(person.role)}</p>` : ''}
-    ${person.detail ? `<p class="muted">${researchProse(person.detail)}</p>` : ''}
-  </li>`).join('')}</ul>`;
-}
-
 function reportContacts(overview, sections) {
   const listed = new Set(overview?.key_contact_ids || []);
   const named = (sections.leadership || []).map(row => row.claim || '').join(' ').toLowerCase();
@@ -1871,33 +1870,6 @@ function reportContacts(overview, sections) {
     !Array.isArray(overview?.key_contact_ids) && row.name.includes(' ') && named.includes(row.name.toLowerCase())));
   const reports = new Set(overview?.next_level_contact_ids || state.view?.contacts?.next_level_contacts || []);
   return {keys, reports: rows.filter(row => !keys.includes(row) && reports.has(row.id))};
-}
-
-function renderProfileLeadership(overview, sections) {
-  const people = overview?.leadership_people || [];
-  const {keys, reports} = reportContacts(overview, sections);
-  const supporting = orderedContacts().filter(row => row.centre === 'security_risk' && !row.deprioritised_reason);
-  const list = people => `<ul class="leadership-contacts">${newestFirst(people, row => row.role_since || '').map(row => {
-      const profile = contactLinkedIn(row);
-      const since = /^\d{4}-(?:0[1-9]|1[0-2])$/.test(row.role_since || '')
-        ? new Intl.DateTimeFormat('en', {month:'short', year:'numeric', timeZone:'UTC'}).format(new Date(`${row.role_since}-01T00:00:00Z`)) : '';
-      return `<li><div><strong>${profile ? link(profile, row.name, '', `LinkedIn profile for ${row.name}`) : escape(row.name)}</strong><p>${researchProse(row.title)}</p>
-        ${since ? `<p class="muted small">Since <time datetime="${escape(row.role_since)}">${escape(since)}</time></p>` : ''}
-        ${row.linkedin_check_inconclusive ? '<p class="small muted">Company-sourced role · LinkedIn title unverified</p>' : ''}
-        ${row.role_source ? source(row.role_source) : ''}</div>
-        ${outreachButton(row)}</li>`;
-    }).join('')}</ul>`;
-  return `<section class="detail-card"><h3>Key Contacts</h3>
-    ${keys.length ? list(keys) : ''}
-    ${reports.length ? `<h4>Minus-one contacts</h4>${list(reports)}` : ''}
-    ${!keys.length && !reports.length ? (overview?.linkedin_roles_checked ?
-      (overview.contact_verification_error ? '<p class="muted">Contact verification did not finish. No eligible contacts could be recovered from the cited company sources.</p>' :
-        supporting.length ? '' : overview.company_role_fallback_checked ?
-        '<p class="muted">No current roles were confirmed by LinkedIn or company sources.</p>' :
-        '<p class="muted">This saved run required a LinkedIn title and employer match. Re-run to check company sources as well.</p>') :
-      people.length ? renderProfilePeople(people) :
-      reportBullets(sections.leadership, 'ai-leadership', supporting.length ? '' : 'No sourced leadership findings.')) : ''}
-    ${supporting.length ? `<h4>Supporting contacts in security, risk and compliance</h4>${list(supporting)}` : ''}</section>`;
 }
 
 function renderOrgChart(rows) {
@@ -1963,7 +1935,6 @@ function renderAIOverview() {
     ${researchPartStatus('ai_overview', 'AI Overview')}
     ${renderReportSnapshot(metrics)}
     ${reportCard('How They Deploy', sections.deploy, 'ai-deploy', 'No sourced deployment details.')}
-    ${renderProfileLeadership(overview, sections)}
     ${renderAIOrgMap(overview, sections)}
     <div class="detail-card-pair">${headings.map(([id, title]) =>
       reportCard(title, id === 'use-cases' ? internalCases : sections[id], `ai-${id}`, 'No sourced findings for this section.')).join('')}

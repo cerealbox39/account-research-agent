@@ -323,8 +323,10 @@ def test_summary_compares_both_reports_to_current_devin_and_uses_their_citations
 
     def model(snapshots, spend, key, prompt, inputs):
         assert [row["section"] for row in inputs["account_evidence"]] == ["detailed-news", "overview-deploy"]
+        assert inputs["publisher_hosts"] == ["acme.example"]
         case = next(row for row in inputs["customer_cases"] if row["name"] == "Itaú")
         return {
+            "publisher_names": {"acme.example": "Acme", "unrelated.example": "Unexpected"},
             "pain_points": [{"id": 1, "inference": "Platform changes could add delivery pressure."}],
             "why_now": [{"id": 0, "reason": "The migration is already underway."}],
             "pilot": {"id": 0, "task": "Port one .NET component to Java and add regression tests.",
@@ -333,6 +335,7 @@ def test_summary_compares_both_reports_to_current_devin_and_uses_their_citations
 
     monkeypatch.setattr(summary, "openai_json", model)
     result = summary.summarize_account(trace, None, "test-key", None, product)
+    assert result["publisher_names"] == {"acme.example": "Acme"}
     assert result["pain_points"][0]["claim"].startswith("Inferred:")
     assert result["why_now"][0]["url"] == news
     assert result["devin_use_case"]["example"]["name"] == "Itaú"

@@ -3609,8 +3609,7 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
 }
 #research-content .next-step-use-case {
   margin-top: var(--space-3);
-  padding-inline-start: var(--space-3);
-  border-inline-start: 2px solid var(--blue);
+
 }
 #research-content .next-step-use-case :is(h3,h4,p) { margin: 0 }
 #research-content .next-step-use-case .detail-card { border: 0; padding: 0 }
@@ -3758,7 +3757,9 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   }
 }
 #research-content > .detail-card.summary-next-step {
-  border-inline-start: var(--space-1) solid var(--blue);
+  background: var(--tint);
+  border: var(--border);
+  box-shadow: none;
 }
 #research-content .summary-next-step .next-step-label {
   color: var(--link);

@@ -9,6 +9,9 @@ from .sources import ResearchError, Snapshots, Spend, _live_keys, public_url, st
 PERSONALISE = """Use recipient_evidence as sourced professional context. Connect the shared news to this
 person's documented team, product or responsibilities. Choose a distinct task and question. If evidence
 is thin, frame a priority as a question based on the title. Never invent ownership or private motivations.
+For an opening touch with required_starter, keep that specific first sentence after any greeting.
+The next sentence connects the event to the recipient. For general news, open with the supplied observation.
+Do not echo the announcement date, amount and valuation just to restate the event. Never invent a use of funds.
 A name substitution alone fails review."""
 
 
@@ -20,7 +23,7 @@ ask what a pilot would need to demonstrate. For a risk leader, ask about review 
 Treat these as possible priorities. Never claim ownership or an active project solely from a title.
 If the title is unknown, ask who owns the work. Connect the account observation to a plausible piece of work, and introduce peer proof as evidence
 for that work or as a clearly separate example. Turn metric labels into grammatical sentences.
-Cut generic congratulations, repeated names, canned pilot language and abrupt jumps from news to pitch.
+Keep the selected event-specific congratulations. Cut empty praise, repeated names, canned pilot language and abrupt jumps from news to pitch.
 End with one question the recipient can answer about their work. Each follow-up should advance the
 conversation without reciting the first email. Revise before submission if the copy sounds assembled."""
 PROMPT = """Use the facts to transform the email into something an AE or SDR would send to their leads after lots of research.
@@ -151,6 +154,8 @@ def _polish_channel(trace, touches, facts, settings, rules, cap, channel, earlie
             payload["touches"][r["id"]] = {"channel": r["channel"], "day": r.get("day"), "subject": r["subject"], "text": r["text"],
                 "step_instruction": settings["instructions"].get(str(r["touch"]), ""),
                 "facts": [facts[k] for k in r["facts_used"]], "proof": r.get("proof")}
+            if r["kind"] in {"first_email", "linkedin_note"} and r["guide"].get("starter"):
+                payload["touches"][r["id"]]["required_starter"] = r["guide"]["starter"]
             if r.get("writing_attempt"):
                 payload["touches"][r["id"]]["writing_attempt"] = r["writing_attempt"]
         if channel == "email":

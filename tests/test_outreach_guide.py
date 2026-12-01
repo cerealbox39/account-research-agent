@@ -19,7 +19,15 @@ def test_event_drives_all_four_touches_and_pre_send_checks(warm_sequence, event,
     rows = drafts.research_drafts(trace, {}, contact_id="c_james")
     assert [(r["day"], r["channel"]) for r in rows] == [(0,"email"), (0,"linkedin"), (3,"email"), (7,"email")]
     assert {r["guide"]["event"] for r in rows} == {event}
-    assert claim in rows[0]["text"]
+    expected = {
+        "1. New role": "Congrats on your new role",
+        "2. Funding round": "Congrats on Series H!",
+        "3. New product launch": "Congrats on launching Atlas!",
+        "4. New market expansion": "Congrats on expanding into Singapore!",
+        outreach_guide.NEWS: claim,
+    }[event]
+    for opener in rows[:2]:
+        assert opener["text"].removeprefix("Hi James,").lstrip().startswith(expected)
     assert all("[" not in r["text"] for r in rows)
     steps = [dict(row, status="scheduled") for row in rows]
     for row in rows:
@@ -96,7 +104,7 @@ def test_writing_pass_uses_feedback_and_pre_send_checks(warm_sequence, monkeypat
     monkeypatch.setattr(drafts, "settings_for", lambda: prefs)
     monkeypatch.setattr(writer, "_live_keys", lambda *_: {"OPENAI_API_KEY": "test"})
     monkeypatch.setattr(outreach_guide, "matched_proof", lambda *args, **kwargs: None)
-    proposed = "Hi James,\n\nCongrats on the Series H. Which integration would you test first?\n\nBest,"
+    proposed = "Hi James,\n\nCongrats on Series H! Which integration would you test first?\n\nBest,"
     def respond(snapshots, spend, key, prompt, payload):
         if "revision_notes" in payload:
             assert "d_c_james_01" not in payload["touches"]
@@ -446,3 +454,19 @@ def test_live_linkedin_approval_requires_the_reviewed_text(warm_sequence, monkey
     assert not blocked()
     note["text"] += " Edited."
     assert blocked()
+
+
+def test_sponsor_funding_starter_survives_role_guidance_and_rejects_dateline(warm_sequence):
+    _, trace = warm_sequence()
+    contact = next(c for c in trace["contacts"] if c["id"] == "c_james")
+    contact.update(title="Chief Technology Officer", centre="executive_sponsor")
+    trace.update(drafts=[], facts=[], evidence=[], research_date="2026-11-30")
+    claim = "On November 25, Example announced a Series H round and said the funding would accelerate payments development."
+    trace["report_summary"] = {"why_now": [{"reason": claim, "event_date": "2026-11-25", "url": "https://example.test/round"}]}
+    email, note, *_ = drafts.research_drafts(trace, {}, contact_id="c_james")
+    for row in (email, note):
+        assert row["text"].removeprefix("Hi James,").lstrip().startswith("Congrats on Series H!")
+        assert outreach_guide.cadence_issue(row, row["text"].replace("Congrats on Series H!", claim))
+    assert "accelerate payments development" in email["text"]
+    assert "engineering capacity" in email["text"]
+    assert "pilot" not in email["text"]

@@ -12,4 +12,4 @@ Hard rules are enforced by code. Soft rules are passed into the drafting prompt.
 
 - Do not lead with security or regulation.
 - For engineering owners and transformation champions, propose a concrete workflow or pilot when appropriate for the touch.
-- For engineering owners and transformation champions at mid- or weak-fit accounts, lead with the focus signal and its engineering consequence. For executive sponsors at every fit level, lead with a business outcome and ask about priorities.
+- For engineering owners and transformation champions at mid- or weak-fit accounts, lead with the focus signal and its engineering consequence. For executive sponsors at every fit level, follow the event starter with a business outcome and ask about priorities.

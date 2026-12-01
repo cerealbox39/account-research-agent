@@ -2,13 +2,15 @@
 
 Prefer the newest eligible event tied to the recipient’s sourced work. When there is no personal match, lead with the newest eligible, sourced account event by event date. A recent Why Now finding can outrank an older role change, funding round, launch or expansion. Use the template that fits the selected event. For events on the same day, prefer a specific event template. Try to match client example by similar industry and use case first. If not, similar use case comes first, then industry.
 
+The selected event owns the first sentence of the opening email and LinkedIn note. Keep its specific congratulations after the greeting. For general news, open with the sourced observation. Role and ICP guidance shape the consequence and question that follow. Use only details the source supports.
+
 For every recipient, connect the signal to their documented remit or product. Ask about a plausible priority when ownership is unclear. Two executives can share the same news, but swapping their names must never produce identical messages.
 
 ## 1. New role
 
 ### Day 0 · LinkedIn connection note
 
-Hi [Name], congrats on joining [Company] as [Role]! Saw you’re focused on [priority]. [Client] used Devin to [verified result] on a similar initiative. Keen to connect and share more.
+Hi [Name], congrats on your new role as [Role] at [Company]! Saw you’re focused on [priority]. [Client] used Devin to [verified result] on a similar initiative. Keen to connect and share more.
 
 ### Day 0 · Email 1
 
@@ -16,7 +18,7 @@ Hi [Name], congrats on joining [Company] as [Role]! Saw you’re focused on [pri
 
 Hi [Name],
 
-Congrats on joining [Company] as [Role]!
+Congrats on your new role as [Role] at [Company]!
 
 I saw [publicly stated priority]. If [specific engineering task] is part of that work, [Customer] used Devin to [similar task] and [verified result].
 
@@ -29,7 +31,7 @@ Best,
 
 ### Day 0 · LinkedIn connection note
 
-Hi [Name], congrats on the [round]! Saw you’re investing in [growth priority]. Devin helped [Client] [verified result] as they scaled. Keen to connect and share more.
+Hi [Name], congrats on [round]! Saw you’re investing in [growth priority]. Devin helped [Client] [verified result] as they scaled. Keen to connect and share more.
 
 ### Day 0 · Email 1
 
@@ -37,7 +39,7 @@ Hi [Name], congrats on the [round]! Saw you’re investing in [growth priority].
 
 Hi [Name],
 
-Congrats on the [round]! I saw you’re using it to [stated plan].
+Congrats on [round]! I saw you’re using it to [stated plan].
 
 If that means shipping [new capability] while keeping up with [existing engineering work], [Customer] used Devin to handle [similar task] and [verified result].
 
@@ -143,7 +145,7 @@ Best,
 
 Use the recipient’s current role to choose the scope of the proposed work and closing question in emails, LinkedIn notes and warm introductions. Ask executives about priorities or capacity, engineering leads about a specific workflow, transformation leads about pilot outcomes, and risk leads about review and controls. Phrase ownership and priorities as questions unless sourced.
 
-For executive sponsors, lead with the broader outcome and ask about their priority. A customer pilot can support the claim. Reject a scoped pilot or single ticket as the proposed next step. Distinguish measured results from projections.
+For executive sponsors, follow the event starter with the broader outcome and ask about their priority. A customer pilot can support the claim. Reject a scoped pilot or single ticket as the proposed next step. Distinguish measured results from projections.
 
 Use a dated source for the event. Use a recipient's own appointment for new-role outreach.
 If no event matches, use the latest sourced Why Now news. Omit unsupported specifics.
@@ -177,6 +179,10 @@ Hi [Name],
 If [specific engineering task] is competing with planned releases, would freeing up engineering time there help your teams deliver the roadmap?
 
 Best,
+
+### Sponsor work hypothesis
+
+If [specific engineering task] is taking time from roadmap work, Devin could help free up engineering capacity.
 
 ### Work hypothesis
 

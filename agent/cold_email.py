@@ -73,7 +73,7 @@ def role_angle(contact):
 
 
 SPONSOR_IMPACT_RULE = (
-    "For executive sponsors, lead with an outcome across teams, such as engineering capacity, "
+    "For executive sponsors, follow the selected event starter with an outcome across teams, such as engineering capacity, "
     "delivery speed, cost or roadmap progress. Ask about that priority. Reject offers to run a "
     "scoped pilot or choose a single ticket. Use specific work to explain the outcome. "
     "Keep customer results attributed and distinguish achieved impact from projections."

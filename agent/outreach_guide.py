@@ -9,7 +9,7 @@ from .sources import public_url
 from .report_facts import why_now
 from .outreach_copy import draftable_fact
 
-DRAFT_REVISION = 12
+DRAFT_REVISION = 13
 DAY3 = "Day 3 · Email 2"
 DAY7 = "Day 7 · Email 3"
 FOLLOWUP_BLOCKS = {DAY3, "Day 4 · Email 2", "Day 7 · Email 3"}
@@ -32,12 +32,12 @@ def stale_openers(trace, steps, *, retry_note=None):
     for row in trace.get("drafts", []):
         guide, original = row.get("guide"), row.get("original")
         wrong_name = incorrect_greeting(row.get("text") or "", row.get("recipient"), row.get("given_name"))
-        outdated = (row.get("kind") in {"first_email", "linkedin_note"} and guide and
-                    guide.get("revision", 0) < DRAFT_REVISION)
+        is_opener = row.get("kind") in {"first_email", "linkedin_note"}
+        outdated = is_opener and (guide.get("revision", 0) < DRAFT_REVISION if guide else bool(row.get("first_touch")))
         if not guide and row.get("template_id") in LEGACY_FOLLOWUPS and row.get("kind") == "follow_up" and row.get("channel") == "email":
             outdated = True
         if guide and guide.get("block") in FOLLOWUP_BLOCKS:
-            outdated = guide.get("revision", 0) < DRAFT_REVISION
+            outdated = guide.get("revision", 0) < 12
         if (row.get("route") == "direct"
                 and ((guide and wrong_name or outdated) if retry_note is None else
                                row["id"] == retry_note and row["kind"] == "linkedin_note")
@@ -91,6 +91,25 @@ def recipient_evidence(trace, contact):
     return rows[:4]
 
 
+def event_starter(event, claim, company, contact):
+    if event == NEWS:
+        return ""
+    template = templates()[event]["Day 0 · Email 1"]
+    starter = next(line.partition("!")[0] for line in template.splitlines() if line.startswith("Congrats"))
+    funding = re.search(r"\bseries\s+([a-z]\d?)\b", claim, re.I)
+    product = re.search(r"(?i:\b(?:launched|launches|released|unveiled)\s+)([A-Z][\w-]*(?: [A-Z][\w-]*){0,2})", claim)
+    market = re.search(r"(?i:\b(?:expand(?:ed|s|ing)|expansion) (?:its .{1,35} )?(?:into|in|to) |\benter(?:ed|s) (?:the )?)([A-Z][\w-]*(?: [A-Z][\w-]*){0,2})", claim)
+    if event == "1. New role" and not contact.get("title"):
+        return "Congrats on your new role!"
+    if event == "3. New product launch" and not product:
+        return "Congrats on the product launch!"
+    if event == "4. New market expansion" and not market:
+        return "Congrats on the expansion!"
+    values = {"Company": company, "Role": contact.get("title"), "round": "Series " + funding[1].upper() if funding else "the funding round",
+              "Product": product[1] if product else "", "Market": market[1] if market else ""}
+    return re.sub(r"\[([^]]+)\]", lambda m: values[m[1]], starter) + "!"
+
+
 def select_context(trace, contact, ordered, facts):
     reference = recorded_research_date(trace)
     why = {(public_url(r.get("url")), iso_day(r.get("event_date"))) for r in why_now_rows(trace)}
@@ -135,7 +154,7 @@ def select_context(trace, contact, ordered, facts):
     proof = proof_record(case) if case else None
     if proof:
         register_proof(trace, proof)
-    return {"followup_topic": followup_topic, "sponsor": sponsor, "event": event, "trigger": key, "topic": topic, "work": TOPICS[topic][1],
+    return {"starter": event_starter(event, claim, trace["input"]["name"], contact), "followup_topic": followup_topic, "sponsor": sponsor, "event": event, "trigger": key, "topic": topic, "work": TOPICS[topic][1],
             "role_question": ANGLE_COPY[role_angle(contact)][3], "recipient_evidence": personal}, proof
 
 
@@ -163,6 +182,14 @@ def numeric_claim_text(row, text):
 
 def cadence_issue(row, text):
     spec = row.get("guide") or {}
+    if spec.get("revision", 0) >= 13 and row.get("kind") in {"first_email", "linkedin_note"}:
+        name = greeting_name(row["recipient"], row.get("given_name"))
+        opening = re.sub(rf"^Hi {re.escape(name)},\s*", "", text.strip(), flags=re.I)
+        starter = spec.get("starter")
+        if starter and not re.match(re.escape(starter.rstrip("!")) + r"[!.](?:\s|$)", opening, re.I):
+            return f"Start with the selected event: {starter}"
+        if not starter and re.match(r"congrat(?:s|ulations)\b", opening, re.I):
+            return "Open with the sourced news, or a work question when no news is available."
     if spec.get("revision", 0) < 12 or row.get("channel") != "email" or row.get("template_id") == "guide_extra":
         return ""
     lines = [line.strip() for line in text.splitlines() if line.strip()]
@@ -187,7 +214,8 @@ def cadence_issue(row, text):
 def render(trace, row, facts):
     spec = row["guide"]
     current = spec.get("revision", 0) >= 12
-    guide = templates(None if current else GUIDE.parent / "archive" / "outreach-through-v11.md")
+    archived = "outreach-v12.md" if current else "outreach-through-v11.md"
+    guide = templates(None if spec.get("revision", 0) >= 13 else GUIDE.parent / "archive" / archived)
     event, block = spec["event"], spec["block"]
     chapter = "Additional emails" if block == "Follow-up" else event
     if current and block in {DAY3, DAY7}:
@@ -249,6 +277,15 @@ def render(trace, row, facts):
         return re.sub(r"\[([^]]+)\]", value, paragraph).strip()
 
     subject = fill(guide[event]["Day 0 · Email 1" if current else "Day 1 · Email 1"].splitlines()[0].removeprefix("**Subject — ").removesuffix("**"))
+    if spec.get("starter") and row["kind"] in {"first_email", "linkedin_note"}:
+        opening = spec["starter"]
+        # Keep an explicitly attributed funding plan, without repeating the date and valuation.
+        stated_plan = re.search(r"\b(?:said|says|stated) (?:that )?(?:the (?:funding|round)|it) (?:would|will) ([^.!?]+)", news, re.I)
+        detail = f"{company} said the funding would {stated_plan[1].rstrip('.')}." if stated_plan and event == "2. Funding round" else ""
+        if row["channel"] == "linkedin":
+            return "", " ".join(filter(None, (f"Hi {name},", opening, proof, spec["role_question"])))
+        hypothesis = guide["Personalisation rules"]["Sponsor work hypothesis" if spec["sponsor"] else "Work hypothesis"]
+        return subject, "\n\n".join(filter(None, (f"Hi {name},", " ".join(filter(None, (opening, detail))), fill(hypothesis), proof, spec["role_question"], "Best,")))
     if row["channel"] == "linkedin":
         if spec.get("revision", 0) >= 3:
             # Keep both inputs for the writing pass even when the raw facts need compression.

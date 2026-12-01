@@ -512,6 +512,16 @@ def run_tavily(trace, keys, model, *, category=None):
     return data, f"Tavily could not retrieve results for {', '.join(failed)}." if failed else ""
 
 
+def retrieve_detailed_report(trace, spend, *, openrouter_unavailable=False):
+    keys = _live_keys("TAVILY_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY")
+    token = FALLBACK.set(ModelFallback(openrouter_unavailable=openrouter_unavailable, report_spend=spend))
+    try:
+        with EXECUTION.get().stage("detailed_retrieval"):
+            return run_tavily(trace, keys, live_model(keys))
+    finally:
+        FALLBACK.reset(token)
+
+
 def make_documents(rows, *, prefix, source_kind):
     result = []
     for row in rows or ():
@@ -611,7 +621,11 @@ def business_report(trace, snapshots, keys, model, *, search=None, category=None
 
     source_only = bool(trace.get("research_model_unavailable"))
     categories = (category,) if category else BUSINESS_SECTIONS
-    raw, status = run_tavily(trace, keys, model, **({"category": category} if category else {}))
+    execution = EXECUTION.get()
+    early = execution.early_detailed if execution and not category else None
+    raw, status = early.result() if early else run_tavily(
+        trace, keys, model, **({"category": category} if category else {}),
+    )
     search = search if search is not None else ResearchSearch(snapshots, Spend(0))
     account = trace["input"]
     domain = account["domain"]

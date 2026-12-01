@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import nullcontext
 from contextvars import copy_context
+from copy import deepcopy
 from datetime import datetime, timezone
 from functools import partial
 from hashlib import sha256
@@ -34,7 +35,10 @@ from .partner_evidence import PartnerEvidence
 from .positioning import apply_positioning, propose_positioning
 from .rep_rules import apply_candidate, clean_rule_text, enforceable, read_rulebook, update_rule
 from .research_execution import EXECUTION, REPORT_PARTS, ResearchExecution
-from .research_overview import early_ai_research, early_profile_discovery, report_sections_view, research_report_sections, section_state
+from .research_overview import (
+    early_ai_research, early_profile_discovery, report_sections_view, research_report_sections,
+    retrieve_detailed_report, section_state,
+)
 from .routing import research_route, write_connectors
 from .run import iter_run_records, list_runs, load_trace, normalize_company, offline_company_name, save_trace, start_trace, trace_path
 from .sources import (
@@ -121,7 +125,8 @@ def start_run(
         elif on_ready:
             on_ready(run_id)
         if execution and trace["input"].get("domain") and _resolve_keys("TAVILY_API_KEY")["TAVILY_API_KEY"][0]:
-            with ThreadPoolExecutor(max_workers=3) as pool:
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                execution.prefetch_pool = pool
                 execution.overview_discovery = pool.submit(copy_context().run, early_profile_discovery,
                                                            dict(trace["input"]), execution)
                 identity = {"input": dict(trace["input"]), "sources": [], "research_date": trace["research_date"]}
@@ -139,10 +144,10 @@ def start_run(
         return _finish_run(trace, config, max_spend, generate_drafts, execution)
     except Exception:
         if execution and execution.state == "running":
-            if execution.early_ai_spend:
+            if execution.early_ai_spend or execution.early_detailed_spend:
                 failure_spend = Spend(config["max_spend"] if max_spend is None else max_spend)
                 failure_spend.add(trace["totals"])
-                charge_early_ai(execution, failure_spend)
+                charge_early_research(execution, failure_spend)
                 save_report_usage(trace, failure_spend)
             execution.checkpoint(trace, state="failed")
         raise
@@ -160,6 +165,8 @@ def _finish_run(trace, config, max_spend, generate_drafts, execution):
     run_id = trace["run_id"]
     name = trace["input"]["name"]
     alias = offline_company_name(name) if trace["mode"] == "offline" else name
+    cap = config["max_spend"] if max_spend is None else max_spend
+    available = cap - execution.early_ai_spend.maximum if execution and execution.early_ai_spend else cap
     for attempt in dict.fromkeys((name, alias)):
         if attempt != name:
             trace = load_trace(run_id)
@@ -175,10 +182,7 @@ def _finish_run(trace, config, max_spend, generate_drafts, execution):
         for step, research in stages:
             try:
                 with execution.stage(step) if execution else nullcontext():
-                    limit = max_spend
-                    if execution and execution.early_ai_spend:
-                        limit = (config["max_spend"] if max_spend is None else max_spend) - execution.early_ai_spend.maximum
-                    research(trace, config, limit)
+                    research(trace, config, available if available != cap else max_spend)
             except ResearchError as exc:
                 if attempt != alias and isinstance(exc, MissingSnapshot):
                     break
@@ -194,13 +198,21 @@ def _finish_run(trace, config, max_spend, generate_drafts, execution):
                 raise RunStepError(run_id, step, exc) from exc
             trace["pipeline_status"][step] = "complete"
             if execution:
+                if step == "company" and execution.prefetch_pool and not generate_drafts:
+                    allowance = (available - trace["totals"]["cost_usd"]) * 0.25
+                    keys = _resolve_keys("OPENAI_API_KEY", "OPENROUTER_API_KEY")
+                    if allowance >= search_reservation() and any(value[0] for value in keys.values()):
+                        execution.early_detailed_spend = Spend(allowance)
+                        execution.early_detailed = execution.prefetch_pool.submit(
+                            copy_context().run, retrieve_detailed_report, deepcopy(trace),
+                            execution.early_detailed_spend, openrouter_unavailable=FALLBACK.get().openrouter_unavailable,
+                        )
+                        available -= allowance
                 next_step = next((name for name, _ in stages if trace["pipeline_status"][name] == "pending"), None)
                 execution.checkpoint(trace, RESEARCH_PHASES.get(next_step, "building_reports"))
         else:
             break
-    cap = config["max_spend"] if max_spend is None else max_spend
-    reserved = execution.early_ai_spend if execution else None
-    report_spend = Spend(cap - (reserved.maximum if reserved else 0))
+    report_spend = Spend(available)
     report_spend.add(trace["totals"])
     fallback = FALLBACK.get()
     fallback.report_spend = report_spend
@@ -208,9 +220,8 @@ def _finish_run(trace, config, max_spend, generate_drafts, execution):
         research_report_sections(trace, spend=report_spend)
     except (ResearchError, OSError) as exc:
         trace.setdefault("business_report", {"sections": {}, "status": str(exc)})
-    if reserved:
-        # The profile branch may finish without consuming the early result.
-        charge_early_ai(execution, report_spend)
+    if execution:
+        charge_early_research(execution, report_spend)
     save_report_usage(trace, report_spend)
     write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"], blocked_steps=blocked_steps)
     if execution:
@@ -223,11 +234,13 @@ def _finish_run(trace, config, max_spend, generate_drafts, execution):
     return run_id, load_trace(run_id)
 
 
-def charge_early_ai(execution, spend):
-    wait([execution.early_ai])
-    usage = execution.early_ai_spend
-    spend.add({"cost_usd": usage.cost, "tokens_in": usage.tokens_in, "tokens_out": usage.tokens_out})
-    execution.early_ai_spend = None
+def charge_early_research(execution, spend):
+    for field in ("early_ai", "early_detailed"):
+        spend_field = field + "_spend"
+        if usage := getattr(execution, spend_field):
+            wait([getattr(execution, field)])
+            spend.add({"cost_usd": usage.cost, "tokens_in": usage.tokens_in, "tokens_out": usage.tokens_out})
+            setattr(execution, spend_field, None)
 
 
 def save_report_usage(trace, spend):

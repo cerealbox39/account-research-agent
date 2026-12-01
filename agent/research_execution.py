@@ -60,6 +60,9 @@ class ResearchExecution:
         self.calls = defaultdict(Counter)
         self.early_ai = None
         self.early_ai_spend = None
+        self.early_detailed = None
+        self.early_detailed_spend = None
+        self.prefetch_pool = None
         self.overview_discovery = None
         self.company_news = None
         self.call_timings = defaultdict(list)
@@ -81,7 +84,10 @@ class ResearchExecution:
         finally:
             STAGE.reset(token)
             with self.lock:
-                self.stages[name] = self.elapsed(started)
+                self.stages[name] = {
+                    "elapsed_ms": self.elapsed(started),
+                    "start_ms": round((started - self.started) * 1000),
+                }
 
     def activity(self, provider, *, calls=1, retries=0):
         stage = STAGE.get()
@@ -93,10 +99,10 @@ class ResearchExecution:
 
     def measurements(self):
         with self.lock:
-            return {name: {"elapsed_ms": elapsed, "calls": dict(self.calls[name]),
+            return {name: {**timing, "calls": dict(self.calls[name]),
                            "call_timings": list(self.call_timings[name]),
                            "retries": dict(self.retries[name]), "reused_pages": self.cache_hits[name]}
-                    for name, elapsed in self.stages.items()}
+                    for name, timing in self.stages.items()}
 
     def checkpoint(self, trace, phase=None, *, state=None):
         if phase:

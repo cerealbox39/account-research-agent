@@ -281,7 +281,7 @@ def test_company_ai_search_starts_before_company_finishes_and_is_reused(tmp_path
         release.set()
         spend = sources.Spend(1)
         report.research_ai_overview(trace, None, {"OPENAI_API_KEY": "test-key"}, "test", SimpleNamespace(search=None), spend)
-        core.charge_early_ai(execution, spend)
+        core.charge_early_research(execution, spend)
         assert spend.cost == 0.01
         assert trace["ai_overview"]["provider"] == "OpenAI web search"
         return trace["run_id"], trace
@@ -289,3 +289,43 @@ def test_company_ai_search_starts_before_company_finishes_and_is_reused(tmp_path
     monkeypatch.setattr(core, "_finish_run", finish)
     core.start_run("Acme", domain="acme.example", max_spend=5)
     assert calls == ["acme.example"]
+
+
+def test_detailed_retrieval_overlaps_contacts_and_charges_once(tmp_path, monkeypatch):
+    from agent.model import FALLBACK
+
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setenv("TAVILY_API_KEY", "test-key")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr(core, "early_profile_discovery", lambda *_: ("acme.example", {}))
+    monkeypatch.setattr(core, "early_company_news", lambda *_: ("acme.example", ([], [])))
+    monkeypatch.setattr(core, "early_ai_research", lambda *_: None)
+    for step in ("company", "evidence", "route"):
+        monkeypatch.setattr(core, f"research_{step}", lambda *_: None)
+    monkeypatch.setattr(report, "research_ai_overview", lambda *_: None)
+    monkeypatch.setattr(report, "current_devin_product", lambda *_: [])
+    monkeypatch.setattr(report, "summarize_account", lambda *_: {})
+    monkeypatch.setattr(sources.ResearchSearch, "search", lambda *_, **__: {"results": []})
+    retrieval_started, contacts_started = Event(), Event()
+    retrieved = []
+
+    def retrieve(trace, keys, model):
+        assert trace["pipeline_status"]["company"] == "complete"
+        retrieval_started.set()
+        assert contacts_started.wait(2)
+        FALLBACK.get().report_spend.add({"cost_usd": 0.04})
+        retrieved.append(trace["input"]["domain"])
+        return {"categories": {}}, ""
+
+    def contacts(trace, config, cap):
+        assert retrieval_started.wait(2)
+        assert cap + EXECUTION.get().early_ai_spend.maximum + EXECUTION.get().early_detailed_spend.maximum == 5
+        contacts_started.set()
+
+    monkeypatch.setattr(report, "run_tavily", retrieve)
+    monkeypatch.setattr(core, "research_contacts", contacts)
+    _, trace = core.start_run("Acme", domain="acme.example", max_spend=5, generate_drafts=False)
+
+    assert retrieved == ["acme.example"]
+    assert trace["totals"]["cost_usd"] == 0.04
+    assert "detailed_retrieval" in trace["research_execution"]["stages"]

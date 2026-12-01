@@ -1241,10 +1241,8 @@ details[open]>summary::before {
 }
 
 .report-metrics .metric-facts p {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 8px;
+  display: grid;
+  gap: 2px;
   margin: 0
 }
 
@@ -1253,6 +1251,45 @@ details[open]>summary::before {
   line-height: 1.2;
   letter-spacing: inherit;
   text-transform: none
+}
+
+.report-metrics .metric-industry strong {
+  font-size: 16px;
+}
+
+.gtm-engineer {
+  max-width: 1260px;
+  margin-inline: auto;
+}
+
+.gtm-account-filter {
+  max-width: 360px;
+  margin-bottom: 16px;
+}
+
+.gtm-columns {
+  align-items: start;
+}
+
+.gtm-columns > .panel {
+  margin: 0;
+}
+
+.gtm-columns .row-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.gtm-columns .row-body p,
+.gtm-columns blockquote {
+  white-space: pre-wrap;
+}
+
+@media (max-width: 720px) {
+  .detail-card-pair.gtm-columns,
+  .gtm-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .key-insight {

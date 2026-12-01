@@ -7,6 +7,7 @@ correct end to end.
 import re
 import time
 from datetime import date, datetime, timezone
+from itertools import islice
 
 from .config import ROOT, load_run_config, load_routing_config, rules_version, positioning_version
 from .sources import DOMAIN, ascii_hostname
@@ -100,8 +101,11 @@ def list_runs(*, limit: int | None = None) -> list[dict]:
     """Summarize local traces in last-updated order, without opening a run."""
     if limit is not None and (type(limit) is not int or limit < 0):
         raise ValueError("Run history limit must be a non-negative integer")
-    if limit == 0:
-        return []
+    return [row for row, _ in islice(iter_run_records(), limit)]
+
+
+def iter_run_records():
+    """Read each valid local run once for history and reporting."""
     traces = []
     for path in (ROOT / "runs").glob("*/trace.json"):
         if path.is_symlink() or path.parent.is_symlink() or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", path.parent.name):
@@ -112,7 +116,6 @@ def list_runs(*, limit: int | None = None) -> list[dict]:
         except OSError:
             continue
 
-    rows = []
     for timestamp, path in sorted(traces, key=lambda item: (-item[0], item[1].parent.name)):
         try:
             trace = read_trace(path)
@@ -121,7 +124,7 @@ def list_runs(*, limit: int | None = None) -> list[dict]:
         if not isinstance(trace, dict) or trace.get("run_id") != path.parent.name or not isinstance(trace.get("input"), dict):
             continue
         account = trace["input"]
-        rows.append({
+        yield {
             "run_id": trace["run_id"],
             "company": account.get("name") or account.get("raw") or account.get("domain"),
             "domain": account.get("domain"),
@@ -133,10 +136,7 @@ def list_runs(*, limit: int | None = None) -> list[dict]:
             "signal_count": len(trace["evidence"]) if isinstance(trace.get("evidence"), list) else 0,
             "contact_count": len(trace["contacts"]) if isinstance(trace.get("contacts"), list) else 0,
             "draft_count": len(trace["drafts"]) if isinstance(trace.get("drafts"), list) else 0,
-        })
-        if limit is not None and len(rows) == limit:
-            break
-    return rows
+        }, trace
 
 
 def save_trace(trace):

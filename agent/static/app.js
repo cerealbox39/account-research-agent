@@ -109,6 +109,10 @@ const state = {
   historyLoading: false,
   historyError: '',
   historyVersion: 0,
+  gtmDashboard: {runs: [], requests: []},
+  gtmAccount: '',
+  gtmLoading: false,
+  gtmError: '',
   query: '',
   searchVersion: 0,
   searchController: null,
@@ -354,6 +358,21 @@ async function loadRunHistory() {
   }
 }
 
+async function loadGtmEngineer() {
+  if (state.gtmLoading) return;
+  state.gtmLoading = true;
+  state.gtmError = '';
+  if (state.screen === 'gtm-engineer') render();
+  try {
+    state.gtmDashboard = await api('/api/gtm-engineer');
+  } catch (error) {
+    state.gtmError = error.message;
+  } finally {
+    state.gtmLoading = false;
+    if (state.screen === 'gtm-engineer') render();
+  }
+}
+
 async function openSavedRun(id) {
   await loadRun(id);
   navigate('research');
@@ -380,7 +399,7 @@ async function setting(data) {
 }
 
 function navigate(screen, contact = state.contact, {feedbackExcerpt = null} = {}) {
-  if (!state.view && !['start', 'settings', 'history', 'feedback'].includes(screen)) screen = 'start';
+  if (!state.view && !['start', 'settings', 'history', 'feedback', 'gtm-engineer'].includes(screen)) screen = 'start';
   state.screen = screen;
   state.contact = contact;
   state.feedbackExcerpt = feedbackExcerpt;
@@ -391,13 +410,14 @@ function navigate(screen, contact = state.contact, {feedbackExcerpt = null} = {}
   const params = new URLSearchParams({
     screen
   });
-  if (runID() && !['start', 'history'].includes(screen)) params.set('run', runID());
+  if (runID() && !['start', 'history', 'gtm-engineer'].includes(screen)) params.set('run', runID());
   if (screen === 'sequence' && contact) params.set('contact', contact);
   lastHash = `#${params}`;
   history.pushState(null, '', lastHash);
   if (screen === 'outreach-history') void loadOutreachHistory();
   render();
   if (screen === 'history') void loadRunHistory();
+  if (screen === 'gtm-engineer') void loadGtmEngineer();
   window.scrollTo(0, 0);
   $('#main').focus({
     preventScroll: true
@@ -530,11 +550,14 @@ async function startCandidateRun(candidate, accountView = 'ae') {
 
 function renderChrome() {
   const active = ['sequence', 'approve', 'outreach-history'].includes(state.screen) ? 'outreach' : state.screen;
-  const showHeaderSearch = Boolean(!state.settings.offline && state.view && !['start', 'history'].includes(state.screen));
+  const showHeaderSearch = Boolean(!state.settings.offline && state.view && !['start', 'history', 'gtm-engineer'].includes(state.screen));
+  const pages = state.view ? ['research', 'contacts', 'outreach', 'history'] : [];
+  const navigation = [...pages, 'gtm-engineer'].map(screen =>
+    `<button data-action="navigate" data-screen="${screen}" class="${active === screen ? 'active' : ''}" ${active === screen ? 'aria-current="page"' : ''}>${screen === 'gtm-engineer' ? 'GTM Engineer' : label(screen)}</button>`).join('');
   $('#header').innerHTML =
-    `<button class="brand" data-action="new-search" aria-label="Account Cracker, new search"><img class="logo" src="/static/cracker.svg" alt="" width="29" height="29">Account Cracker <span class="local">LOCAL</span></button>${state.view ? `<nav class="nav" aria-label="Main navigation">${['research','contacts','outreach','history'].map(screen => `<button data-action="navigate" data-screen="${screen}" class="${active === screen ? 'active' : ''}" ${active === screen ? 'aria-current="page"' : ''}>${label(screen)[0].toUpperCase() + label(screen).slice(1)}</button>`).join('')}</nav>` : ''}<div class="spacer"></div>${renderHeaderSearch()}<div class="tools">${showHeaderSearch ? `<button type="button" class="mobile-search-toggle${state.headerSearchOpen ? ' active' : ''}" data-action="toggle-header-search" aria-label="Search another company" aria-expanded="${state.headerSearchOpen ? 'true' : 'false'}">${searchIcon}</button>` : ''}<button data-action="navigate" data-screen="feedback">Feedback</button>${state.view ? '<button class="hide-mobile" data-action="navigate" data-screen="sources">Sources</button>' : ''}<button data-action="navigate" data-screen="settings">API keys</button></div>`;
+    `<button class="brand" data-action="new-search" aria-label="Account Cracker, new search"><img class="logo" src="/static/cracker.svg" alt="" width="29" height="29">Account Cracker <span class="local">LOCAL</span></button><nav class="nav" aria-label="Main navigation">${navigation}</nav><div class="spacer"></div>${showHeaderSearch ? renderHeaderSearch() : ''}<div class="tools">${showHeaderSearch ? `<button type="button" class="mobile-search-toggle${state.headerSearchOpen ? ' active' : ''}" data-action="toggle-header-search" aria-label="Search another company" aria-expanded="${state.headerSearchOpen ? 'true' : 'false'}">${searchIcon}</button>` : ''}<button data-action="navigate" data-screen="feedback">Feedback</button>${state.view ? '<button class="hide-mobile" data-action="navigate" data-screen="sources">Sources</button>' : ''}<button data-action="navigate" data-screen="settings">API keys</button></div>`;
   if (typeof window !== 'undefined') $('#header').classList.toggle('scrolled', window.scrollY > 4);
-  $('#footer').innerHTML = state.view && !['start', 'history'].includes(state.screen) ?
+  $('#footer').innerHTML = state.view && !['start', 'history', 'gtm-engineer'].includes(state.screen) ?
     `<span>${escape(trace().input?.name)}${trace().input?.domain?.endsWith('.example') ? ' · Fictional demo' : ''}</span><span>Routing thresholds are placeholders.</span><span>${escape(trace().mode || '')} research · $${Number(trace().totals?.cost_usd || 0).toFixed(4)} actual cost</span>` :
     '<span>Account Cracker · Local</span><span>No login. No enrichment.</span>';
   $('#mobile-notes-button').hidden = !state.view || !['research','contacts'].includes(state.screen);
@@ -545,6 +568,7 @@ function render() {
   const screens = {
     start: renderStart,
     history: renderHistory,
+    'gtm-engineer': renderGtmEngineer,
     research: renderResearch,
     contacts: renderContacts,
     outreach: renderOutreach,
@@ -595,6 +619,66 @@ function renderHistory() {
     <div class="actions"><button class="primary" data-action="new-search">New research</button><button data-action="refresh-history" ${state.historyLoading ? 'disabled' : ''}>Refresh</button></div>
     <section class="panel history-list" aria-label="Saved research" aria-busy="${state.historyLoading}">${content}</section></section>`;
 }
+
+function renderGtmEngineer() {
+  const {runs, requests} = state.gtmDashboard;
+  const accounts = new Map();
+  for (const row of runs) {
+    if (!accounts.has(row.account)) accounts.set(row.account, row.company || row.domain || 'Unnamed account');
+  }
+  const account = accounts.has(state.gtmAccount) ? state.gtmAccount : '';
+  const historyRows = runs.filter(row => !account || row.account === account);
+  const inbox = requests.filter(row => !account || row.account === account);
+  const live = historyRows.filter(row => row.mode === 'live');
+  const outcomes = Object.fromEntries(['success', 'partial', 'failed', 'unfinished']
+    .map(status => [status, live.filter(row => row.status === status).length]));
+  const finished = outcomes.success + outcomes.partial + outcomes.failed;
+  const rate = finished ? `${Math.round(100 * outcomes.success / finished)}%` : '—';
+  const statusLabels = {success:'Completed', partial:'Partial', failed:'Failed', unfinished:'Unfinished'};
+  const feedbackLabels = {draft:'Draft feedback', research:'Research feedback', bug:'App bug'};
+  const inboxHTML = inbox.map(item => {
+    const context = [item.company || item.domain, feedbackLabels[item.category], item.contact, item.section].filter(Boolean).join(' · ');
+    const run = new URLSearchParams({screen:'feedback', run:item.run_id});
+    return `<article class="row"><div class="row-body">
+      <h3>${escape(context)}</h3>
+      <p>${escape(item.text || (item.tags || []).join(', ') || 'Feedback on a saved edit.')}</p>
+      ${item.quote ? `<blockquote>${escape(item.quote)}</blockquote>` : ''}
+      <div class="meta">${item.timestamp ? `<time datetime="${escape(item.timestamp)}">${escape(timestamp(item.timestamp))}</time>` : ''}
+        ${item.kind ? escape(label(item.kind)) : ''} ${tag(item.status === 'approved' ? 'Reviewed' : 'Needs review')}</div>
+      <div class="actions"><a class="secondary-link" href="#${escape(run.toString())}">Open feedback</a>
+        ${item.source_url ? source(item.source_url) : ''}</div>
+    </div></article>`;
+  }).join('');
+  const historyHTML = historyRows.map(row => `<button class="row history-run" type="button" data-action="open-run" data-id="${escape(row.run_id)}">
+    <span class="row-body"><strong>${escape(row.company || row.domain || 'Unnamed account')}</strong>
+      <span class="small muted">${escape(row.domain || 'Domain unknown')} · ${row.mode === 'offline' ? 'Demo' : 'Live'}</span>
+      <span class="small">${escape(statusLabels[row.status] || 'Unfinished')}${row.status_detail ? ` · ${escape(row.status_detail)}` : ''}</span>
+      <time class="small muted" datetime="${escape(row.updated_at)}">Updated ${escape(timestamp(row.updated_at))}</time>
+    </span><span aria-hidden="true">↗</span></button>`).join('');
+  return `<section class="gtm-engineer">
+    <div class="heading"><div><h1>GTM Engineer</h1><p class="subtitle">Feedback requests and research history</p></div>
+      <div class="spacer"></div><button data-action="refresh-gtm-engineer" ${state.gtmLoading ? 'disabled' : ''}>Refresh</button></div>
+    ${state.gtmError ? `<p role="alert">${escape(state.gtmError)}</p>` : ''}
+    <label class="field gtm-account-filter">Account<select id="gtm-account" aria-label="Account">
+      <option value="">All accounts</option>${[...accounts.entries()].map(([id, name]) =>
+        `<option value="${escape(id)}"${id === account ? ' selected' : ''}>${escape(name)}</option>`).join('')}
+    </select></label>
+    <div class="metrics report-metrics gtm-metrics" aria-busy="${state.gtmLoading}">
+      <div class="metric"><div class="eyebrow">Live research success rate</div><strong>${rate}</strong>
+        <p>${outcomes.success} of ${finished} finished Live runs completed</p></div>
+      <div class="metric"><div class="eyebrow">Live run outcomes</div><strong>${outcomes.partial} partial · ${outcomes.failed} failed</strong>
+        <p>${outcomes.unfinished} unfinished</p></div>
+      <div class="metric"><div class="eyebrow">Feedback requests</div><strong>${inbox.length}</strong>
+        <p>${inbox.filter(item => item.status !== 'approved').length} need review</p></div>
+    </div>
+    <div class="detail-card-pair gtm-columns">
+      <section class="panel" aria-busy="${state.gtmLoading}"><h2>Request inbox</h2>${inboxHTML ||
+        `<p class="empty">${state.gtmLoading ? 'Loading feedback…' : 'No feedback requests for this view.'}</p>`}</section>
+      <section class="panel history-list" aria-busy="${state.gtmLoading}"><h2>Account history</h2>${historyHTML ||
+        `<p class="empty">${state.gtmLoading ? 'Loading account history…' : 'No saved runs for this view.'}</p>`}</section>
+    </div></section>`;
+}
+
 async function searchCompanies() {
   const query = state.query.trim();
   if (!query || state.screen !== 'start' || !$('#search-results')) return;
@@ -926,7 +1010,8 @@ function annualRevenueText(row) {
 function annualRevenueMetricText() {
   const row = annualRevenueRow();
   if (!row) return 'Unknown';
-  return `${row.display || row.value.toLocaleString('en-US')} (${row.currency}) for ${row.period}${row.estimated === true ? ' (estimated)' : ''}`;
+  const period = /^annual$/i.test(row.period.trim()) ? '' : ` for ${row.period}`;
+  return `${row.display || row.value.toLocaleString('en-US')} (${row.currency})${period}${row.estimated === true ? ' (estimated)' : ''}`;
 }
 
 function renderAnnualRevenue(inFactBox = false) {
@@ -977,8 +1062,9 @@ function renderResearchMetrics() {
   const employeeValue = /\d/.test(String(snapshotEmployee ?? '')) ? snapshotEmployee
     : state.view?.company?.account_details?.employee_count?.value ?? employeeInput?.value;
   const employees = employeeValue == null ? 'Unknown' : typeof employeeValue === 'number' ? employeeValue.toLocaleString('en-US') : employeeValue;
+  const industry = state.view?.company?.account_details?.industry;
   return `<div class="metrics report-metrics" role="group" aria-label="Account summary metrics">
-    <div class="metric"><div class="eyebrow">Company size</div><div class="metric-facts"><p>Employees <strong>${escape(employees)}</strong></p><p>Annual revenue <strong>${escape(annualRevenueMetricText())}</strong></p></div></div>
+    <div class="metric"><div class="eyebrow">Company size</div><div class="metric-facts"><p>Employees <strong>${escape(employees)}</strong></p><p>Annual revenue <strong>${escape(annualRevenueMetricText())}</strong></p><p class="metric-industry">Industry <strong>${escape(safeURL(industry?.url) && industry.value || 'Unknown')}</strong></p></div></div>
     <div class="metric"><div class="eyebrow">Buying signals</div><strong>${summary.drafts_enabled_by_default === undefined ? 'Not assessed' : summary.drafts_enabled_by_default ? 'Strong' : 'Light-touch'}</strong><p>${evidence().filter(card => card.tier === 'top').length} top · ${evidence().filter(card => card.tier === 'mid').length} mid</p></div>
     <div class="metric"><div class="eyebrow">ICP match</div><strong>${escape(label(summary.icp_strength || 'Unknown'))}</strong><p>${escape(summary.lookalike?.name || 'No close customer match.')}</p></div>
   </div>`;
@@ -989,6 +1075,16 @@ function renderKeyInsight() {
   if (!first) return '';
   const play = researchText(first.suggested_pilot,'suggested-play');
   return `<section class="detail-card" aria-labelledby="key-insight-heading"><h3 id="key-insight-heading">Top Devin use case</h3><p data-commentable data-section="suggested-play">${play}</p></section>`;
+}
+
+function plainPilotProposal(task) {
+  return String(task ?? '')
+    .replace(/^In (?:the )?developer documentation repository,\s*add a worked example\b/i,
+      'Have Devin add a step-by-step example to the developer docs')
+    .replace(/\bworked example\b/gi, 'step-by-step example')
+    .replace(/\bone existing coding-agent connector accesses\b/gi, 'an existing AI coding tool connects to')
+    .replace(/\bthe sandbox\b/gi, 'the test environment')
+    .replace(/Deliver the change as a pull request for an engineer to review\./gi, 'An engineer would review the proposed change.');
 }
 
 function renderAccountOverview() {
@@ -1053,7 +1149,7 @@ function renderSummarySection() {
     : renderWhyNow();
   const task = summary?.devin_use_case;
   const useCase = task ? `<section class="detail-card"><h3>Top Devin use case</h3>
-    ${reportBullets([{...task, claim: task.task}], 'suggested-play')}
+    ${reportBullets([{...task, claim: plainPilotProposal(task.task)}], 'suggested-play')}
     ${task.example && safeURL(task.example.url) ? `<p>${link(task.example.url, `Devin customer example · ${task.example.name}`, 'source')}</p>` : ''}
     ${task.capability && safeURL(task.capability.url) ? `<p>${link(task.capability.url, task.capability.label, 'source')}</p>` : ''}
     </section>`
@@ -1094,7 +1190,7 @@ function renderAccountNextStep(task, useSavedPilot) {
     : signal?.sources?.[0]?.url ? source(signal.sources[0].url, signal.sources[0].event_date) : '';
   return `<section class="detail-card summary-next-step" data-commentable data-section="next-action">
     <div><h3>Recommended next step</h3><p>${escape(action)}</p>
-      ${pilot ? `<p class="next-step-pilot">${researchProse(pilot)}</p>${citation}`
+      ${pilot ? `<p class="next-step-pilot">${researchProse(plainPilotProposal(pilot))}</p>${citation}`
         : conditionalPilot ? `<p>${researchProse(conditionalPilot)}</p>` : ''}</div>
     ${owner ? outreachButton(owner, 'next-step-cta') : ''}</section>`;
 }
@@ -1220,6 +1316,13 @@ const snapshotLabels = ['Employees', 'Technology spend', 'AI/ML headcount', 'Who
 
 function renderReportSnapshot(rows) {
   const byLabel = new Map(rows.map(row => [row.label, row]));
+  const partners = aiPartners();
+  for (const [label, field] of [['Platform', 'platforms'], ['Models', 'models']]) {
+    const saved = byLabel.get(label)?.value;
+    if (saved && !/^(?:unknown|no sourced value|not disclosed|not reported|not confirmed|n\/a)[. ]*$/i.test(String(saved).trim())) continue;
+    const names = [...new Set(partners.flatMap(row => row[field]))];
+    if (names.length) byLabel.set(label, {value:names.join(', '), context:'Reported use and integrations from AI Partners'});
+  }
   return `<section class="detail-card report-snapshot" id="report-snapshot" aria-labelledby="heading-snapshot">
     <h3 id="heading-snapshot">Snapshot</h3>
     <dl class="snapshot-grid">${snapshotLabels.map(label => {
@@ -1238,6 +1341,11 @@ const businessGroups = {
     ['Key products and metrics', /\b(?:products?|services?|platform|payments|accounts|customers|transactions?|merchants|users|employees)\b/i, 2],
     ['Business model', /\b(?:business model|revenue model|earn(?:s|ed)? fees|subscription|pricing|moneti[sz]|transaction fees?|interchange)\b/i, 1],
     ['Main leaders', /\b(?:leadership|CEO|CFO|COO|CTO|CIO|chief|co-founder|executive officer)\b/i, 1],
+  ],
+  industry: [
+    ['Key competitors', /\b(?:compet\w*|rivals?|peers?|similar valuation|alternative providers?)\b/i, 3],
+    ['Market position', /\b(?:market share|position\w*|leading|largest|rank\w*|segment|serves|market leader)\b/i, 2],
+    ['Industry-wide news', /\b(?:industry-wide|sector-wide|regulat\w*|adoption|trends?|market growth|policy|headwinds?|tailwinds?|forecast\w*)\b/i, 2],
   ],
   financial: [
     ['Latest funding round', /\b(?:series\s+[A-Z]|funding (?:round|stage)|financing round|seed round|venture round|initial public offering)\b/i, 1],
@@ -1265,7 +1373,7 @@ function financialPeriod(row) {
 function groupedBusinessCard(id, title, rows) {
   const definitions = businessGroups[id];
   if (!definitions) return reportCard(title, rows, `detailed-${id}`, 'No sourced findings for this section.');
-  const priorities = {company:[0, 4, 3, 1, 2], financial:[0, 1, 2], news:[3, 2, 0, 1]}[id];
+  const priorities = {company:[0, 4, 3, 1, 2], industry:[0, 2, 1], financial:[0, 1, 2], news:[3, 2, 0, 1]}[id];
   const groups = definitions.map(() => []);
   const ungrouped = [];
   for (const row of rows) {
@@ -1461,7 +1569,7 @@ function renderMeetingPointers(sections) {
     <p>Key insights AEs and SDRs should know going into client meetings</p>
     <div class="detail-card-pair">
       <section class="business-group"><h4>Quick Answers</h4>${reportBullets(sections.answers, 'ai-answers', 'No sourced answers for this section.')}</section>
-      <section class="business-group"><h4>Potential conversation openers</h4>${reportBullets(questions, 'ai-questions', 'No conversation openers surfaced in this research.')}</section>
+      <section class="business-group"><h4>Open Questions: Potential Conversation Openers</h4>${reportBullets(questions, 'ai-questions', 'No conversation openers surfaced in this research.')}</section>
     </div></section>`;
 }
 
@@ -1486,9 +1594,27 @@ function aiPartners() {
     if (!url || /(^|\.)imagine\.ai$/i.test(new URL(url).hostname)) return;
     const day = datedDay(row.event_date) ? row.event_date : null;
     const prior = partners.get(label);
-    if (prior && (prior.priority > relationship || (prior.priority === relationship && (prior.event_date || '') >= (day || '')))) return;
+    const evidence = `${row.name || ''} ${row.claim || ''}`;
+    const models = [
+      ['Gemini', /\bGemini\b/i], ['Claude', /\bClaude\b/i],
+      ['GPT', /\bGPT-[\w.]+\b/i],
+    ].filter(([, pattern]) => pattern.test(evidence)).map(([name]) => name);
+    const platforms = [
+      ['Vertex AI', /\bVertex AI\b/i], ['Azure AI', /\bAzure (?:AI|OpenAI)\b/i],
+      ['Amazon Bedrock', /\bBedrock\b/i], ['GitHub Copilot', /\bGitHub Copilot\b/i],
+      ['ChatGPT', /\bChatGPT\b/i], ['Claude Code', /\bClaude Code\b/i],
+    ].filter(([, pattern]) => pattern.test(evidence)).map(([name]) => name);
+    if (relationship === 1 && /\bClaude\b/i.test(evidence) && /\b(?:connector|plugin)\b/i.test(evidence)) {
+      platforms.push(/\bconnector\b/i.test(evidence) ? 'Claude connector' : 'Claude plugin');
+    }
+    const names = {models:[...new Set([...(prior?.models || []), ...models])],
+      platforms:[...new Set([...(prior?.platforms || []), ...platforms])]};
+    if (prior && (prior.priority > relationship || (prior.priority === relationship && (prior.event_date || '') >= (day || '')))) {
+      Object.assign(prior, names);
+      return;
+    }
     partners.set(label, {...row, url, linked_url:url, event_date:day, priority:relationship,
-      claim:`${label} — ${['Reported technology use', 'Product integration', 'Sourced partnership'][relationship]}`});
+      ...names, claim:`${label} — ${['Reported technology use', 'Product integration', 'Sourced partnership'][relationship]}`});
   };
   for (const row of existingPartners()) {
     const vendor = vendors.find(([, pattern]) => pattern.test(row.name));
@@ -2298,6 +2424,7 @@ function renderFeedbackForm() {
   const excerpt = state.feedbackExcerpt;
   const tags = ['Too long', 'Wrong person', 'Weak evidence', 'Wrong angle', 'Don’t lead with security'];
   return `<h2>Give feedback</h2><form id="feedback-form">
+    <p class="note-hint">Feedback goes to the GTM Engineer inbox.</p>
     <label class="field">Feedback type<select name="category">
       ${Object.entries({drafts:'Drafts & rules',research:'Research',bug:'App bug'}).map(([value, text]) => `<option value="${value}"${value === category ? ' selected' : ''}>${escape(text)}</option>`).join('')}
     </select></label>
@@ -2306,12 +2433,12 @@ function renderFeedbackForm() {
       <div class="feedback-tags">${tags.map(text => `<label><input type="checkbox" name="tags" value="${escape(text)}">${escape(text)}</label>`).join('')}</div>
     </div>
     <div data-feedback-fields="research"${category === 'research' ? '' : ' hidden'}>
-      <p class="note-hint">Research feedback goes into a local review queue.${excerpt ? ' Add a correction if needed.' : ' Describe what should change.'}</p>
+      <p class="note-hint">${excerpt ? 'Add a correction if needed.' : 'Describe what should change.'}</p>
       ${excerpt ? `<blockquote>“${escape(excerpt.quote)}”</blockquote>` : ''}
       <fieldset class="type-chips" aria-label="Research issue">${['outdated', 'wrong', 'missing', 'suggestion'].map(kind => `<label><input type="radio" name="kind" value="${kind}" ${kind === 'outdated' ? 'checked' : ''}><span>${escape(label(kind))}</span></label>`).join('')}</fieldset>
       <label class="field">Source URL · optional<input name="source_url" type="url" placeholder="https://"${category === 'research' ? '' : ' disabled'}></label>
     </div>
-    <p class="note-hint" data-feedback-fields="bug"${category === 'bug' ? '' : ' hidden'}>Bug reports stay in the local queue. No message is sent.</p>
+    <p class="note-hint" data-feedback-fields="bug"${category === 'bug' ? '' : ' hidden'}>Include what happened and what you expected.</p>
     <label class="field">Your feedback<textarea name="text" maxlength="10000"${feedbackTextRequired(category) ? ' required' : ''}></textarea></label>
     <div class="form-actions"><button class="primary" type="submit">Send feedback</button></div>
   </form>`;
@@ -2341,7 +2468,7 @@ async function submitFeedback(data) {
         tags: data.getAll('tags'),
         text
       });
-      return candidates.length ? 'Candidate rules saved for your review.' : 'Feedback saved. No candidate rules were proposed.';
+      return candidates.length ? 'Sent to GTM Engineer. Candidate rules saved for your review.' : 'Sent to the GTM Engineer inbox.';
     }
     case 'research': {
       const sourceUrl = data.get('source_url');
@@ -2352,11 +2479,11 @@ async function submitFeedback(data) {
         ...(sourceUrl ? {source_url: sourceUrl} : {})
       });
       state.feedbackExcerpt = null;
-      return 'Research review queued.';
+      return 'Sent to the GTM Engineer inbox.';
     }
     case 'bug':
       await action('bug-feedback', {text});
-      return 'Bug report queued locally. No message sent.';
+      return 'Sent to the GTM Engineer inbox.';
     default:
       throw new Error('Choose a feedback type.');
   }
@@ -2373,7 +2500,7 @@ function renderFeedback() {
   }).join('') || '<p class="empty">No candidates yet.</p>';
   return `${accountHeading()}<section class="compact"><div class="heading"><div><h1>Feedback & rules</h1><p class="subtitle">Candidates need your approval before they affect drafts.</p></div><div class="spacer"></div>${tag(`Version ${rules.version || trace().versions?.rules || 'Unknown'}`)}</div><section class="panel">${renderFeedbackForm()}<details><summary>Saved draft edits</summary><div class="detail-body">${(trace().drafts || []).filter(draft=>draft.diff || draft.edit_diff).map(draft=>`<h3>${escape(person(contactId(draft))?.name || contactId(draft))}</h3><pre>${escape(typeof (draft.diff || draft.edit_diff) === 'string' ? draft.diff || draft.edit_diff : JSON.stringify(draft.diff || draft.edit_diff,null,2))}</pre>`).join('') || '<p>No saved draft edits.</p>'}</div></details></section>
     ${renderDraftPreferences()}
-    <section class="panel"><div class="panel-head"><h2>Candidate rules</h2></div>${candidateRows}</section><section class="panel"><div class="panel-head"><h2>Active rules</h2></div>${activeRules.map(rule=>`<article class="row rule-row"><div class="row-body"><p style="color:var(--ink)">${escape(rule.text)}</p><div class="meta">${escape(label(rule.kind))} · ${escape(typeof rule.origin === 'string' ? rule.origin : JSON.stringify(rule.origin))}</div><div class="actions"><label class="check-label"><input type="checkbox" data-action="toggle-rule" data-id="${escape(rule.id)}" ${rule.enabled !== false ? 'checked' : ''}>Enabled</label><button class="icon" data-action="edit-rule" data-id="${escape(rule.id)}" aria-label="Edit rule">✎</button></div></div></article>`).join('') || '<p class="empty">Rules are awaiting the shared core.</p>'}</section><section class="panel"><h2>Research & app feedback queue</h2>${(state.view.research_feedback || []).map(item=>`<article class="row"><div class="row-body"><h3>${escape(item.section)} · ${escape(item.kind)}</h3><p>${escape(item.text || item.quote)}</p><div class="meta">${escape(item.status)}</div>${item.status !== 'approved' && item.section !== 'Application bug' ? `<div class="actions" style="margin-top:10px"><button data-action="approve-research-feedback" data-id="${escape(item.id)}">Approve review</button>${item.source_url ? `<button data-action="refresh-research-source" data-id="${escape(item.id)}">Approve & refresh source</button>` : ''}</div>` : ''}</div></article>`).join('') || '<p class="empty">No queued reviews.</p>'}<p class="note-hint">App bug reports stay in this local queue. The demo does not contact an engineer.</p></section></section>`;
+    <section class="panel"><div class="panel-head"><h2>Candidate rules</h2></div>${candidateRows}</section><section class="panel"><div class="panel-head"><h2>Active rules</h2></div>${activeRules.map(rule=>`<article class="row rule-row"><div class="row-body"><p style="color:var(--ink)">${escape(rule.text)}</p><div class="meta">${escape(label(rule.kind))} · ${escape(typeof rule.origin === 'string' ? rule.origin : JSON.stringify(rule.origin))}</div><div class="actions"><label class="check-label"><input type="checkbox" data-action="toggle-rule" data-id="${escape(rule.id)}" ${rule.enabled !== false ? 'checked' : ''}>Enabled</label><button class="icon" data-action="edit-rule" data-id="${escape(rule.id)}" aria-label="Edit rule">✎</button></div></div></article>`).join('') || '<p class="empty">Rules are awaiting the shared core.</p>'}</section><section class="panel"><h2>Research & app feedback queue</h2>${(state.view.research_feedback || []).map(item=>`<article class="row"><div class="row-body"><h3>${escape(item.section)} · ${escape(item.kind)}</h3><p>${escape(item.text || item.quote)}</p><div class="meta">${escape(item.status)}</div>${item.status !== 'approved' && item.section !== 'Application bug' ? `<div class="actions" style="margin-top:10px"><button data-action="approve-research-feedback" data-id="${escape(item.id)}">Approve review</button>${item.source_url ? `<button data-action="refresh-research-source" data-id="${escape(item.id)}">Approve & refresh source</button>` : ''}</div>` : ''}</div></article>`).join('') || '<p class="empty">No queued reviews.</p>'}<p class="note-hint">View requests across accounts in the GTM Engineer inbox.</p></section></section>`;
 }
 
 function sourcesTable(inReport = false) {
@@ -2857,6 +2984,9 @@ document.addEventListener('click', async event => {
         break;
       case 'refresh-history':
         await loadRunHistory();
+        break;
+      case 'refresh-gtm-engineer':
+        await loadGtmEngineer();
         break;
       case 'refresh-outreach-history':
         await loadOutreachHistory();
@@ -3455,6 +3585,12 @@ document.addEventListener('input', event => {
 });
 document.addEventListener('change', async event => {
   const control = event.target;
+  if (control.id === 'gtm-account') {
+    state.gtmAccount = control.value;
+    render();
+    $('#gtm-account')?.focus();
+    return;
+  }
   if (control.dataset?.contactVerification && control.value === 'verified') {
     control.value = 'predicted';
     await work(`verify-contact:${control.dataset.contactVerification}`, async () => {
@@ -3553,7 +3689,7 @@ async function readRoute() {
   state.feedbackExcerpt = null;
   state.feedbackCategory = 'drafts';
   const contact = params.get('contact');
-  if (id && state.screen !== 'history' && id !== runID()) {
+  if (id && !['history', 'gtm-engineer'].includes(state.screen) && id !== runID()) {
     try { await loadRun(id); } catch (error) {
       state.view = null;
       state.screen = 'start';
@@ -3562,7 +3698,7 @@ async function readRoute() {
     }
   }
   if (contact && person(contact)) state.contact = contact;
-  if (!state.view && !['start', 'settings', 'history', 'feedback'].includes(state.screen)) state.screen = 'start';
+  if (!state.view && !['start', 'settings', 'history', 'feedback', 'gtm-engineer'].includes(state.screen)) state.screen = 'start';
   if (state.screen === 'outreach-history') {
     const loading = loadOutreachHistory();
     render();
@@ -3571,6 +3707,7 @@ async function readRoute() {
   }
   render();
   if (state.screen === 'history') await loadRunHistory();
+  if (state.screen === 'gtm-engineer') await loadGtmEngineer();
   if (state.screen === 'approve') await runChecks();
   if (state.screen === 'research' && params.has('fact')) focusResearchFact(params.get('fact'));
 }

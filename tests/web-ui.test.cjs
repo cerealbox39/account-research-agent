@@ -312,7 +312,7 @@ test('Detailed Report has four Tavily lanes and AI Overview uses the shared cont
   assert.doesNotMatch(overview, /Browse company careers/);
   assert.match(overview, /<strong>How do employees use AI\?<\/strong><\/p><p>Engineers use AI to draft tests\.<\/p>/);
   assert.match(overview, /<strong>What impact has AI had on delivery\?<\/strong>/);
-  assert.match(overview, /Tech stack[\s\S]*Meeting Pointers[\s\S]*Key insights AEs and SDRs should know going into client meetings[\s\S]*Potential conversation openers/);
+  assert.match(overview, /Tech stack[\s\S]*Meeting Pointers[\s\S]*Key insights AEs and SDRs should know going into client meetings[\s\S]*Open Questions: Potential Conversation Openers/);
 });
 
 test('source labels shorten company URLs and inline Markdown citations', () => {
@@ -341,6 +341,11 @@ test('Detailed Report groups current metrics and separates the four kinds of new
         row('Acme earns fees on transfers and currency conversion.'),
         row('Example Person is CEO and Another Person is CFO.'),
       ],
+      industry:[
+        row('Acme competes with Example Pay in payments and is close to its valuation.'),
+        row('Acme holds a leading market share among regional providers.'),
+        row('New regulations are changing adoption across the payments sector.'),
+      ],
       financial:[
         row('Acme raised $100 million in a Series F funding round.','2025-03-01'),
         row('Acme raised $320 million in a Series H funding round.','2026-06-25'),
@@ -359,6 +364,7 @@ test('Detailed Report groups current metrics and separates the four kinds of new
     }}};`);
   const html = run('renderDetailedReport()');
   for (const heading of ['Company at a glance', 'Main value proposition', 'Key products and metrics', 'Business model',
+    'Key competitors', 'Market position', 'Industry-wide news',
     'Main leaders', 'Latest funding round', 'Latest revenue growth', 'Other financial metrics', 'Market expansion',
     'Product expansions', 'AI news', 'New or key partnerships']) assert.ok(html.includes(`<h4>${heading}</h4>`), heading);
   assert.match(html, /grew 24% in FY2025/);
@@ -793,7 +799,7 @@ test('Summary uses slim sizing cards and Detailed report awaits Tavily on older 
       {id:'one',signal:'eng_hiring',tier:'top',facts:['f1'],why_it_matters:'A named <capacity> gap.',suggested_pilot:'Try a <pilot>.'},
       {id:'two',signal:'funding',tier:'mid',facts:[]}]}};`);
   const metrics = run('renderResearchMetrics()');
-  assert.match(metrics, /<div class="metric"><div class="eyebrow">Company size<\/div><div class="metric-facts"><p>Employees <strong>12,000<\/strong><\/p><p>Annual revenue <strong>US\$500 million \(USD\) for FY2026<\/strong><\/p><\/div><\/div>/);
+  assert.match(metrics, /<div class="metric"><div class="eyebrow">Company size<\/div><div class="metric-facts"><p>Employees <strong>12,000<\/strong><\/p><p>Annual revenue <strong>US\$500 million \(USD\) for FY2026<\/strong><\/p><p class="metric-industry">Industry <strong>Unknown<\/strong>/);
   for (const text of ['1 top · 1 mid','Comparable &lt;bank&gt;']) assert.ok(metrics.includes(text), text);
   assert.doesNotMatch(metrics, /Similarity heuristic/);
   assert.doesNotMatch(metrics, /<a\s|href=|Engineers|Series|Large deal band|8 points|inputs known/i);
@@ -1780,10 +1786,10 @@ test('the shared feedback submission routes each type to its existing backend ac
     const send=values=>submitFeedback({get:key=>values[key],getAll:key=>values[key] || []});`);
   assert.match(await run("send({category:'drafts',tags:['Too long'],text:''})"),/Candidate rules saved/);
   run("state.feedbackExcerpt={quote:'UOB claim',section:'why now',fact_id:'uob-claim'}");
-  assert.equal(await run("send({category:'research',kind:'wrong',text:'',source_url:'https://uob.com.sg'})"),'Research review queued.');
+  assert.equal(await run("send({category:'research',kind:'wrong',text:'',source_url:'https://uob.com.sg'})"),'Sent to the GTM Engineer inbox.');
   assert.equal(run('state.feedbackExcerpt'),null);
   await run("send({category:'research',kind:'missing',text:'Add the announcement'})");
-  assert.match(await run("send({category:'bug',text:'Layout issue',tags:['Wrong person']})"),/queued locally/);
+  assert.match(await run("send({category:'bug',text:'Layout issue',tags:['Wrong person']})"),/Sent to the GTM Engineer inbox/);
   await assert.rejects(run("send({category:'bug',text:'  '})"),/Enter your feedback/);
   assert.deepEqual(calls,[
     ['feedback',{contact_id:'uob-contact',tags:['Too long'],text:''}],
@@ -1791,6 +1797,48 @@ test('the shared feedback submission routes each type to its existing backend ac
     ['research-feedback',{section:'General research',kind:'missing',text:'Add the announcement'}],
     ['bug-feedback',{text:'Layout issue'}]
   ]);
+});
+
+test('GTM Engineer filters feedback and calculates success among finished live runs', () => {
+  const run = browser();
+  run(`state.gtmDashboard={
+    runs:[
+      {run_id:'acme-one',account:'acme.test',company:'Acme',mode:'live',status:'success'},
+      {run_id:'acme-two',account:'acme.test',company:'Acme',mode:'live',status:'partial'},
+      {run_id:'other',account:'other.test',company:'Other',mode:'live',status:'failed'},
+      {run_id:'demo',account:'uob.com.sg',company:'UOB',mode:'offline',status:'success'},
+      {run_id:'work',account:'acme.test',company:'Acme',mode:'live',status:'unfinished'},
+    ],
+    requests:[{run_id:'acme-one',account:'acme.test',company:'Acme',category:'research',text:'Clarify <pilot>'},
+      {run_id:'other',account:'other.test',company:'Other',category:'bug',text:'Page error'}],
+  };`);
+  let html = run('renderGtmEngineer()');
+  assert.match(html, /Live research success rate<\/div><strong>33%/);
+  assert.match(html, /1 of 3 finished Live runs completed/);
+  assert.match(html, /Clarify &lt;pilot&gt;/);
+  assert.match(html, /#screen=feedback&amp;run=acme-one/);
+  assert.match(html, /data-action="open-run" data-id="demo"/);
+  html = run("state.gtmAccount='acme.test'; renderGtmEngineer()");
+  assert.match(html, /Live research success rate<\/div><strong>50%/);
+  assert.doesNotMatch(html, /Page error|data-id="demo"/);
+});
+
+test('Snapshot fills missing AI platforms and models from sourced partner evidence', () => {
+  const run = browser();
+  run(`state.view={company:{account_details:{industry:{value:'Fintech',url:'https://example.test/about'}},
+    annual_revenue:{value:1000000000,display:'US$1 billion',currency:'USD',period:'Annual',url:'https://example.test/results'}},
+    ai_overview:{provider_evidence:[
+      {claim:'The company uses Gemini on Vertex AI to write tests.',url:'https://cloud.google.com/customers/example'},
+      {claim:'The company offers a connector in Claude.',url:'https://claude.com/connectors/example'}
+    ]}};`);
+  const snapshot = run("renderReportSnapshot([{label:'Platform',value:'No sourced value'}])");
+  assert.match(snapshot, /<dt>Platform<\/dt>\s*<dd[^>]*>Claude connector, Vertex AI/);
+  assert.match(snapshot, /<dt>Models<\/dt>\s*<dd[^>]*>Claude, Gemini/);
+  assert.doesNotMatch(snapshot, /href=/);
+  const existing = run("renderReportSnapshot([{label:'Models',value:'Documented internal model'}])");
+  assert.match(existing, /<dt>Models<\/dt>\s*<dd[^>]*>Documented internal model/);
+  assert.match(run('renderResearchMetrics()'), /Industry <strong>Fintech/);
+  assert.doesNotMatch(run('annualRevenueMetricText()'), /for Annual/i);
 });
 
 test('warm follow-up takes precedence over a collapsed cold backup', () => {

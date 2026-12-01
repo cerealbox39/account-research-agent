@@ -20,7 +20,7 @@ from .drafts import (
 )
 from .evidence import evidence_summary, research_evidence
 from .exports import render_export
-from .feedback import PANEL_ORDER, approve_research, comment, outcome_metrics, propose_rules, queue_research, research_items, write_panel_order
+from .feedback import PANEL_ORDER, approve_research, comment, engineer_dashboard, outcome_metrics, propose_rules, queue_research, research_items, write_panel_order
 from .model import (
     FALLBACK, GEMINI_FALLBACK_MODEL, GEMINI_FALLBACK_URL, ModelUnavailable, _parse_openai_base_url,
     _validate_openai_model, live_model, model_fallback_scope,
@@ -30,7 +30,7 @@ from .positioning import apply_positioning, propose_positioning
 from .rep_rules import apply_candidate, clean_rule_text, enforceable, read_rulebook, update_rule
 from .research_overview import report_sections_view, research_report_sections
 from .routing import research_route, write_connectors
-from .run import list_runs, load_trace, normalize_company, offline_company_name, save_trace, start_trace, trace_path
+from .run import iter_run_records, list_runs, load_trace, normalize_company, offline_company_name, save_trace, start_trace, trace_path
 from .sources import (
     MAX_SOURCE_PDF_BYTES, ResearchSearch, ResearchSite, MissingSnapshot, ResearchError, Snapshots, Spend,
     json_request, pdf_text, public_url, source_result,
@@ -498,17 +498,24 @@ def record_outcome(run_id: str, contact_id: str, touch: int, *, status: str, rep
 
 
 def submit_feedback(
-    run_id: str, *, contact_id: str | None = None, tags: Iterable[str] = (), text: str = "",
+    run_id: str, *, contact_id: str | None = None, tags: Iterable[str] = (), text: str = "", send_to_engineer: bool = False,
 ) -> list[Record]:
     trace = load_trace(run_id)
     try:
-        rows = propose_rules(trace, load_run_config(), contact_id=contact_id, tags=tags, text=text)
+        rows = propose_rules(trace, load_run_config(), contact_id=contact_id, tags=tags, text=text,
+                             on_queued=save_trace if send_to_engineer else None)
     except ResearchError:
         save_trace(trace)
+        if send_to_engineer:
+            return []
         raise
-    trace["pipeline_status"]["feedback"] = "complete"
+    trace.setdefault("pipeline_status", {})["feedback"] = "complete"
     save_trace(trace)
     return rows
+
+
+def gtm_engineer_dashboard() -> Record:
+    return engineer_dashboard(iter_run_records())
 
 
 def rule_runs(run_id):

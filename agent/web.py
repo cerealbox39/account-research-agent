@@ -97,6 +97,10 @@ def create_app(backend=None, *, offline=False):
     def runs(limit: int | None = Query(default=None, ge=0)):
         return backend.runs(limit=limit)
 
+    @app.get("/api/gtm-engineer")
+    def gtm_engineer():
+        return backend.gtm_engineer()
+
     @app.post("/api/runs")
     def start(body: StartRun):
         if not body.company.strip():

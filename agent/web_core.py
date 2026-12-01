@@ -124,6 +124,10 @@ class CoreBackend:
         with self._lock:
             return self._call(self.core.list_runs, limit=limit)
 
+    def gtm_engineer(self):
+        with self._lock:
+            return self._call(self.core.gtm_engineer_dashboard)
+
     def outreach_history(self, run_id):
         from .outreach_history import load_history
 
@@ -181,6 +185,8 @@ class CoreBackend:
                 self.core.save_trace(trace)
                 return result
             if operation in self.RUN_ACTIONS:
+                if operation == "feedback":
+                    data = {**data, "send_to_engineer": True}
                 if operation == "regenerate":
                     if not isinstance(data.get("contact_id"), str) or not data["contact_id"].strip():
                         raise ValueError("Choose one contact to draft outreach.")
@@ -196,8 +202,7 @@ class CoreBackend:
             return self._call(self.core.edit_rule, **data)
 
     def _bug_feedback(self, run_id, *, text):
-        # App reports belong in core's review queue, not in draft-learning
-        # feedback (which proposes writing rules). This does not message anyone.
+        # App reports go to the same GTM Engineer inbox as research feedback.
         return self._call(
             self.core.submit_research_feedback, run_id,
             kind="suggestion", section="Application bug", text=text,

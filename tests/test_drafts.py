@@ -23,6 +23,18 @@ def model_with_valid_placeholders(_snapshots, _spend, _model, _prompt, inputs):
     return {"drafts": {row["id"]: layout(row) for row in inputs["slots"]}}
 
 
+@pytest.mark.parametrize("facts", [[], [("f_source", "Example announced an API migration.")]])
+def test_single_contact_can_draft_email_and_linkedin_with_sparse_evidence(facts):
+    contact = {"id": "c_test", "name": "Example Lead", "centre": "engineering_platform", "include_in_plan": False}
+    trace = {"route": {"name": "direct"}, "contacts": [contact], "paths": {"connectors": [], "partners": []}}
+    rows = list(drafts.slot_plan(trace, contact, [0, 3, 7], facts, allow_generic=not facts,
+                                template_sequence=True, include_linkedin=True))
+    assert [(row["channel"], row["day"], row["fact"]) for row in rows] == [
+        (channel, 0, facts[0] if facts else None) for channel in ("email", "linkedin")
+    ]
+    assert len({row["id"] for row in rows}) == 2
+
+
 def test_draft_correction_keeps_valid_slots_and_records_their_own_response_keys(monkeypatch):
     first = {"id": "first", "kind": "first_email", "fact": {"claim": "A sourced fact."}, "proof": True}
     second = {**first, "id": "second", "proof": False}

@@ -97,7 +97,7 @@ def search_accounts(query: str, *, offline: bool = False, max_spend: float | Non
 def start_run(
     company: str, *, domain: str | None = None, offline: bool = False,
     max_spend: float | None = None, view: str = "ae",
-    manual_sources: tuple[Record, ...] = (),
+    manual_sources: tuple[Record, ...] = (), generate_drafts: bool = True,
 ) -> tuple[str, Record]:
     config = load_run_config()
     if manual_sources and (offline or config["mode"] == "offline"):
@@ -115,8 +115,11 @@ def start_run(
             ("company", "contacts", "evidence", "route", "drafts", "checks", "send", "feedback"), "pending",
         )
         blocked_steps = []
-        for step, research in (("company", research_company), ("contacts", research_contacts), ("evidence", research_evidence),
-                               ("route", research_route), ("drafts", partial(research_drafts, blocked_steps=blocked_steps))):
+        stages = [("company", research_company), ("contacts", research_contacts), ("evidence", research_evidence),
+                  ("route", research_route)]
+        if generate_drafts:
+            stages.append(("drafts", partial(research_drafts, blocked_steps=blocked_steps)))
+        for step, research in stages:
             try:
                 research(trace, config, max_spend)
             except ResearchError as exc:
@@ -152,7 +155,8 @@ def start_run(
     return run_id, load_trace(run_id)
 
 
-def rerun_with_source(run_id: str, *, url: str, pdf: bytes | None = None) -> tuple[str, Record]:
+def rerun_with_source(run_id: str, *, url: str, pdf: bytes | None = None,
+                      generate_drafts: bool = True) -> tuple[str, Record]:
     previous = load_trace(run_id)
     account = previous["input"]
     if previous["mode"] != "live" or load_run_config()["mode"] == "offline" or not account.get("domain"):
@@ -178,7 +182,7 @@ def rerun_with_source(run_id: str, *, url: str, pdf: bytes | None = None) -> tup
         entry["snapshot"] = result["snapshot"]
     entries[url] = entry
     return start_run(account["name"], domain=account["domain"], view=account.get("view", "ae"),
-                     manual_sources=tuple(entries.values()))
+                     manual_sources=tuple(entries.values()), generate_drafts=generate_drafts)
 
 
 def reroute(run_id: str, *, band: str | None = None, reason: str | None = None) -> Record:
@@ -251,8 +255,14 @@ def edit_draft(
 @model_fallback_scope()
 def regenerate(
     run_id: str, *, contact_id: str | None = None, focus_signal: str | None = None, use_notes: bool = False,
+    include_linkedin: bool = False, only_if_missing: bool = False,
 ) -> list[Record]:
     trace = load_trace(run_id)
+    if only_if_missing and contact_id:
+        drafts = [row for row in trace["drafts"] if row["contact"] == contact_id
+                  and row["channel"] in {"email", "linkedin"}]
+        if drafts:
+            return drafts
     config = load_run_config()
     if trace["mode"] == "live":
         trace["versions"]["model"] = live_model()
@@ -266,7 +276,7 @@ def regenerate(
     whatsapp_before = {row["id"]: row for row in trace["drafts"] if row["channel"] == "whatsapp"}
     notes = [{key: row[key] for key in ("section", "quote", "text")} for row in research_items(trace, "research_note")] if use_notes else ()
     drafts = research_drafts(trace, config, contact_id=contact_id, focus_signal=focus_signal, notes=notes,
-                            blocked_steps=blocked_steps, previous_steps=steps)
+                            blocked_steps=blocked_steps, previous_steps=steps, include_linkedin=include_linkedin)
     whatsapp_steps = {(row["id"], row["recipient"]) for row in steps if row["channel"] == "whatsapp"}
     changed_copy_ids = set()
     for row in drafts:

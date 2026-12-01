@@ -183,11 +183,18 @@ def test_offline_report_payload_runs_through_actual_ui(workspace):
     assert rendered.returncode == 0, rendered.stderr
 
 
-def test_uob_draft_page_and_editor_show_core_why_now_signals(workspace):
+def test_uob_draft_page_and_editor_show_core_why_now_signals(workspace, monkeypatch):
     node = shutil.which("node")
     if not node:
         pytest.skip("Node is required to run the real UI renderer")
     client, view, _root = workspace
+    assert view["trace"]["drafts"] == []
+    assert view["sequence"] == []
+    contact = next(row for row in view["trace"]["contacts"] if row["include_in_plan"])
+    generated = post(client, view, "regenerate", contact_id=contact["id"], only_if_missing=True)
+    assert {row["contact"] for row in generated} == {contact["id"]}
+    monkeypatch.setattr(core, "research_drafts", lambda *a, **kw: pytest.fail("Replaced saved drafts"))
+    assert post(client, view, "regenerate", contact_id=contact["id"], only_if_missing=True) == generated
     view = client.get(f"/api/runs/{view['trace']['run_id']}").json()
     assert view["trace"]["input"]["domain"] == "uob.com.sg"
     rendered = subprocess.run([node, "-e", r"""
@@ -258,7 +265,7 @@ def test_deprioritise_contact_persists_excludes_and_restores(workspace):
     assert saved["deprioritised_reason"] == "Revisit next quarter."
     assert datetime.fromisoformat(saved["deprioritised_at"]).utcoffset() is not None
     post(client, view, "reroute")
-    assert not any(draft["contact"] == contact_id for draft in post(client, view, "regenerate"))
+    assert not any(draft["contact"] == contact_id for draft in core.regenerate(run_id))
 
     post(client, view, "restore-contact", contact_id=contact_id)
     saved = saved_contact()
@@ -388,7 +395,7 @@ def test_saved_uob_history_and_private_context_through_http(workspace, monkeypat
     row = next(item for item in rows if item['run_id'] == run_id)
     reopened = client.get(f'/api/runs/{run_id}').json()
     assert row['company'] == reopened['trace']['input']['name']
-    assert row['draft_count'] == len(reopened['trace']['drafts']) > 0
+    assert row['draft_count'] == len(reopened['trace']['drafts']) == 0
     assert reopened['company']['proprietary_info'] == 'Private CRM test note'
     assert reopened['evidence']['icp_strength'] == 'strong'
     assert reopened['evidence']['lookalike']['name'] == 'Nubank'
@@ -460,8 +467,7 @@ def test_contacts_remain_available_for_traces_before_partner_research(workspace)
 def test_real_comments_and_bug_reports_survive_a_reload(workspace):
     client, view, _root = workspace
     assert not view["unavailable"]
-    assert view["trace"]["drafts"][0]["contact"]
-    assert view["sequence"][0]["contact"]
+    assert view["trace"]["contacts"]
     fact = view["trace"]["facts"][0]
     note = post(client, view, "comment", quote=fact["claim"], section="evidence", author="Rep",
                 text="Use this when planning the outreach", fact_id=fact["id"])

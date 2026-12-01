@@ -169,12 +169,12 @@ test('the real click handler lets native card Details toggle without re-renderin
   run(source.slice(start,source.indexOf("\ndocument.addEventListener(",start + 1)));
   run('work=async name=>calls.push(name)');
   assert.doesNotMatch(run('renderContactCard({id:"uob-contact",name:"UOB contact"})'), /<article[^>]+data-action/);
-  const card = {dataset:{action:'draft-and-send',id:'uob-contact'}};
+  const card = {dataset:{action:'send-outreach',id:'uob-contact'}};
   const event = {target:{closest:selector=>selector === 'details' ? {} : null}};
   await handlers.click(event);
   assert.deepEqual(calls,[]);
   await handlers.click({target:{closest:selector=>selector === '[data-action]' ? card : null}});
-  assert.deepEqual(calls,['draft-and-send']);
+  assert.deepEqual(calls,['send-outreach']);
 });
 
 test('research links open a collapsed home and focus it without changing the run route', async () => {
@@ -288,7 +288,7 @@ test('Detailed Report has only the four Tavily lanes and AI Overview shows the f
   assert.match(overview, /39,892 FTE[\s\S]*Jun 30, 2026/);
   assert.match(run('renderResearchMetrics()'), /Employee:<\/strong> 39,892 FTE/);
   assert.match(overview, /Since <time datetime="2026-04">Apr 2026<\/time>/);
-  assert.match(overview, /data-action="leadership-email" data-id="cio"[^>]*>Send email/);
+  assert.match(overview, /data-action="send-outreach" data-id="cio"[^>]*>Send outreach/);
   assert.doesNotMatch(overview, /href="https:\/\/(?:imagine\.ai|example.test\/snapshot)/);
   assert.match(overview, /Reporting lines[\s\S]*Chief Test[\s\S]*Group Technology[\s\S]*Inferred reporting line/);
   assert.match(overview, /href="https:\/\/www.linkedin.com\/in\/cio-test\/"/);
@@ -415,7 +415,7 @@ test('connectors appear under Engineering and count as selected without changing
   assert.doesNotMatch(html, />Connectors <span>|Connectors are considered by routing/);
   assert.match(html, /2 selected<\/strong> — Engineer, Maya &lt;Chen&gt;/);
   assert.match(html, /data-action="deprioritise-contact" data-id="maya"/);
-  assert.doesNotMatch(html, /data-action="draft-and-send" data-id="maya"/);
+  assert.doesNotMatch(html, /data-action="send-outreach" data-id="maya"/);
   assert.doesNotMatch(html, /<span class="tag ">Connector<\/span>/);
   assert.equal(run('state.view.contacts.buying_centres.Connectors.length'),1);
   assert.equal(run('state.view.contacts.buying_centres["Engineering / platform"].length'),1);
@@ -511,7 +511,7 @@ test('Build outreach plan reroutes without replacing existing drafts after a ran
   assert.equal(run('trace().drafts[0].text'), 'Saved edit');
   run('trace().drafts=[]');
   await build();
-  assert.deepEqual(calls, ['reroute','reroute','regenerate']);
+  assert.deepEqual(calls, ['reroute','reroute']);
 });
 
 test('Contacts rank button opens a move dialog and submits the chosen position to Core', async () => {
@@ -819,7 +819,7 @@ test('Contacts opens and cancels the inline reason, then saves and restores the 
   const html = run('renderContacts()');
   assert.match(html, />Deprioritised:<.*Revisit &lt;next&gt; quarter\./s);
   assert.match(html, /data-action="restore-contact" data-id="a">Restore/);
-  assert.doesNotMatch(html, /data-action="draft-and-send"/);
+  assert.doesNotMatch(html, /data-action="send-outreach"/);
   assert.match(html, /0 selected/);
   await click('restore-contact');
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), ['reason focus','reset','button focus','reason focus',
@@ -844,28 +844,32 @@ test('a non-included contact can be added directly to the outreach plan', async 
   assert.doesNotMatch(run("renderContactCard(person('a'))"), /Add to plan/);
 });
 
-test('Draft & send regenerates only a missing draft before opening the shared review flow', async () => {
+test('Send outreach drafts for just the contact and opens a saved LinkedIn draft on repeat', async () => {
   const calls = [], handlers = {};
-  const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;}}});
+  const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;}, querySelector:()=>null}});
   const start = source.indexOf("document.addEventListener('click'");
   run(source.slice(start,source.indexOf("document.addEventListener('submit'",start)));
-  run(`work=async (_name,callback)=>callback();
-    state.view={trace:{contacts:[{id:'a',name:'Lead'}],drafts:[]},sequence:[]};
-    action=async (name,data)=>{
-      calls.push([name,data.contact_id]);
-      trace().drafts=[{id:'first',contact:'a',touch:1,channel:'email'}];
-      state.view.sequence=[{id:'first',contact:'a',touch:1,channel:'email',status:'draft'}];
+  run(`work=async (_name,callback)=>callback(); notice=()=>{};
+    state.view={trace:{run_id:'r1',contacts:[{id:'a',name:'Lead'}],drafts:[]},sequence:[]};
+    const linkedin={id:'first',contact:'a',touch:1,channel:'linkedin'};
+    action=async (name,data,refresh)=>calls.push([name,data,refresh]);
+    api=async path=>{
+      calls.push([path]);
+      return {...state.view,trace:{...trace(),drafts:[linkedin]},sequence:[{...linkedin,status:'draft'}]};
     };
-    openSendFlow=async (id,touch)=>calls.push(['review',id,touch]);`);
+    navigate=(screen,id)=>calls.push([screen,id,state.channel]);`);
   const click = () => handlers.click({target:{closest:selector=>selector === '[data-action]' ? {
-    dataset:{action:'draft-and-send',id:'a'}
+    dataset:{action:'send-outreach',id:'a'}
   } : null}});
   await click();
   await click();
-  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['regenerate','a'],['review','a',1],['review','a',1]]);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
+    ['regenerate',{contact_id:'a',only_if_missing:true},false],['/api/runs/r1'],
+    ['sequence','a','linkedin'],['sequence','a','linkedin']
+  ]);
 });
 
-test('Contacts reviews saved buyer or connector drafts without replacing them', async () => {
+test('Contacts opens saved buyer drafts and reviews saved connector drafts without replacing them', async () => {
   const calls = [], handlers = {};
   const dialog = {open:false,showModal(){this.open=true;},close(){this.open=false;}};
   const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;},
@@ -895,17 +899,17 @@ test('Contacts reviews saved buyer or connector drafts without replacing them', 
   const click = (action,via) => handlers.click({target:{closest:selector=>selector === '[data-action]' ? {
     dataset:{action,id:'a',via}
   } : null}});
-  await click('draft-and-send');
-  assert.equal(run('state.screen'), 'contacts');
-  assert.equal(dialog.open, true);
-  assert.match(dialog.innerHTML, /Review Step 4 · Buyer[\s\S]*Saved edit/);
-  assert.equal(calls[0].touch, 4);
+  await click('send-outreach');
+  assert.equal(run('state.screen'), 'sequence');
+  assert.equal(dialog.open, false);
+  assert.equal(run('state.touch'), 4);
+  assert.deepEqual(calls, []);
   await click('message-connector','c');
-  assert.equal(run('state.screen'), 'contacts');
+  assert.equal(run('state.screen'), 'sequence');
   assert.equal(dialog.open, true);
   assert.equal(run('state.review.draft.id'), 'warm');
-  assert.equal(calls[1].touch, 1);
-  assert.deepEqual({...calls[1].recipient_emails}, {c:'connector@example.test'});
+  assert.equal(calls[0].touch, 1);
+  assert.deepEqual({...calls[0].recipient_emails}, {c:'connector@example.test'});
   assert.equal(run("draftsFor('a').find(row=>row.id==='cold').text"), 'Saved edit');
   assert.match(dialog.innerHTML, /data-recipient="c" value="connector@example\.test"/);
   await run("intro.channel='whatsapp'; calls.length=0;");
@@ -913,10 +917,6 @@ test('Contacts reviews saved buyer or connector drafts without replacing them', 
   assert.equal(run('state.channel'), 'whatsapp');
   assert.match(dialog.innerHTML, /Prepare WhatsApp copy/);
   assert.equal(calls[0].prefer_email, false);
-  run(`trace().drafts=[intro]; calls.length=0;`);
-  await assert.rejects(click('draft-and-send'), /No open email draft is available/);
-  assert.deepEqual(calls, []);
-  assert.equal(run("draftsFor('a').find(row=>row.id==='warm').channel"), 'whatsapp');
 });
 
 test('reason for interest and notepad persist separately without crossing account boundaries', async () => {
@@ -1627,6 +1627,8 @@ test('focus signal dropdown and feedback radios capitalize their displayed choic
   run(`state.contact='james';state.view={rules:{},sequence:[],
     evidence:{cards:[{id:'signal-id',signal:'named_migration'}]},
     trace:{contacts:[{id:'james',name:'James'}],drafts:[]}};`);
+  assert.doesNotMatch(run('renderSequence()'), /id="regenerate-form"/);
+  run(`state.view.sequence=[{id:'first',contact:'james',touch:1,channel:'email',status:'blocked'}]`);
   assert.match(run('renderSequence()'), /<option value="signal-id">Named migration<\/option>/);
   run(`state.feedbackCategory='research';`);
   assert.match(run('renderFeedbackForm()'), /name="kind" value="outdated" checked><span>Outdated<\/span>/);
@@ -1820,7 +1822,7 @@ test('Review step opens a single email dialog and saves edits before rechecking 
   assert.equal(run('state.review'), null);
 });
 
-test('closing a prepared Contacts review leaves its saved Gmail link on the sequence step', async () => {
+test('closing a prepared review leaves its saved Gmail link on the sequence step', async () => {
   const handlers = {};
   const dialog = {
     open:false,
@@ -1844,10 +1846,11 @@ test('closing a prepared Contacts review leaves its saved Gmail link on the sequ
       drafts:[{id:'earlier',contact:'mei',touch:1,channel:'email',kind:'first_email'},draft],outcomes:[]},
       sequence:[{id:'earlier',contact:'mei',touch:1,channel:'email',day:1,status:'sent'},step]};
     action=async ()=>[];`);
-  await run("openSendFlow('mei',2)");
+  await run("openContactOutreach('mei')");
+  await run("openReviewDialog('mei',2)");
   run('closeDialog()');
-  assert.equal(run('state.screen'), 'contacts');
-  await run("openSendFlow('mei',2)");
+  assert.equal(run('state.screen'), 'sequence');
+  await run("openReviewDialog('mei',2)");
   run(`step.status='sent';
     trace().outcomes.push({contact:'mei',touch:2,channel:'email',status:'sent',send_mode:'gmail_compose',compose_url:url},
       {contact:'other',touch:2,channel:'email',status:'sent',send_mode:'gmail_compose',compose_url:url+'&su=Other'});
@@ -2800,7 +2803,7 @@ test('copying Why now keeps each number, label and bullet on its own line', () =
 test('a saved draft outage tells the user how to retry without rerunning research', () => {
   const run = browser();
   run(`state.view={trace:{pipeline_status:{drafts:'OpenAI extraction failed: HTTP 503'}},company:{},contacts:{}};`);
-  assert.match(run('renderResearch()'), /Your account research is saved[\s\S]*Generate \/ refresh drafts[\s\S]*in Outreach/);
+  assert.match(run('renderResearch()'), /Your account research is saved[\s\S]*Send outreach[\s\S]*on a contact card/);
   assert.match(run('renderOutreach()'), /Outreach drafts are unavailable/);
   run("state.view.trace.pipeline_status.drafts='complete'");
   assert.doesNotMatch(run('renderResearch()'), /Outreach drafts are unavailable/);

@@ -264,7 +264,7 @@ def draft_signal_metadata(evidence, focus, *, has_facts, target_name="", facts=N
     return strength, label, angle
 
 
-def slot_plan(trace, subject, days, facts, *, allow_generic=False, template_sequence=False):
+def slot_plan(trace, subject, days, facts, *, allow_generic=False, template_sequence=False, include_linkedin=False):
     label = "FALLBACK_COLD"
     route = trace["route"]["name"]
     eligible = sorted((row for row in trace["paths"]["connectors"] if row["intro_gate"]),
@@ -286,13 +286,15 @@ def slot_plan(trace, subject, days, facts, *, allow_generic=False, template_sequ
         candidates = []
     backup = route in {"partner_or_warm_intro", "find_a_path"}
     if not facts and allow_generic:
-        yield {
-            "id": f"d_{subject['id']}_01", "contact": subject["id"], "channel": "email",
-            "touch": 1, "day": days[0], "kind": "first_email", "route": "direct", "recipient": subject["name"],
-            "label": label if backup else "PRIMARY",
-            "collapsed": False,
-            "fact": None,
-        }
+        channels = [("email", "first_email")]
+        if include_linkedin:
+            channels.append(("linkedin", "linkedin_note"))
+        for touch, (channel, kind) in enumerate(channels, 1):
+            yield {
+                "id": f"d_{subject['id']}_{touch:02}", "contact": subject["id"], "channel": channel,
+                "touch": touch, "day": days[0], "kind": kind, "route": "direct", "recipient": subject["name"],
+                "label": label if backup else "PRIMARY", "collapsed": False, "fact": None,
+            }
         return
     direct = [(day, chan, kind, "direct", subject["name"], index)
               for index, (day, (chan, kind)) in enumerate(zip(days, (("email", "first_email"), ("linkedin", "linkedin_note"), ("email", "follow_up"))))]
@@ -300,6 +302,10 @@ def slot_plan(trace, subject, days, facts, *, allow_generic=False, template_sequ
         direct[1] = (days[1], "email", "follow_up", "direct", subject["name"], 1)
         if len(facts) > len(direct):
             direct.insert(1, (days[0], "linkedin", "linkedin_note", "direct", subject["name"], len(direct)))
+    if include_linkedin and facts and not any(channel == "linkedin" and index < len(facts)
+                                             for _, channel, _, _, _, index in direct):
+        # Offer a LinkedIn opener when the evidence only supports a short sequence.
+        direct.insert(1, (days[0], "linkedin", "linkedin_note", "direct", subject["name"], 0))
     for touch, (day, channel, kind, path, recipient, index) in enumerate([*candidates, *direct], 1):
         if index >= len(facts):
             continue   # Do not pad later touches with a fact already used in that sequence.
@@ -759,7 +765,7 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
 
 
 def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_signal=None, notes=(), blocked_steps=None,
-                    previous_steps=()):
+                    previous_steps=(), include_linkedin=False):
     positioning = (ROOT / "knowledge" / "positioning.md").read_text(encoding="utf-8")
     rules_text = (ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8")
     rules, settings = active_rules(rules_text), settings_for()
@@ -812,7 +818,7 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
             def generate(*, legacy, facts_list=None):
                 active_ordered = ordered if facts_list is None else facts_list
                 plan = list(slot_plan(trace, subject, settings["days"], active_ordered, allow_generic=allow_generic,
-                                      template_sequence=not legacy))
+                                      template_sequence=not legacy, include_linkedin=include_linkedin and not snapshots.offline))
                 if sent_claims:
                     keep_sequence_identities(plan, [row for row in previous_steps if row["contact"] == subject["id"]])
                 plan = plan_permitted_claims(plan, active_ordered, banned, sent_claims, allow_generic=allow_generic)

@@ -99,7 +99,7 @@ class CoreBackend:
         if offline:
             _require_demo_account(company, domain)
         run_id, trace = self._call(
-            self.core.start_run, company, domain=domain, view=view, offline=offline,
+            self.core.start_run, company, domain=domain, view=view, offline=offline, generate_drafts=False,
         )
         if identity:
             researched = trace.get("company_identity")
@@ -117,7 +117,7 @@ class CoreBackend:
     def rerun_with_source(self, run_id, *, url, pdf=None):
         if self.offline:
             raise ValueError("Switch to Live before adding a source.")
-        new_run_id, _ = self._call(self.core.rerun_with_source, run_id, url=url, pdf=pdf)
+        new_run_id, _ = self._call(self.core.rerun_with_source, run_id, url=url, pdf=pdf, generate_drafts=False)
         return self.get(new_run_id)
 
     def runs(self, *, limit=None):
@@ -181,6 +181,10 @@ class CoreBackend:
                 self.core.save_trace(trace)
                 return result
             if operation in self.RUN_ACTIONS:
+                if operation == "regenerate":
+                    if not isinstance(data.get("contact_id"), str) or not data["contact_id"].strip():
+                        raise ValueError("Choose one contact to draft outreach.")
+                    data = {**data, "include_linkedin": True}
                 return self._call(getattr(self.core, self.RUN_ACTIONS[operation]), run_id, **data)
             # Rule edits are global, but a run-specific request must still name
             # a real run. Never accept a browser-supplied replacement run ID.

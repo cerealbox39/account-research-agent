@@ -46,10 +46,15 @@ def test_live_run_preserves_report_after_draft_provider_outage_and_can_retry(tmp
                   "usage": {"prompt_tokens": 1, "completion_tokens": 1}}},
     ])
     monkeypatch.setattr(model, "json_request", lambda *args, **kwargs: next(responses))
-    for step in ("company", "contacts", "evidence", "route"):
+    for step in ("company", "evidence", "route"):
         monkeypatch.setattr(core, f"research_{step}", lambda *args: None)
+    contact = {"id": "c_dbs", "name": "Dana Example", "title": "Chief Information Officer", "rank": 1,
+               "centre": "executive_sponsor", "reports_to": None, "include_in_plan": True}
+    monkeypatch.setattr(core, "research_contacts", lambda trace, *args: trace["contacts"].append(contact))
+    draft_requests = []
 
     def drafts(trace, config, *args, **kwargs):
+        draft_requests.append((kwargs.get("contact_id"), kwargs.get("include_linkedin")))
         model.model_json(sources.Snapshots(False, tmp_path), sources.Spend(1),
                          model.DEFAULT_MODEL, "draft test", {})
         return []
@@ -64,10 +69,20 @@ def test_live_run_preserves_report_after_draft_provider_outage_and_can_retry(tmp
         assert response.status_code == 200, response.text
         view = response.json()
         run_id = view["trace"]["run_id"]
-        assert "HTTP 503" in view["trace"]["pipeline_status"]["drafts"]
+        assert view["trace"]["pipeline_status"]["drafts"] == "pending"
+        assert draft_requests == []
         assert view["ai_overview"] == snapshot
         assert view["sequence"] == []
-        assert core.regenerate(run_id) == []
+        url = f"/api/runs/{run_id}/regenerate"
+        assert client.post(url, json={"data": {}}).status_code == 400
+        data = {"data": {"contact_id": "c_dbs", "only_if_missing": True}}
+        failure = client.post(url, json=data)
+        assert failure.status_code == 502
+        assert "HTTP 503" in failure.json()["detail"]
+        assert core.load_trace(run_id)["ai_overview"] == snapshot
+        response = client.post(url, json=data)
+        assert response.status_code == 200
+        assert draft_requests == [("c_dbs", True), ("c_dbs", True)]
         assert core.load_trace(run_id)["pipeline_status"]["drafts"] == "complete"
         assert core.load_trace(run_id)["ai_overview"] == snapshot
 

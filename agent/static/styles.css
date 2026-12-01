@@ -1976,6 +1976,23 @@ footer {
   overflow-wrap: anywhere
 }
 
+.notice-spinner {
+  flex: 0 0 20px;
+  height: 20px;
+  border: 2px solid var(--line);
+  border-top-color: var(--ink);
+  border-radius: 50%;
+  animation: notice-spin .8s linear infinite;
+}
+
+@keyframes notice-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notice-spinner { animation: none; }
+}
+
 #notice button {
   flex-shrink: 0
 }

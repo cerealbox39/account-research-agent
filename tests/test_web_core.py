@@ -62,8 +62,8 @@ class Core:
         self.calls.append(("search", query, offline))
         return [{"name": "UOB", "domain": "uob.com.sg"}]
 
-    def start_run(self, company, *, domain=None, offline=False, view="ae"):
-        self.calls.append(("start", company, domain, offline, view))
+    def start_run(self, company, *, domain=None, offline=False, view="ae", generate_drafts=True):
+        self.calls.append(("start", company, domain, offline, view, generate_drafts))
         return "r_demo", self.load_trace("r_demo")
 
     def set_included(self, trace, contact_id, included):
@@ -121,7 +121,7 @@ def test_search_and_start_use_shared_core_and_server_mode(backend):
     assert view["trace"]["run_id"] == "r_demo"
     assert backend.core.calls == [
         ("search", "UOB", True),
-        ("start", "UOB", "uob.com.sg", True, "sdr"),
+        ("start", "UOB", "uob.com.sg", True, "sdr", False),
     ]
 
 
@@ -197,7 +197,7 @@ def test_action_cannot_replace_the_run_from_the_url(backend):
 
 
 def test_saved_failure_retains_recoverable_run_id(backend):
-    def fail(company, *, domain=None, offline=False, view="ae"):
+    def fail(company, *, domain=None, offline=False, view="ae", generate_drafts=True):
         raise ResearchError("Missing offline snapshot")
 
     backend.core.start_run = fail
@@ -228,7 +228,7 @@ def test_switching_between_live_and_uob_demo_controls_search_and_runs(backend):
     backend.search("Other account")
     backend.start("Other account", domain="example.com")
     assert ("search", "Other account", False) in backend.core.calls
-    assert ("start", "Other account", "example.com", False, "ae") in backend.core.calls
+    assert ("start", "Other account", "example.com", False, "ae", False) in backend.core.calls
 
     assert backend.save_settings({"operation": "enable-demo-research"}) == {"offline": True}
     with pytest.raises(ValueError, match="Demo mode only includes UOB"):
@@ -236,7 +236,7 @@ def test_switching_between_live_and_uob_demo_controls_search_and_runs(backend):
     with pytest.raises(ValueError, match="Demo mode only includes UOB"):
         backend.start("UOB", domain="example.com")
     backend.start("UOB")
-    assert ("start", "UOB", None, True, "ae") in backend.core.calls
+    assert ("start", "UOB", None, True, "ae", False) in backend.core.calls
 
 
 def test_unreadable_provider_settings_do_not_block_offline_startup(backend, monkeypatch):

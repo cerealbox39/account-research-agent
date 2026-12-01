@@ -1568,11 +1568,14 @@ body:has(#main > .start) > footer {
 .start .search-results:empty { margin: 0 }
 .start .demo-actions {
   display: flex;
+  justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-3);
   color: var(--muted)
 }
+.start .demo-actions strong { color: var(--ink) }
+.start .demo-actions p { margin: 0; font-size: var(--type-caption) }
 .start .first-run-setup {
   margin-top: var(--space-5);
   padding-top: var(--space-4);

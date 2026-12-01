@@ -18,7 +18,9 @@ test('the landing screen offers UOB only in Demo and company search only in Live
   const run = browser();
   const html = run('state.settings.offline=true; renderStart()');
   assert.match(html, /aria-pressed="true">Demo/);
+  assert.match(html, /United Overseas Bank \(UOB\)/);
   assert.match(html, /No keys needed/);
+  assert.doesNotMatch(html, /Connect keys/);
   assert.match(html, /data-action="open-uob-demo">Open UOB demo/);
   assert.doesNotMatch(html, /id="search-form"/);
   assert.match(html, /data-action="navigate" data-screen="history">Search history/);

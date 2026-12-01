@@ -779,9 +779,9 @@ function render() {
 
 function renderStart() {
   const demo = Boolean(state.settings.offline);
-  const needsSetup = !liveResearchReady();
+  const needsSetup = !demo && !liveResearchReady();
   const research = demo
-    ? `<div class="demo-actions"><button type="button" class="primary" data-action="open-uob-demo">Open UOB demo</button><span>No keys needed</span></div>`
+    ? `<div class="demo-actions"><div><strong>United Overseas Bank (UOB)</strong><p>No keys needed</p></div><button type="button" class="primary" data-action="open-uob-demo">Open UOB demo</button></div>`
     : `<form id="search-form" class="search-form" role="search"><input id="company-search" name="query" type="search" aria-label="Company name or domain" autocomplete="off" maxlength="300" placeholder="Company or website, e.g. DBS" value="${escape(state.query)}" required><button class="primary" type="submit">Search</button></form>
       <div id="search-results" class="search-results" aria-live="polite">${renderCandidates()}</div>`;
   return `<section class="start">
@@ -1114,7 +1114,7 @@ function relevanceBadge(rating) {
     rating === 'yes' ? 'green' : rating === 'weak' ? 'amber' : '');
 }
 
-function renderEvidenceCard(card, heading) {
+function renderEvidenceCard(card, heading, compact = false) {
   const facts = newestFirst((card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean));
   const names = (card.contacts || []).map(id => person(id)?.name || id).join(' · ');
   const ratings = trace().evidence_relevance;
@@ -1122,11 +1122,11 @@ function renderEvidenceCard(card, heading) {
     <header class="evidence-card-head"><${heading}>${escape(evidenceHeadline(card.signal))}</${heading}>${tag(`${label(card.tier)}${card.independent_sources ? ` · ${card.independent_sources} sources` : ''}`,card.tier === 'top' ? 'green' : '')}${relevanceBadge(card.devin_relevance)}</header>
     <p class="evidence-claim" data-commentable data-section="evidence:${escape(card.id)}">${researchText(card.why_it_matters,`evidence:${card.id}`)}</p>
     ${facts.length ? `<div class="evidence-sources">${facts.map(fact => sourceForFact(fact)).join('')}</div>` : ''}
-    <dl class="evidence-details">
+    ${compact ? '<details><summary>Signal details</summary>' : ''}<dl class="evidence-details">
       <div><dt>Suggested pilot</dt><dd><p data-commentable data-section="evidence:${escape(card.id)}">${researchText(card.suggested_pilot,`evidence:${card.id}`) || 'No suggested pilot supplied.'}</p></dd></div>
       <div><dt>People</dt><dd><p>${escape(names || 'No linked people supplied.')}</p></dd></div>
       <div><dt>Supporting claims</dt><dd>${facts.map(fact => `${claimHTML(fact, `evidence:${card.id}`)}${ratings ? relevanceBadge(ratings[fact.id] || 'unrated') : ''}`).join('') || '<p>No supporting claims supplied.</p>'}</dd></div>
-    </dl>
+    </dl>${compact ? '</details>' : ''}
   </article>`;
 }
 
@@ -1138,7 +1138,7 @@ function renderEvidence(embedded = false) {
   const cardDate = card => (card.facts || []).reduce((latest, id) => (dates.get(id) || '') > latest ? dates.get(id) : latest, '');
   const rows = newestFirst(evidence(), cardDate);
   const cards = embedded && rows.length
-    ? `<ul class="report-bullets">${rows.map(card => `<li class="report-bullet">${renderEvidenceCard(card, 'h4')}</li>`).join('')}</ul>`
+    ? `<ul class="report-bullets">${rows.map(card => `<li class="report-bullet">${renderEvidenceCard(card, 'h4', trace().mode === 'offline')}</li>`).join('')}</ul>`
     : rows.map(card => renderEvidenceCard(card, 'h3')).join('');
   const leads = !cards && embedded ? newestFirst((summary.fallback_signals ?? trace().evidence_fallback ?? [
     ...(state.view.company?.sections?.['Current pressure'] || []),
@@ -1361,7 +1361,11 @@ function whyNowListHTML(rows, body) {
 
 function renderWhyNow() {
   const rows = whyNowRows() || state.view?.company?.sections?.['Current pressure'] || [];
-  return whyNowListHTML(newestFirst(rows.filter(row => row.devin_relevance !== 'no')).slice(0, 3), row => summaryClaimHTML(row,'why-now',true));
+  const visible = newestFirst(rows.filter(row => row.devin_relevance !== 'no')).slice(0, 3);
+  if (trace().mode === 'offline') {
+    return reportBullets(visible.map(row => ({...row, claim: row.text || row.claim})), 'why-now') || noWhyNow;
+  }
+  return whyNowListHTML(visible, row => summaryClaimHTML(row,'why-now',true));
 }
 
 function renderDraftWhyNow() {

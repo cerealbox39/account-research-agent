@@ -3109,3 +3109,15 @@ test('formatting part of a link keeps one destination in rich and plain copies',
   assert.match(run('formattedBody(runs,true)'), /the <u><em><strong>case<\/strong><\/em><\/u><\/a>\./);
   assert.equal(run("initialEditorBody({},'New text',[])"), 'New text');
 });
+
+test('Contacts links the name to a known profile and keeps search available for unmatched people', () => {
+  const run = browser();
+  run(`state.view={trace:{contacts:[{id:'cam',name:'Cam Smith',title:'Engineering lead',
+    linkedin_url:'https://www.linkedin.com/in/cam-example'}]}}`);
+  assert.doesNotMatch(run('renderContacts()'), /Open drafts/);
+  const html = run('renderContactCard(person("cam"))');
+  assert.match(html, /<h3><a href="https:\/\/www.linkedin.com\/in\/cam-example"[^>]*>Cam Smith<\/a><\/h3>/);
+  assert.doesNotMatch(html, />LinkedIn profile<|>Search LinkedIn</);
+  run("delete state.view.trace.contacts[0].linkedin_url");
+  assert.match(run('renderContactCard(person("cam"))'), /<h3>Cam Smith<\/h3>[\s\S]*>Search LinkedIn</);
+});

@@ -555,7 +555,7 @@ function accountHeading({showRoute = false, showRerun = false, displayName = '',
   const hq = state.view?.company?.account_details?.hq_location?.value;
   const route = state.view?.company?.route_display || {};
   const routeText = [route.label, route.detail].filter(Boolean).join(' · ') || 'Cold outreach';
-  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(displayName || state.view?.company?.display_name || account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(routeText)}</p>${action ? '' : '<button class="primary" data-action="navigate" data-screen="drafts">Open drafts</button>'}${showRerun ? '<button data-action="rerun-research">Re-run</button>' : ''}${action}</div>` : action && `<div class="actions account-heading-actions">${action}</div>`}</div>`;
+  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(displayName || state.view?.company?.display_name || account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(routeText)}</p>${showRerun ? '<button data-action="rerun-research">Re-run</button>' : ''}${action}</div>` : action && `<div class="actions account-heading-actions">${action}</div>`}</div>`;
 }
 
 function accountDetailValue(key, fallback, prefix = '', suffix = '') {
@@ -2288,12 +2288,13 @@ function renderContactCard(contact, {id: group, hidden} = {}) {
   const id = escape(contact.id);
   const deprioritised = Boolean(contact.deprioritised_reason);
   const rank = contactRank(contact);
+  const profile = contactLinkedIn(contact);
   const manager = person(contact.reports_to || contact.possible_reports_to);
   return `<article class="contact-card contact-row"${group ? ` data-contact-group="${escape(group)}"` : ''}${hidden ? ' hidden' : ''}>
     <header class="contact-card-head"><div>
     <div class="contact-name">${Number.isFinite(rank) ?
-      `<button class="contact-rank" data-action="rank-contact" data-id="${id}" aria-label="Change reach-out rank for ${escape(contact.name)}, currently ${escape(rank)}">${escape(rank)}</button>` : ''}<h3>${escape(contact.name)}</h3></div>
-    <p class="contact-title">${researchProse(contact.title)}</p>${contactProfileLink(contact)}</div><div class="tags">${contactCardBadges(contact)}</div></header>
+      `<button class="contact-rank" data-action="rank-contact" data-id="${id}" aria-label="Change reach-out rank for ${escape(contact.name)}, currently ${escape(rank)}">${escape(rank)}</button>` : ''}<h3>${profile ? link(profile, contact.name, 'contact-profile-name', contact.name + ' on LinkedIn') : escape(contact.name)}</h3></div>
+    <p class="contact-title">${researchProse(contact.title)}</p>${profile ? '' : contactProfileLink(contact)}</div><div class="tags">${contactCardBadges(contact)}</div></header>
     <p class="small contact-reason">${researchProse(contact.reason || 'No selection reason supplied.')}</p>
     ${manager ? `<p class="small contact-reason">${contact.reports_to && contact.reporting_evidence?.url ? 'Reports to' : 'Possible report to'} <strong>${escape(manager.name)}</strong></p>` : ''}
     ${deprioritised ? `<p class="contact-deprioritised"><strong>Deprioritised:</strong> ${escape(contact.deprioritised_reason)}</p>` : ''}

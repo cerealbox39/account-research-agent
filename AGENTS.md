@@ -5,6 +5,7 @@
 - Read [STARTUP.md](STARTUP.md) before giving build, launch, or restart commands. Verify the entry point and flags against the CLI parser and `agent serve --help`, or `python -m agent.cli serve --help` when the entry point is unavailable.
 - The local web subcommand is `serve`. Match the browser URL to the port in the command, and update the startup guide and README if the entry point or defaults change.
 - After completing each run, include copy-and-paste commands in the final reply so the user can test the result locally. Verify the commands against the current checkout. Include the pull command for published changes, dependency setup when needed, the launch or test command, and the URL or in-app steps needed to check the result.
+- When the user confirms they're satisfied with the build and finished with the current revisions, check the [sign-off follow-ups](TODO.md#after-build-sign-off) and remind them about the Quick Tour page.
 
 ## Git updates and merge conflicts
 

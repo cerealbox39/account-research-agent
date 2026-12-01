@@ -43,6 +43,10 @@ In the remaining pop-up after opening Gmail, include a checkbox for "Confirm sen
 
 After submitting API keys, allow starting a live run.
 
+## After build sign-off
+
+- [ ] Remind the user to add a **Quick Tour** page after they confirm they're satisfied with the build. Walk through the key features, including account research, contacts, tracking accounts, outreach drafts, and Gmail reply sync.
+
 ## Verified
 
 - [x] [Open in Gmail](docs/gmail-setup.md) end-to-end in a real Gmail inbox (confirmed by Brie).

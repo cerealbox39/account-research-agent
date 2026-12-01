@@ -679,3 +679,19 @@ def test_indexed_profile_accepts_named_current_headline(monkeypatch):
     profiles = report_people.indexed_current_roles(None, "Acme", ["Lee Example"])
     assert report_people.matched_profile({"name": "Lee Example", "title": "Head of Platform"}, profiles,
                                          {"acme"}) == "https://www.linkedin.com/in/lee-example"
+
+
+def test_reporting_card_lint_rejects_dbs_prose_and_metrics_before_publication():
+    from agent.imagine_leadership import lint_profile_outline
+
+    valid = {"person": "Soh Kian Tiong", "role": "Risk Management"}
+    metric = {"person": "Employees given the agentic credit memo tool", "role": "1,500 managers"}
+    narrative = {"name": "DBS publishes its committee. Sameer Gupta", "role": "Group Human Resources"}
+    linked = {"name": "Eugene Huang", "detail": "See https://example.org for details"}
+    outline = {"reporting_lines": [{"person": "Derrick Goh", "role": "Group COO", "children": [
+        {**metric, "children": [valid]}]}], "leadership_people": [narrative, valid],
+        "org_groups": [{"people": [linked, valid]}]}
+    lint_profile_outline(outline)
+    assert [row["person"] for row in outline["reporting_lines"]] == ["Derrick Goh", "Soh Kian Tiong"]
+    assert not outline["reporting_lines"][0]["children"]
+    assert outline["leadership_people"] == outline["org_groups"][0]["people"] == [valid]

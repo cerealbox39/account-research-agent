@@ -2,6 +2,7 @@
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 import re
+import unicodedata
 
 from .sources import profile_url, public_url, redact, scope
 
@@ -12,6 +13,47 @@ def clean(value):
 
 def infer_flag(detail):
     return bool(re.search(r"\binferred\b|\b(?:unpublished|unconfirmed) reporting line\b|\bnot (?:published|disclosed)\b.{0,45}\breport", detail, re.I))
+
+
+def lint_reporting_person(row):
+    """Return the invalid card field, or None for a compact name and title."""
+    name = row.get("person") or row.get("name") or ""
+    name = re.sub(r",\s*(?:C[A-Z]{1,3}O|chief\b.*)$", "", name, flags=re.I).strip()
+    words = name.split()
+    if (not 1 <= len(words) <= 8 or not all(
+            all(c.isalpha() or unicodedata.category(c).startswith("M") or c in "-’'" for c in word) or
+            (len(word) == 2 and word[0].isalpha() and word[1] == ".") for word in words)
+            or re.search(r"\b(?:employees?|workforce|committee|staff|teams?|managers|workers|roles)\b", name, re.I)):
+        return "name"
+    title = row.get("role") or row.get("detail") or ""
+    if (not title.strip() or len(title) > 120 or len(title.split()) > 16
+            or re.search(r"^(?:leads|runs|oversees|manages)\b|https?:|www\.|\]\(|[;%!?]|\b(?:announced|retired|rolled out|had started)\b|"
+                         r"\b\w{2,}\.\s+\w|\.$", title, re.I)):
+        return "title"
+    return None
+
+
+def lint_profile_outline(outline):
+    # Keep descendants of an invalid manager as roots without inventing a reporting line.
+    roots = []
+
+    def visit(row, siblings):
+        children = row.get("children", [])
+        if lint_reporting_person(row):
+            for child in children:
+                visit(child, roots)
+            return
+        row["children"] = []
+        siblings.append(row)
+        for child in children:
+            visit(child, row["children"])
+
+    for row in outline["reporting_lines"]:
+        visit(row, roots)
+    outline["reporting_lines"] = roots
+    outline["leadership_people"] = [row for row in outline["leadership_people"] if not lint_reporting_person(row)]
+    for group in outline["org_groups"]:
+        group["people"] = [row for row in group.get("people", []) if not lint_reporting_person(row)]
 
 
 @dataclass

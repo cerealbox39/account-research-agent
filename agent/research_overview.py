@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from .business_guidance import SECTION_GUIDANCE, TOPICS, report_source_priority
 from .config import ROOT
 from .contact_research import add_source
-from .imagine_leadership import html_outline, markdown_outline
+from .imagine_leadership import html_outline, lint_profile_outline, markdown_outline
 from .model import (
     FALLBACK, OPENAI_PRIMARY_MODEL, OPENROUTER_LIMITS, OPENROUTER_URL, TRANSIENT_ERRORS, ModelFallback, ModelUnavailable,
     gemini_fallback_json, live_model, note_openrouter_failure, openai_json, structured_object, using_gemini_fallback,
@@ -869,6 +869,7 @@ def profile_details(profile, trace, snapshots, key, model):
     output = {field: deepcopy(profile.get(field, [])) for field in (
         "reporting_lines", "org_groups", "leadership_people", "original_sources",
     )}
+    lint_profile_outline(output)
     output["snapshot_metrics"] = snapshot_metrics(profile)
     details([*output["reporting_lines"], *output["org_groups"], *output["leadership_people"], *output["snapshot_metrics"]])
     if key and fields:

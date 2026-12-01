@@ -9,7 +9,7 @@ from .sources import public_url
 from .report_facts import why_now
 from .outreach_copy import draftable_fact
 
-DRAFT_REVISION = 10
+DRAFT_REVISION = 11
 FOLLOWUP_BLOCKS = {"Day 4 · Email 2", "Day 7 · Email 3"}
 LEGACY_FOLLOWUPS = {"T02_email2_new_angle", "T03_email3_better_offer"}
 GUIDE = ROOT / "config/devin-outreach.md"
@@ -124,14 +124,19 @@ def select_context(trace, contact, ordered, facts):
             r"\b(?:tool|software|platform|workflow)\b", context, re.I):
         topic = "regression testing"
     case = matched_proof(trace, topic, context, industry_fallback=True)
+    sponsor = role_angle(contact) == "budget_owner"
+    if sponsor and case and case.get("sponsor_result"):
+        case = {**case, "first_touch_result": case["sponsor_result"]}
     proof = proof_record(case) if case else None
     if proof:
         register_proof(trace, proof)
-    return {"event": event, "trigger": key, "topic": topic, "work": TOPICS[topic][1],
+    return {"sponsor": sponsor, "event": event, "trigger": key, "topic": topic, "work": TOPICS[topic][1],
             "role_question": ANGLE_COPY[role_angle(contact)][3], "recipient_evidence": personal}, proof
 
 
 def proof_sentence(name, result, guide):
+    if result.startswith("10% immediate increase in engineering capacity") and name == "FE fundinfo":
+        return f"{name} reported an immediate 10% increase in engineering capacity from automated test generation, security fixes, and modernization work with Devin."
     if guide.get("revision", 0) >= 3:
         migration = re.fullmatch(r"(\d+(?:\.\d+)?x) faster (\S+) -> (\S+) migration of (\d+) services", result)
         if migration:
@@ -166,6 +171,10 @@ def render(trace, row, facts):
         }
         raw = raw.replace("[stakeholder pain and Devin action]", body).replace(
             "[role-specific question]", questions[angle][index])
+    if spec.get("sponsor") and block.endswith("Email 1"):
+        raw = guide["Personalisation rules"]["Sponsor first email"]
+    elif spec.get("sponsor") and block == "Follow-up":
+        raw = guide["Personalisation rules"]["Sponsor follow-up"]
     company = trace["input"].get("name") or trace["input"]["domain"]
     work = TOPICS[spec["topic"]][1]
     fact = facts.get(spec["trigger"], {})
@@ -186,7 +195,7 @@ def render(trace, row, facts):
     market = re.search(r"\b(?:into|entered) (?:the )?([A-Z][\w-]*(?: [A-Z][\w-]*){0,2})", news)
     product = re.search(r"\b(?:launched|released|unveiled) ([A-Z][\w-]*(?: [A-Z][\w-]*){0,2})", news)
     values = {
-        "Name":name, "Company":company, "Role": next((c.get("title") for c in trace["contacts"] if c["id"] == row["contact"]), None) or "a new role",
+        "role-specific question": spec.get("role_question", ""), "Name":name, "Company":company, "Role": next((c.get("title") for c in trace["contacts"] if c["id"] == row["contact"]), None) or "a new role",
         "round": funding[0] if funding else "funding round", "Market":market[1] if market else "new market",
         "Product":product[1] if product else "your new product", "initiative":"this initiative",
         "specific engineering task":work, "specific engineering work":work, "specific rollout task":work,
@@ -229,7 +238,7 @@ def render(trace, row, facts):
     for paragraph in raw.split("\n\n"):
         if paragraph.startswith("**Subject"):
             continue
-        if block.endswith("Email 1") and event != NEWS:
+        if block.endswith("Email 1") and event != NEWS and not spec.get("sponsor"):
             if paragraph.startswith("Congrats"):
                 parts.extend([fill(paragraph.partition("!")[0])+"!", news])
                 continue

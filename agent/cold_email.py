@@ -11,7 +11,7 @@ from .sources import public_url, stable_key
 STYLE = re.compile(r"!|\b(?:revolutioni[sz]\w*|unlock\w*|leverag\w*|game[- ]chang\w*)\b", re.I)
 GATEKEEPER = re.compile(r"\b(?:ciso|chief information security officer|security|compliance|risk|architect(?:ure)?|procurement|vendor management)\b", re.I)
 CHAMPION = re.compile(r"\b(?:transformation|digital strategy|innovation|(?:AI|GenAI) cent(?:er|re) of excellence|AI CoE)\b", re.I)
-BUDGET = re.compile(r"\b(?:CIO|CTO|COO|chief (?:information|technology|operating|digital) officer)\b"
+BUDGET = re.compile(r"\b(?:CEO|CFO|CIO|CTO|COO|chief (?:executive|financial|information|technology|operating|digital) officer)\b"
                     r"|\b(?:head|group head) (?:of )?(?:group technology|technology and operations)\b", re.I)
 ENGINEERING = re.compile(r"\b(?:engineering|platform|core banking|applications?|developer experience|developer productivity|data)\b", re.I)
 TRIGGER = re.compile(r"\b(?:announced?|launch\w*|appoint\w*|joined|rais(?:ed|es)|secured|closed|expand\w*"
@@ -34,7 +34,7 @@ ANGLE_COPY = {
         "The title points to engineering capacity and modernisation priorities.",
         "That may put more pressure on how you allocate engineering time.",
         "I work with technology leaders who want to make room for recurring maintenance without adding to the team's workload.",
-        "Which backlog item would you most want the team to take off its list?",
+        "Where would extra engineering capacity make the biggest difference?",
     ),
     "engineering_owner": (
         "The title suggests ownership of day-to-day engineering work.",
@@ -63,15 +63,30 @@ def role_angle(contact):
     title = contact.get("title") or ""
     if GATEKEEPER.search(title) or contact.get("centre") == "security_risk":
         return "gatekeeper"
-    if BUDGET.search(title):
+    if BUDGET.search(title) or contact.get("centre") == "executive_sponsor":
         return "budget_owner"
     if CHAMPION.search(title):
         return "champion"
     if ENGINEERING.search(title):
         return "engineering_owner"
-    if contact.get("centre") == "executive_sponsor":
-        return "budget_owner"
     return "champion" if contact.get("centre") == "modernisation_programme" else "engineering_owner"
+
+
+SPONSOR_IMPACT_RULE = (
+    "For executive sponsors, lead with an outcome across teams, such as engineering capacity, "
+    "delivery speed, cost or roadmap progress. Ask about that priority. Reject offers to run a "
+    "scoped pilot or choose a single ticket. Use specific work to explain the outcome. "
+    "Keep customer results attributed and distinguish achieved impact from projections."
+)
+
+
+def sponsor_impact_issue(text):
+    # A customer's historical pilot can be evidence. Check the rep's offer and question.
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
+        if re.search(r"\b(?:could|would|shall|should|let.s|try|start|propose|offer|can we|open to|which|want to|we can|devin can)\b", sentence, re.I):
+            if re.search(r"\b(?:pilot|small test|(?:single|one|scoped) (?:ticket|change|task))\b", sentence, re.I):
+                return SPONSOR_IMPACT_RULE
+    return ""
 
 
 def proof_catalog():
@@ -135,9 +150,13 @@ def register_proof(trace, proof):
 def verified_proof(fact_id, fact):
     if not fact_id.startswith("f_outreach_case_"):
         return None
-    return next((row for row in proof_catalog() if row["url"] == fact.get("url") and
-                 row["first_touch_result"] == fact.get("claim") and
-                 fact_id == "f_outreach_case_" + stable_key(row["url"], row["first_touch_result"])[:12]), None)
+    for row in proof_catalog():
+        if row["url"] != fact.get("url"):
+            continue
+        for result in (row["first_touch_result"], row.get("sponsor_result")):
+            if result and result == fact.get("claim") and fact_id == "f_outreach_case_" + stable_key(row["url"], result)[:12]:
+                return {**row, "first_touch_result": result}
+    return None
 
 
 def choose_trigger(trace, candidates, facts):
@@ -173,7 +192,7 @@ def first_touch_lines(trace, draft, facts):
     case = verified_proof(proof, facts[proof]) if proof in keys and proof in facts else None
     if spec.get("compact"):
         impact = "That may put more work in your queue."
-        ask = {"budget_owner": "Which backlog item would you take off the list?",
+        ask = {"budget_owner": "Which priority needs more engineering capacity?",
                "engineering_owner": "Which repeat ticket would you start with?",
                "champion": "Would one example help you pitch a pilot?",
                "gatekeeper": "Would a reviewed sample change be useful?"}[role]
@@ -183,11 +202,11 @@ def first_touch_lines(trace, draft, facts):
                      "We could start with one test change and its review record.")
     else:
         fit = {
-            "budget_owner": "Devin can take one ticket and leave a tested change for your engineers, without adding headcount.",
+            "budget_owner": "Devin could free up engineering capacity for roadmap priorities by automating recurring work.",
             "engineering_owner": "Devin can take one ticket and leave a tested pull request for your engineers to review.",
             "champion": "A small pilot with Devin could give you one tested change to share internally in a few weeks.",
         }[role]
-        if spec.get("compact"):
+        if spec.get("compact") and role != "budget_owner":
             fit = "Devin can take one ticket and leave a tested change for review."
         work_line = f"I'd guess {work} sometimes gets pushed down the queue. {fit}"
     proof_line = f"{case['name']} reports “{case['first_touch_result']}” in its Devin case study." if case else ""

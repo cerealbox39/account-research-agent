@@ -7,7 +7,7 @@ from textwrap import shorten
 import yaml
 
 from . import outreach_guide, outreach_writer
-from .cold_email import STYLE as FIRST_TOUCH_STYLE, first_touch_lines, verified_proof
+from .cold_email import STYLE as FIRST_TOUCH_STYLE, first_touch_lines, verified_proof, role_angle, sponsor_impact_issue
 from .config import ROOT
 from .contacts import name_key
 from .draft_format import draft_bodies
@@ -233,6 +233,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
     claim_errors, number_errors, long, long_blurbs, hard_errors = [], [], [], [], []
     duplicate_ids = []
     missing_case_ids = []
+    narrow_sponsor_ids = []
     roles, matched_claims, untailored = {}, {}, {}
     hard_rules = active_rules((ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8"))["hard"]
     limit = min((value for rule in hard_rules if (value := word_limit(rule)) is not None and value > 0), default=None)
@@ -340,6 +341,8 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
         if unverified_numbers(text, subject, "\n".join(quotes), meeting_ask=fixed.get("cold_cta") if role_led else guide_ask):
             number_errors.append(row["id"])
         contact = contacts[row["contact"]]
+        if row.get("route") == "direct" and role_angle(contact) == "budget_owner" and sponsor_impact_issue(text):
+            narrow_sponsor_ids.append(row["id"])
         role_used, used_facts = draft_specificity(row, contact, quotes, fixed, grounded)
         if first_touch:
             role_used = fixed["work_line"] in body
@@ -406,7 +409,8 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
         result("length", "fail" if long_blurbs else "warn" if long else "pass",
                with_drafts("Forwardable blurb must be under 100 words", long_blurbs) if long_blurbs
                else with_drafts("Length limit exceeded", long) if long else "Within length limits"),
-        result("hard_rules", "fail" if hard_errors else "pass",
+        result("hard_rules", "fail" if hard_errors or narrow_sponsor_ids else "pass",
+               with_drafts("Ask the sponsor about business impact instead of a scoped pilot or ticket", narrow_sponsor_ids) if narrow_sponsor_ids else
                with_drafts("Active hard rule violated", hard_errors) if hard_errors else "Active hard rules satisfied"),
         result("sequence", "pass" if available and not waiting else "fail",
                with_drafts("Send the warm intro before later steps", waiting) if waiting

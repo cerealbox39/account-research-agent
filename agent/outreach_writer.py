@@ -2,7 +2,7 @@
 import re
 
 from .contacts import greeting_name
-from .cold_email import ANGLE_COPY, role_angle
+from .cold_email import ANGLE_COPY, SPONSOR_IMPACT_RULE, role_angle, sponsor_impact_issue
 from .model import openai_json
 from .sources import ResearchError, Snapshots, Spend, _live_keys, public_url, stable_key
 
@@ -128,6 +128,9 @@ def _polish_channel(trace, touches, facts, settings, rules, cap, channel, earlie
         prefs = {k: settings[k] for k in ("tone", "length", "language", "subject_mode")}
         contact = next((c for c in trace.get("contacts", []) if c["id"] == touches[0].get("contact")), {})
         angle = role_angle(contact) if contact.get("title") else None
+        if angle == "budget_owner":
+            write += "\n" + SPONSOR_IMPACT_RULE
+            review += "\n" + SPONSOR_IMPACT_RULE
         payload = {"company": trace["input"]["name"], "recipient": touches[0]["recipient"],
                    "greeting_name": greeting_name(touches[0]["recipient"], touches[0].get("given_name")),
                    "title": contact.get("title") or "", "role_guidance": ANGLE_COPY[angle][0] if angle else "Remit unknown.",
@@ -157,6 +160,9 @@ def _polish_channel(trace, touches, facts, settings, rules, cap, channel, earlie
                 if not isinstance(candidate, dict):
                     continue
                 text, subject = candidate.get("text"), candidate.get("subject")
+                if angle == "budget_owner" and isinstance(text, str) and sponsor_impact_issue(text):
+                    issues[row["id"]] = SPONSOR_IMPACT_RULE
+                    continue
                 if isinstance(text, str) and duplicate_recipient_copy(row, text, peers):
                     issues[row["id"]] = "Another contact has this message. Change the consequence and question for this recipient."
                     continue

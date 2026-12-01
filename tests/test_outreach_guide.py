@@ -395,3 +395,19 @@ def test_edit_preserves_rich_body_and_plain_links_for_delivery(warm_sequence):
     with pytest.raises(ValueError):
         core.edit_draft(*args, text=plain, formatting=[{"text": "Different body"}])
     assert "formatting" not in core.edit_draft(*args, text=row["text"], formatting=[])
+
+
+def test_sponsor_outcome_and_presend_pilot_lint(warm_sequence):
+    from agent.cold_email import sponsor_impact_issue
+
+    _, trace = warm_sequence()
+    contact = next(c for c in trace["contacts"] if c["id"] == "c_james")
+    contact["title"] = "Chief Technology Officer"
+    rows = drafts.research_drafts(trace, {}, contact_id=contact["id"])
+    assert "engineering capacity" in rows[0]["text"]
+    assert all(not sponsor_impact_issue(r["text"]) for r in rows)
+    assert not sponsor_impact_issue("A customer ran a pilot. Which roadmap priority needs more capacity?")
+    rows[0]["text"] += "\nWould you try a scoped pilot?"
+    steps = [dict(r, status="scheduled") for r in rows]
+    _, checks = check_plan(trace, steps, [contact["id"]], 1, {}, {})
+    assert any(c["id"] == "hard_rules" and c["result"] == "fail" and "sponsor" in c["detail"] for c in checks)

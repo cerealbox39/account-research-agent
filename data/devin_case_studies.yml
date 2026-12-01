@@ -135,6 +135,7 @@
   - technical debt
   - workflow automation
   summary: Used engineering automation to work through maintenance and technical debt.
+  sponsor_result: "10% immediate increase in engineering capacity from automated test generation, security fixes, and modernization work"
   url: https://devin.ai/customers/fefundinfo
   first_touch_result: "3 days of manual QA work saved every two weeks through automated testing tools"
   first_touch_topics: [regression testing]

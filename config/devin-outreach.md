@@ -258,6 +258,8 @@ Best,
 
 Use the recipient’s current role to choose the scope of the proposed work and closing question in emails, LinkedIn notes and warm introductions. Ask executives about priorities or capacity, engineering leads about a specific workflow, transformation leads about pilot outcomes, and risk leads about review and controls. Phrase ownership and priorities as questions unless sourced.
 
+For executive sponsors, lead with the broader outcome and ask about their priority. A customer pilot can support the claim. Reject a scoped pilot or single ticket as the proposed next step. Distinguish measured results from projections.
+
 Use a dated source for the event. Use a recipient's own appointment for new-role outreach.
 If no event matches, use the latest sourced Why Now news. Omit unsupported specifics.
 If no usable news is available, open with the work question alone.
@@ -268,6 +270,28 @@ Additional emails are optional and editable. A reply pauses later steps.
 
 When the source does not establish the exact priority, plan or feature, use the sourced news sentence.
 For example, write “EBANX reports that Devin authored 92% of its merged PRs.” Use this example only when EBANX is the selected case study.
+
+### Sponsor first email
+
+Hi [Name],
+
+[news]
+
+If [specific engineering task] is taking time from roadmap work, Devin could help free up engineering capacity.
+
+[proof]
+
+[role-specific question]
+
+Best,
+
+### Sponsor follow-up
+
+Hi [Name],
+
+If [specific engineering task] is competing with planned releases, would freeing up engineering time there help your teams deliver the roadmap?
+
+Best,
 
 ### Work hypothesis
 
@@ -335,9 +359,9 @@ Use the topic-specific pair above for engineering owners. For other stakeholders
 
 ### budget_owner
 
-If [specific engineering task] keeps losing capacity to roadmap commitments, Devin could prepare one scoped change and its tests for an engineer to review.
+If [specific engineering task] is slowing roadmap delivery, Devin could automate recurring checks so teams have more capacity for planned work.
 
-If estimating the effort for [specific engineering task] is holding up a decision, Devin could trace the dependencies and produce a shortlist of affected services.
+If modernisation is competing with new releases, Devin could map dependencies across services so engineering leaders can prioritise the work.
 
 ### gatekeeper
 

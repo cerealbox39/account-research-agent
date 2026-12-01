@@ -583,7 +583,7 @@ test('Contacts shows global rank buttons and a collapsed direct-reports disclosu
     state.view={trace:{contacts:[second,child,first]},contacts:{buying_centres:{
       'Executive sponsor':[second,child],'Modernisation programme':[first]},direct_reports:{first:[],second:['first','third'],third:[]}}};`);
   const html = run('renderContacts()');
-  assert.doesNotMatch(html, /build-bar|Build outreach plan/);
+  assert.doesNotMatch(html, /build-bar|Build outreach plan|No named direct reports in this research|Open drafts/);
   assert.ok(html.indexOf('id="missing-roles"') > html.lastIndexOf('class="contact-card contact-row"'));
   const first = html.indexOf('data-action="rank-contact" data-id="first"');
   const second = html.indexOf('data-action="rank-contact" data-id="second"');

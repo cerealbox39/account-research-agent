@@ -2272,10 +2272,11 @@ function renderDirectReports(contact) {
   const possible = (state.view?.contacts?.possible_reports?.[contact.id] || []).map(person).filter(Boolean);
   const named = row => `${escape(row.name)} — ${researchProse(row.title)}`;
   const count = rows.length + possible.length;
+  if (!count) return '';
   return `<details class="contact-card-details contact-direct-reports"><summary>${possible.length ? 'Direct and possible reports' : 'Direct reports'}${ids || count ? ` (${count})` : ''}</summary>
     <div class="detail-body">${rows.length ? `<p>${state.view?.contacts?.possible_reports ? 'Source-backed reporting lines.' : 'Predicted from title hierarchy.'}</p>
       <ul class="plain-list">${rows.map(row => `<li>${named(row)} ${source(row.reporting_evidence?.url, row.reporting_evidence?.event_date)}</li>`).join('')}</ul>` :
-      `<p>${!ids || ids.length ? 'Direct-report names are not available in this research.' : 'No named direct reports in this research.'}</p>`}
+      ''}
       ${possible.length ? `<p>Possible next-level contacts (title match)</p><ul class="plain-list">${possible.map(row => `<li>${named(row)}</li>`).join('')}</ul>` : ''}</div></details>`;
 }
 

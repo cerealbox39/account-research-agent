@@ -601,8 +601,8 @@ main {
   font-size: var(--type-body);
 }
 
-.draft-why-now :is(.report-bullet, .report-bullet p, .points, .plain-list li, .empty) {
-  font-size: var(--type-caption);
+.draft-why-now :is(.report-bullet, .report-bullet p, .points, .plain-list li) {
+  font-size: var(--type-body);
   line-height: 1.55;
 }
 
@@ -611,7 +611,8 @@ main {
 }
 
 .draft-why-now .source {
-  margin-top: 6px
+  font-size: var(--type-caption);
+  margin-top: var(--space-1)
 }
 
 @media(max-width:1100px) {
@@ -3827,7 +3828,8 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   font-size: var(--type-body);
 }
 
-.contact-profile-name { text-decoration: underline; text-underline-offset: .15em }
+.contact-profile-name, .contact-profile-name:hover { text-decoration: none }
+.contact-profile-name:hover { color: var(--action-hover) }
 
 .contact-card .contact-name h3 {
   font-size: var(--type-subheading);

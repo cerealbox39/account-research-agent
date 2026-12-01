@@ -885,6 +885,7 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
     delivered = {row["id"] for row in previous_steps if row["status"] in DELIVERED_STATES}
     existing.update((row["contact"], row["focus_signal"]) for row in trace["drafts"] if row["id"] not in delivered)
     existing.update((row["contact"], row["focus_signal"]) for row in previous_steps if row["status"] == "blocked")
+    failed_writes = {r["id"]: r.get("writing_attempt", 1) for r in trace["drafts"] if r.get("writing_notice")}
     add_report_outreach_facts(trace)
     new = []
     for subject in selected:
@@ -918,6 +919,8 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
         keep_sequence_identities(plan, prior)
         pending = [row for row in plan if row["id"] not in delivered and (not refresh_ids or row["id"] in refresh_ids)]
         for row in pending:
+            if row["id"] in failed_writes:
+                row["writing_attempt"] = failed_writes[row["id"]] + 1
             row["facts_used"] = [key for key in (context["trigger"], proof and proof["fact_id"]) if key]
             title, text = outreach_guide.render(trace, row, facts)
             if row["kind"] == "first_email" and proof and len(text.split()) > hard_limits(rules)[0]:

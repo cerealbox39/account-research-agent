@@ -188,7 +188,7 @@ def test_lint_rewrites_only_rejected_copy_and_verifies_it_again(warm_sequence, m
             return {k: "Connect the task to the closing question." if k == first and not retry else True
                     for k in payload["proposals"]}
         attempts.append(retry)
-        return {k: {"subject": v["subject"], "text": "Which maintenance ticket would you try first?" if retry else v["text"]}
+        return {k: {"subject": v["subject"], "text": "Which maintenance ticket would you try first?" if retry else ("Which engineering task is on your list?" if v["channel"] == "linkedin" else v["text"])}
                 for k, v in payload["touches"].items()}
 
     monkeypatch.setattr(writer, "openai_json", respond)
@@ -196,3 +196,17 @@ def test_lint_rewrites_only_rejected_copy_and_verifies_it_again(warm_sequence, m
     assert attempts == [False, True]
     assert first["writing_pass"]["text"] == "Which maintenance ticket would you try first?"
     assert linkedin["writing_pass"]["subject"] == ""
+
+def test_linkedin_echo_is_never_marked_polished(warm_sequence, monkeypatch):
+    from agent import outreach_writer as writer
+    _, trace = warm_sequence()
+    trace["mode"] = "live"
+    monkeypatch.setattr(writer, "_live_keys", lambda *_: {"OPENAI_API_KEY": "test"})
+    def echo(snapshots, spend, key, prompt, payload):
+        if prompt == writer.VERIFY:
+            return dict.fromkeys(payload["proposals"], True)
+        return payload["touches"]
+    monkeypatch.setattr(writer, "openai_json", echo)
+    _, linkedin, *_ = drafts.research_drafts(trace, {}, contact_id="c_james")
+    assert "writing_pass" not in linkedin
+    assert "did not approve" in linkedin["writing_notice"]

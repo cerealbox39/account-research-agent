@@ -147,9 +147,9 @@ test('Summary sources AI partnerships, product integrations and confirmed engine
       url:'https://example.test/evaluation'}]}};`);
   const html = run('renderAIPartners()');
   assert.match(html, /<h3>AI Partners<\/h3>/);
-  assert.match(html, /FPT — Sourced partnership/);
-  assert.match(html, /Anthropic \(Claude\) — Product integration/);
-  assert.match(html, /Google Cloud \(Gemini\) — Reported technology use/);
+  assert.match(html, /<strong>FPT<\/strong> — Sourced partnership/);
+  assert.match(html, /<strong>Anthropic \(Claude\)<\/strong> — Product integration/);
+  assert.match(html, /<strong>Google Cloud \(Gemini\)<\/strong> — Reported technology use/);
   assert.doesNotMatch(html, /Devin|evaluation/);
   assert.match(html, /href="https:\/\/uob.com.sg\/fpt"[^>]*>uob.com.sg · 2026-05-29/);
   run('state.view={}');
@@ -312,7 +312,8 @@ test('Detailed Report has four Tavily lanes and AI Overview uses the shared cont
   assert.doesNotMatch(overview, /Browse company careers/);
   assert.match(overview, /<strong>How do employees use AI\?<\/strong><\/p><p>Engineers use AI to draft tests\.<\/p>/);
   assert.match(overview, /<strong>What impact has AI had on delivery\?<\/strong>/);
-  assert.match(overview, /Tech stack[\s\S]*Meeting Pointers[\s\S]*Key insights AEs and SDRs should know going into client meetings[\s\S]*Open Questions: Potential Conversation Openers/);
+  assert.match(overview, /Tech stack[\s\S]*Meeting Pointers[\s\S]*Key pointers AEs and SDRs should know about the company:[\s\S]*Open Questions: Potential Conversation Openers/);
+  assert.match(overview, /class="meeting-pointer-sections">[\s\S]*<h4>Quick Answers<\/h4>[\s\S]*<h4>Open Questions: Potential Conversation Openers<\/h4>/);
 });
 
 test('source labels shorten company URLs and inline Markdown citations', () => {
@@ -799,9 +800,9 @@ test('Summary uses slim sizing cards and Detailed report awaits Tavily on older 
       {id:'one',signal:'eng_hiring',tier:'top',facts:['f1'],why_it_matters:'A named <capacity> gap.',suggested_pilot:'Try a <pilot>.'},
       {id:'two',signal:'funding',tier:'mid',facts:[]}]}};`);
   const metrics = run('renderResearchMetrics()');
-  assert.match(metrics, /<div class="metric"><div class="eyebrow">Company size<\/div><div class="metric-facts"><p>Employees <strong>12,000<\/strong><\/p><p>Annual revenue <strong>US\$500 million \(USD\) for FY2026<\/strong><\/p><p class="metric-industry">Industry <strong>Unknown<\/strong>/);
-  for (const text of ['1 top · 1 mid','Comparable &lt;bank&gt;']) assert.ok(metrics.includes(text), text);
-  assert.doesNotMatch(metrics, /Similarity heuristic/);
+  assert.match(metrics, /<div class="metric"><div class="eyebrow">Company size<\/div><div class="metric-facts"><p>Employees <strong>12,000<\/strong><\/p><p>Annual revenue <strong>US\$500 million \(USD\) for FY2026<\/strong><\/p><\/div><\/div>\s*<div class="metric metric-industry"><div class="eyebrow">Industry<\/div><strong>Unknown<\/strong>/);
+  for (const text of ['The company is hiring engineering staff','Recent funding may support new priorities','Comparable &lt;bank&gt;']) assert.ok(metrics.includes(text), text);
+  assert.doesNotMatch(metrics, /Similarity heuristic|1 top · 1 mid/);
   assert.doesNotMatch(metrics, /<a\s|href=|Engineers|Series|Large deal band|8 points|inputs known/i);
   const detail = run('renderDetailedReport()');
   assert.match(detail, /Re-run in Live mode to generate the Tavily report/);
@@ -924,21 +925,12 @@ test('Contacts opens and cancels the inline reason, then saves and restores the 
     ['restore-contact',{contact_id:'a'}]]);
 });
 
-test('a non-included contact can be added directly to the outreach plan', async () => {
-  const calls = [], handlers = {};
-  const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;}}});
-  const start = source.indexOf("document.addEventListener('click'");
-  run(source.slice(start,source.indexOf("document.addEventListener('submit'",start)));
-  run(`work=async (_name,callback)=>callback(); render=()=>{};
-    state.view={trace:{contacts:[{id:'a',name:'Added contact',include_in_plan:false}]}};
-    action=async (name,data)=>{calls.push([name,data]); trace().contacts[0].include_in_plan=data.included;};`);
-  assert.match(run("renderContactCard(person('a'))"), /data-action="include-contact"[^>]*>Add to plan/);
-  await handlers.click({target:{closest:selector=>selector === '[data-action]' ?
-    {dataset:{action:'include-contact',id:'a'}} : null}});
-  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['select-contact',{contact_id:'a',included:true}]]);
-  assert.doesNotMatch(run("renderContactCard(person('a'))"), /Add to plan/);
-  run("Object.assign(trace().contacts[0],{include_in_plan:false,deprioritised_reason:'Later'})");
-  assert.doesNotMatch(run("renderContactCard(person('a'))"), /Add to plan/);
+test('contact cards offer outreach directly without proposing a separate plan action', () => {
+  const run = browser();
+  run(`state.view={trace:{contacts:[{id:'a',name:'Added contact',include_in_plan:false}]}};`);
+  const card = run("renderContactCard(person('a'))");
+  assert.match(card, /data-action="send-outreach"/);
+  assert.doesNotMatch(card, /Add to plan|include-contact/);
 });
 
 test('Send outreach drafts for just the contact and opens a saved LinkedIn draft on repeat', async () => {
@@ -1075,32 +1067,18 @@ test('CRM relationships stay private, contact matches are exact and positioning 
   assert.doesNotMatch(html+matched, /<owner>|<test>|<Tran>/);
 });
 
-test('lookalikes use six sourced columns without per-row fixture tags', () => {
+test('customer examples appear as prose in Summary and are absent from internal CRM', () => {
   const run = browser();
-  run(`state.view={trace:{},evidence:{lookalike_rows:[{name:'Example <bank>',url:'https://example.test/customer',
-    why:'Shared industry; not evidence of a relationship.',mock_why:'Similar <size>.',
-    work_summary:'Scoped a <pilot>.',work_date:'2026-05-12',impact:'Faster <reviews>.',deal_size:'US$10k–25k',
-    status:'paused',mock_label:'Mock fixture',label:'example — verify before use'}],
+  run(`state.view={trace:{},company:{},evidence:{lookalike_rows:[{name:'Example <bank>',url:'https://example.test/customer',
+    work_summary:'Scoped a <pilot>.',work_date:'2026-05-12',mock_label:'Mock fixture'}],
     cards:[{suggested_pilot:'Try a <test>.'}]}};`);
-  const html = run('renderLookalikeTable()');
-  assert.equal((html.match(/<th scope="col">/g)||[]).length, 6);
-  for (const title of ['Client name','Why lookalike','What we did + when','Client impact','Deal size','Status',
-    'Example &lt;bank&gt;','Similar &lt;size&gt;.','Scoped a &lt;pilot&gt;.','Faster &lt;reviews&gt;.',
-    'US$10k–25k','Paused','not evidence of a relationship']) assert.ok(html.includes(title), title);
-  assert.match(html, /<span class="tag amber">Similarity heuristic<\/span>/);
-  assert.doesNotMatch(html, /Mock fixture|example — verify before use/);
-  assert.match(run('renderSimilarAccounts()'), /Includes demo fixture data — verify before use\./);
-  assert.doesNotMatch(run('renderSimilarAccounts()'), /<span class="tag amber">Mock fixture<\/span>/);
-  assert.doesNotMatch(html, /fictional and are not supported by the public customer source|Similarity heuristic only|Public customer source\./);
-  assert.match(html, /href="https:\/\/example.test\/customer" target="_blank" rel="noopener noreferrer"/);
-  assert.match(html, /<time datetime="2026-05-12">/);
+  const html = run('renderSimilarAccounts()');
+  assert.match(html, /<strong><a href="https:\/\/example.test\/customer"[^>]*>Example &lt;bank&gt;<\/a>/);
+  assert.match(html, /Scoped a &lt;pilot&gt;\./);
+  assert.match(html, /<time[^>]*datetime="2026-05-12">/);
+  assert.match(html, /Includes demo fixture data — verify before use\./);
+  assert.doesNotMatch(run('renderInternalInfo()'), /Similar customer examples|Example &lt;bank&gt;/);
   assert.match(run('renderAccountNextStep(null, true)'), /Try a &lt;test&gt;\./);
-  assert.doesNotMatch(html, /<bank>|<size>|<pilot>|<reviews>/);
-  run(`state.view.evidence.lookalike_rows=[{name:'Unlinked <example>',url:'javascript:alert(1)'}]`);
-  assert.doesNotMatch(run('renderLookalikeTable()'), /javascript:|<example>|<a /);
-  assert.match(run('renderLookalikeTable()'), /Date not supplied/);
-  run('state.view.evidence.lookalike_rows=[]');
-  assert.match(run('renderLookalikeTable()'), /No similar customer supplied/);
 });
 
 test('research report removes sentence-length explainers and per-row fixture tags', () => {
@@ -1124,7 +1102,7 @@ test('research report removes sentence-length explainers and per-row fixture tag
   assert.doesNotMatch(html, /<span class="tag amber">Mock fixture<\/span>/);
   assert.doesNotMatch(html, /example — verify before use<\/span>/);
   assert.match(html, /Includes demo fixture data — verify before use\./);
-  assert.match(html, /<span class="tag amber">Similarity heuristic<\/span>/);
+  assert.doesNotMatch(html, /Similar customer examples/);
 });
 
 test('technology rows use compact Details links for public and lifecycle sources', () => {
@@ -1395,14 +1373,13 @@ test('customer similarity is sourced and uses a compact heuristic label', () => 
   const run = browser();
   run(`state.view={evidence:{lookalike:{name:'OCBC <bank>',url:'https://cognition.com/blog/singapore',
     why:'Shared industry & region',label:'Verified Devin customer',strength:'strong'}}};`);
-  for (const html of [run('renderLookalikeTable()'),run('renderOutreach()')]) {
-    assert.match(html, /<span class="tag amber">Similarity heuristic<\/span>/);
-    assert.doesNotMatch(html, /Similarity heuristic only|not evidence of a relationship with this account/);
-    assert.match(html, /href="https:\/\/cognition.com\/blog\/singapore"/);
-    assert.match(html, /OCBC &lt;bank&gt;/);
-    assert.match(html, /Shared industry &amp; region/);
-    assert.match(html, /Strong similarity/);
-  }
+  const html = run('renderOutreach()');
+  assert.match(html, /<span class="tag amber">Similarity heuristic<\/span>/);
+  assert.doesNotMatch(html, /Similarity heuristic only|not evidence of a relationship with this account/);
+  assert.match(html, /href="https:\/\/cognition.com\/blog\/singapore"/);
+  assert.match(html, /OCBC &lt;bank&gt;/);
+  assert.match(html, /Shared industry &amp; region/);
+  assert.match(html, /Strong similarity/);
   for (const url of ['javascript:alert(1)','https://user:password@example.com','https://user@example.com','//example.com',null]) {
     run(`state.view.evidence.lookalike.url=${JSON.stringify(url)}`);
     assert.doesNotMatch(run('renderLookalike()'), /href=/);
@@ -1837,7 +1814,7 @@ test('Snapshot fills missing AI platforms and models from sourced partner eviden
   assert.doesNotMatch(snapshot, /href=/);
   const existing = run("renderReportSnapshot([{label:'Models',value:'Documented internal model'}])");
   assert.match(existing, /<dt>Models<\/dt>\s*<dd[^>]*>Documented internal model/);
-  assert.match(run('renderResearchMetrics()'), /Industry <strong>Fintech/);
+  assert.match(run('renderResearchMetrics()'), /class="metric metric-industry"><div class="eyebrow">Industry<\/div><strong>Fintech/);
   assert.doesNotMatch(run('annualRevenueMetricText()'), /for Annual/i);
 });
 
@@ -2797,19 +2774,26 @@ test('header search skips duplicate API requests when resubmitting an unchanged 
   assert.equal(run('state.headerDropdownOpen'), true);
 });
 
-test('Summary shows the Devin evidence gap when the analysis has no supported task', () => {
+test('Summary proposes a bounded Devin pilot from the pain and labels it as a hypothesis', () => {
   const run = browser();
-  run(`state.view={trace:{}, report_summary:{why_now:[],devin_use_case:null}, evidence:{cards:[]}};`);
-  assert.match(run('renderSummarySection()'), /No concrete coding task supported by the current research/);
+  run(`state.view={trace:{}, report_summary:{why_now:[],devin_use_case:null,
+    pain_points:[{claim:'Recurring integration maintenance creates pressure.',url:'https://example.test/engineering'}]},
+    evidence:{cards:[]}};`);
+  const inferred = run('renderKeyInsight()');
+  assert.match(inferred, /Top Devin use case[\s\S]*Pilot hypothesis[\s\S]*reproduce one recurring integration issue/);
+  assert.match(inferred, /https:\/\/example.test\/engineering/);
+  run(`state.view.report_summary.pain_points=[]; state.view.evidence.cards=[
+    {signal:'named_migration',devin_relevance:'no'}]`);
+  assert.match(run('renderSummarySection()'), /Ask the engineering owner for one recurring maintenance task/);
 });
 
-test('The saved-run Devin suggestion requires a yes-relevance rating', () => {
+test('Summary reuses a positively rated saved pilot when synthesis has no proposed task', () => {
   const run = browser();
-  run(`state.view={trace:{},company:{},contacts:{},evidence:{cards:[{id:'empty',signal:'eng_hiring'},{id:'play',signal:'eng_hiring',devin_relevance:'yes',suggested_pilot:'Try the later pilot.'}]}};`);
+  run(`state.view={trace:{},company:{},contacts:{},evidence:{cards:[
+    {id:'empty',signal:'eng_hiring'}, {id:'play',signal:'eng_hiring',devin_relevance:'yes',suggested_pilot:'Try the later pilot.'}]}};`);
   assert.match(run('renderKeyInsight()'), /Try the later pilot\./);
   run(`state.view.evidence.cards=[{id:'empty',signal:'eng_hiring'}]`);
-  assert.equal(run('renderKeyInsight()'), '');
-  assert.doesNotMatch(run('renderResearch()'), /key-insight|No suggested play supplied/);
+  assert.match(run('renderKeyInsight()'), /one maintenance ticket from the engineering backlog/);
 });
 
 test('the draft page and editor show the top three Why now signals beside the draft', () => {
@@ -3005,4 +2989,34 @@ test('GTM Engineer timing shows provider calls, retries, cache reuse and first f
   assert.match(report, /Detailed Report.*28\.0 s/);
   assert.match(report, /Tavily 5, OpenAI 2/);
   assert.match(report, /OpenAI 1<\/td><td>3/);
+});
+
+test('Research includes security and compliance contacts under supporting contacts', () => {
+  const run = browser();
+  run(`state.view={trace:{contacts:[
+    {id:'c_cio',name:'Engineering Lead',title:'Chief Information Officer',centre:'executive_sponsor',rank:2},
+    {id:'c_compliance',name:'Carolyn Renzin',title:'Chief Regulatory and Compliance Officer',centre:'security_risk',rank:1}
+  ]},ai_overview:{key_contact_ids:['c_cio','c_compliance']}};`);
+  const leadership = run('renderProfileLeadership(state.view.ai_overview, {})');
+  const [leads, supporting] = leadership.split('<h4>Supporting contacts in security, risk and compliance</h4>');
+  assert.match(leads, /Engineering Lead/);
+  assert.doesNotMatch(leads, /Carolyn Renzin/);
+  assert.match(supporting, /Carolyn Renzin/);
+  assert.doesNotMatch(run('renderAIOrgMap(state.view.ai_overview, {})'), /Carolyn Renzin/);
+  assert.match(run('renderAccountNextStep(null, false)'), /Confirm the engineering priority with Engineering Lead/);
+});
+
+test('GTM Engineer appears in the landing navigation only', () => {
+  const nodes = new Map();
+  const run = browser({document:{querySelector:selector=>{
+    if (!nodes.has(selector)) nodes.set(selector,{});
+    return nodes.get(selector);
+  }}});
+  run("state.screen='start'; renderChrome()");
+  assert.match(nodes.get('#header').innerHTML, /data-screen="gtm-engineer"/);
+  run("state.view={trace:{input:{}}}");
+  for (const screen of ['research', 'contacts', 'outreach', 'history', 'gtm-engineer']) {
+    run(`state.screen=${JSON.stringify(screen)}; renderChrome()`);
+    assert.doesNotMatch(nodes.get('#header').innerHTML, /data-screen="gtm-engineer"/, screen);
+  }
 });

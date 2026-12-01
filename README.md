@@ -132,3 +132,17 @@ Everything else—including an arbitrary question, “Thanks for reading,” or 
 `agent feedback <run_id>` uses saved draft edits; add `--tag "too long"` or `--text "…"` to submit more context. Review the candidates with `agent rules list --run <run_id>`, approve explicitly with `agent rules approve <candidate_id>`, and then run `agent regenerate <run_id>`. Offline requests need exact snapshots; the UOB replay tests cover preset feedback, approval and regeneration.
 
 The write-up should distinguish hand-set scoring weights from the outcome report (contacts per positive reply, by signal). Fitting weights to those outcomes is a later step; v1 never retunes them.
+
+### Preloaded APAC company searches
+
+Live search includes a bundled directory of listed companies. Exact company names, domains,
+names without common legal suffixes, and selected brand aliases resolve locally. Existing
+first-party name records take precedence. Other names continue through live discovery.
+
+The directory uses the Large Cap and Mega Cap bands in FinanceDatabase, plus Mid Cap for
+New Zealand. It draws from ASX, NZE, JPX, TAI, SES, KLS, JKT, SET, SHH, SHZ, HKG, KSC,
+NSI, BSE, NMS and NYQ, filtered by headquarters market and listed status. Entries require
+a website. Distinct companies sharing a domain are omitted from the regional seed.
+These are listed names and website mappings. Research verifies legal names separately.
+
+[FinanceDatabase source snapshot](https://github.com/JerBouma/FinanceDatabase/tree/ddb8432236b4ca145cefd505e44fb748eefd58b5/database/equities) · [MIT license](agent/FinanceDatabase-LICENSE.txt)

@@ -1,5 +1,8 @@
 """Known account aliases and locally learned, first-party company names."""
+import csv
 from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 import json
 import re
 from hashlib import sha256
@@ -59,6 +62,40 @@ def known_candidates(query):
                 rows.extend(child.candidate() for child in _ENTITIES if child.parent == entity.name)
             return rows
     return []
+
+
+# Common search names whose relationship to the listed entity is unambiguous.
+_REGIONAL_ALIASES = {
+    "anz.com": ("ANZ",),
+    "commbank.com.au": ("Commonwealth Bank", "CommBank", "CBA"),
+    "nab.com.au": ("NAB",),
+    "westpac.com.au": ("Westpac",),
+    "fphcare.com": ("Fisher & Paykel Healthcare",),
+    "tsmc.com": ("TSMC",),
+    "singtel.com": ("Singtel",),
+    "global.toyota": ("Toyota",),
+    "alibabagroup.com": ("Alibaba",),
+    "tencent.com": ("Tencent",),
+}
+
+
+@lru_cache(maxsize=1)
+def _regional_index():
+    index = {}
+    with Path(__file__).with_name("apac_companies.csv").open(encoding="utf-8", newline="") as source:
+        for row in csv.DictReader(source):
+            name, domain = row["name"], row["domain"]
+            # Drop trailing legal suffixes for brand searches, keeping group and division names.
+            short = re.sub(r"(?: (?:limited|ltd|inc|co|corp|company|corporation|berhad|tbk))+$", "", _key(name))
+            for key in {_key(alias) for alias in (name, short, domain, *_REGIONAL_ALIASES.get(domain, ()))}:
+                if key:
+                    index.setdefault(key, []).append((name, domain))
+    return index
+
+
+def regional_candidates(query):
+    return [{"name": name, "display_name": name, "domain": domain, "url": f"https://{domain}/"}
+            for name, domain in _regional_index().get(_key(query), ())]
 
 
 def rerun_target(account):

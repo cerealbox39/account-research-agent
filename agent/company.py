@@ -7,7 +7,7 @@ from unicodedata import normalize
 from urllib.parse import urlsplit
 
 from . import run
-from .account_names import known_candidates, remember_identity, selected_identity
+from .account_names import known_candidates, regional_candidates, remember_identity, selected_identity
 from .crm import proprietary_context
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .news import collect_report_news as collect_recent_news
@@ -466,6 +466,10 @@ def account_domain(trace, exa):
         account["domain"] = known[0]["domain"]
         account["domain_source"] = "resolved"
         account["candidates"] = known
+        return account["domain"], None
+    regional = regional_candidates(account["name"]) if not exa.snapshots.offline else []
+    if len(regional) == 1:
+        account.update(domain=regional[0]["domain"], domain_source="resolved", candidates=regional)
         return account["domain"], None
     ranked, search = search_company_candidates(account["name"], exa)
     account["candidates"] = ranked

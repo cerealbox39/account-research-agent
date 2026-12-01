@@ -10,7 +10,7 @@ from typing import Any, Iterable, Literal, TypedDict
 from urllib.parse import urlencode
 
 from . import run
-from .account_names import known_candidates, learned_candidates, rerun_target, selected_identity
+from .account_names import known_candidates, learned_candidates, regional_candidates, rerun_target, selected_identity
 from ._keys import _NAMES, _read_local_keys, _resolve_keys, _write_local_keys
 from .approval import (
     EMAIL, OPEN, append_outcomes, canonical_domain, check_plan, current_route, outcome, outcome_entry,
@@ -86,7 +86,7 @@ def search_accounts(query: str, *, offline: bool = False, max_spend: float | Non
     snapshots = Snapshots(offline or config["mode"] == "offline")
     if not snapshots.offline:
         lookup = normalize_domain(domain) if domain else name
-        if rows := known_candidates(lookup) or learned_candidates(run.ROOT, lookup):
+        if rows := known_candidates(lookup) or learned_candidates(run.ROOT, lookup) or regional_candidates(lookup):
             return rows
     spend = Spend(config["max_spend"] if max_spend is None else max_spend)
     if domain:

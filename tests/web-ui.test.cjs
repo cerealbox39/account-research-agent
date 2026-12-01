@@ -150,7 +150,7 @@ test('Summary sources AI partnerships, product integrations and confirmed engine
       url:'https://claude.com/connectors/example'},{claim:'The team is evaluating Devin.',
       url:'https://example.test/evaluation'}]}};`);
   const html = run('renderAIPartners()');
-  assert.match(html, /<h3>AI Partners<\/h3>/);
+  assert.match(html, /<h3>AI partners<\/h3>/);
   assert.match(html, /<strong>FPT<\/strong> — Sourced partnership/);
   assert.match(html, /<strong>Anthropic \(Claude\)<\/strong> — Product integration/);
   assert.match(html, /<strong>Google Cloud \(Gemini\)<\/strong> — Reported technology use/);
@@ -441,7 +441,7 @@ test('Summary concludes with one Devin task after the top pain points', () => {
       devin_use_case:{task:'Test the <bounded> ledger module.',url:'https://example.test/build'}},
     evidence:{cards:[]}};`);
   const html = run('renderSummarySection()');
-  const headings = ['Next step','Top Devin use case','Why now','Top pain points and signals','Similarity to current clients','AI Partners'];
+  const headings = ['Next step','Top Devin use case','Why now','Top pain points and signals','Similarity to current clients','AI partners'];
   const titles = [...html.matchAll(/<h[2-4]\b[^>]*>([^<]+)<\/h[2-4]>/g)].map(match => match[1]);
   assert.deepEqual(titles.filter(title => headings.includes(title)), headings);
   assert.ok(html.indexOf('class="detail-card summary-next-step"') < html.indexOf('aria-label="Account summary metrics"'));
@@ -627,23 +627,14 @@ test('UOB report hierarchy separates name and title while preserving buyer, role
   assert.doesNotMatch(html, /Federico <Burgoni>|<h4>[^<]* — /);
 });
 
-test('a newly added connector explains why Open sequence is unavailable until an intro exists', () => {
+test('contact details omit draft previews and sequence controls for buyers and connectors', () => {
   const run = browser();
-  run(`const maya={id:'maya',name:'Maya',centre:'connector'};
-    state.view={trace:{contacts:[maya]},contacts:{buying_centres:{Connectors:[maya]}},rules:{}};`);
-  let html = run('renderContactCard(person("maya"))');
-  assert.ok(/data-action="open-contact" data-id="maya" disabled/.test(html));
-  assert.ok(html.includes('No open introduction is available for this connector.'));
-  run(`state.view.trace.contacts.push({id:'linh',name:'Linh'});
-    state.view.trace.drafts=[{id:'intro',contact:'linh',touch:1,channel:'email'}];
-    state.view.next_steps={maya:'intro'};state.view.sequence=[{id:'intro',contact:'linh',touch:1,channel:'email'}];`);
-  html = run('renderContactCard(person("maya"))');
-  assert.ok(!/data-action="open-contact" data-id="maya" disabled/.test(html));
-  run(`state.view.next_steps={};state.view.sequence[0].status='sent';
-    state.view.trace.contacts[0].linked_intro={draft_id:'intro',target_contact_id:'linh'};`);
-  assert.equal(run('nextStep("maya")'),null);
-  html = run('renderContactCard(person("maya"))');
-  assert.ok(!/data-action="open-contact" data-id="maya" disabled/.test(html), 'A saved introduction must still open its buyer sequence after sending');
+  run(`state.view={trace:{contacts:[], drafts:[{contact:'buyer',recipient:'Eugene',text:'Saved opener'}]}}`);
+  for (const [id, centre] of [['buyer', 'executive_sponsor'], ['connector', 'connector']]) {
+    const html = run(`renderContactCard({id:'${id}',centre:'${centre}',name:'Eugene'})`);
+    assert.doesNotMatch(html, /Suggested opener|Saved opener|Cold outreach|No person-specific connector path|Open sequence/);
+    if (id === 'buyer') assert.match(html, /data-action="send-outreach"/);
+  }
 });
 
 test('connector plan rows use the existing intro and keep connector IDs for Core approval', async () => {
@@ -831,7 +822,7 @@ test('Contacts includes centre counts, safe sourced cards, and collapsed details
       'Security / risk (supporting)':[]},direct_reports:{a:['b'],b:[]},missing_roles:['Security lead']}};`);
   const html = run('renderContacts()');
   for (const title of ['All contacts <span>2','Executive sponsor <span>1','Security / risk (supporting) <span>None',
-    'Why this person','What they likely care about','Platform reliability','Suggested opener','<h4>Cold outreach</h4>',
+    'Why this person','What they likely care about','Platform reliability',
     'Child — Head of platform','currently 1">1</button>','Relationship: Not supplied','Channel: Not supplied',
     'Last touch: Not supplied by CRM','Email: not enriched','Lead &lt;script&gt;']) {
     assert.ok(html.includes(title), title);
@@ -1145,10 +1136,10 @@ test('contact annotations are consumed from the API view without mutating the sa
   assert.equal(run('trace().contacts[0].relationship'), undefined);
   const html = run('renderContacts()');
   for (const text of ['Past champion','Mock fixture','Warm intro (recommended)',
-    '2026-08-12','Migration &lt;milestones&gt;','Saved &lt;opener&gt;.','Connector &lt;one&gt; → Linh',
+    '2026-08-12','Migration &lt;milestones&gt;','Connector &lt;one&gt; → Linh',
     '<h4>Connector &lt;one&gt; can connect us</h4>','Cleared by Core for an introduction.',
     'Private touch detail.','Follow-up sent.']) assert.ok(html.includes(text), text);
-  assert.doesNotMatch(html, /Connector-only email\.|planning suggestions|From the current saved draft|<opener>|<milestones>|<one>/);
+  assert.doesNotMatch(html, /Saved &lt;opener&gt;|Connector-only email\.|planning suggestions|From the current saved draft|<opener>|<milestones>|<one>/);
   assert.doesNotMatch(run('renderOutreachDrafts()'), /Private touch detail\./);
 });
 
@@ -1217,9 +1208,9 @@ test('warm connector follow-ups cannot be mistaken for an opener to the target',
     {id:'intro',contact:'target',recipient:'Connector',kind:'intro_note',text:'Dear connector, intro please.',touch:1},
     {contact:'target',recipient:'Connector',kind:'linkedin_note',text:'Connector-only follow-up.',touch:2}]}};`);
   const target=run('renderContactCard(person("target"))');
-  assert.match(target,/No saved opener supplied/);
+  assert.doesNotMatch(target,/No saved opener supplied/);
   assert.doesNotMatch(target,/Connector-only follow-up|Dear connector/);
-  assert.match(run('renderContactCard(person("via"))'),/Dear connector, intro please/);
+  assert.doesNotMatch(run('renderContactCard(person("via"))'),/Dear connector, intro please/);
 });
 
 test('report navigation scrolls and focuses the selected heading instead of hiding sections', () => {
@@ -1566,7 +1557,7 @@ function partnerContacts(partners) {
   return run('renderContacts()');
 }
 
-test('UOB Contacts keeps published partners that are outside the AI Partners summary', () => {
+test('UOB Contacts keeps published partners that are outside the AI partners summary', () => {
   for (const partner_evidence of [[], [{partner:'Example Consulting',status:'none'}],
     [{partner:'Another partner',status:'possible-unconfirmed'}]]) {
     const run = browser();
@@ -2998,7 +2989,8 @@ test('Gmail only syncs on a connected Sent and replies visit or explicit refresh
     ['/api/connections/gmail',undefined],
     ['/api/runs/run/gmail-replies','POST'],
   ]);
-  assert.match(run('renderOutreachHistory()'), /1 new replies/);
+  assert.doesNotMatch(run('renderOutreachHistory()'), /Gmail reply sync|Connect Gmail|Desktop app OAuth/);
+  assert.match(run('renderOutreachHistory()'), /data-action="refresh-outreach-history"/);
   assert.match(run('renderSettings()'), /Connections[\s\S]*Gmail reply sync[\s\S]*Reconnect Gmail/);
   calls.length=0;
   await run("state.screen='drafts'; loadOutreachHistory()");

@@ -1754,7 +1754,7 @@ function renderReportSnapshot(rows) {
     const saved = byLabel.get(label)?.value;
     if (saved && !/^(?:unknown|no sourced value|not disclosed|not reported|not confirmed|n\/a)[. ]*$/i.test(String(saved).trim())) continue;
     const names = [...new Set(partners.flatMap(row => row[field]))];
-    if (names.length) byLabel.set(label, {value:names.join(', '), context:'Reported use and integrations from AI Partners'});
+    if (names.length) byLabel.set(label, {value:names.join(', '), context:'Reported use and integrations from AI partners'});
   }
   return `<section class="detail-card report-snapshot" id="report-snapshot" aria-labelledby="heading-snapshot">
     <h3 id="heading-snapshot">Snapshot</h3>
@@ -2115,7 +2115,7 @@ function aiPartners() {
 }
 
 function renderAIPartners() {
-  return `<section class="detail-card" id="report-partners" tabindex="-1"><h3>AI Partners</h3>
+  return `<section class="detail-card" id="report-partners" tabindex="-1"><h3>AI partners</h3>
     ${reportBullets(aiPartners(), 'partners', 'No sourced AI partnerships, integrations, or technology use found.')}</section>`;
 }
 
@@ -2125,7 +2125,7 @@ function renderPartnerEvidence() {
   const partners = state.view.contacts?.partner_evidence || [];
   const findings = partners.filter(row => ['confirmed-with-source', 'possible-unconfirmed'].includes(row.status));
   const params = new URLSearchParams({run:runID() || '',screen:'research',fact:'report-partners'});
-  const reference = aiPartners().length ? `<p>See the <a class="report-reference" href="#${escape(params.toString())}">AI Partners summary ↗</a> for AI vendors and integrations.</p>` : '';
+  const reference = aiPartners().length ? `<p>See the <a class="report-reference" href="#${escape(params.toString())}">AI partners summary ↗</a> for AI vendors and integrations.</p>` : '';
   const account = trace().input?.name || trace().input?.domain || 'this account';
   const published = existingPartners();
   const publishedList = published.length ? `<details><summary>Published partnerships</summary>
@@ -2228,7 +2228,7 @@ function renderConnectorPath(contact) {
       renderConnectorMessage(row) : ''}
     `).join('');
   const intro = draftsFor(contact.id).find(row => row.kind === 'intro_note' && !row.collapsed);
-  return intro ? `<h4>${escape(intro.recipient)} can connect us</h4><p>Planned introduction via ${escape(intro.recipient)} to ${escape(contact.name)}.</p>` : '<h4>Cold outreach</h4><p>No person-specific connector path supplied.</p>';
+  return intro ? `<h4>${escape(intro.recipient)} can connect us</h4><p>Planned introduction via ${escape(intro.recipient)} to ${escape(contact.name)}.</p>` : '';
 }
 
 function renderConnectorMessage(path) {
@@ -2240,15 +2240,12 @@ function renderConnectorMessage(path) {
 
 function renderContactDetails(contact) {
   const related = evidence().filter(card => card.contacts?.includes(contact.id));
-  const draft = draftsFor(contact.id).find(row => row.text && !row.collapsed && row.recipient === contact.name);
-  const introUnavailable = contact.centre === 'connector' && !outreachTarget(contact);
   const relationship = contact.relationship !== undefined ? contact.relationship : crmRelationships(contact)[0]?.status;
   const relationshipLabel = contact.relationship_label || crmRelationships(contact)[0]?.label;
   const manager = person(contact.reports_to || contact.possible_reports_to);
   return `<h4>Why this person</h4><ul class="plain-list"><li>${researchProse(contact.reason || 'No reason supplied.')}${personSource(contact.role_source || contact.profile_url || contact.linkedin_url) || '<p class="small muted">Public source not supplied.</p>'}</li>
     ${related.map(card => `<li><p>${escape(evidenceHeadline(card.signal))}</p>${card.why_it_matters ? `<p>${researchProse(card.why_it_matters)}</p>` : ''}${(card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean).map(fact => sourceForFact(fact)).join('')}</li>`).join('')}</ul>
     <h4>What they likely care about</h4>${crmItems(contact.likely_cares,'No person-specific priorities supplied.')}
-    <h4>Suggested opener</h4>${draft ? `<p class="draft-preview">${escape(draft.text)}</p>` : '<p>No saved opener supplied.</p>'}
     ${renderConnectorPath(contact)}
     <h4>Additional contact context</h4>
     <p class="small muted">Relationship: ${relationship ? escape(label(relationship)) : contact.centre === 'connector' ? 'Existing connection' : 'Not supplied'}${relationshipLabel ? ` · ${escape(relationshipLabel)}` : ''}</p>
@@ -2256,8 +2253,7 @@ function renderContactDetails(contact) {
     <p class="small muted">Last touch: ${contact.last_touch ? [contact.last_touch.date, contact.last_touch.type, contact.last_touch.label, contact.last_touch.owner].filter(Boolean).map(escape).join(' · ') : 'Not supplied by CRM'}</p>
     ${contact.last_touch ? `<p>${escape(contact.last_touch.what)}</p><p>Outcome: ${escape(contact.last_touch.outcome)}</p>` : ''}
     <p class="small">Reporting line: ${manager ? `${contact.reports_to && contact.reporting_evidence?.url ? 'Reports to' : 'Possible report to'} ${escape(manager.name)}.` : 'No named manager supplied.'}</p>
-    <p class="small muted">Email: not enriched · Phone: not enriched</p>
-    <div class="actions"><button data-action="open-contact" data-id="${escape(contact.id)}" ${introUnavailable ? 'disabled' : ''}>Open sequence</button></div>${introUnavailable ? '<p class="small muted">No open introduction is available for this connector.</p>' : ''}`;
+    <p class="small muted">Email: not enriched · Phone: not enriched</p>`;
 }
 
 function contactGroups() {
@@ -2536,13 +2532,9 @@ function renderOutreachHistory() {
     </article>`).join('');
   return `<section class="compact outreach-history">
     <div class="heading"><div><div class="eyebrow">${escape(account.name || account.domain || 'Account')}</div>
-      <h1>Outreach results</h1><p class="subtitle">Review outreach and replies for this account.</p></div></div>
-    <article class="panel"><div class="panel-head"><h2>Gmail reply sync</h2>
-      <button type="button" data-action="refresh-outreach-history" ${state.outreachHistoryLoading ? 'disabled' : ''}>${state.outreachHistoryLoading ? 'Refreshing…' : 'Refresh'}</button></div>
-      <p class="note-hint">${state.gmail?.connected ? 'Connected with read-only access. Replies sync when you open this page or click Refresh.' : 'Connect Gmail to import replies to tracked outreach.'}</p>
-      ${gmailConnectionControls()}
-      ${state.gmailSyncError ? `<p role="alert">${escape(state.gmailSyncError)}</p>` : state.gmailSync && state.gmail?.connected ? `<p class="small" role="status">${escape(state.gmailSync.imported)} new replies · ${escape(state.gmailSync.checked)} matched sends${state.gmailSync.unmatched ? ` · ${escape(state.gmailSync.unmatched)} unmatched sends` : ''}</p>` : ''}
-    </article>
+      <h1>Outreach results</h1><p class="subtitle">Review outreach and replies for this account.</p></div>
+      <button type="button" data-action="refresh-outreach-history" ${state.outreachHistoryLoading ? 'disabled' : ''}>Refresh</button></div>
+    ${state.gmailSyncError ? `<p role="alert">${escape(state.gmailSyncError)}</p>` : ''}
     ${state.outreachHistoryLoading ? '<p class="empty" role="status">Loading outreach history…</p>' :
       state.outreachHistoryError ? `<p role="alert">${escape(state.outreachHistoryError)}</p><button data-action="refresh-outreach-history">Try again</button>` :
       recipients.length ? `${recipients.length > 1 ? `<label class="field history-filter">Recipient

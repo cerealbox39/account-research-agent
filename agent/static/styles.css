@@ -1381,10 +1381,6 @@ details[open]>summary::before {
   color: var(--ink);
 }
 
-.draft-preview {
-  white-space: pre-wrap
-}
-
 @media (max-width: 760px) {
   .metrics.report-metrics {
     grid-template-columns: 1fr;

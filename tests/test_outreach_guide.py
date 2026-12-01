@@ -17,7 +17,7 @@ def test_event_drives_all_four_touches_and_pre_send_checks(warm_sequence, event,
     trace["report_summary"] = {"why_now":[{"reason":claim, "url":"https://example.test/news",
                                           "event_date":"2026-11-25"}]}
     rows = drafts.research_drafts(trace, {}, contact_id="c_james")
-    assert [(r["day"], r["channel"]) for r in rows] == [(1,"email"), (1,"linkedin"), (4,"email"), (7,"email")]
+    assert [(r["day"], r["channel"]) for r in rows] == [(0,"email"), (0,"linkedin"), (3,"email"), (7,"email")]
     assert {r["guide"]["event"] for r in rows} == {event}
     assert claim in rows[0]["text"]
     assert all("[" not in r["text"] for r in rows)
@@ -210,19 +210,16 @@ def test_lint_rewrites_only_rejected_copy_and_verifies_it_again(warm_sequence, m
         attempts.append(retry)
         proposals = {}
         for k, v in payload["touches"].items():
-            text = "Which maintenance ticket would you try first?" if retry else v["text"]
+            text = "Hi James,\n\nWhich maintenance ticket would you try first?\n\nBest," if retry else v["text"]
             if v["channel"] == "linkedin":
                 text = "Which engineering task is on your list?"
             proposals[k] = {"subject": v["subject"], "text": text}
-            if v["day"] in (4, 7):
-                pain, action = text.split("\n\n")[1].split(", Devin could ")
-                proposals[k].update(pain_point=pain, devin_action="Devin could " + action)
         return proposals
 
     monkeypatch.setattr(writer, "openai_json", respond)
     first, linkedin, *_ = drafts.research_drafts(trace, {}, contact_id="c_james")
     assert attempts == [False, True, False]
-    assert first["writing_pass"]["text"] == "Which maintenance ticket would you try first?"
+    assert "Which maintenance ticket would you try first?" in first["writing_pass"]["text"]
     assert linkedin["writing_pass"]["subject"] == ""
 
 def test_linkedin_echo_is_never_marked_polished(warm_sequence, monkeypatch):
@@ -291,7 +288,7 @@ def test_generic_followup_rewrite_falls_back_to_distinct_pain_and_action(warm_se
     monkeypatch.setattr(writer, "_live_keys", lambda *_: {"OPENAI_API_KEY": "test"})
     def generic(snapshots, spend, key, prompt, payload):
         if prompt in (writer.VERIFY, writer.LINKEDIN_REVIEW):
-            assert all(payload["touches"][k]["day"] not in (4, 7) for k in payload["proposals"])
+            assert all(payload["touches"][k]["day"] not in (3, 7) for k in payload["proposals"])
             return dict.fromkeys(payload["proposals"], True)
         return {k: {"subject": "A quick question", "text": "Could Devin help your team?"}
                 for k in payload["touches"]}
@@ -299,7 +296,8 @@ def test_generic_followup_rewrite_falls_back_to_distinct_pain_and_action(warm_se
     _, _, second, third = drafts.research_drafts(trace, {}, contact_id="c_james")
     paragraphs = [r["text"].split("\n\n")[1] for r in (second, third)]
     assert paragraphs[0] != paragraphs[1]
-    assert all(p.startswith("If ") and ", Devin could " in p for p in paragraphs)
+    assert "15 minutes this week" in second["text"]
+    assert len(third["text"].split("\n\n")) == 3 and paragraphs[1].endswith("?")
     assert all("writing_pass" not in r for r in (second, third))
 
 
@@ -356,13 +354,14 @@ def test_legacy_followups_reopen_with_a_use_case_impact_and_link(warm_sequence, 
     rows = core.regenerate(run_id, contact_id=contact, only_if_missing=True)
     fresh = [d for d in rows if d["kind"] == "follow_up"]
     assert [d["id"] for d in fresh] == [d["id"] for d in old]
-    assert [d["day"] for d in fresh] == [4, 7]
+    assert [d["day"] for d in fresh] == [3, 7]
     saved = core.load_trace(run_id)
-    for d in fresh:
+    assert fresh[1]["proof"] is None
+    for d in fresh[:1]:
         assert "Devin could" in d["text"] and d["text"].count("?") == 1
         assert f"{d['proof']['name']} ({d['proof']['url']})" in d["text"]
         assert d["text"].count(d["proof"]["url"]) == 1
-        assert d["proof"]["name"] in d["text"] and "92%" in d["text"]
+        assert d["proof"]["name"] in d["text"] and d["proof"]["published_metric"]
         _, checks = check_plan(saved, core.load_sequence(run_id), [contact], d["touch"], {}, [])
         assert next(c for c in checks if c["id"] == "sourced_claims")["result"] == "pass"
     bad = next(d for d in saved["drafts"] if d["id"] == fresh[0]["id"])
@@ -411,3 +410,17 @@ def test_sponsor_outcome_and_presend_pilot_lint(warm_sequence):
     steps = [dict(r, status="scheduled") for r in rows]
     _, checks = check_plan(trace, steps, [contact["id"]], 1, {}, {})
     assert any(c["id"] == "hard_rules" and c["result"] == "fail" and "sponsor" in c["detail"] for c in checks)
+
+
+@pytest.mark.parametrize("day,body", [
+    (3, "Here is a new angle.\nWould that be useful?"),
+    (3, "Free for 15 minutes this week?"),
+    (7, "Is migration a priority?\nWould a meeting help?"),
+    (7, "Would you have 15 minutes this week?"),
+])
+def test_rejects_wrong_followup_format(warm_sequence, day, body):
+    _, trace = warm_sequence()
+    rows = drafts.research_drafts(trace, {}, contact_id="c_james")
+    row = next(row for row in rows if row["day"] == day)
+    assert row["subject"] == rows[0]["subject"]
+    assert outreach_guide.cadence_issue(row, f"Hi James,\n\n{body}\n\nBest,")

@@ -6,11 +6,11 @@ For every recipient, connect the signal to their documented remit or product. As
 
 ## 1. New role
 
-### Day 1 · LinkedIn connection note
+### Day 0 · LinkedIn connection note
 
 Hi [Name], congrats on joining [Company] as [Role]! Saw you’re focused on [priority]. [Client] used Devin to [verified result] on a similar initiative. Keen to connect and share more.
 
-### Day 1 · Email 1
+### Day 0 · Email 1
 
 **Subject — Congrats on the new role**
 
@@ -24,37 +24,14 @@ Open to 15 minutes this week to see if it fits your plans?
 
 Best,
 
-### Day 4 · Email 2
-
-Hi [Name],
-
-[stakeholder pain and Devin action]
-
-[customer result and case study]
-
-[role-specific question]
-
-Best,
-
-### Day 7 · Email 3
-
-Hi [Name],
-
-[stakeholder pain and Devin action]
-
-[customer result and case study]
-
-[role-specific question]
-
-Best,
 
 ## 2. Funding round
 
-### Day 1 · LinkedIn connection note
+### Day 0 · LinkedIn connection note
 
 Hi [Name], congrats on the [round]! Saw you’re investing in [growth priority]. Devin helped [Client] [verified result] as they scaled. Keen to connect and share more.
 
-### Day 1 · Email 1
+### Day 0 · Email 1
 
 **Subject — Congrats on the [Series B]**
 
@@ -68,37 +45,14 @@ Open to 15 minutes to see where Devin could help?
 
 Best,
 
-### Day 4 · Email 2
-
-Hi [Name],
-
-[stakeholder pain and Devin action]
-
-[customer result and case study]
-
-[role-specific question]
-
-Best,
-
-### Day 7 · Email 3
-
-Hi [Name],
-
-[stakeholder pain and Devin action]
-
-[customer result and case study]
-
-[role-specific question]
-
-Best,
 
 ## 3. New product launch
 
-### Day 1 · LinkedIn connection note
+### Day 0 · LinkedIn connection note
 
 Hi [Name], congrats on launching [Product]! [Feature] caught my eye. After a similar launch, [Client] used Devin to [verified result]. Keen to connect and share more.
 
-### Day 1 · Email 1
+### Day 0 · Email 1
 
 **Subject — Congrats on launching [Product]**
 
@@ -112,37 +66,14 @@ Open to 15 minutes to see if Devin could take some of that work off the team’s
 
 Best,
 
-### Day 4 · Email 2
-
-Hi [Name],
-
-[stakeholder pain and Devin action]
-
-[customer result and case study]
-
-[role-specific question]
-
-Best,
-
-### Day 7 · Email 3
-
-Hi [Name],
-
-[stakeholder pain and Devin action]
-
-[customer result and case study]
-
-[role-specific question]
-
-Best,
 
 ## 4. New market expansion
 
-### Day 1 · LinkedIn connection note
+### Day 0 · LinkedIn connection note
 
 Hi [Name], congrats on expanding into [Market]! Saw you’re starting with [rollout detail]. Devin helped [Client] [verified result] during a similar rollout. Keen to connect and share more.
 
-### Day 1 · Email 1
+### Day 0 · Email 1
 
 **Subject — Congrats on the [Market] expansion**
 
@@ -156,37 +87,14 @@ Open to 15 minutes to see if Devin could help with the rollout?
 
 Best,
 
-### Day 4 · Email 2
-
-Hi [Name],
-
-[stakeholder pain and Devin action]
-
-[customer result and case study]
-
-[role-specific question]
-
-Best,
-
-### Day 7 · Email 3
-
-Hi [Name],
-
-[stakeholder pain and Devin action]
-
-[customer result and case study]
-
-[role-specific question]
-
-Best,
 
 ## 5. Recent Why Now news
 
-### Day 1 · LinkedIn connection note
+### Day 0 · LinkedIn connection note
 
 Hi [Name], [news] [proof] Keen to connect and share more.
 
-### Day 1 · Email 1
+### Day 0 · Email 1
 
 **Subject — Engineering priorities at [Company]**
 
@@ -202,29 +110,6 @@ Would a small test be useful?
 
 Best,
 
-### Day 4 · Email 2
-
-Hi [Name],
-
-[stakeholder pain and Devin action]
-
-[customer result and case study]
-
-[role-specific question]
-
-Best,
-
-### Day 7 · Email 3
-
-Hi [Name],
-
-[stakeholder pain and Devin action]
-
-[customer result and case study]
-
-[role-specific question]
-
-Best,
 
 ## Warm introductions
 
@@ -263,7 +148,7 @@ For executive sponsors, lead with the broader outcome and ask about their priori
 Use a dated source for the event. Use a recipient's own appointment for new-role outreach.
 If no event matches, use the latest sourced Why Now news. Omit unsupported specifics.
 If no usable news is available, open with the work question alone.
-Preserve the published figure, scope and attribution when expressing a customer result in prose. Use the same customer across the sequence.
+Preserve the published figure, scope and attribution when expressing a customer result in prose. Choose a new problem or a different relevant customer result for the second email.
 Additional emails are optional and editable. A reply pauses later steps.
 
 ### Grounded substitutions
@@ -299,7 +184,7 @@ If [specific engineering task] is on your backlog, Devin could take one ticket f
 
 ### Client-ready copy
 
-Review a Day 1 LinkedIn invitation independently of email. The recipient may see it first.
+Review a Day 0 LinkedIn invitation independently of email. The recipient may see it first.
 
 Use a known given name in full, including both syllables of Kian Tiong in Soh Kian Tiong. If name order is uncertain, address the person by their full name.
 
@@ -307,70 +192,29 @@ For a LinkedIn connection note, fit one specific account fact and one verified c
 
 Read each email aloud. The opener, proposed work and peer example should lead naturally to one question the recipient can answer. Identify what the customer actually did, especially when their work differs from the proposed task. Revise copy that reads like a list of facts or a generic pilot pitch.
 
-## Follow-up pain points
+## Cold email cadence
 
-For every event, use the first paragraph below for Day 4 and the second for Day 7. Use one stakeholder pain per email, framed as a hypothesis unless sourced. Pair it with one feasible Devin action and a concrete output engineers can review. Tailor the question to the recipient’s role. The two emails must address different problems. Each needs a relevant published Devin customer result and its official case-study URL. Link the customer name inside the result sentence. In plain text, place the URL in parentheses immediately after that name. Connect the result to the proposed work, preserve the published figures and close with one question. If no relevant case is available, flag the missing proof for review.
+The first email is sent on Day 0. For a sponsor, link the account trigger to a business or engineering outcome across teams and ask about priorities. Keep projections distinct from measured customer results.
+Reply with the same subject. Include the greeting and sign-off on both follow-ups, outside the body length.
+On Day 3 write two or three short body lines. Introduce a different problem or case from the opener. When available, link the verified case inside the result sentence. Always close by asking for 15 minutes this week.
+On Day 7 ask one short priority or referral question the reader can answer in a word. Leave out proof, meeting requests and additional pitches.
 
-### migration
+### Day 3 · Email 2
 
-If migration work keeps slipping behind new features, Devin could port one small service and open a pull request for review.
+Hi [Name],
 
-If reviewers spend time checking parity after a migration, Devin could write a comparison test for one changed endpoint.
+[customer result and case study]
 
-### integration
+If [specific engineering task] is competing with roadmap work, Devin could help free up engineering time.
 
-If API changes keep breaking connectors, Devin could update one adapter and test it against the new response.
+Would you be free for 15 minutes this week to compare approaches?
 
-If diagnosing failed handoffs takes time, Devin could reproduce one failed integration and add a regression test.
+Best,
 
-### incident triage
+### Day 7 · Email 3
 
-If recurring alerts interrupt planned work, Devin could trace one failure and prepare a reproducible test case.
+Hi [Name],
 
-If incident fixes keep getting reopened, Devin could add a regression test for one resolved failure.
+Is [specific engineering task] a priority this year, or should I leave it here?
 
-### bug triage
-
-If incomplete bug reports slow triage, Devin could reproduce one issue and document the failing path.
-
-If a recurring defect absorbs review time, Devin could propose a small fix with a regression test.
-
-### regression testing
-
-If release checks require repeated manual testing, Devin could automate one high-friction regression test.
-
-If flaky checks delay approvals, Devin could isolate one intermittent failure and propose a test fix.
-
-### technical debt
-
-If dependency upgrades keep slipping, Devin could update one package and run the affected tests.
-
-If deprecated interfaces make changes risky, Devin could replace one usage and add a compatibility test.
-
-### backlog
-
-If maintenance tickets keep losing out to feature work, Devin could take one dependency update through to a tested pull request.
-
-If recurring defects consume review time, Devin could reproduce one issue and propose a regression test.
-
-## Follow-up role angles
-
-Use the topic-specific pair above for engineering owners. For other stakeholders, use the corresponding pair below with the selected engineering work. The first paragraph is for Day 4 and the second for Day 7.
-
-### budget_owner
-
-If [specific engineering task] is slowing roadmap delivery, Devin could automate recurring checks so teams have more capacity for planned work.
-
-If modernisation is competing with new releases, Devin could map dependencies across services so engineering leaders can prioritise the work.
-
-### gatekeeper
-
-If reviewers need a clearer change record for [specific engineering task], Devin could prepare one small pull request with test results and a summary of what changed.
-
-If checking exceptions during [specific engineering task] takes manual effort, Devin could turn one agreed control into a repeatable test for your reviewers.
-
-### champion
-
-If demonstrating the value of [specific engineering task] is difficult, Devin could complete one sample ticket and show the change alongside its test results.
-
-If comparing pilot results for [specific engineering task] takes too much manual work, Devin could script a repeatable check that runs against the baseline and the proposed change.
+Best,

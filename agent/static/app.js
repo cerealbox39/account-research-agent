@@ -3314,7 +3314,7 @@ function renderDraftPreferences() {
           <label class="field">Subject lines<select name="subject_mode"><option value="ai" ${drafts.subject_mode === 'ai' ? 'selected' : ''}>Generate</option><option value="templated" ${drafts.subject_mode === 'templated' ? 'selected' : ''}>Use template</option></select></label>
         </div>
         <details><summary>Per-step instructions</summary><div class="detail-body">
-          ${[[1,1],[3,4],[4,7]].map(([touch,day])=>`<label class="field">Day ${day} email<textarea name="instruction-${touch}" maxlength="5000">${escape(drafts.instructions?.[String(touch)] || '')}</textarea></label>`).join('')}
+          ${[[1,0],[3,3],[4,7]].map(([touch,day])=>`<label class="field">Day ${day} email<textarea name="instruction-${touch}" maxlength="5000">${escape(drafts.instructions?.[String(touch)] || '')}</textarea></label>`).join('')}
         </div></details>
         <p class="note-hint">Saved preferences apply when you regenerate drafts.</p>
         <div class="form-actions"><button class="primary" type="submit">Save preferences</button></div>

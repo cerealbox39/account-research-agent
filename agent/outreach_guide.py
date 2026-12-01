@@ -9,13 +9,15 @@ from .sources import public_url
 from .report_facts import why_now
 from .outreach_copy import draftable_fact
 
-DRAFT_REVISION = 11
-FOLLOWUP_BLOCKS = {"Day 4 · Email 2", "Day 7 · Email 3"}
+DRAFT_REVISION = 12
+DAY3 = "Day 3 · Email 2"
+DAY7 = "Day 7 · Email 3"
+FOLLOWUP_BLOCKS = {DAY3, "Day 4 · Email 2", "Day 7 · Email 3"}
 LEGACY_FOLLOWUPS = {"T02_email2_new_angle", "T03_email3_better_offer"}
 GUIDE = ROOT / "config/devin-outreach.md"
-TOUCHES = ((1, "email", "first_email", "Day 1 · Email 1"),
-           (1, "linkedin", "linkedin_note", "Day 1 · LinkedIn connection note"),
-           (4, "email", "follow_up", "Day 4 · Email 2"),
+TOUCHES = ((0, "email", "first_email", "Day 0 · Email 1"),
+           (0, "linkedin", "linkedin_note", "Day 0 · LinkedIn connection note"),
+           (3, "email", "follow_up", DAY3),
            (7, "email", "follow_up", "Day 7 · Email 3"))
 NEWS = "5. Recent Why Now news"
 
@@ -31,7 +33,7 @@ def stale_openers(trace, steps, *, retry_note=None):
         guide, original = row.get("guide"), row.get("original")
         wrong_name = incorrect_greeting(row.get("text") or "", row.get("recipient"), row.get("given_name"))
         outdated = (row.get("kind") in {"first_email", "linkedin_note"} and guide and
-                    guide.get("revision", 0) < 8)
+                    guide.get("revision", 0) < DRAFT_REVISION)
         if not guide and row.get("template_id") in LEGACY_FOLLOWUPS and row.get("kind") == "follow_up" and row.get("channel") == "email":
             outdated = True
         if guide and guide.get("block") in FOLLOWUP_BLOCKS:
@@ -123,6 +125,9 @@ def select_context(trace, contact, ordered, facts):
     if topic == "backlog" and re.search(r"\b(?:rollout|rolled out)\b", context, re.I) and re.search(
             r"\b(?:tool|software|platform|workflow)\b", context, re.I):
         topic = "regression testing"
+    followup_topic = next((key for key, (_, _, pattern) in TOPICS.items()
+                           if key != topic and pattern and re.search(pattern, remit + " " + context, re.I)),
+                          "incident triage" if topic == "migration" else "migration")
     case = matched_proof(trace, topic, context, industry_fallback=True)
     sponsor = role_angle(contact) == "budget_owner"
     if sponsor and case and case.get("sponsor_result"):
@@ -130,7 +135,7 @@ def select_context(trace, contact, ordered, facts):
     proof = proof_record(case) if case else None
     if proof:
         register_proof(trace, proof)
-    return {"sponsor": sponsor, "event": event, "trigger": key, "topic": topic, "work": TOPICS[topic][1],
+    return {"followup_topic": followup_topic, "sponsor": sponsor, "event": event, "trigger": key, "topic": topic, "work": TOPICS[topic][1],
             "role_question": ANGLE_COPY[role_angle(contact)][3], "recipient_evidence": personal}, proof
 
 
@@ -149,15 +154,49 @@ def proof_sentence(name, result, guide):
     return f'{name} reports “{result}” with Devin.'
 
 
+def numeric_claim_text(row, text):
+    guide = row.get("guide") or {}
+    if guide.get("block") == DAY3 and guide.get("revision", 0) >= 12:
+        return re.sub(r"\b15 min(?:ute)?s? this week\b", "time this week", text, flags=re.I)
+    return text
+
+
+def cadence_issue(row, text):
+    spec = row.get("guide") or {}
+    if spec.get("revision", 0) < 12 or row.get("channel") != "email" or row.get("template_id") == "guide_extra":
+        return ""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    name = greeting_name(row["recipient"], row.get("given_name"))
+    if len(lines) < 3 or lines[0] != f"Hi {name}," or "Best," not in lines[-2:]:
+        return "Use the recipient’s greeting and close with Best, followed by your optional signature."
+    body = lines[1:lines.index("Best,")]
+    if not body:
+        return "Include the email body."
+    if spec["block"] == DAY3:
+        if not (2 <= len(body) <= 3 and re.search(r"\b15 min(?:ute)?s? this week\b", body[-1], re.I)
+                and body[-1].endswith("?") and sum(line.count("?") for line in body) == 1):
+            return "Day 3 needs two or three body lines ending with one ask for 15 minutes this week."
+    elif spec["block"] == DAY7:
+        if (len(body) != 1 or body[0].count("?") != 1 or not body[0].endswith("?")
+                or len(body[0].split()) > 25 or not re.search(r"priority|priorities|right person|better person|question for|more of a|someone else|leave it|on your .{0,20}list", body[0], re.I)
+                or re.search(r"https?://|minutes?|meeting|book a call", body[0], re.I)):
+            return "Day 7 needs one short priority or referral question."
+    return ""
+
+
 def render(trace, row, facts):
-    guide = templates()
     spec = row["guide"]
+    current = spec.get("revision", 0) >= 12
+    guide = templates(None if current else GUIDE.parent / "archive" / "outreach-through-v11.md")
     event, block = spec["event"], spec["block"]
-    raw = guide[event][block] if block != "Follow-up" else guide["Additional emails"][block]
+    chapter = "Additional emails" if block == "Follow-up" else event
+    if current and block in {DAY3, DAY7}:
+        chapter = "Cold email cadence"
+    raw = guide[chapter][block]
     if spec.get("revision", 0) < 6 and block in {"Day 4 · Email 2", "Day 7 · Email 3"}:
         raw = templates(GUIDE.parent / "archive" / "followups-through-v5.md")[event][block]
     name = greeting_name(row["recipient"], row.get("given_name"))
-    if spec.get("revision", 0) >= 6 and block in {"Day 4 · Email 2", "Day 7 · Email 3"}:
+    if not current and spec.get("revision", 0) >= 6 and block in {"Day 4 · Email 2", "Day 7 · Email 3"}:
         index = int(block.startswith("Day 7"))
         contact = next((c for c in trace["contacts"] if c["id"] == row["contact"]), {})
         angle = role_angle(contact)
@@ -188,7 +227,7 @@ def render(trace, row, facts):
         work_line = f"{case['name']} used Devin to {work_example}. " if work_example else ""
         if spec["revision"] >= 10:
             linked_name = f"{case['name']} ({case['url']})"
-            case_example = work_line + proof.replace(case["name"], linked_name, 1)
+            case_example = ("" if current else work_line) + proof.replace(case["name"], linked_name, 1)
         else:
             case_example = f"{work_line}{proof} {case['url']}"
     funding = re.search(r"\bSeries [A-Z](?:[0-9]+)?\b", news)
@@ -209,7 +248,7 @@ def render(trace, row, facts):
             return work if "e.g." in key else values[key]
         return re.sub(r"\[([^]]+)\]", value, paragraph).strip()
 
-    subject = fill(guide[event]["Day 1 · Email 1"].splitlines()[0].removeprefix("**Subject — ").removesuffix("**"))
+    subject = fill(guide[event]["Day 0 · Email 1" if current else "Day 1 · Email 1"].splitlines()[0].removeprefix("**Subject — ").removesuffix("**"))
     if row["channel"] == "linkedin":
         if spec.get("revision", 0) >= 3:
             # Keep both inputs for the writing pass even when the raw facts need compression.
@@ -254,4 +293,4 @@ def render(trace, row, facts):
         parts.append(fill(paragraph))
     if block.endswith("Email 1") and spec.get("role_question"):
         parts = [spec["role_question"] if part.endswith("?") else part for part in parts]
-    return subject, "\n\n".join(filter(None, parts))
+    return spec.get("thread_subject") or subject, "\n\n".join(filter(None, parts))

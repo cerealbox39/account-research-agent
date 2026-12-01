@@ -3076,7 +3076,7 @@ test('Feedback loads saved writing preferences for all three email days', () => 
   assert.match(html, /value="Direct"/);
   assert.match(html, /value="vi" selected/);
   assert.match(html, /value="templated" selected/);
-  assert.match(html, /Day 4 email<textarea name="instruction-3"[^>]*>Ask about API changes\./);
+  assert.match(html, /Day 3 email<textarea name="instruction-3"[^>]*>Ask about API changes\./);
   assert.match(html, /Day 7 email<textarea name="instruction-4"/);
 });
 

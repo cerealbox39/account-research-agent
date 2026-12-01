@@ -98,7 +98,7 @@ def settings_for(drafts=None):
             raise ValueError("Unknown draft setting")
         settings.update(drafts)
     days = settings["days"]
-    if days != [1, 1, 4, 7] and (not isinstance(days, list) or not 1 <= len(days) <= 3 or any(type(day) is not int or day < 0 for day in days)
+    if days not in ([0, 0, 3, 7], [1, 1, 4, 7]) and (not isinstance(days, list) or not 1 <= len(days) <= 3 or any(type(day) is not int or day < 0 for day in days)
             or days[0] != 0 or days != sorted(set(days))):
         raise ValueError("Draft days must start at 0, increase, and have one to three entries")
     for field, allowed in {"language": ("en", "id", "vi"), "length": ("short", "standard"), "subject_mode": ("ai", "templated")}.items():
@@ -181,7 +181,10 @@ def validate_copy(text, subject, draft, limits, *, allowed_number_text, meeting_
         raise ValueError("Draft contains a banned phrase")
     if SECURITY_LEAD.search((subject + "\n" + text).strip()):
         raise ValueError("Security and regulation cannot lead a draft")
-    if unverified_numbers(text, subject, allowed_number_text, meeting_ask=meeting_ask):
+    if issue := outreach_guide.cadence_issue(draft, text):
+        raise ValueError(issue)
+    numeric_text = outreach_guide.numeric_claim_text(draft, text)
+    if unverified_numbers(numeric_text, subject, allowed_number_text, meeting_ask=meeting_ask):
         raise ValueError("Draft contains a number not present in a supplied source or the proposed offer")
     return count
 
@@ -903,7 +906,6 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
             evidence, focus, has_facts=bool(ordered), target_name=subject["name"], facts=facts)
         match = match_customer(trace, [focus] if focus else [], for_outreach=True)
         context, proof = outreach_guide.select_context(trace, subject, ordered, facts)
-        facts = evidence_facts(trace)
         plan = []
         for touch, (day, channel, kind, block) in enumerate([*outreach_guide.TOUCHES, *extras], 1):
             row = {"id": f"d_{subject['id']}_{touch:02}", "contact": subject["id"], "recipient": subject["name"],
@@ -914,15 +916,26 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
                    "template_id": "guide_extra" if block == "Follow-up" else "guide_sequence",
                    "guide": {**context, "block": block, "prose_proof": True, "revision": outreach_guide.DRAFT_REVISION}, "proof": proof, "facts_used": [],
                    "offer": "", "model_response_key": None}
+            if block in {outreach_guide.DAY3, outreach_guide.DAY7}:
+                next_topic = context["followup_topic"]
+                row["guide"].update(topic=next_topic, trigger="")
+                row["proof"] = None
+                if block == outreach_guide.DAY3:
+                    case = outreach_guide.matched_proof(trace, next_topic, subject.get("title", ""))
+                    if case:
+                        row["proof"] = outreach_guide.proof_record(case)
+                        outreach_guide.register_proof(trace, row["proof"])
             if subject.get("given_name"):
                 row["given_name"] = subject["given_name"]
             plan.append(row)
+        facts = evidence_facts(trace)
         keep_sequence_identities(plan, prior)
         pending = [row for row in plan if row["id"] not in delivered and (not refresh_ids or row["id"] in refresh_ids)]
         for row in pending:
             if row["id"] in failed_writes:
                 row["writing_attempt"] = failed_writes[row["id"]] + 1
-            row["facts_used"] = [key for key in (context["trigger"], proof and proof["fact_id"]) if key]
+            proof = row.get("proof")
+            row["facts_used"] = [key for key in (row["guide"]["trigger"], proof and proof["fact_id"]) if key]
             title, text = outreach_guide.render(trace, row, facts)
             if row["kind"] == "first_email" and proof and len(text.split()) > hard_limits(rules)[0]:
                 row["proof"] = None
@@ -934,7 +947,13 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
             row.update(subject=title, text=text)
         outreach_writer.polish(trace, pending, facts, settings_for(), rules,
                                config.get("max_spend", 5) if max_spend is None else max_spend, earlier=new)
+        opening_subject = next((r["subject"] for r in [*pending, *trace.get("drafts", [])]
+                                if r.get("contact") == subject["id"] and r["kind"] == "first_email" and r.get("subject")), "")
         for row in pending:
+            if opening_subject and row["guide"]["block"] in {outreach_guide.DAY3, outreach_guide.DAY7}:
+                row["subject"] = row["guide"]["thread_subject"] = opening_subject
+                if reviewed := row.get("writing_pass"):
+                    reviewed.update(subject=opening_subject, source_signature=outreach_writer.signature(row, facts))
             title, text = row["subject"], row["text"]
             ask = next((line for line in text.splitlines() if line.startswith("Open to 15 minutes")), None)
             try:

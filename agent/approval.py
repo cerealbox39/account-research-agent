@@ -234,6 +234,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
     duplicate_ids = []
     missing_case_ids = []
     narrow_sponsor_ids = []
+    cadence_errors = []
     roles, matched_claims, untailored = {}, {}, {}
     hard_rules = active_rules((ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8"))["hard"]
     limit = min((value for rule in hard_rules if (value := word_limit(rule)) is not None and value > 0), default=None)
@@ -312,14 +313,15 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
         legacy_cold = row.get("cold_template") in {"first_email", "follow_up"}
         has_required_claims = (True if guide or is_generic or legacy_cold and not is_intro
                                else (blurb_sourced if is_intro else any(mapped)))
-        if guide and guide["event"] != outreach_guide.NEWS:
+        if guide and guide["event"] != outreach_guide.NEWS and not (guide.get("revision", 0) >= 12 and guide["block"] in outreach_guide.FOLLOWUP_BLOCKS):
             trigger = guide["trigger"]
             has_required_claims = (trigger in row["facts_used"] and trigger in facts and
                                    outreach_guide.event_for(facts[trigger]["claim"], row["recipient"]) == guide["event"])
         saved_proof = (row.get("proof") or {}).get("fact_id")
         missing_proof = first_touch and saved_proof in row["facts_used"] and fixed.get("proof_line") not in body
         if (trace.get("mode") == "live" and guide and guide.get("revision", 0) >= 9
-                and guide.get("block") in outreach_guide.FOLLOWUP_BLOCKS):
+                and guide.get("block") in outreach_guide.FOLLOWUP_BLOCKS
+                and (guide["revision"] < 12 or guide["block"] == outreach_guide.DAY3 and saved_proof)):
             case = outreach_guide.verified_proof(saved_proof, facts[saved_proof]) if saved_proof in facts else None
             linked = False
             if case:
@@ -338,11 +340,13 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
                 or unsupported
                 or subject and subject not in fixed_subjects and not mapped_line(subject, quotes)):
             claim_errors.append(row["id"])
-        if unverified_numbers(text, subject, "\n".join(quotes), meeting_ask=fixed.get("cold_cta") if role_led else guide_ask):
+        if unverified_numbers(outreach_guide.numeric_claim_text(row, text), subject, "\n".join(quotes), meeting_ask=fixed.get("cold_cta") if role_led else guide_ask):
             number_errors.append(row["id"])
         contact = contacts[row["contact"]]
         if row.get("route") == "direct" and role_angle(contact) == "budget_owner" and sponsor_impact_issue(text):
             narrow_sponsor_ids.append(row["id"])
+        if issue := outreach_guide.cadence_issue(row, text):
+            cadence_errors.append(issue)
         role_used, used_facts = draft_specificity(row, contact, quotes, fixed, grounded)
         if first_touch:
             role_used = fixed["work_line"] in body
@@ -409,7 +413,8 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
         result("length", "fail" if long_blurbs else "warn" if long else "pass",
                with_drafts("Forwardable blurb must be under 100 words", long_blurbs) if long_blurbs
                else with_drafts("Length limit exceeded", long) if long else "Within length limits"),
-        result("hard_rules", "fail" if hard_errors or narrow_sponsor_ids else "pass",
+        result("hard_rules", "fail" if hard_errors or narrow_sponsor_ids or cadence_errors else "pass",
+               cadence_errors[0] if cadence_errors else
                with_drafts("Ask the sponsor about business impact instead of a scoped pilot or ticket", narrow_sponsor_ids) if narrow_sponsor_ids else
                with_drafts("Active hard rule violated", hard_errors) if hard_errors else "Active hard rules satisfied"),
         result("sequence", "pass" if available and not waiting else "fail",

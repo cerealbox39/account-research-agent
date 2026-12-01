@@ -2737,17 +2737,19 @@ function reachDraft(contact, channel) {
 }
 
 function reachSelector(contact, active) {
+  const introOnly = Boolean(crmPartner(contact.id));
   const methods = [['introduction', 'Warm intro'], ['email', 'Email'], ['linkedin', 'LinkedIn']];
   return `<div class="reach-method"><span id="reach-method-label">Reach out by</span>
     <div class="segmented" role="group" aria-labelledby="reach-method-label">${methods
       .filter(([value]) => value !== 'introduction' || contact.centre !== 'connector')
       .map(([value, text]) => `<button type="button" data-action="select-reach" data-method="${value}"
-        aria-pressed="${value === active}" ${value === 'linkedin' && !reachDraft(contact, value) && value !== active ? 'disabled' : ''}>${text}</button>`).join('')}</div></div>`;
+        aria-pressed="${value === active}" ${(introOnly ? value !== 'introduction' : value === 'linkedin' && !reachDraft(contact, value) && value !== active) ? 'disabled' : ''}>${text}</button>`).join('')}</div></div>`;
 }
 
 function selectReach(method) {
   const contact = person(state.contact);
   if (!contact || !['introduction', 'email', 'linkedin'].includes(method)) return;
+  if (crmPartner(contact.id)) return;
   const draft = reachDraft(contact, method);
   if (method === 'linkedin' && !draft || method === 'introduction' && contact.centre === 'connector') return;
   stopEditingDraft();
@@ -2794,11 +2796,13 @@ function introductionMessage(contact, acquaintance = '', kind = state.introducti
 }
 
 function renderIntroduction(contact) {
+  const heading = '<div class="panel-head"><h2>Ask for an introduction</h2></div>';
+  if (crmPartner(contact.id)) return `<article class="panel">${heading}${partnerIntroductionForm(contact)}</article>`;
   const profile = contactLinkedIn(contact);
   const routes = (trace().paths?.connectors || []).filter(row => row.target_id === contact.id && row.intro_gate);
   const saved = routes.map(path => ({path, draft: sendDraft(contact.id, path.id)})).find(row => row.draft);
   const name = state.introductionNames[contact.id] ?? saved?.path.name.split(/\s+/)[0] ?? '';
-  return `<article class="panel"><div class="panel-head"><h2>Ask for an introduction</h2></div>
+  return `<article class="panel">${heading}
     <p class="note-hint">Find existing warm connections to introduce us on LinkedIn.
       ${profile ? link(profile, `${contact.name} on LinkedIn`, 'source') : 'No LinkedIn profile verified for this contact.'}</p>
     <form id="introduction-form" data-id="${escape(contact.id)}">
@@ -2823,22 +2827,20 @@ function draftBody(draft) {
   return body.split(url).map(escape).join(link(url, (draft.proof.name || 'Customer') + ' case study', 'source'));
 }
 
-function renderPartnerSequence(partner) {
+function partnerIntroductionForm(partner) {
   const targets = orderedContacts().filter(row => row.centre !== 'connector' && !row.deprioritised_reason);
   const target = targets[0];
-  return `<header class="outreach-identity"><h1>${escape(partner.name)}</h1><p>${escape(partner.company)} · ${escape(partner.role)}</p></header>
-    <section class="sequence-layout"><article class="panel"><h2>Warm introduction</h2>
-    ${partner.deprioritised_reason ? '<p>This partner has been deprioritised.</p>' : !target ? '<p>Add an account contact to request an introduction.</p>' :
+  return partner.deprioritised_reason ? '<p>This partner has been deprioritised.</p>' : !target ? '<p>Add an account contact to request an introduction.</p>' :
       `<form id="copy-partner-intro"><label class="field">Request introduction to<select name="target" data-partner="${escape(partner.id)}">
         ${targets.map(row => `<option value="${escape(row.id)}">${escape(row.name)}</option>`).join('')}</select></label>
         <label class="field">Message to ${escape(partner.name)}<textarea name="message" rows="8" required>${escape(introductionMessage(target, partner.given_name || partner.name, 'Cognition Partner'))}</textarea></label>
-        <div class="form-actions"><button type="submit" class="primary">Copy introduction request</button></div></form>`}</article></section>`;
+        <div class="form-actions"><button type="submit" class="primary">Copy introduction request</button></div></form>`;
 }
 
 function renderSequence() {
   const contact = person(state.contact);
   if (!contact) return '<p class="empty">Select a contact from the outreach plan.</p>';
-  if (crmPartner(contact.id)) return renderPartnerSequence(contact);
+  const partner = crmPartner(contact.id);
   const steps = sequenceFor(contact.id).filter(row => row.channel !== 'whatsapp' && (state.outreachPath !== 'direct' || !row.route || row.route === 'direct'));
   const draft = activeDraft();
   const step = steps.find(item => Number(item.touch) === Number(draft?.touch) && item.channel === draft?.channel) ||
@@ -2858,12 +2860,12 @@ function renderSequence() {
   const editing = Boolean(draft) && state.editingDraft === draftKey(draft);
   const canRegenerate = draft || steps.some(item => item.status === 'blocked') ||
     (state.outreachPath === 'direct' && trace().input?.view !== 'abm' && !contact.deprioritised_reason);
-  const intro = state.outreachPath === 'introduction' && contact.centre !== 'connector';
+  const intro = Boolean(partner) || (state.outreachPath === 'introduction' && contact.centre !== 'connector');
   const role = label(contact.role_status);
   const active = intro ? 'introduction' : draft?.channel === 'linkedin' ? 'linkedin' : 'email';
-  const header = `<header class="outreach-identity"><h1>${!draft?.recipient || draft.recipient === contact.name ? contactProfileLink(contact, true) : escape(contact.name)}</h1>
-    <p>${researchProse(contact.title)}</p><div class="tags">${tag(label(draft?.route || trace().route?.name || 'Not routed'))}
-    ${tag(['confirmed','rep-confirmed'].includes(contact.role_status) ? '✓ ' + role : role)}${paused ? tag('Auto-paused', 'amber') : ''}</div></header>`
+  const header = `<header class="outreach-identity"><h1>${!partner && (!draft?.recipient || draft.recipient === contact.name) ? contactProfileLink(contact, true) : escape(contact.name)}</h1>
+    <p>${partner ? escape(partner.company + ' · ' + partner.role) : researchProse(contact.title)}</p><div class="tags">${partner ? tag('Cognition Partner') : tag(label(draft?.route || trace().route?.name || 'Not routed'))}
+    ${partner ? '' : tag(['confirmed','rep-confirmed'].includes(contact.role_status) ? '✓ ' + role : role)}${paused ? tag('Auto-paused', 'amber') : ''}</div></header>`
     + reachSelector(contact, active);
   if (intro) return header + `<section class="sequence-layout"><div class="sequence-main">${renderIntroduction(contact)}</div>${renderUsefulInformation(contact)}</section>`;
   return header + `<section class="sequence-layout"><div class="sequence-main">${renderTimeline(steps.filter(item => !item.collapsed), draft)}${steps.some(item => item.collapsed) ? `<details class="cold-backup"><summary>Cold backup · fallback only</summary>${renderTimeline(steps.filter(item => item.collapsed), draft)}</details>` : ''}<article class="panel"><div class="panel-head"><h2>${draft ? `Step ${escape(draft.touch)} · ${escape(channelName(draft.channel))}` : 'Next-step draft'}</h2>${draft && !editing ? `<button class="icon" data-action="edit-draft" aria-label="Edit draft" ${['sent','opened','replied','bounced'].includes(step?.status) ? 'disabled title="Delivered drafts are read-only"' : ''}>✎</button>` : ''}</div>${editing ? renderEditDraft(draft) : `${draft ? `<div class="tags">${signalStrengthTag(draft)}</div>${draft.subject ? `<div class="subject">Subject: ${escape(draft.subject)}</div>` : ''}${draft.writing_notice && !draft.edit_diff ? `<p class="small">Awaiting AI approval · ${escape(draft.writing_notice)}</p>` : ''}<div class="draft">${needsLinkedInReview(draft) ? 'Regenerate this note for AI approval.' : draftBody(draft)}</div>${firstTouchContext(draft)}` : `<p class="empty">${unavailable('load_sequence') ? 'Drafting and sequences are awaiting the shared core.' : 'No draft for this contact yet.'}</p>`}<div class="actions"><button class="primary" data-action="approve-contact" ${!draft || paused || needsLinkedInReview(draft) || ['sent','opened','copy_ready'].includes(step?.status) ? 'disabled' : ''}>${draft?.channel === 'whatsapp' ? 'Review WhatsApp draft' : `Review step ${escape(draft?.touch || 1)}`}</button>${gmailCompose ? link(gmailCompose.compose_url, 'Open in Gmail ↗', 'secondary-link') : ''}${canRegenerate ? (needsLinkedInReview(draft) || (draft?.writing_notice && !draft.edit_diff && draft.channel === 'linkedin')

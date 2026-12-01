@@ -961,6 +961,12 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
                                       allowed_number_text=" ".join([row["recipient"], trace["input"]["name"] or "",
                                                                   *(facts[k]["claim"] for k in row["facts_used"])]))
             except ValueError as exc:
+                if row["channel"] == "linkedin" and row.get("writing_notice"):
+                    # Keep a retryable slot when even the unapproved template exceeds the limit.
+                    row.update(text="", subject="", word_count=0, edit_diff="",
+                               original={"text": "", "subject": "", "facts_used": list(row["facts_used"])})
+                    new.append(row)
+                    continue
                 if blocked_steps is None:
                     raise
                 blocked_steps.append({**row, "status": "blocked", "reason": str(exc)})

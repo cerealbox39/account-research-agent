@@ -424,3 +424,25 @@ def test_rejects_wrong_followup_format(warm_sequence, day, body):
     row = next(row for row in rows if row["day"] == day)
     assert row["subject"] == rows[0]["subject"]
     assert outreach_guide.cadence_issue(row, f"Hi James,\n\n{body}\n\nBest,")
+
+
+def test_live_linkedin_approval_requires_the_reviewed_text(warm_sequence, monkeypatch):
+    from agent import outreach_writer
+    from agent.evidence import evidence_facts
+
+    _, trace = warm_sequence()
+    trace["mode"] = "live"
+    monkeypatch.setattr(outreach_writer, "_live_keys", lambda *_: {})
+    rows = drafts.research_drafts(trace, {}, contact_id="c_james")
+    note = next(row for row in rows if row["channel"] == "linkedin")
+    steps = [dict(row, status="scheduled") for row in rows]
+
+    def blocked():
+        _, checks = check_plan(trace, steps, ["c_james"], note["touch"], {}, [])
+        return any(c["id"] == "linkedin_review" and c["result"] == "fail" for c in checks)
+
+    assert blocked()
+    note["writing_pass"] = dict(subject="", text=note["text"], source_signature=outreach_writer.signature(note, evidence_facts(trace)))
+    assert not blocked()
+    note["text"] += " Edited."
+    assert blocked()

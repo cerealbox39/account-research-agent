@@ -12,6 +12,8 @@ from uuid import uuid4
 
 from .outreach_guide import stale_openers, templates as outreach_templates
 from .account_names import rerun_target
+from .evidence import evidence_facts
+from .outreach_writer import needs_linkedin_review
 from ._keys import _NAMES
 from .company import COMPANY_IDENTITY_FIELDS, UOB_OFFLINE_DOMAINS, preferred_company_identity
 from .research_execution import EXECUTION, REPORT_PARTS, ResearchExecution
@@ -257,7 +259,11 @@ class CoreBackend:
                     return default
 
             steps = optional("load_sequence", [], run_id=run_id)
+            delivered = {s["id"] for s in steps if s.get("status") in {"sent", "opened", "replied", "bounced"}}
+            notes = [r for r in trace.get("drafts", []) if r.get("channel") == "linkedin" and r["id"] not in delivered]
+            facts = evidence_facts(trace) if notes and trace.get("mode") == "live" else {}
             return {
+                "pending_linkedin_review": [r["id"] for r in notes if needs_linkedin_review(trace, r, facts)],
                 "trace": trace,
                 "rerun_target": rerun_target(trace.get("input", {})),
                 "company": self.core.company_summary(trace),

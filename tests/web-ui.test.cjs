@@ -3121,3 +3121,11 @@ test('Contacts links the name to a known profile and keeps search available for 
   run("delete state.view.trace.contacts[0].linkedin_url");
   assert.match(run('renderContactCard(person("cam"))'), /<h3>Cam Smith<\/h3>[\s\S]*>Search LinkedIn</);
 });
+
+test('a pending LinkedIn review withholds Copy only for the affected note', () => {
+  const run = browser();
+  run("state.view={pending_linkedin_review:['waiting']}");
+  assert.equal(run("canCopyDraft({id:'waiting',channel:'linkedin'})"), false);
+  assert.equal(run("canCopyDraft({id:'approved',channel:'linkedin'})"), true);
+  assert.equal(run("canCopyDraft({id:'email',channel:'email'})"), true);
+});

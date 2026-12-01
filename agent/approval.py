@@ -226,13 +226,15 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
     recipient_ids = contacts.keys() | {
         cid for draft in drafts if (cid := warm_intro_recipient_id(trace, draft))
     }
-    facts = {key: fact for key, fact in evidence_facts(trace).items()
+    all_facts = evidence_facts(trace)
+    facts = {key: fact for key, fact in all_facts.items()
              if public_url(fact["url"]) and (iso_day(fact["event_date"]) or verified_proof(key, fact))}
     role = [contacts[row["contact"]]["role_status"] for row in drafts]
     company_name = trace["input"].get("name", "")
     claim_errors, number_errors, long, long_blurbs, hard_errors = [], [], [], [], []
     duplicate_ids = []
     missing_case_ids = []
+    pending_notes = []
     narrow_sponsor_ids = []
     cadence_errors = []
     roles, matched_claims, untailored = {}, {}, {}
@@ -242,6 +244,8 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
     for row in drafts:
         if trace.get("mode") == "live" and outreach_writer.duplicate_recipient_copy(row, row["text"], trace["drafts"]):
             duplicate_ids.append(row["id"])
+        if outreach_writer.needs_linkedin_review(trace, row, all_facts):
+            pending_notes.append(row["id"])
         quotes = supported_text(row, facts, company_name)
         text, subject = row["text"], row["subject"]
         if row.get("formatting"):
@@ -393,6 +397,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
     if len(drafts) > 1 and untailored:
         missing_specificity += " for " + ", ".join(untailored)
     return drafts, [
+        *([result("linkedin_review", "fail", with_drafts("LinkedIn copy needs OpenAI approval", pending_notes))] if pending_notes else []),
         result("sourced_claims", "fail" if claim_errors else "pass",
                with_drafts("Follow-up needs a verified customer result and its case-study link", missing_case_ids) if missing_case_ids else
                with_drafts("Missing or unsupported claims", claim_errors) if claim_errors else "Claims mapped to verified sources"),

@@ -464,12 +464,16 @@ def regenerate(
             if stale_ids := stale_openers(trace, steps, retry_note=retry_note).get(contact_id):
                 config = load_run_config()
                 research_drafts(trace, config, contact_id=contact_id, previous_steps=steps, refresh_ids=stale_ids)
+                if retry_note and any(r.get("edit_diff") or r.get("formatting") for r in drafts if r["id"] == retry_note):
+                    replacement = next(r for r in trace["drafts"] if r["id"] == retry_note)
+                    if not replacement.get("writing_pass"):
+                        raise ValueError(replacement.get("writing_notice") or "LinkedIn review did not approve a replacement.")
                 save_trace(trace)
                 write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"],
                                blocked_steps=[s for s in steps if s["status"] == "blocked"])
                 return [r for r in trace["drafts"] if r["contact"] == contact_id and r["channel"] in {"email", "linkedin"}]
             if retry_note:
-                raise ValueError("Only an untouched, unsent LinkedIn template can be retried.")
+                raise ValueError("Only an unsent LinkedIn note in an active sequence can be retried.")
             return drafts
         if retry_note:
             raise ValueError("LinkedIn draft not found.")

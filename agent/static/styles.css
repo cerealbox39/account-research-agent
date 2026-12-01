@@ -1516,12 +1516,14 @@ form .field+.field {
   border-radius: var(--radius-control)
 }
 .start .search-form button { padding-inline: var(--space-5) }
-.start .search-hint {
-  margin: var(--space-2) 0 0;
+.start .search-results:empty { margin: 0 }
+.start .demo-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
   color: var(--muted)
 }
-.start .search-results:empty { margin: 0 }
-.start .demo-description { margin-bottom: var(--space-3) }
 .start .first-run-setup {
   margin-top: var(--space-5);
   padding-top: var(--space-4);
@@ -1570,10 +1572,6 @@ form .field+.field {
   color: var(--muted)
 }
 
-.search-hint {
-  margin-top: var(--space-4);
-  font-size: var(--type-caption)
-}
 
 .contacts-layout {
   display: grid;

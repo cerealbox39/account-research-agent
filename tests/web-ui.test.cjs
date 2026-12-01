@@ -18,12 +18,15 @@ test('the landing screen offers UOB only in Demo and company search only in Live
   const run = browser();
   const html = run('state.settings.offline=true; renderStart()');
   assert.match(html, /aria-pressed="true">Demo/);
+  assert.match(html, /No keys needed/);
   assert.match(html, /data-action="open-uob-demo">Open UOB demo/);
   assert.doesNotMatch(html, /id="search-form"/);
   assert.match(html, /data-action="navigate" data-screen="history">View history/);
   const live = run('state.settings.offline=false; renderStart()');
   assert.match(live, /aria-pressed="true">Live/);
   assert.match(live, /id="search-form"/);
+  assert.match(live, /placeholder="Company or website, e.g. DBS"/);
+  assert.doesNotMatch(live, /company-search-hint|No keys needed/);
   assert.doesNotMatch(live, /open-uob-demo/);
 });
 
@@ -1697,11 +1700,11 @@ test('unreadable provider settings leave the offline start screen available with
 
 test('first-run setup is optional and disappears once both required keys are present', () => {
   const run = browser();
-  assert.match(run('renderStart()'), /Live research needs Tavily/);
-  assert.match(run('renderStart()'), /offline demo doesn’t need keys/);
+  assert.match(run('renderStart()'), /Add keys for live research/);
+  assert.match(run('renderStart()'), /data-screen="settings">Connect keys/);
   assert.match(run('renderStart()'), /id="search-form"/);
   run(`state.settings.key_status = {TAVILY_API_KEY:{present:true,source:'local'},OPENROUTER_API_KEY:{present:true,source:'env'}};`);
-  assert.doesNotMatch(run('renderStart()'), /Live research needs Tavily/);
+  assert.doesNotMatch(run('renderStart()'), /Add keys for live research/);
 });
 
 test('provider form posts only new active credentials', () => {

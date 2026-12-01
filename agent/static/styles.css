@@ -1467,7 +1467,7 @@ form .field+.field {
   color: var(--on-background)
 }
 .start h1 {
-  font-size: var(--type-title);
+  --type-title: 1.875rem;
   letter-spacing: -.035em;
   line-height: 1.25
 }

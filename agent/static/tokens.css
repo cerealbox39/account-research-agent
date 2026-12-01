@@ -48,12 +48,6 @@
 }
 
 :root {
-  --next-step-bg: #1b1b1a;
-  --next-step-edge: #383836;
-  --next-step-text: #c9c7bf;
-  --next-step-link: #83bdff;
-  --next-step-amber: #ffc04f;
-  --next-step-amber-bg: #422c0c;
   --glass-fill: rgb(255 255 255 / 68%);
   --glass-edge: rgb(255 255 255 / 82%);
   --glass-filter: blur(10px) saturate(115%);

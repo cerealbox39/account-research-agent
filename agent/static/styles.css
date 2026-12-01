@@ -3761,13 +3761,13 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   align-items: start;
   gap: var(--space-5) var(--space-4);
   padding: var(--space-6);
-  background: var(--next-step-bg);
-  border: 1px solid var(--next-step-edge);
-  color: var(--next-step-text);
+  background: var(--canvas);
+  border: var(--border);
+  color: var(--ink);
   box-shadow: none;
 }
 #research-content .summary-next-step .next-step-label,
-#research-content .summary-next-step a { color: var(--next-step-link) }
+#research-content .summary-next-step a { color: var(--link) }
 .next-step-label::before {
   content: "";
   display: inline-block;
@@ -3778,14 +3778,14 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   vertical-align: .05em;
 }
 #research-content .next-step-action {
-  color: var(--canvas);
+  color: var(--ink);
   font-size: var(--type-section);
   font-weight: var(--weight-strong);
   margin: 0;
 }
 #research-content .next-step-cta {
-  background: var(--canvas);
-  color: var(--ink);
+  background: var(--tint);
+  color: var(--link);
   border-radius: var(--radius-control);
 }
 .next-step-use-case { grid-column: 1 / -1 }
@@ -3799,8 +3799,8 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
 .hypothesis-label {
   padding-inline: var(--space-2);
   border-radius: var(--radius-pill);
-  color: var(--next-step-amber);
-  background: var(--next-step-amber-bg);
+  color: var(--link);
+  background: var(--tint);
   font-size: var(--type-caption);
 }
 #research-content .next-step-use-case p { margin: var(--space-2) 0 0 }

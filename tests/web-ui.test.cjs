@@ -263,7 +263,7 @@ test('key contacts show named minus ones with unverified reporting lines', () =>
   assert.match(html, /reporting line unverified/);
 });
 
-test('Detailed Report has four Tavily lanes and AI Overview uses the shared contact chart', () => {
+test('Company Overview has four Tavily lanes and AI Overview uses the shared contact chart', () => {
   const run = browser();
   run(`const item={claim:'Acme published its results.',url:'https://example.test/results',event_date:'2026-10-31'};
     const profileLink='https://imagine.ai/research/acme';
@@ -334,7 +334,7 @@ test('source labels shorten company URLs and inline Markdown citations', () => {
   assert.match(run(`source(${JSON.stringify(careers)}, '2026-10-31')`), />Airwallex Careers · 2026-10-31</);
 });
 
-test('Detailed Report groups current metrics and separates the four kinds of news', () => {
+test('Company Overview groups current metrics and separates the four kinds of news', () => {
   const run = browser();
   run(`const row=(claim,event_date)=>({claim,event_date,url:'https://example.test/release'});
     state.view={trace:{},business_report:{sections:{
@@ -428,7 +428,7 @@ test('report sections collapse accessibly and remember the preference', () => {
   html = run('renderResearch()');
   const detail = html.slice(html.indexOf('id="report-detail"'),html.indexOf('id="report-ai-overview"'));
   assert.match(detail,/data-collapsed="true"/);
-  assert.match(detail,/aria-expanded="false" aria-controls="report-detail-body" aria-label="Expand 2\. Detailed report"/);
+  assert.match(detail,/aria-expanded="false" aria-controls="report-detail-body" aria-label="Expand 2\. Company Overview"/);
   assert.match(detail,/id="report-detail-body" hidden/);
   run(`setReportSectionCollapsed('detail',false)`);
   assert.equal(storage.get('account-cracker.collapsed-report-sections'),'[]');
@@ -468,7 +468,7 @@ test('sidebar arrangement hides the standalone Source health but preserves its s
 
 test('report Copy preserves full safe citation URLs without copying its button label', async () => {
   let copied;
-  const header = {classList:{contains:()=>true},querySelector:()=>({innerText:'2. Detailed report'})};
+  const header = {classList:{contains:()=>true},querySelector:()=>({innerText:'2. Company Overview'})};
   const body = {classList:{contains:()=>false},innerText:'2026-05-01\nA sourced announcement.\nexample.test'};
   const urls = ['https://example.test/news?year=2026&view=full','https://example.test/news?year=2026&view=full',
     'https://example.test/results','javascript:alert(1)','https://user:pass@example.test/private'];
@@ -477,13 +477,13 @@ test('report Copy preserves full safe citation URLs without copying its button l
     copyResult:text=>{copied=text}});
   run('copyText=async text=>copyResult(text)');
   await run('copyReportSection("detail")');
-  assert.equal(copied,'2. Detailed report\n\n2026-05-01\nA sourced announcement.\nexample.test\n\nSources:\nhttps://example.test/news?year=2026&view=full\nhttps://example.test/results');
+  assert.equal(copied,'2. Company Overview\n\n2026-05-01\nA sourced announcement.\nexample.test\n\nSources:\nhttps://example.test/news?year=2026&view=full\nhttps://example.test/results');
   copied=null;
   await run('copyReportSection("missing")');
   assert.equal(copied,null);
 });
 
-test('copying Detailed Report expands claim references without repeating prose on screen', async () => {
+test('copying Company Overview expands claim references without repeating prose on screen', async () => {
   let copied;
   const original = {textContent:'See Why now ↗',dataset:{researchFact:'research-claim-1'},classList:{contains:()=>false}};
   const section = {children:[original],querySelectorAll:()=>[]};
@@ -788,7 +788,7 @@ test('Route header shows the plain-language route and never the unknown band', (
   assert.match(run(`accountHeading({showRoute:true})`),/Route:<\/strong> Cold outreach/);
 });
 
-test('Summary uses slim sizing cards and Detailed report awaits Tavily on older runs', () => {
+test('Summary uses slim sizing cards and Company Overview awaits Tavily on older runs', () => {
   const run = browser();
   run(`state.view={trace:{deal_size:{band:'large',total:8,known_inputs:2,inputs:[
       {name:'employees',value:12000,pts:2,url:'https://example.test/employees',event_date:'2026-05-28'},
@@ -3024,7 +3024,7 @@ test('GTM Engineer timing shows provider calls, retries, cache reuse and first f
   const report = run(`renderResearchTiming({first_result_ms:12500,full_report_ms:42000,stages:{
     detailed_report:{elapsed_ms:28000,calls:{Tavily:5,OpenAI:2},retries:{OpenAI:1},reused_pages:3}}})`);
   assert.match(report, /First findings 12\.5 s · Full report 42\.0 s/);
-  assert.match(report, /Detailed Report.*28\.0 s/);
+  assert.match(report, /Company Overview.*28\.0 s/);
   assert.match(report, /Tavily 5, OpenAI 2/);
   assert.match(report, /OpenAI 1<\/td><td>3/);
 });

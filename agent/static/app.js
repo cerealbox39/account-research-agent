@@ -848,7 +848,7 @@ function renderAccounts() {
 
 const stageNames = {
   early_ai: 'Early company AI research', company_news: 'Company news searches', overview_discovery: 'AI profile discovery', account_lookup: 'Company search and domain lookup', company: 'Company facts', contacts: 'Contacts', evidence: 'Evidence', route: 'Outreach plan',
-  drafts: 'Drafts', detailed_retrieval: 'Detailed Report retrieval', detailed_report: 'Detailed Report', ai_overview: 'AI Overview',
+  drafts: 'Drafts', detailed_retrieval: 'Company Overview retrieval', detailed_report: 'Company Overview', ai_overview: 'AI Overview',
   synthesis: 'Synthesis', product_sources: 'Devin product sources',
 };
 
@@ -1003,9 +1003,9 @@ function researchText(text, section, points = false) {
   const segments = researchSegments(text);
   if (!researchClaims) return segments.map(segmentHTML).join(' ');
   const names = {'brief-description':'Brief description','why-now':'Why now','suggested-play':'Key insight',
-    summary:'A less obvious angle',detail:'Detailed report','recent-news':'News and activity',
+    summary:'A less obvious angle',detail:'Company Overview','recent-news':'News and activity',
     'tech-stack':'Tech stack','tech-stack-lifecycle':'Tech stack','competitive-intel':'Competitive intel',
-    metrics:'Account summary',internal:'Internal info',partners:'Existing partners','similar-accounts':'Similar won accounts',
+    metrics:'Account summary',internal:'Internal Data',partners:'Existing partners','similar-accounts':'Similar won accounts',
     'inactive-evidence':'Inactive evidence','regulatory-context':'Regulatory context'};
   const name = section.startsWith('evidence:') ? 'Buying signals' : names[section] || 'Summary';
   return segments.map(segment => {
@@ -1055,8 +1055,8 @@ function railHTML() {
   const sources = trace().sources || [];
   const panels = {
     section_nav: `<section class="rail-section"><div class="rail-head"><span class="eyebrow">In this report</span><button class="icon" data-action="panel-order" aria-label="Reorder panels">≡</button></div><nav class="rail-nav" aria-label="Research sections">${[
-      ['summary','Summary',''], ['detail','Detailed report',''], ['ai-overview','AI Overview',''],
-      ['internal','Internal info','CRM']
+      ['summary','Summary',''], ['detail','Company Overview',''], ['ai-overview','AI Overview',''],
+      ['internal','Internal Data','']
     ].map(([id,text,count])=>`<button data-action="report-section" data-section="${id}" class="${state.report === id ? 'selected' : ''}"><span>${text}</span>${count !== '' ? `<span>${escape(count)}</span>` : ''}</button>`).join('')}</nav></section>`,
     my_notes: `<section class="rail-section my-notes-panel"><div class="rail-head"><h3>My notes</h3><button class="icon" data-action="focus-notes" aria-label="Edit my notes">✎</button></div>${notepadHTML()}<button class="wide" data-action="view-comments">View comments${notes.length ? ` · ${notes.length}` : ''}</button>${unavailable('list_research_notes') ? '<p class="note-hint">Notes are awaiting the shared core.</p>' : ''}</section>`,
     source_health: `<section class="rail-section"><div class="eyebrow">Source health</div><div class="source-status"><span>Public sources</span><span class="green">${sources.filter(item => item.status === 'ok').length} available</span></div><div class="source-status"><span>Blocked / skipped</span><span>${sources.filter(item => item.status !== 'ok').length}</span></div><button class="wide" data-action="navigate" data-screen="sources">View sources</button></section>`,
@@ -1612,11 +1612,13 @@ function crmFixtureNote() {
 function renderInternalInfo() {
   const notes = state.view?.company?.proprietary_info;
   const touches = state.view?.company?.crm?.prior_touches || [];
-  return `${crmFixtureNote()}${notes ? `<h4>Private CRM notes</h4><p class="crm-notes">${escape(notes)}</p>` : ''}
-    <div class="report-subsection"><h3>Prior touches</h3><div class="table-wrap report-table-wrap" role="region" aria-label="Prior touches" tabindex="0"><table class="report-table"><thead><tr>${['Date','Type','Owner','What','Outcome'].map(text => `<th scope="col">${text}</th>`).join('')}</tr></thead><tbody>
-      ${touches.map(row => `<tr><td>${escape(row.date)}</td><td>${escape(row.type)}</td><td>${escape(row.owner)}</td><td>${escape(row.what)}${row.contact ? `<p class="small">Contact: ${escape(row.contact)}</p>` : ''}</td><td>${escape(row.outcome)}</td></tr>`).join('') || '<tr><td colspan="5">No prior-touch records supplied by the CRM.</td></tr>'}
-      </tbody></table></div></div>
-    <div class="report-subsection"><h3>Existing CRM relationships</h3>${renderCRMRelationships()}</div>`;
+  return `<div class="detail-report-grid internal-data-grid">${crmFixtureNote()}
+    ${notes ? `<section class="detail-card"><h3>Private CRM notes</h3><p class="crm-notes">${escape(notes)}</p></section>` : ''}
+    <section class="detail-card"><h3>Prior touches</h3>${touches.length ? `<div class="table-wrap report-table-wrap" role="region" aria-label="Prior touches" tabindex="0"><table class="report-table"><thead><tr>${['Date','Type','Owner','What','Outcome'].map(text => `<th scope="col">${text}</th>`).join('')}</tr></thead><tbody>
+      ${touches.map(row => `<tr><td>${escape(row.date)}</td><td>${escape(row.type)}</td><td>${escape(row.owner)}</td><td>${escape(row.what)}${row.contact ? `<p class="small">Contact: ${escape(row.contact)}</p>` : ''}</td><td>${escape(row.outcome)}</td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="muted">No prior-touch records supplied by the CRM.</p>'}</section>
+    <section class="detail-card"><h3>Existing CRM relationships</h3>${crmRelationships().length ? renderCRMRelationships() : '<p class="muted">No CRM relationships supplied for this research.</p>'}</section>
+  </div>`;
 }
 
 function crmRelationships(contact) {
@@ -1648,9 +1650,9 @@ function renderResearch() {
     ${draftFailureNotice()}
     ${trace().synthesis_status ? `<div class="research-part-status"><p class="muted">${escape(trace().synthesis_status)}</p>${researchPartStatus('summary', 'Summary')}</div>` : ''}
     ${renderSummarySection()}
-    ${reportPanel('detail','2. Detailed report',renderDetailedReport())}
+    ${reportPanel('detail','2. Company Overview',renderDetailedReport())}
     ${reportPanel('ai-overview','3. AI Overview',renderAIOverview())}
-    ${reportPanel('internal','4. Internal proprietary info',renderInternalInfo())}
+    ${reportPanel('internal','4. Internal Data',renderInternalInfo())}
     ${sourcesTable(true)}
     <p class="report-help">Highlight information to add a note or send feedback.</p></section></div>`;
   } finally {
@@ -1935,7 +1937,8 @@ function renderAIOverview() {
     ${renderAIOrgMap(overview, sections)}
     <div class="detail-card-pair">${headings.map(([id, title]) =>
       reportCard(title, id === 'use-cases' ? internalCases : sections[id], `ai-${id}`, 'No sourced findings for this section.')).join('')}
-    ${renderRecentJobPostings()}</div>
+    </div>
+    ${renderRecentJobPostings()}
     <section class="detail-card"><h3>Tech stack</h3>${renderTechStack()}</section>
     ${renderMeetingPointers(sections)}
     ${externalSources.length ? `<details class="detail-card detail-disclosure"><summary>Original sources</summary>

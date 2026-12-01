@@ -1104,7 +1104,7 @@ def research_report_sections(trace, *, spend, only=None):
                         LOG.exception("%s research stopped", stage)
                     if stage == "product_sources":
                         return branch, lane_spend, child, []
-                    status = ("Company Research Agent could not save the Detailed Report." if stage == "detailed_report"
+                    status = ("Company Research Agent could not save the Company Overview." if stage == "detailed_report"
                               else "Some AI Overview research could not finish.")
                     field = "business_report" if stage == "detailed_report" else stage
                     if stage == "detailed_report":

@@ -3683,3 +3683,37 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
     --glass-shadow: none;
   }
 }
+
+/* Shared section headers frame the evidence, people and CRM records. */
+#research-content :is(#report-detail, #report-ai-overview, #report-internal) .detail-card > h3 {
+  margin: 0 0 var(--space-3);
+  padding-bottom: var(--space-2);
+  border-bottom: var(--border);
+}
+#research-content :is(#report-detail, #report-ai-overview) .detail-card-pair {
+  gap: var(--space-3);
+  align-items: start;
+}
+#report-detail .business-group + .business-group {
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+}
+#research-content #report-detail .business-group h4 {
+  font-size: var(--type-body);
+  margin-bottom: var(--space-1);
+}
+#report-detail .report-bullets { margin-block: 0 }
+#research-content #report-ai-overview .snapshot-metric {
+  background: var(--surface);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+#report-ai-overview .snapshot-metric dt {
+  text-transform: none;
+  letter-spacing: normal;
+}
+#report-ai-overview .snapshot-value { font-size: var(--type-subheading) }
+#report-internal .crm-notes { max-width: 72ch }
+#report-internal .report-table-wrap { margin: 0 }

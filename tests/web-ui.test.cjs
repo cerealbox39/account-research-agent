@@ -1154,7 +1154,7 @@ test('LinkedIn follow-ups open the actual recipient’s profile, never the under
     drafts:[{id:'followup',contact:'linh',touch:2,channel:'linkedin',recipient:'Maya',text:'A connector follow-up.'}]},
     sequence:[{id:'followup',contact:'linh',touch:2,channel:'linkedin',status:'scheduled',day:3}],rules:{}};`);
   assert.ok(run('renderSequence()').includes('href="https://www.linkedin.com/in/maya"'));
-  assert.match(run('renderSequence()'), /href="https:\/\/www.linkedin.com\/in\/linh"[^>]*>Linh on LinkedIn/);
+  assert.doesNotMatch(run('renderSequence()'), /href="https:\/\/www.linkedin.com\/in\/linh"/);
   run('state.view.trace.contacts[1].profile_url="https://www.linkedin.com/company/example"');
   assert.ok(!run('renderSequence()').includes('Open profile'));
   assert.ok(!run('renderContactCard(person("maya"))').includes('href="https://www.linkedin.com/company/example"'));
@@ -2484,11 +2484,19 @@ test('delivered steps do not offer editing in the sequence view', () => {
 });
 
 test('only email and LinkedIn can be selected for new outreach', async () => {
-  const run = browser();
-  run("state.contact='lead';state.view={trace:{contacts:[{id:'lead',name:'Lead'}],drafts:[]}}");
-  assert.doesNotMatch(run('channelRowHTML()'), /WhatsApp|whatsapp/);
+  const run = browser({document:{querySelector:()=>null}});
+  run("render=()=>{};state.contact='lead';state.view={trace:{contacts:[{id:'lead',name:'Lead'}],drafts:[]}}");
+  assert.doesNotMatch(run('renderSequence()'), /WhatsApp|whatsapp/);
   run("action=()=>{throw new Error('Retired channel called')}");
-  await run("selectChannel('whatsapp')");
+  await run("selectReach('whatsapp')");
+  run("state.view.trace.drafts=[{id:'mail',contact:'lead',route:'direct',channel:'email',touch:1,text:'Email body.'},{id:'li',contact:'lead',route:'direct',channel:'linkedin',touch:2,text:'LinkedIn note.'}]");
+  run("selectReach('linkedin')");
+  assert.match(run('renderSequence()'), /data-method="linkedin"\s+aria-pressed="true"/);
+  assert.equal(run('activeDraft().id'), 'li');
+  run("selectReach('introduction')");
+  assert.match(run('renderSequence()'), /Ask for an introduction/);
+  run("selectReach('email')");
+  assert.equal(run('activeDraft().id'), 'mail');
 });
 
 test('Legacy account figures appear in the Snapshot without source links', () => {

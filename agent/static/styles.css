@@ -1632,6 +1632,7 @@ body:has(#main > .start) > footer {
 }
 
 .contacts-layout .missing-roles {
+  margin-top: var(--space-3);
   padding: 16px 18px;
   border: 0;
   border-radius: var(--radius-card);

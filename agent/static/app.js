@@ -2222,11 +2222,12 @@ function renderContacts() {
       ${navigation.map(([id,name,count]) => `<button data-action="scroll-group" data-group="${id}"${id === activeGroup ? ' class="selected" aria-current="location"' : ''}>${escape(name)} <span>${escape(count)}</span></button>`).join('')}
     </nav><button data-action="add-contact">Add contact</button></section>
     <section class="rail-section my-notes-panel"><h3>My notes</h3>${notepadHTML()}</section></aside>
-    <section id="all-contacts">${renderMissingRoles()}<section id="contact-list">
+    <section id="all-contacts"><section id="contact-list">
     ${cards.map(({contact,group}) => renderContactCard(contact, {
       id:group.id, hidden:Boolean(centre && group !== centre)
     })).join('')}
     <p id="empty-contact-centre" class="empty"${(centre ? centre.rows.length : cards.length) ? ' hidden' : ''}>No public contact found. No name has been inferred.</p></section>
+    ${renderMissingRoles()}
     ${renderPartnerEvidence()}</section>
   </div>`;
 }

@@ -79,13 +79,18 @@ def current_profiles(rows, sources):
         if not (name and title and employer and f" {name_key(title)} " in excerpt
                 and f" {name_key(employer)} " in excerpt):
             continue
-        if re.search(r"\b(?:former(?:ly)?|previously|past role)\b", excerpt):
-            continue
         source = sources[url]
         if source and (f" {name_key(name)} " not in f" {name_key(source['title'])} "
                        or name_key(snippet) not in name_key(source["title"] + " " + source.get("snippet", ""))):
             continue
-        verified.setdefault(name_key(name), []).append({"title": title, "employer": employer, "url": url})
+        role_clauses = [part for part in re.split(r"[|;\n]|,\s*(?=(?:ex[-–—]|formerly\b|previously\b))", snippet, flags=re.I)
+                        if name_key(employer) in name_key(part) and name_key(title) in name_key(part)]
+        if not role_clauses:
+            continue
+        past = re.search(r"\b(?:ex[-–—]|formerly\b|former\b|previously\b|past (?:role|experience)\b|"
+                         r"(?:19|20)\d{2}\s*[-–—]\s*(?:[A-Za-z]{3,9}\s+)?(?:19|20)\d{2}\b)", " ".join(role_clauses), re.I)
+        verified.setdefault(name_key(name), []).append({"title": title, "employer": employer, "url": url,
+                                                       "past": bool(past)})
     return verified
 
 
@@ -121,6 +126,8 @@ def match_google_profiles(site, google_key, key, spend, company, people):
 
 def matched_profile(row, profiles, employer_keys):
     matches = profiles.get(name_key(row["name"]), [])
+    if any(match.get("past") for match in matches):
+        return None
     if len({(match["url"], title_key(match["title"]), employer_key(EMPLOYER_SUFFIX.sub("", match["employer"])))
             for match in matches}) != 1:
         return None
@@ -181,8 +188,8 @@ def add_leaders(trace, candidates, reference):
         role = title_role(title, config)
         contact = existing.get(key) or profiles.get(linkedin)
         if not contact:
-            # Preserve reported executive names even if their role isn't a buying centre.
-            if not role and not re.search(r"\b(?:chief|CEO|COO|CTO|CIO|president|director|head|lead)\b", title, re.I):
+            if not role and not (re.search(r"\b(?:director|head|lead|VP|chief)\b", title, re.I)
+                                 and re.search(r"\b(?:engineering|technology|AI|data|platform|transformation)\b", title, re.I)):
                 continue
             group = config if role else {**config, "roles": [
                 *config["roles"], {"pattern": f"^{re.escape(title)}$", "centre": "executive_sponsor"},
@@ -352,7 +359,9 @@ def enrich_people_and_jobs(trace, site, keys, spend, company):
             "Do not guess manager names or infer a confirmed line. Return each person's full name, "
             "current title, source URL and quote stating that title and name. Return YYYY-MM for since only if the quote "
             "expressly dates the person taking that role. For profiles, search indexed LinkedIn snippets by exact person name for "
-            "existing contacts, reported people and new candidates, including the security lead. Use only each person's own indexed "
+            "existing contacts, reported people and new candidates, including the security lead. Search company engineering blogs, "
+            "AI ownership and engineering leadership interviews for additional named leaders. Return evidence of former roles "
+            "with the explicit past-role wording in the snippet so it can disqualify stale candidates. Use only each person's own indexed "
             "linkedin.com/in/ result. Do not open LinkedIn pages. Include the exact public headline or excerpt from an explicitly "
             "current job containing both the title and employer. Report the actual current job even when it differs from the proposed "
             "title or employer. Ignore old jobs and posts, and leave unresolved profiles out. Never guess URLs or excerpts. "

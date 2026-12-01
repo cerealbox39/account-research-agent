@@ -567,3 +567,14 @@ def test_gemini_backup_is_reused_for_report_after_openrouter_failure(tmp_path, m
         (model.GEMINI_FALLBACK_URL, model.GEMINI_FALLBACK_MODEL),
     ] * 2
     assert not model.using_gemini_fallback()
+
+
+def test_ex_employee_profile_blocks_official_fallback():
+    from agent.report_people import current_profiles, matched_profile, name_key
+    url = "https://www.linkedin.com/in/example"
+    person = {"name": "Ishan Agrawal", "title": "AI", "employer": "Airwallex", "url": url}
+    for snippet in ("ex-AI at Airwallex", "Past experience: AI at Airwallex",
+                    "AI at Airwallex 2021–2024"):
+        matches = current_profiles([{**person, "snippet": snippet}], {url: None})
+        assert name_key(person["name"]) in matches
+        assert not matched_profile(person, matches, {"airwallex"})

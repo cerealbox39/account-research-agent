@@ -42,6 +42,10 @@ class OutreachHistoryUpdate(BaseModel):
     text: str | None = Field(default=None, max_length=10000)
 
 
+class GmailConnectionChange(BaseModel):
+    operation: Literal["connect", "disconnect"]
+
+
 def create_app(backend=None, *, offline=False):
     if backend is None:
         from .web_core import CoreBackend
@@ -146,6 +150,23 @@ def create_app(backend=None, *, offline=False):
     def outreach_history(run_id: str):
         validate_run_id(run_id)
         return backend.outreach_history(run_id)
+
+    @app.get("/api/connections/gmail")
+    def gmail_connection():
+        from .gmail import reply_status
+
+        return reply_status()
+
+    @app.post("/api/connections/gmail")
+    def change_gmail_connection(body: GmailConnectionChange):
+        from .gmail import connect_replies, disconnect_replies
+
+        return connect_replies() if body.operation == "connect" else disconnect_replies()
+
+    @app.post("/api/runs/{run_id}/gmail-replies")
+    def sync_gmail_replies(run_id: str, body: Action):
+        validate_run_id(run_id)
+        return backend.sync_gmail_replies(run_id)
 
     @app.post("/api/runs/{run_id}/research-source")
     async def add_research_source(run_id: str, request: Request, url: str = Query(min_length=1, max_length=2048)):

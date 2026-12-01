@@ -1,5 +1,6 @@
 """Shared application API for the CLI and local UI."""
 from contextlib import nullcontext
+from datetime import datetime, timezone
 from functools import partial
 from hashlib import sha256
 from typing import Any, Iterable, Literal, TypedDict
@@ -88,7 +89,7 @@ def search_accounts(query: str, *, offline: bool = False, max_spend: float | Non
         candidates, result = search_company_candidates(alias, exa)
     if not candidates and not snapshots.offline:
         if result.get("status") == "skipped" and result.get("provider") == "tavily":
-            raise ResearchError("Add a Tavily key under API keys to search by company name.")
+            raise ResearchError("Add a Tavily key under Connections to search by company name.")
         if result.get("status") == "blocked":
             reason = result.get("reason") or "no response"
             raise ResearchError(f"Company search is unavailable ({reason}). Check your Tavily key and try again.")
@@ -524,12 +525,16 @@ def send(
                 record = outcome_entry(step, "copy_ready", send_mode, approval_event=event)
             copied.append(record)
     sent_ids = {row["id"] for row in delivery["delivered"]} if gmail_api else {row["id"] for row in drafts if row["channel"] == "email"}
+    delivery_by_id = {row["id"]: row["gmail_id"] for row in delivery["delivered"]}
     compose_by_id = {row["id"]: row for row in result.get("compose", ())}
     for draft in drafts:
         if draft["channel"] == "email" and draft["id"] in sent_ids and send_mode != "gmail_draft":
             record = outcome(trace, steps, draft["contact"], draft["touch"], "sent", None, send_mode)
             if compose := compose_by_id.get(draft["id"]):
-                record.update(to=compose["to"], compose_url=compose["url"])
+                record.update(to=compose["to"], compose_url=compose["url"],
+                              prepared_at=datetime.now(timezone.utc).isoformat())
+            elif draft["id"] in delivery_by_id:
+                record.update(to=recipients[draft["id"]], gmail_message_id=delivery_by_id[draft["id"]])
             result["outcomes"].append(record)
     result["outcomes"].extend(copied)
     trace["outcomes"].extend(result["outcomes"])

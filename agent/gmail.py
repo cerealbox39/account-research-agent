@@ -7,8 +7,13 @@ import json
 import os
 from email.mime.text import MIMEText
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+from threading import Lock
 from urllib.parse import quote, urlencode
 
+READ_SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
+REPLY_TOKEN_KEY = "gmail-replies-token"
+CONNECT_LOCK = Lock()
 SCOPES = ["https://www.googleapis.com/auth/gmail.compose"]
 KEYRING_SERVICE = "account-research-agent"
 KEYRING_KEY = "gmail-token"
@@ -37,31 +42,35 @@ def credentials_path():
     )
 
 
-def _read_token():
+def _read_token(key=KEYRING_KEY, path=TOKEN_FALLBACK):
     try:
         import keyring
-        stored = keyring.get_password(KEYRING_SERVICE, KEYRING_KEY)
+        stored = keyring.get_password(KEYRING_SERVICE, key)
         if stored:
             return stored
     except Exception:
         pass
-    if TOKEN_FALLBACK.is_file():
-        return TOKEN_FALLBACK.read_text(encoding="utf-8")
+    if path.is_file():
+        return path.read_text(encoding="utf-8")
     return None
 
 
-def _write_token(payload):
+def _write_token(payload, key=KEYRING_KEY, path=TOKEN_FALLBACK):
     try:
         import keyring
-        keyring.set_password(KEYRING_SERVICE, KEYRING_KEY, payload)
-        if TOKEN_FALLBACK.is_file():
-            TOKEN_FALLBACK.unlink()
+        keyring.set_password(KEYRING_SERVICE, key, payload)
+        path.unlink(missing_ok=True)
         return
     except Exception:
         pass
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    TOKEN_FALLBACK.write_text(payload, encoding="utf-8")
-    os.chmod(TOKEN_FALLBACK, 0o600)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False) as file:
+        try:
+            file.write(payload)
+            file.close()
+            Path(file.name).replace(path)
+        finally:
+            Path(file.name).unlink(missing_ok=True)
 
 
 def authenticate():
@@ -129,3 +138,77 @@ def send_message(service, to, subject, body):
     """Send the email immediately. Returns the message id."""
     sent = service.users().messages().send(userId="me", body=_mime(to, subject, body)).execute()
     return sent["id"]
+
+
+
+def _reply_token_path():
+    return CONFIG_DIR / "gmail-replies-token.json"
+
+
+def reply_status():
+    connected = bool(_read_token(REPLY_TOKEN_KEY, _reply_token_path()))
+    try:
+        credentials_path()
+    except GmailSetupError:
+        return {"connected": connected, "configured": False}
+    return {"connected": connected, "configured": True}
+
+
+def connect_replies():
+    """Ask Google for explicit read-only consent in the local desktop browser."""
+    if not CONNECT_LOCK.acquire(blocking=False):
+        raise GmailSetupError("Gmail sign-in is already in progress.")
+    try:
+        from google_auth_oauthlib.flow import InstalledAppFlow
+
+        config = credentials_path()
+        flow = InstalledAppFlow.from_client_secrets_file(str(config), READ_SCOPES, autogenerate_code_verifier=True)
+        credentials = flow.run_local_server(host="127.0.0.1", port=0, timeout_seconds=120, prompt="consent")
+        _write_token(credentials.to_json(), REPLY_TOKEN_KEY, _reply_token_path())
+    except ImportError:
+        raise GmailSetupError("Install Gmail support with pip install -e '.[gmail]' and try again.") from None
+    except GmailSetupError:
+        raise
+    except Exception:
+        raise GmailSetupError("Gmail sign-in did not finish. Check the OAuth client setup and try again.") from None
+    finally:
+        CONNECT_LOCK.release()
+    return reply_status()
+
+
+def disconnect_replies():
+    with CONNECT_LOCK:
+        try:
+            import keyring
+
+            if keyring.get_password(KEYRING_SERVICE, REPLY_TOKEN_KEY):
+                keyring.delete_password(KEYRING_SERVICE, REPLY_TOKEN_KEY)
+        except ImportError:
+            pass
+        except Exception as error:
+            # A file-based connection has no token in the system keyring.
+            if not _reply_token_path().is_file() and _read_token(REPLY_TOKEN_KEY, _reply_token_path()):
+                raise GmailSetupError("Could not remove the Gmail connection from the system keyring.") from error
+        _reply_token_path().unlink(missing_ok=True)
+    return reply_status()
+
+
+def reply_service():
+    from google.auth.transport.requests import Request
+    from google.oauth2.credentials import Credentials
+    from googleapiclient.discovery import build
+
+    stored = _read_token(REPLY_TOKEN_KEY, _reply_token_path())
+    if not stored:
+        raise GmailSetupError("Connect Gmail before refreshing replies.")
+    try:
+        info = json.loads(stored)
+        if not set(READ_SCOPES) <= set(info.get("scopes") or []):
+            raise ValueError("Read-only scope missing")
+        credentials = Credentials.from_authorized_user_info(info, READ_SCOPES)
+        if not credentials.valid:
+            credentials.refresh(Request())
+            _write_token(credentials.to_json(), REPLY_TOKEN_KEY, _reply_token_path())
+    except Exception:
+        raise GmailSetupError("Gmail access expired or was revoked. Reconnect Gmail to continue.") from None
+    return build("gmail", "v1", credentials=credentials, cache_discovery=False)

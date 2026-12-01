@@ -91,3 +91,76 @@ def test_manually_sent_whatsapp_can_receive_a_reply(tmp_path, monkeypatch):
         "operation": "reply", "reply_tag": "Not now", "text": "Can you check back later?",
     })
     assert result.status_code == 200
+
+
+def test_gmail_refresh_imports_only_replies_to_matched_sent_outreach(tmp_path, monkeypatch):
+    import base64
+
+    from agent import gmail, outreach_history
+
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    save_outreach("current", "uob.com.sg", "Contact A")
+    save_outreach("other", "other.example", "Other contact")
+    trace = run.load_trace("current")
+    trace["research_date"] = "2026-12-01"
+    run.save_trace(trace)
+
+    def message(ident, sender, text, *, sent=False, day=0):
+        headers = {"From": sender, "To": "contact@example.test", "Subject": "Intro & pilot"}
+        return {"id": ident, "threadId": "tracked", "internalDate": str(1796083200000 + day),
+                "labelIds": ["SENT"] if sent else ["INBOX"], "payload": {
+                    "headers": [{"name": name, "value": value} for name, value in headers.items()],
+                    "mimeType": "text/plain", "body": {"data": base64.urlsafe_b64encode(text.encode()).decode()},
+                }}
+
+    sent = message("sent", "rep@example.test", "Hello,\r\n\r\nOriginal copy.", sent=True)
+    similar = message("similar", "rep@example.test", "Different outreach.", sent=True)
+    reply = message("reply", "Contact A <contact@example.test>", "Let's talk.", day=6000)
+    unrelated = message("unrelated", "someone@example.test", "Unrelated body.", day=7000)
+    earlier = message("earlier", "contact@example.test", "Before outreach.", day=-6000)
+    detailed_lookups, queries = [], []
+
+    class Request:
+        def __init__(self, result):
+            self.result = result
+
+        def execute(self):
+            return self.result
+
+    class Mailbox:
+        def users(self):
+            return self
+
+        def getProfile(self, **_):
+            return Request({"emailAddress": "rep@example.test"})
+
+        def messages(self):
+            return self
+
+        def threads(self):
+            return self
+
+        def list(self, **options):
+            queries.append(options)
+            return Request({"messages": [{"id": "sent"}, {"id": "similar"}]})
+
+        def get(self, id, **_):
+            detailed_lookups.append(id)
+            return Request({"sent": sent, "similar": similar, "tracked": {"messages": [sent, reply, unrelated, earlier]}}[id])
+
+    monkeypatch.setattr(gmail, "reply_status", lambda: {"connected": True})
+    monkeypatch.setattr(gmail, "reply_service", Mailbox)
+    before = outreach_history.load_history("current")
+    assert before["entries"][0]["status"] == "compose_prepared" and not queries
+    report = outreach_history.sync_gmail("current")
+    assert report["gmail_sync"] == {"checked": 1, "imported": 1, "unmatched": 0}
+    assert queries[0]["labelIds"] == ["SENT"]
+    assert detailed_lookups == ["sent", "similar", "tracked"]
+    entry, = report["entries"]
+    assert entry["status"] == "sent" and entry["gmail_sent_at"] and not entry["can_confirm"]
+    assert [(row["text"], row["source"]) for row in entry["replies"]] == [("Let's talk.", "gmail")]
+    assert [row["status"] for row in core.load_sequence("current")] == ["replied", "paused"]
+    again = outreach_history.sync_gmail("current")
+    assert again["gmail_sync"]["imported"] == 0 and len(queries) == 1
+    assert len(core.load_trace("current")["outcomes"]) == 2
+    assert not outreach_history.load_history("other")["entries"][0]["replies"]

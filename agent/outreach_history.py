@@ -8,6 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import core
 from .approval import REPLY_TAGS, canonical_domain
+from .gmail import GmailSetupError
 
 
 def _notes_path(run_id):
@@ -64,12 +65,13 @@ def _entries(trace, notes):
         entry_notes = notes.get(outcome["id"], {})
         mode = outcome.get("send_mode")
         sent_at = entry_notes.get("confirmed_at")
+        gmail_sent_at = entry_notes.get("gmail_sent_at")
         saved_replies = entry_notes.get("replies", [])
         legacy_reply = replies.get(key)
         if legacy_reply and not any(row.get("outcome_id") == legacy_reply["id"] for row in saved_replies):
             saved_replies = [{"tag": legacy_reply.get("reply_tag"), "text": None, "recorded_at": None}, *saved_replies]
         if mode == "gmail_compose":
-            status = "sent" if sent_at else "compose_prepared"
+            status = "sent" if sent_at or gmail_sent_at else "compose_prepared"
             copy = _compose_copy(outcome)
             subject, body = copy.get("su"), copy.get("body")
         else:
@@ -86,10 +88,11 @@ def _entries(trace, notes):
             "recipient": draft.get("recipient") or contact.get("name") or "Unknown recipient",
             "to": outcome.get("to"), "channel": key[2], "touch": key[1],
             "subject": subject, "body": body, "status": status, "confirmed_at": sent_at,
+            "gmail_sent_at": gmail_sent_at,
             "prepared_copy": mode == "gmail_compose",
-            "replies": [{field: reply.get(field) for field in ("tag", "text", "recorded_at")}
+            "replies": [{field: reply.get(field) for field in ("tag", "text", "recorded_at", "source", "received_at")}
                         for reply in saved_replies],
-            "can_confirm": mode == "gmail_compose" and not sent_at and key not in bounced,
+            "can_confirm": mode == "gmail_compose" and not sent_at and not gmail_sent_at and key not in bounced,
             "can_reply": status in {"sent", "manual_sent"},
         }
 
@@ -98,19 +101,94 @@ def _domain(account):
     return canonical_domain(account.get("domain") or "")
 
 
-def load_history(run_id):
+def _account_traces(run_id):
     current = core.load_trace(run_id)
+    yield current
     domain = _domain(current["input"])
-    entries = list(_entries(current, _read_notes(run_id)))
     if domain:
         for row in core.list_runs():
             other = row["run_id"]
             if other != run_id and _domain(row) == domain:
                 trace = core.load_trace(other)
                 if _domain(trace["input"]) == domain:
-                    entries.extend(_entries(trace, _read_notes(other)))
-    reply_tags = sorted(REPLY_TAGS.values())
-    return {"entries": entries, "reply_tags": reply_tags}
+                    yield trace
+
+
+def load_history(run_id):
+    return {"entries": [entry for trace in _account_traces(run_id)
+                        for entry in _entries(trace, _read_notes(trace["run_id"]))],
+            "reply_tags": sorted(REPLY_TAGS.values())}
+
+
+def _millis(value):
+    try:
+        day = datetime.fromisoformat(value)
+        return int((day if day.tzinfo else day.replace(tzinfo=timezone.utc)).timestamp() * 1000)
+    except (TypeError, ValueError):
+        return 0
+
+
+def sync_gmail(run_id):
+    from .gmail import reply_service, reply_status
+    from .gmail_replies import lookup_replies
+
+    entries, notes_by_run, seen = [], {}, set()
+    for trace in _account_traces(run_id):
+        rid = trace["run_id"]
+        notes = notes_by_run[rid] = _read_notes(rid)
+        seen.update((row.get("mailbox"), row["gmail_id"]) for item in notes.values()
+                    for row in item.get("replies", []) if row.get("gmail_id"))
+        outcomes = {row["id"]: row for row in trace.get("outcomes", [])}
+        for entry in _entries(trace, notes):
+            outbound = outcomes[entry["id"]]
+            if entry["channel"] != "email" or not entry["to"] or entry["status"] == "bounced":
+                continue
+            if outbound["send_mode"] not in {"gmail_compose", "gmail_send"}:
+                continue
+            entries.append({**entry, "outbound": outbound,
+                            "match": notes.get(entry["id"], {}).get("gmail_match"),
+                            "since": _millis(outbound.get("prepared_at") or trace.get("research_date")),
+                            "message_id": outbound.get("gmail_message_id")})
+    if not reply_status()["connected"] or not entries:
+        return {**load_history(run_id), "gmail_sync": {"checked": 0, "imported": 0, "unmatched": 0}}
+
+    checked = imported = 0
+    try:
+        for entry, match, messages in lookup_replies(reply_service(), entries, seen):
+            rid, oid = entry["run_id"], entry["id"]
+            notes = notes_by_run[rid]
+            saved = notes.setdefault(oid, {})
+            saved["gmail_match"] = match
+            saved["gmail_sent_at"] = datetime.fromtimestamp(match["sent_ms"] / 1000, timezone.utc).isoformat()
+            replies = saved.setdefault("replies", [])
+            for message_id, received_ms, text in messages:
+                if (match["mailbox"], message_id) in seen:
+                    continue
+                seen.add((match["mailbox"], message_id))
+                if any(reply.get("text") == text and not reply.get("gmail_id") for reply in replies):
+                    continue
+                reply = {"source": "gmail", "gmail_id": message_id, "mailbox": match["mailbox"],
+                         "received_at": datetime.fromtimestamp(received_ms / 1000, timezone.utc).isoformat(),
+                         "text": text}
+                outbound = entry["outbound"]
+                step = next((row for row in core.load_sequence(rid) if _step_key(row) == _step_key(outbound)), None)
+                if step and step["status"] in {"sent", "opened"}:
+                    event = core.record_outcome(rid, outbound["contact"], outbound["touch"],
+                                                status="replied", reply_tag="Reply received")
+                    reply["outcome_id"] = event["id"]
+                replies.append(reply)
+                imported += 1
+            _write_notes(rid, notes)
+            checked += 1
+    except ImportError:
+        raise GmailSetupError("Install Gmail support with pip install -e '.[gmail]' and try again.") from None
+    except GmailSetupError:
+        raise
+    except Exception:
+        raise GmailSetupError("Gmail sync did not finish. Refresh to retry or reconnect Gmail.") from None
+
+    return {**load_history(run_id), "gmail_sync": {"checked": checked, "imported": imported,
+                                                  "unmatched": len(entries) - checked}}
 
 
 def update_history(run_id, outcome_id, *, operation, reply_tag=None, text=None):

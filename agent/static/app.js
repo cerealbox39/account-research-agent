@@ -92,6 +92,10 @@ const state = {
   outreachHistoryVersion: 0,
   outreachHistoryLoading: false,
   outreachHistoryError: '',
+  gmail: null,
+  gmailConnectionBusy: false,
+  gmailSync: null,
+  gmailSyncError: '',
   report: 'summary',
   contact: null,
   contactGroup: 'all-contacts',
@@ -202,7 +206,8 @@ function personSource(value, date) {
 }
 const trace = () => state.view?.trace || {};
 const runID = () => trace().run_id;
-const showsOutreachHistory = screen => ['outreach', 'outreach-history', 'drafts'].includes(screen);
+const isRepliesPage = screen => ['outreach', 'outreach-history'].includes(screen);
+const showsOutreachHistory = screen => isRepliesPage(screen) || screen === 'drafts';
 const contacts = () => {
   const annotated = new Map(Object.values(state.view?.contacts?.buying_centres || {}).flat().map(row => [row.id,row]));
   return (trace().contacts || []).map(row => ({...row,...annotated.get(row.id)}));
@@ -324,6 +329,8 @@ function resetRunState() {
   state.outreachHistoryVersion += 1;
   state.outreachHistoryLoading = false;
   state.outreachHistoryError = '';
+  state.gmailSync = null;
+  state.gmailSyncError = '';
   state.approval = {};
   const review = state.review;
   state.review = null;
@@ -443,7 +450,8 @@ function navigate(screen, contact = state.contact, {feedbackExcerpt = null} = {}
   if (screen === 'sequence' && contact) params.set('contact', contact);
   lastHash = `#${params}`;
   history.pushState(null, '', lastHash);
-  if (showsOutreachHistory(screen)) void loadOutreachHistory();
+  if (showsOutreachHistory(screen)) void loadOutreachHistory({sync: isRepliesPage(screen)});
+  if (screen === 'settings') void loadGmailConnection();
   render();
   if (screen === 'history') void loadRunHistory();
   if (screen === 'gtm-engineer') void loadGtmEngineer();
@@ -642,7 +650,7 @@ function renderChrome() {
   const navigation = pages.map(screen =>
     `<button data-action="navigate" data-screen="${screen}" class="${active === screen ? 'active' : ''}" ${active === screen ? 'aria-current="page"' : ''}>${screen === 'gtm-engineer' ? 'GTM Engineer' : label(screen)}</button>`).join('');
   $('#header').innerHTML =
-    `<button class="brand" data-action="new-search" aria-label="Account Cracker, new search"><img class="logo" src="/static/cracker.svg" alt="" width="29" height="29">Account Cracker <span class="local">LOCAL</span></button><nav class="nav" aria-label="Main navigation">${navigation}</nav><div class="spacer"></div>${showHeaderSearch ? renderHeaderSearch() : ''}<div class="tools">${showHeaderSearch ? `<button type="button" class="mobile-search-toggle${state.headerSearchOpen ? ' active' : ''}" data-action="toggle-header-search" aria-label="Search another company" aria-expanded="${state.headerSearchOpen ? 'true' : 'false'}">${searchIcon}</button>` : ''}<button data-action="navigate" data-screen="feedback">Feedback</button>${state.view ? '<button class="hide-mobile" data-action="navigate" data-screen="sources">Sources</button>' : ''}<button data-action="navigate" data-screen="settings">API keys</button></div>`;
+    `<button class="brand" data-action="new-search" aria-label="Account Cracker, new search"><img class="logo" src="/static/cracker.svg" alt="" width="29" height="29">Account Cracker <span class="local">LOCAL</span></button><nav class="nav" aria-label="Main navigation">${navigation}</nav><div class="spacer"></div>${showHeaderSearch ? renderHeaderSearch() : ''}<div class="tools">${showHeaderSearch ? `<button type="button" class="mobile-search-toggle${state.headerSearchOpen ? ' active' : ''}" data-action="toggle-header-search" aria-label="Search another company" aria-expanded="${state.headerSearchOpen ? 'true' : 'false'}">${searchIcon}</button>` : ''}<button data-action="navigate" data-screen="feedback">Feedback</button>${state.view ? '<button class="hide-mobile" data-action="navigate" data-screen="sources">Sources</button>' : ''}<button data-action="navigate" data-screen="settings">Connections</button></div>`;
   if (typeof window !== 'undefined') $('#header').classList.toggle('scrolled', window.scrollY > 4);
   $('#footer').innerHTML = state.view && !['start', 'history', 'gtm-engineer'].includes(state.screen) ?
     `<span>${escape(trace().input?.name)}${trace().input?.domain?.endsWith('.example') ? ' · Fictional demo' : ''}</span><span>Routing thresholds are placeholders.</span><span>${escape(trace().mode || '')} research · $${Number(trace().totals?.cost_usd || 0).toFixed(4)} actual cost</span>` :
@@ -682,7 +690,7 @@ function renderStart() {
     : `<form id="search-form" class="search-form" role="search"><input id="company-search" name="query" type="search" aria-label="Company name or domain" aria-describedby="company-search-hint" autocomplete="off" maxlength="300" placeholder="Company name, e.g. DBS" value="${escape(state.query)}" required><button class="primary" type="submit">Search</button></form><p id="company-search-hint" class="search-hint">Type a company name to see suggested domains.</p><div id="search-results" class="search-results" aria-live="polite">${renderCandidates()}</div>`;
   return `<section class="start"><div class="eyebrow">Account Cracker</div><h1>Crack your next account</h1><p class="intro">Research, draft comms and send them</p>
     <div class="research-mode" role="group" aria-label="Research mode"><button type="button" data-action="start-demo-research" aria-pressed="${demo}">Demo</button><button type="button" data-action="start-live-research" aria-pressed="${!demo}">Live</button></div>
-    ${research}<button type="button" data-action="navigate" data-screen="history">View history</button>${needsSetup ? `<article class="panel first-run-setup"><h2>Ready to research live accounts?</h2><p>Save your Tavily and OpenAI keys, then choose Live to look up companies. The offline demo doesn’t need keys.</p><button type="button" data-action="navigate" data-screen="settings">Add API keys</button></article>` : ''}</section>`;
+    ${research}<button type="button" data-action="navigate" data-screen="history">View history</button>${needsSetup ? `<article class="panel first-run-setup"><h2>Ready to research live accounts?</h2><p>Save your Tavily and OpenAI keys, then choose Live to look up companies. The offline demo doesn’t need keys.</p><button type="button" data-action="navigate" data-screen="settings">Open Connections</button></article>` : ''}</section>`;
 }
 
 function renderCandidates() {
@@ -2161,13 +2169,51 @@ function renderOutreachDrafts() {
   }).join('') : '<p class="empty">Select at least one contact to build a plan.</p>'}<div class="actions"><button data-action="navigate" data-screen="contacts">Change contacts</button><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div><details><summary>Sequence settings · Proof · Rules · Talk tracks · Focus signal</summary><div class="detail-body"><p>Choose a contact to edit its draft, focus signal and use of notes.</p>${renderLookalike()}<p>Active rules version: ${escape(state.view.rules?.version || trace().versions?.rules || 'Unknown')}</p><p>Talk tracks are grounded in each contact’s saved evidence.</p><pre>${escape(JSON.stringify(state.view.sequence || [],null,2))}</pre></div></details></section>`;
 }
 
-async function loadOutreachHistory() {
+async function loadGmailConnection() {
+  try {
+    state.gmail = await api('/api/connections/gmail');
+  } catch {
+    state.gmail = null;
+  }
+  if (state.screen === 'settings') render();
+  return state.gmail;
+}
+
+async function changeGmailConnection(operation) {
+  state.gmailConnectionBusy = true;
+  render();
+  try {
+    state.gmail = await api('/api/connections/gmail', {method:'POST', data:{operation}});
+    state.gmailSync = null;
+    state.gmailSyncError = '';
+    notice(operation === 'connect' ? 'Gmail connected. Use Refresh in Sent & replies to check for replies.' : 'Gmail disconnected.');
+  } finally {
+    state.gmailConnectionBusy = false;
+    render();
+  }
+}
+
+async function loadOutreachHistory({sync = false} = {}) {
   const version = ++state.outreachHistoryVersion;
+  const run = encodeURIComponent(runID());
   state.outreachHistoryLoading = true;
   state.outreachHistoryError = '';
+  if (sync) state.gmailSyncError = '';
   try {
-    const result = await api(`/api/runs/${encodeURIComponent(runID())}/outreach-history`);
-    if (version === state.outreachHistoryVersion) state.outreachHistory = result;
+    const result = await api(`/api/runs/${run}/outreach-history`);
+    if (version !== state.outreachHistoryVersion) return;
+    state.outreachHistory = result;
+    if (sync && (await loadGmailConnection())?.connected && version === state.outreachHistoryVersion
+        && isRepliesPage(state.screen)) {
+      try {
+        const synced = await api(`/api/runs/${run}/gmail-replies`, {method:'POST', data:{}});
+        if (version !== state.outreachHistoryVersion) return;
+        state.outreachHistory = synced;
+        state.gmailSync = synced.gmail_sync;
+      } catch (error) {
+        if (version === state.outreachHistoryVersion) state.gmailSyncError = error.message;
+      }
+    }
   } catch (error) {
     if (version === state.outreachHistoryVersion) state.outreachHistoryError = error.message;
   } finally {
@@ -2176,6 +2222,15 @@ async function loadOutreachHistory() {
       if (showsOutreachHistory(state.screen)) render();
     }
   }
+}
+
+function gmailConnectionControls() {
+  const connected = state.gmail?.connected;
+  return `<div class="actions">
+    <button type="button" data-action="connect-gmail" ${state.gmailConnectionBusy ? 'disabled' : ''}>${state.gmailConnectionBusy ? 'Waiting for Gmail…' : connected ? 'Reconnect Gmail' : 'Connect Gmail'}</button>
+    ${connected ? `<button type="button" data-action="disconnect-gmail" ${state.gmailConnectionBusy || state.outreachHistoryLoading ? 'disabled' : ''}>Disconnect</button>` : ''}
+  </div>
+  ${state.gmail?.configured === false && !connected ? '<p class="note-hint">Set up a Google Desktop OAuth client on this computer to connect Gmail.</p>' : ''}`;
 }
 
 async function updateOutreachHistory(run, id, data) {
@@ -2194,8 +2249,10 @@ function renderOutreachHistoryEntry(entry) {
   };
   const actionData = `data-history-run="${escape(entry.run_id)}" data-history-id="${escape(entry.id)}"`;
   const confirmation = entry.confirmed_at ? ` · Confirmed <time datetime="${escape(entry.confirmed_at)}">${escape(timestamp(entry.confirmed_at))}</time>` : '';
+  const gmailSent = entry.gmail_sent_at;
   const replies = entry.replies.map(reply => `<div class="history-reply">
-    <strong>${reply.text ? 'Reply' : 'Reply outcome only'}</strong> ${reply.tag ? tag(reply.tag) : ''}
+    <strong>${reply.source === 'gmail' ? 'Gmail reply' : reply.text ? 'Reply' : 'Reply outcome only'}</strong> ${reply.tag ? tag(reply.tag) : ''}
+    ${reply.received_at ? `<time class="small muted" datetime="${escape(reply.received_at)}">${escape(timestamp(reply.received_at))}</time>` : ''}
     ${reply.recorded_at ? `<time class="small muted" datetime="${escape(reply.recorded_at)}">Logged ${escape(timestamp(reply.recorded_at))}</time>` : ''}
     ${reply.text ? `<p class="history-message">${escape(reply.text)}</p>` : ''}
   </div>`).join('');
@@ -2203,7 +2260,7 @@ function renderOutreachHistoryEntry(entry) {
     <div class="panel-head"><h3>${escape(channelName(entry.channel))} · Step ${escape(entry.touch)}</h3>${tag(...(statuses[entry.status] || statuses.unverified))}</div>
     ${entry.to ? `<p class="small muted">To: ${escape(entry.to)}</p>` :
       entry.channel === 'email' ? '<p class="small muted">Recipient address not recorded.</p>' : ''}
-    ${confirmation ? `<p class="small muted">Marked sent by you${confirmation}</p>` : ''}
+    ${gmailSent ? `<p class="small muted">Confirmed in Gmail · <time datetime="${escape(gmailSent)}">${escape(timestamp(gmailSent))}</time></p>` : confirmation ? `<p class="small muted">Marked sent by you${confirmation}</p>` : ''}
     <details><summary>${entry.subject ? escape(entry.subject) : 'Message text'}</summary>
       ${entry.prepared_copy ? '<p class="small muted">Original compose text. Edits made in Gmail aren’t captured.</p>' : ''}
       <p class="detail-body history-message">${entry.body == null ? 'Message text was not saved.' : escape(entry.body)}</p>
@@ -2232,7 +2289,12 @@ function renderOutreachHistory() {
   return `<section class="compact outreach-history">
     <div class="heading"><div><div class="eyebrow">${escape(account.name || account.domain || 'Account')}</div>
       <h1>Sent &amp; replies</h1><p class="subtitle">Review outreach and replies for this account.</p></div></div>
-    <p class="note-hint">Log replies here. If you sent from Gmail, mark the message sent in Drafts.</p>
+    <article class="panel"><div class="panel-head"><h2>Gmail reply sync</h2>
+      <button type="button" data-action="refresh-outreach-history" ${state.outreachHistoryLoading ? 'disabled' : ''}>${state.outreachHistoryLoading ? 'Refreshing…' : 'Refresh'}</button></div>
+      <p class="note-hint">${state.gmail?.connected ? 'Connected with read-only access. Replies sync when you open this page or click Refresh.' : 'Connect Gmail to import replies to tracked outreach.'}</p>
+      ${gmailConnectionControls()}
+      ${state.gmailSyncError ? `<p role="alert">${escape(state.gmailSyncError)}</p>` : state.gmailSync && state.gmail?.connected ? `<p class="small" role="status">${escape(state.gmailSync.imported)} new replies · ${escape(state.gmailSync.checked)} matched sends${state.gmailSync.unmatched ? ` · ${escape(state.gmailSync.unmatched)} unmatched sends` : ''}</p>` : ''}
+    </article>
     ${state.outreachHistoryLoading ? '<p class="empty" role="status">Loading outreach history…</p>' :
       state.outreachHistoryError ? `<p role="alert">${escape(state.outreachHistoryError)}</p><button data-action="refresh-outreach-history">Try again</button>` :
       recipients.length ? `${recipients.length > 1 ? `<label class="field history-filter">Recipient
@@ -2391,7 +2453,7 @@ function renderSequence() {
   const canRegenerate = draft || steps.some(item => item.status === 'blocked') ||
     (state.outreachPath === 'direct' && trace().input?.view !== 'abm' && !contact.deprioritised_reason);
   const tags = `<div class="tags">${tag(label(draft?.route || trace().route?.name || 'Not routed'))}${tag(label(contact.role_status))}${paused ? tag('Auto-paused', 'amber') : ''}</div>`;
-  return heading(tags) + outreachPaths(contact, path) + `<section class="sequence-layout"><div class="sequence-main">${channelRowHTML(draft)}${renderTimeline(steps.filter(item => !item.collapsed), draft)}${steps.some(item => item.collapsed) ? `<details class="cold-backup"><summary>Cold backup · fallback only</summary>${renderTimeline(steps.filter(item => item.collapsed), draft)}</details>` : ''}<article class="panel"><div class="panel-head"><h2>${draft ? `Step ${escape(draft.touch)} · ${escape(channelName(draft.channel))}` : 'Next-step draft'}</h2>${draft && !editing ? `<button class="icon" data-action="edit-draft" aria-label="Edit draft" ${['sent','opened','replied','bounced'].includes(step?.status) ? 'disabled title="Delivered drafts are read-only"' : ''}>✎</button>` : ''}</div>${editing ? renderEditDraft(draft) : `${draft ? `<div class="tags">${signalStrengthTag(draft)}</div>${draft.subject ? `<div class="subject">Subject: ${escape(draft.subject)}</div>` : ''}<div class="draft">${escape(draft.text || draft.body || '')}</div>${firstTouchContext(draft)}` : `<p class="empty">${unavailable('load_sequence') ? 'Drafting and sequences are awaiting the shared core.' : 'No draft for this contact yet.'}</p>`}<div class="actions"><button class="primary" data-action="approve-contact" ${!draft || paused || ['sent','opened','copy_ready'].includes(step?.status) ? 'disabled' : ''}>${draft?.channel === 'whatsapp' ? 'Review WhatsApp draft' : `Review step ${escape(draft?.touch || 1)}`}</button>${gmailCompose ? link(gmailCompose.compose_url, 'Open in Gmail ↗', 'secondary-link') : ''}${canRegenerate ? '<button data-action="regenerate-contact">Regenerate</button>' : '<button data-action="navigate" data-screen="contacts">Go to Contacts</button>'}${canCopyDraft(draft) ? '<button data-action="copy-draft">Copy</button>' : ''}${draft?.channel === 'linkedin' ? (recipientProfile ? link(recipientProfile,'Open profile ↗','secondary-link') : '<span class="small muted">Recipient profile not supplied.</span>') : ''}</div>${gmailCompose ? `<p class="note-hint">Click Send in Gmail. The app can't confirm delivery.</p>` : ''}`}${paused ? '<p class="note-hint">Later steps stay paused after a reply. Nothing will be sent.</p>' : ''}<details><summary>Focus signal · My notes · Proof · Rules · Sequence details</summary>${canRegenerate ? `<form id="regenerate-form" class="detail-body"><label class="field">Focus signal<select name="focus_signal"><option value="">Use current focus</option>${evidence().map(card=>`<option value="${escape(card.id)}">${escape(label(card.signal))}</option>`).join('')}</select></label><label class="check-label" style="margin-top:15px"><input type="checkbox" name="use_notes">Use My notes when regenerating</label><div class="form-actions"><button type="submit">Regenerate with choices</button></div></form>` : ''}<div class="detail-body"><p>Rules version ${escape(state.view.rules?.version || trace().versions?.rules || 'Unknown')}</p><pre>${escape(JSON.stringify(draft?.facts_used || [],null,2))}</pre></div></details></article><article class="panel reply"><div class="panel-head"><h2>Latest reply</h2>${reply ? tag(label(reply.reply_tag || reply.status),'amber') : ''}</div>${reply ? `<p>${escape(reply.text || reply.reply || label(reply.reply_tag))}</p><p class="small muted" style="margin-top:13px">${escape(reply.next_action || 'Remaining steps are paused after a reply.')}</p>${reply.suggested_referral ? `<button style="margin-top:14px" data-action="open-contact" data-id="${escape(reply.suggested_referral)}">View ${escape(person(reply.suggested_referral)?.name || 'suggested referral')} ↗</button>` : ''}` : '<p class="empty">No reply recorded.</p>'}<details><summary>Record an outcome · Simulate a reply</summary><form id="outcome-form" class="detail-body"><div class="form-row"><label class="field">Outcome<select name="status"><option value="replied">Replied</option><option value="sent">Sent</option><option value="bounced">Bounced</option></select></label><label class="field">Reply tag<select name="reply_tag"><option value="Interested">Interested</option><option value="Not now">Not now</option><option value="Wrong person">Wrong person</option><option value="Unsubscribe">Unsubscribe</option></select></label></div><p class="note-hint">Manual entry for the demo. No inbox is connected.</p><div class="form-actions"><button type="submit" ${!draft ? 'disabled' : ''}>Save outcome</button></div></form></details></article></div>${renderUsefulInformation(contact)}</section>`;
+  return heading(tags) + outreachPaths(contact, path) + `<section class="sequence-layout"><div class="sequence-main">${channelRowHTML(draft)}${renderTimeline(steps.filter(item => !item.collapsed), draft)}${steps.some(item => item.collapsed) ? `<details class="cold-backup"><summary>Cold backup · fallback only</summary>${renderTimeline(steps.filter(item => item.collapsed), draft)}</details>` : ''}<article class="panel"><div class="panel-head"><h2>${draft ? `Step ${escape(draft.touch)} · ${escape(channelName(draft.channel))}` : 'Next-step draft'}</h2>${draft && !editing ? `<button class="icon" data-action="edit-draft" aria-label="Edit draft" ${['sent','opened','replied','bounced'].includes(step?.status) ? 'disabled title="Delivered drafts are read-only"' : ''}>✎</button>` : ''}</div>${editing ? renderEditDraft(draft) : `${draft ? `<div class="tags">${signalStrengthTag(draft)}</div>${draft.subject ? `<div class="subject">Subject: ${escape(draft.subject)}</div>` : ''}<div class="draft">${escape(draft.text || draft.body || '')}</div>${firstTouchContext(draft)}` : `<p class="empty">${unavailable('load_sequence') ? 'Drafting and sequences are awaiting the shared core.' : 'No draft for this contact yet.'}</p>`}<div class="actions"><button class="primary" data-action="approve-contact" ${!draft || paused || ['sent','opened','copy_ready'].includes(step?.status) ? 'disabled' : ''}>${draft?.channel === 'whatsapp' ? 'Review WhatsApp draft' : `Review step ${escape(draft?.touch || 1)}`}</button>${gmailCompose ? link(gmailCompose.compose_url, 'Open in Gmail ↗', 'secondary-link') : ''}${canRegenerate ? '<button data-action="regenerate-contact">Regenerate</button>' : '<button data-action="navigate" data-screen="contacts">Go to Contacts</button>'}${canCopyDraft(draft) ? '<button data-action="copy-draft">Copy</button>' : ''}${draft?.channel === 'linkedin' ? (recipientProfile ? link(recipientProfile,'Open profile ↗','secondary-link') : '<span class="small muted">Recipient profile not supplied.</span>') : ''}</div>${gmailCompose ? `<p class="note-hint">Click Send in Gmail. The app can't confirm delivery.</p>` : ''}`}${paused ? '<p class="note-hint">Later steps stay paused after a reply. Nothing will be sent.</p>' : ''}<details><summary>Focus signal · My notes · Proof · Rules · Sequence details</summary>${canRegenerate ? `<form id="regenerate-form" class="detail-body"><label class="field">Focus signal<select name="focus_signal"><option value="">Use current focus</option>${evidence().map(card=>`<option value="${escape(card.id)}">${escape(label(card.signal))}</option>`).join('')}</select></label><label class="check-label" style="margin-top:15px"><input type="checkbox" name="use_notes">Use My notes when regenerating</label><div class="form-actions"><button type="submit">Regenerate with choices</button></div></form>` : ''}<div class="detail-body"><p>Rules version ${escape(state.view.rules?.version || trace().versions?.rules || 'Unknown')}</p><pre>${escape(JSON.stringify(draft?.facts_used || [],null,2))}</pre></div></details></article><article class="panel reply"><div class="panel-head"><h2>Latest reply</h2>${reply ? tag(label(reply.reply_tag || reply.status),'amber') : ''}</div>${reply ? `<p>${escape(reply.text || reply.reply || label(reply.reply_tag))}</p><p class="small muted" style="margin-top:13px">${escape(reply.next_action || 'Remaining steps are paused after a reply.')}</p>${reply.suggested_referral ? `<button style="margin-top:14px" data-action="open-contact" data-id="${escape(reply.suggested_referral)}">View ${escape(person(reply.suggested_referral)?.name || 'suggested referral')} ↗</button>` : ''}` : '<p class="empty">No reply recorded.</p>'}<details><summary>Record an outcome · Simulate a reply</summary><form id="outcome-form" class="detail-body"><div class="form-row"><label class="field">Outcome<select name="status"><option value="replied">Replied</option><option value="sent">Sent</option><option value="bounced">Bounced</option></select></label><label class="field">Reply tag<select name="reply_tag"><option value="Interested">Interested</option><option value="Not now">Not now</option><option value="Wrong person">Wrong person</option><option value="Unsubscribe">Unsubscribe</option></select></label></div><p class="note-hint">Save an outcome manually, or use <button type="button" data-action="navigate" data-screen="outreach">Sent &amp; replies</button> to sync Gmail replies.</p><div class="form-actions"><button type="submit" ${!draft ? 'disabled' : ''}>Save outcome</button></div></form></details></article></div>${renderUsefulInformation(contact)}</section>`;
 }
 
 const checkNames = {
@@ -2875,7 +2937,8 @@ function storedTone(value) {
 }
 
 function renderSettings() {
-  return `<section class="compact"><div class="heading"><h1>API keys</h1></div>
+  return `<section class="compact"><div class="heading"><h1>Connections</h1></div>
+    <article class="panel"><h2>Gmail reply sync</h2><p class="note-hint">Read-only access for Sent &amp; replies.</p>${gmailConnectionControls()}</article>
     ${renderProviderSettings()}
   </section>`;
 }
@@ -3275,8 +3338,14 @@ document.addEventListener('click', async event => {
       case 'refresh-gtm-engineer':
         await loadGtmEngineer();
         break;
+      case 'connect-gmail':
+        await changeGmailConnection('connect');
+        break;
+      case 'disconnect-gmail':
+        await changeGmailConnection('disconnect');
+        break;
       case 'refresh-outreach-history':
-        await loadOutreachHistory();
+        await loadOutreachHistory({sync: isRepliesPage(state.screen)});
         break;
       case 'confirm-history-sent':
         await updateOutreachHistory(control.dataset.historyRun, control.dataset.historyId, {operation:'confirm'});
@@ -4000,12 +4069,13 @@ async function readRoute() {
   }
   if (!state.view && !['start', 'settings', 'history', 'feedback', 'gtm-engineer'].includes(state.screen)) state.screen = 'start';
   if (showsOutreachHistory(state.screen)) {
-    const loading = loadOutreachHistory();
+    const loading = loadOutreachHistory({sync: isRepliesPage(state.screen)});
     render();
     await loading;
     return;
   }
   render();
+  if (state.screen === 'settings') await loadGmailConnection();
   if (state.screen === 'history') await loadRunHistory();
   if (state.screen === 'gtm-engineer') await loadGtmEngineer();
   if (state.screen === 'approve') await runChecks();

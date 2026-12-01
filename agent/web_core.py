@@ -218,6 +218,12 @@ class CoreBackend:
         with self._lock:
             return load_history(run_id)
 
+    def sync_gmail_replies(self, run_id):
+        from .outreach_history import sync_gmail
+
+        with self._lock:
+            return sync_gmail(run_id)
+
     def update_outreach_history(self, run_id, outcome_id, **data):
         from .outreach_history import update_history
 

@@ -22,7 +22,7 @@ from .sources import public_url, redact, scope, stable_key
 
 OPEN = {"draft", "scheduled"}
 REPLY_TAGS = {"interested": "Interested", "not now": "Not now", "wrong person": "Wrong person",
-              "unsubscribe": "Unsubscribe"}
+              "unsubscribe": "Unsubscribe", "reply received": "Reply received"}
 DATE_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T\d\d:\d\d)?\s*[—–:-]\s*")
 SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 EMAIL = re.compile(r"[^\s@]+@((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,})", re.I)

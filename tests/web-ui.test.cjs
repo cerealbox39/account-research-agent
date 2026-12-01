@@ -1677,7 +1677,7 @@ test('provider setup shows presence and source but never credential values', () 
   assert.match(html, /No replacement is saved here/);
   assert.doesNotMatch(html, /type="password"[^>]*\bvalue=/);
   assert.match(html, /Exa API key \(optional backup\)/);
-  assert.match(html, /<h1>API keys<\/h1>/);
+  assert.match(html, /<h1>Connections<\/h1>/);
   assert.doesNotMatch(html, /start-live-research|draft-preferences-form/);
 });
 
@@ -3067,4 +3067,31 @@ test('first-touch context shows the exact proof and selected role outside the em
   assert.match(details, /href="https:\/\/devin.ai\/customers\/ebanx"/);
   assert.match(details, /Engineering owner[\s\S]*title suggests ownership/);
   assert.match(run("state.firstTouchDraft.text='Updated without proof'; firstTouchContext(state.firstTouchDraft)"), /No matching case study cited/);
+});
+
+test('Gmail only syncs on a connected Sent and replies visit or explicit refresh', async () => {
+  const calls = [];
+  const run = browser({calls});
+  run(`render=()=>{};
+    state.view={trace:{run_id:'run'}};
+    state.screen='outreach';
+    api=async (path, options)=>{
+      calls.push([path, options?.method]);
+      if(path==='/api/connections/gmail') return {connected:true,configured:true};
+      return {entries:[],reply_tags:[],gmail_sync:{checked:1,imported:1,unmatched:0}};
+    };`);
+  await run('loadOutreachHistory({sync:true})');
+  assert.deepEqual(calls.map(([path,method])=>[path,method]), [
+    ['/api/runs/run/outreach-history',undefined],
+    ['/api/connections/gmail',undefined],
+    ['/api/runs/run/gmail-replies','POST'],
+  ]);
+  assert.match(run('renderOutreachHistory()'), /1 new replies/);
+  assert.match(run('renderSettings()'), /Connections[\s\S]*Gmail reply sync[\s\S]*Reconnect Gmail/);
+  calls.length=0;
+  await run("state.screen='drafts'; loadOutreachHistory()");
+  assert.deepEqual(calls.map(([path])=>path), ['/api/runs/run/outreach-history']);
+  calls.length=0;
+  await run("state.screen='settings'; loadGmailConnection()");
+  assert.deepEqual(calls.map(([path])=>path), ['/api/connections/gmail']);
 });

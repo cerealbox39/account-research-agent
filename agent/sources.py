@@ -72,7 +72,7 @@ def _check_required_live_keys(keys, *names):
     if missing:
         raise ResearchError(
             f"Missing keys for live mode: {', '.join(missing)}. "
-            "Set them under API keys, in config/local-keys.yml, or as environment variables."
+            "Set them under Connections, in config/local-keys.yml, or as environment variables."
         )
 
 

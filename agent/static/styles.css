@@ -3648,3 +3648,38 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
 #research-content .metric-facts strong { font-variant-numeric: tabular-nums }
 #research-content .summary-card-grid :is(p, li) { line-height: 1.55 }
 #research-content .summary-card-grid .source { font-size: var(--type-caption) }
+
+/* Keep the research wallpaper visible through the shared reading surfaces. */
+#main:has(#research-content) .rail-section,
+#research-content :is(.report-section, .detail-card, .account-summary-metrics .metric, .snapshot-metric, .evidence-card) {
+  background: var(--glass-fill);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-card);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+}
+#research-content .detail-card { padding: var(--space-4) }
+#research-content .next-step-use-case .detail-card {
+  background: transparent;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+#research-content .summary-description .claim p {
+  font: var(--weight-normal) var(--type-body)/1.55 var(--font-ui);
+}
+#research-content .summary-description .account-overview > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+@media (prefers-reduced-transparency: reduce) {
+  #main:has(#research-content) {
+    --glass-fill: var(--canvas);
+    --glass-edge: var(--line);
+    --glass-filter: none;
+    --glass-shadow: none;
+  }
+}

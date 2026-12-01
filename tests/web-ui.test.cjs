@@ -287,16 +287,15 @@ test('Detailed Report has four Tavily lanes and AI Overview uses the shared cont
   const html = run('renderResearch()');
   const boundaries = [...html.matchAll(/class="panel report-section" id="report-([^"]+)"/g)].map(match=>match[1]);
   assert.deepEqual(boundaries, ['summary', 'detail', 'ai-overview', 'internal']);
-  const introduction = html.slice(html.indexOf('<h3>Introduction</h3>'), html.indexOf('id="report-snapshot"'));
-  assert.match(introduction, /Acme develops software\. Its teams build &lt;internal&gt; tools\./);
-  assert.doesNotMatch(introduction, /See Brief description|data-research-fact/);
+  assert.doesNotMatch(html, /<h3>Introduction<\/h3>/);
+  assert.match(run('renderSummarySection()'), /Acme develops software/);
   const detail = run('renderDetailedReport()');
   assert.deepEqual([...detail.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map(match=>match[1]), ['Company','Industry','Financial','News']);
   assert.match(detail, /Acme published its results\.[\s\S]*href="https:\/\/example.test\/results"/);
   assert.match(detail, /href="https:\/\/example.test\/filing"/);
   const overview = run('renderAIOverview()');
   assert.deepEqual([...overview.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map(match=>match[1]), [
-    'Introduction', 'Snapshot', 'How They Deploy', 'Key contacts', 'AI Org Map', 'Internal AI Use Cases',
+    'Snapshot', 'How They Deploy', 'Key contacts', 'AI Org Map', 'Internal AI Use Cases',
     'Recent Signals', 'Recent Job Postings', 'Tech stack', 'Meeting Pointers']);
   assert.equal((overview.match(/class="snapshot-metric"/g) || []).length, 8);
   assert.match(overview, /39,892 FTE[\s\S]*Jun 30, 2026/);
@@ -3141,4 +3140,13 @@ test('The currency and buying-signal limits apply to the research display', () =
   assert.equal(run("normalizeResearchText('Revenue reached $1 billion (USD).')"), 'Revenue reached $1 billion (USD).');
   run("state.view={evidence:{cards:[{signal:'eng_hiring'},{signal:'ai_investment'},{signal:'funding'}]}}");
   assert.equal((run('buyingSignalSummary()').match(/<li>/g) || []).length, 2);
+});
+
+test('saved research compacts repeated profile facts, headcount and embedded snapshot citations', () => {
+  const run = browser();
+  assert.equal(run("briefSentence('Acme was founded in 2015. Acme operates in financial platform. Acme is headquartered in Melbourne.')"),
+    'Acme was founded in 2015, operates a financial platform, and is headquartered in Melbourne.');
+  assert.equal(run("compactHeadcount('More than 2,000')"), '2000+');
+  assert.equal(run("compactHeadcount('39,892 FTE')"), '39,892 FTE');
+  assert.equal(run("snapshotText('Reported in March. ([example.com](https://example.com/article))')"), 'Reported in March.');
 });

@@ -1381,6 +1381,11 @@ function buyingSignalSummary() {
     : `<ul class="metric-signals">${descriptions.map(text => `<li>${escape(text)}</li>`).join('')}</ul>`;
 }
 
+function compactHeadcount(value) {
+  return String(value).replace(/^(?:more than|over)\s+([\d,]+)(?:\s+employees)?$/i,
+    (_, count) => count.replaceAll(',', '') + '+');
+}
+
 function renderResearchMetrics() {
   const summary = state.view?.evidence || {};
   const employeeInput = (trace().deal_size?.inputs || []).find(item => item.name === 'employees');
@@ -1391,7 +1396,7 @@ function renderResearchMetrics() {
   const industry = state.view?.company?.account_details?.industry;
   const peers = lookalikeRows();
   return `<div class="metrics report-metrics account-summary-metrics" role="group" aria-label="Account summary metrics">
-    <div class="metric"><div class="eyebrow">Company size</div><div class="metric-facts"><p>Employees <strong>${escape(employees)}</strong></p><p>Annual revenue <strong>${escape(annualRevenueMetricText())}</strong></p></div></div>
+    <div class="metric"><div class="eyebrow">Company size</div><div class="metric-facts"><p>Employees <strong>${escape(compactHeadcount(employees))}</strong></p><p>Annual revenue <strong>${escape(annualRevenueMetricText())}</strong></p></div></div>
     <div class="metric metric-industry"><div class="eyebrow">Industry</div><strong>${escape(normalizeResearchText(safeURL(industry?.url) && industry.value || 'Unknown'))}</strong>
       ${source(industry?.url, industry?.event_date)}</div>
     <div class="metric"><div class="eyebrow">Buying signals</div><strong class="buying-signal-strength">${summary.drafts_enabled_by_default === undefined ? 'Not assessed' : summary.drafts_enabled_by_default ? 'Strong' : 'Light-touch'}</strong>${buyingSignalSummary()}</div>
@@ -1445,6 +1450,17 @@ function plainPilotProposal(task) {
     .replace(/Deliver the change as a pull request for an engineer to review\./gi, 'An engineer would review the proposed change.');
 }
 
+// Older reports repeat the company name before each sourced profile fact.
+function briefSentence(text) {
+  const first = /^(.+?) (?:was founded in|operates in|offers|is headquartered in) /.exec(text);
+  if (!first) return text;
+  const clauses = text.split('. ' + first[1] + ' ');
+  if (clauses.length < 2) return text;
+  const joined = clauses.length === 2 ? clauses.join(' and ')
+    : clauses.slice(0, -1).join(', ') + ', and ' + clauses.at(-1);
+  return joined.replace(/operates in financial platform\b/i, 'operates a financial platform');
+}
+
 function renderAccountOverview() {
   const overview = state.view?.company?.account_overview;
   if (!overview?.text) return '';
@@ -1452,7 +1468,7 @@ function renderAccountOverview() {
     const text = `${row.label || 'Source'}${datedDay(row.event_date) ? `, ${row.event_date}` : ''}`;
     return link(row.url, text, 'source');
   }).join('');
-  return `<div class="claim account-overview" data-commentable data-section="brief-description"><p>${researchText(overview.text,'brief-description')}</p><div>${citations}</div></div>`;
+  return `<div class="claim account-overview" data-commentable data-section="brief-description"><p>${researchText(briefSentence(overview.text),'brief-description')}</p><div>${citations}</div></div>`;
 }
 
 function quickAnswer(claim) {
@@ -1501,7 +1517,7 @@ function renderSummarySection() {
   const overview = state.view?.ai_overview;
   const summary = state.view?.report_summary;
   const intro = overview?.sections?.intro?.filter(row => row.quote || ['Imagine.ai profile excerpt', 'OpenAI web search'].includes(row.source_kind));
-  const brief = reportBullets(intro, 'brief-description') || renderAccountOverview()
+  const brief = reportBullets(intro?.map(row => ({...row, claim: briefSentence(row.claim || '')})), 'brief-description') || renderAccountOverview()
     || (sections['What they build'] || []).slice(0, 1).map(row => summaryClaimHTML(row, 'brief-description')).join('')
     || '<p class="muted">No sourced company description found.</p>';
   const whyNow = whyNowReport(renderWhyNow);
@@ -1516,7 +1532,7 @@ function renderSummarySection() {
         <section class="detail-card"><h3>Why now</h3>${whyNow}</section>
         ${pains}
         <section class="detail-card"><h3>Similarity to current clients</h3>${renderSimilarAccounts()}</section>
-        <div class="detail-card">${renderAIPartners()}</div>
+        ${renderAIPartners()}
       </div>`);
 }
 
@@ -1654,6 +1670,12 @@ function reportCard(title, rows, section, empty, extra = '') {
 
 const snapshotLabels = ['Employees', 'Technology spend', 'AI/ML headcount', 'Who owns AI', 'Platform', 'Models', 'Reach', 'Use cases'];
 
+function snapshotText(value) {
+  return String(value ?? '').replace(inlineSourceLinks, (_, markdownURL, plainURL) =>
+    markdownURL ? '' : (plainURL.match(/[.!?]$/)?.[0] || ''))
+    .replace(/\(\s*\)|\[\s*\]/g, '').replace(/\s+([.,])/g, '$1').trim();
+}
+
 function renderReportSnapshot(rows) {
   const byLabel = new Map(rows.map(row => [row.label, row]));
   const partners = aiPartners();
@@ -1667,9 +1689,11 @@ function renderReportSnapshot(rows) {
     <h3 id="heading-snapshot">Snapshot</h3>
     <dl class="snapshot-grid">${snapshotLabels.map(label => {
       const row = byLabel.get(label);
+      const value = snapshotText(row?.value);
+      const context = snapshotText(row?.context);
       return `<div class="snapshot-metric"><dt>${escape(label)}</dt>
-        <dd class="snapshot-value">${escape(row?.value || 'No sourced value')}${row?.badge ? tag(row.badge) : ''}</dd>
-        ${row?.context ? `<dd class="snapshot-context">${escape(row.context)}</dd>` : ''}
+        <dd class="snapshot-value">${escape((label === 'Employees' ? compactHeadcount(value) : value) || 'No sourced value')}${row?.badge ? tag(row.badge) : ''}</dd>
+        ${context ? `<dd class="snapshot-context">${escape(context)}</dd>` : ''}
       </div>`;
     }).join('')}</dl></section>`;
 }
@@ -1905,7 +1929,6 @@ function renderAIOverview() {
     ${overview?.provider === 'OpenAI web search' ? '<p class="muted">Based on public sources found with OpenAI web search.</p>' : !overview?.imagine_url ? '<p class="muted">Based on available account research.</p>' : ''}
     ${overview?.status ? `<p class="muted">${escape(overview.status)}</p>` : ''}
     ${researchPartStatus('ai_overview', 'AI Overview')}
-    ${sections.intro?.length ? reportCard('Introduction', sections.intro, 'ai-intro', '') : ''}
     ${renderReportSnapshot(metrics)}
     ${reportCard('How They Deploy', sections.deploy, 'ai-deploy', 'No sourced deployment details.')}
     ${renderProfileLeadership(overview, sections)}
@@ -2018,8 +2041,8 @@ function aiPartners() {
 }
 
 function renderAIPartners() {
-  return `<div class="report-subsection" id="report-partners" tabindex="-1"><h3>AI Partners</h3>
-    ${reportBullets(aiPartners(), 'partners', 'No sourced AI partnerships, integrations, or technology use found.')}</div>`;
+  return `<section class="detail-card" id="report-partners" tabindex="-1"><h3>AI Partners</h3>
+    ${reportBullets(aiPartners(), 'partners', 'No sourced AI partnerships, integrations, or technology use found.')}</section>`;
 }
 
 

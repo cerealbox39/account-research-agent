@@ -1087,18 +1087,17 @@ test('research report removes sentence-length explainers and per-row fixture tag
   assert.doesNotMatch(html, /Similar customer examples/);
 });
 
-test('technology rows use compact Details links for public and lifecycle sources', () => {
+test('technology bullets link names to public sources and retain lifecycle references', () => {
   const run = browser();
   run(`state.view={trace:{},company:{tech_stack:[{name:'Java <8>',claim:'A page mentions Java <8>.',
     url:'https://example.test/engineering',event_date:'2026-05-12',lifecycle:{claim:'Premier support ended.',
     url:'https://endoflife.date/oracle-jdk',event_date:'2022-03-01'}},{name:'COBOL',claim:'An undated mention.',
     url:'javascript:alert(1)',event_date:null,lifecycle:null}]}};`);
   const html = run('renderTechStack()');
-  assert.match(html, /Technology<\/th><th scope="col">Status<\/th><th scope="col">Details<\/th>/);
-  for (const text of ['Java &lt;8&gt;','Dated public mention','Undated public mention','Lifecycle reference available',
-    'Public mention, 2026-05-12','Lifecycle reference, 2022-03-01','No source link supplied.']) assert.ok(html.includes(text), text);
-  assert.match(html, /href="https:\/\/example.test\/engineering"[^>]*aria-label="Public mention for Java &lt;8&gt;"[^>]*>Public mention, 2026-05-12<\/a>/);
-  assert.match(html, /href="https:\/\/endoflife.date\/oracle-jdk"[^>]*>Lifecycle reference, 2022-03-01<\/a>/);
+  assert.match(html, /<ul[^>]*><li><a href="https:\/\/example.test\/engineering"[^>]*>Java &lt;8&gt;<\/a>/);
+  assert.match(html, /href="https:\/\/endoflife.date\/oracle-jdk"[^>]*>Lifecycle reference<\/a>/);
+  assert.match(html, /<li><span[^>]*>COBOL<\/span><\/li>/);
+  assert.doesNotMatch(html, /<table|Undated public mention/);
   assert.doesNotMatch(html, /How we know|A page mentions Java|Premier support ended|Public mentions do not confirm current usage|support agreement|javascript:|<8>/);
 });
 
@@ -2818,7 +2817,7 @@ test('research normalizes displayed facts, claims and roles while retaining orig
     }};`);
   const html = run('renderResearch()+renderReportingLines()');
   for (const text of ['Expands APIs!', 'Hiring continues.', 'Industry: financial services', 'Regional policy changed.',
-    'Group Chief Information Officer', 'The Deputy CIO leads AI adoption', 'iVan Example', 'iOS', 'Runs payment workloads.']) {
+    'Group Chief Information Officer', 'The Deputy CIO leads AI adoption', 'iVan Example', 'iOS']) {
     assert.ok(html.includes(text), text);
   }
   assert.match(html, /href="https:\/\/example.test\/CaseSensitive"/);
@@ -3094,6 +3093,7 @@ test('report coverage lint reconciles the model snapshot and cited hierarchy bef
   assert.equal(run('lintReportCoverage().length'), 2);
   const html = run('renderAIOrgMap(state.view.ai_overview,{})');
   assert.match(html, /Tan Su Shan[\s\S]+inferred-line[\s\S]+Eugene Huang/);
+  assert.match(html, /linkedin.com\/search\/results\/people\/\?keywords=Eugene%20Huang[^"]*"[^>]*>Eugene Huang<\/a>/);
   assert.match(run('renderAIPartners()'), /Microsoft<\/strong> — Reported technology use/);
   assert.equal(run('trace().contacts.length'), 0);
 });

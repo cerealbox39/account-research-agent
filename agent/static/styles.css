@@ -3808,7 +3808,7 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   font-weight: var(--weight-strong);
   margin: 0;
 }
-#research-content .next-step-cta { justify-self: end }
+#research-content .next-step-cta { justify-self: end; margin-inline-end: var(--space-2) }
 .next-step-use-case { grid-column: 1 / -1 }
 .use-case-heading { display: flex; align-items: baseline; gap: var(--space-2) }
 #research-content .use-case-heading h4 {

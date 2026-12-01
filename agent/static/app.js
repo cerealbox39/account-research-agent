@@ -221,11 +221,12 @@ function contactLinkedIn(contact) {
   return linkedinProfile(contact?.linkedin_url) || linkedinProfile(contact?.profile_url);
 }
 
-function contactProfileLink(contact) {
+function contactProfileLink(contact, nameLabel = false) {
   const profile = contactLinkedIn(contact);
-  if (profile) return link(profile, 'LinkedIn profile', 'source');
+  if (profile) return link(profile, nameLabel ? contact.name : 'LinkedIn profile', nameLabel ? '' : 'source');
   const query = [contact.name, trace().input?.name].filter(Boolean).join(' ');
-  return link('https://www.linkedin.com/search/results/people/?keywords=' + encodeURIComponent(query), 'Search LinkedIn', 'source');
+  return link('https://www.linkedin.com/search/results/people/?keywords=' + encodeURIComponent(query), nameLabel ? contact.name : 'Search LinkedIn',
+    nameLabel ? '' : 'source', nameLabel ? 'Search LinkedIn for ' + query : '');
 }
 
 function personSource(value, date) {
@@ -1748,19 +1749,15 @@ function renderAccountNextStep(task, useSavedPilot) {
 function renderTechStack() {
   const rows = state.view?.company?.tech_stack ?? trace().tech_stack ?? [];
   const lifecycle = state.view?.evidence?.tech_stack || [];
-  const detailLink = (row, text) => {
-    const url = row ? factURL(row) : null;
-    const labelText = row && datedDay(row.event_date) ? `${text}, ${row.event_date}` : text;
-    return url ? link(url, labelText, 'source', `${text} for ${row?.name || 'technology'}`) : '';
-  };
-  return `<div class="table-wrap report-table-wrap" role="region" aria-label="Tech stack" tabindex="0"><table class="report-table"><thead><tr><th scope="col">Technology</th><th scope="col">Status</th><th scope="col">Details</th></tr></thead><tbody>
-    ${rows.map(row => {
-      const confirmed = row.usage_status === 'confirmed_engineering_use';
-      const links = [detailLink(row, confirmed ? 'Source' : 'Public mention'), detailLink(row.lifecycle, 'Lifecycle reference')].filter(Boolean).join(' ');
-      const status = confirmed ? 'Confirmed engineering use · Adoption date unknown' : row.event_date ? 'Dated public mention' : 'Undated public mention';
-      return `<tr><td>${escape(row.name)}</td><td>${status}${row.lifecycle ? ' · Lifecycle reference available' : ''}</td><td>${confirmed && row.claim ? `<p>${researchProse(row.claim)}</p>` : ''}${links || 'No source link supplied.'}</td></tr>`;
-    }).join('') || '<tr><td colspan="3">No technology mentions supplied for this research.</td></tr>'}</tbody></table></div>
-    ${!rows.length && lifecycle.length ? `<h3>Published lifecycle context</h3>${lifecycle.map(row => summaryClaimHTML(row,'tech-stack')).join('')}` : ''}`;
+  if (!rows.length) {
+    return lifecycle.length ? `<h4>Published lifecycle context</h4>${reportBullets(lifecycle, 'tech-stack')}`
+      : '<p class="muted">No technology mentions supplied for this research.</p>';
+  }
+  return `<ul class="report-bullets">${rows.map(row => {
+    const url = factURL(row);
+    const reference = row.lifecycle && factURL(row.lifecycle);
+    return `<li>${link(url, row.name)}${reference && reference !== url ? ' · ' + link(reference, 'Lifecycle reference', 'source') : ''}</li>`;
+  }).join('')}</ul>`;
 }
 
 function lookalikeRows() {
@@ -2032,7 +2029,7 @@ function renderOrgChart(rows) {
       .map(child => branch(child, true)).join('');
     const inferred = hasParent && !(row.reports_to === parents.get(row.id) && row.reporting_evidence?.url);
     return `<li${inferred ? ' class="inferred-line" title="Inferred reporting line"' : ''}><div class="reporting-node"${row.profileReported ? ' title="Profile-reported role, awaiting verification"' : ''}>
-      <strong>${link(contactLinkedIn(row), row.name)}</strong><p>${escape(normalizeResearchText(row.title))}</p>
+      <strong>${contactProfileLink(row, true)}</strong><p>${escape(normalizeResearchText(row.title))}</p>
       </div>${children ? `<ul class="reporting-tree">${children}</ul>` : ''}</li>`;
   }
   const roots = rows.filter(row => !parents.get(row.id)).map(row => branch(row)).join('');
@@ -2062,6 +2059,7 @@ function reportChartRows(overview, verified) {
           linkedin_url:linkedinProfile(node.url), profileReported:true};
         rows.set(key, person);
       }
+      if (!contactLinkedIn(person) && linkedinProfile(node.url)) person.linkedin_url = linkedinProfile(node.url);
       if (parent && !person.reports_to && !person.possible_reports_to) person.possible_reports_to = parent.id;
     }
     for (const child of node.children || []) visit(child, person);

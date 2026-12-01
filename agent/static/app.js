@@ -2809,7 +2809,6 @@ function renderIntroduction(contact) {
       <div class="segmented" role="group" aria-label="Introduction type">${['Cognition Partner','Personal Connection'].map(kind =>
         `<button type="button" data-action="intro-kind" data-kind="${kind}" aria-pressed="${(state.introductionKinds[contact.id] || 'Personal Connection') === kind}" class="${(state.introductionKinds[contact.id] || 'Personal Connection') === kind ? 'active' : ''}">${kind}</button>`).join('')}</div>
       <label class="field">Introducer’s first name<input name="acquaintance" value="${escape(name)}" maxlength="100" required autocomplete="off"></label>
-      <p class="small muted">Send this message to the introducer.</p>
       <div class="draft" id="introduction-message">${escape(introductionMessage(contact, name))}</div>
       <div class="actions"><button class="primary" type="submit">Copy introduction request</button>
         ${saved ? `<button type="button" data-action="message-connector" data-id="${escape(contact.id)}" data-via="${escape(saved.path.id)}">Review saved introduction</button>` : ''}</div>

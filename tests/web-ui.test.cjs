@@ -941,9 +941,12 @@ test('Send outreach drafts for just the contact and opens a saved LinkedIn draft
   } : null}});
   await click();
   await click();
+  run("state.view.stale_openers={a:'first'}");
+  await click();
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
     ['regenerate',{contact_id:'a',only_if_missing:true},false],['/api/runs/r1'],
-    ['sequence','a','linkedin'],['sequence','a','linkedin']
+    ['sequence','a','linkedin'],['sequence','a','linkedin'],
+    ['regenerate',{contact_id:'a',only_if_missing:true},false],['/api/runs/r1'],['sequence','a','linkedin']
   ]);
 });
 

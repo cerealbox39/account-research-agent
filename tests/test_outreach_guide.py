@@ -115,3 +115,50 @@ def test_bank_email_uses_sidebar_reason_and_documented_bank_win(warm_sequence):
     assert first["proof"]["name"] in {"Nubank", "Itaú"}
     assert first["proof"]["published_metric"] in first["text"]
     assert first["proof"]["url"].startswith("https://devin.ai/customers/")
+
+
+def test_opening_eugenes_cached_email_refreshes_only_untouched_opener_once(warm_sequence, monkeypatch):
+    run_id, trace = warm_sequence()
+    cid = "c_james"
+    next(c for c in trace["contacts"] if c["id"] == cid).update(name="Eugene Huang", title="CIO")
+    trace.update(mode="live", evidence=[], facts=[], research_date="2026-12-01")
+    trace["input"].update(name="DBS", domain="dbs.com")
+    claim = "DBS rolled out its credit-assessment tool to about 1,500 relationship and credit risk managers."
+    trace["report_summary"] = {"why_now": [{"reason": claim, "url": "https://dbs.com/news/credit",
+                                            "event_date": "2026-08-19"}]}
+    opener = next(r for r in trace["drafts"] if r["contact"] == cid and r["kind"] == "first_email")
+    # Keep the existing step identity consistent with the saved contact name.
+    opener.update(recipient="Eugene Huang", subject="A small maintenance pilot", text="Generic copy.", facts_used=[])
+    opener.update(original={k: opener[k] for k in ("text", "subject", "facts_used")})
+    opener["guide"].pop("revision")
+    core.save_trace(trace)
+    from agent import run
+    from agent.evidence import evidence_facts
+    drafts.write_sequence(run.trace_path(run_id).with_name("sequence.yml"), trace, "dry_run")
+    before = {r["id"]: r for r in core.load_trace(run_id)["drafts"] if r["id"] != opener["id"]}
+    monkeypatch.setattr(drafts.outreach_writer, "_live_keys", lambda *args: {})
+    assert cid in outreach_guide.stale_openers(trace, core.load_sequence(run_id))
+    core.regenerate(run_id, contact_id=cid, only_if_missing=True)
+    saved = core.load_trace(run_id)
+    after = {r["id"]: r for r in saved["drafts"]}
+    fresh = after.pop(opener["id"])
+    assert after == before and claim in fresh["text"]
+    assert fresh["proof"]["name"] in {"Itaú", "Nubank"}
+    assert fresh["proof"]["fact_id"] in evidence_facts(saved)
+    assert cid not in outreach_guide.stale_openers(saved, core.load_sequence(run_id))
+    monkeypatch.setattr(core, "research_drafts", lambda *args, **kwargs: pytest.fail("Unnecessary regeneration"))
+    core.regenerate(run_id, contact_id=cid, only_if_missing=True)
+
+
+def test_opening_a_saved_run_preserves_manual_and_delivered_openers(warm_sequence):
+    run_id, trace = warm_sequence()
+    trace["mode"] = "live"
+    for row in trace["drafts"]:
+        row["guide"].pop("revision")
+        if row["contact"] == "c_james":
+            row["text"] += " An edit."
+    steps = core.load_sequence(run_id)
+    for step in steps:
+        if step["contact"] != "c_james":
+            step["status"] = "sent"
+    assert outreach_guide.stale_openers(trace, steps) == {}

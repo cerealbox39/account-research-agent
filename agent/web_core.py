@@ -10,7 +10,7 @@ from threading import RLock
 from uuid import uuid4
 
 
-from .outreach_guide import templates as outreach_templates
+from .outreach_guide import stale_openers, templates as outreach_templates
 from ._keys import _NAMES
 from .company import COMPANY_IDENTITY_FIELDS, UOB_OFFLINE_DOMAINS, preferred_company_identity
 from .research_execution import EXECUTION, REPORT_PARTS, ResearchExecution
@@ -255,6 +255,7 @@ class CoreBackend:
                     unavailable.append(name)
                     return default
 
+            steps = optional("load_sequence", [], run_id=run_id)
             return {
                 "trace": trace,
                 "company": self.core.company_summary(trace),
@@ -262,7 +263,8 @@ class CoreBackend:
                 "contacts": self.core.contact_summary(trace),
                 "evidence": self.core.evidence_summary(trace) if hasattr(self.core, "evidence_summary") else {},
                 "panel_order": self.core.load_panel_order(),
-                "sequence": optional("load_sequence", [], run_id=run_id),
+                "sequence": steps,
+                "stale_openers": stale_openers(trace, steps),
                 "next_steps": self.core.next_steps(run_id),
                 "introduction_templates": outreach_templates()["Warm introductions"],
                 "notes": optional("list_research_notes", [], run_id=run_id),

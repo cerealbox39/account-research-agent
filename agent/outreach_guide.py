@@ -8,12 +8,31 @@ from .sources import public_url
 from .report_facts import why_now
 from .outreach_copy import draftable_fact
 
+DRAFT_REVISION = 2
 GUIDE = ROOT / "config/devin-outreach.md"
 TOUCHES = ((1, "email", "first_email", "Day 1 · Email 1"),
            (1, "linkedin", "linkedin_note", "Day 1 · LinkedIn connection note"),
            (4, "email", "follow_up", "Day 4 · Email 2"),
            (7, "email", "follow_up", "Day 7 · Email 3"))
 NEWS = "5. Recent Why Now news"
+
+
+def stale_openers(trace, steps):
+    """Only untouched, unsent first emails from a previous guide are safe to replace on open."""
+    if trace.get("mode") != "live" or (trace.get("input") or {}).get("view") == "abm":
+        return {}
+    statuses = {s.get("id"): s.get("status") for s in steps}
+    replied = {o.get("contact") for o in trace.get("outcomes", []) if o.get("status") == "replied"}
+    result = {}
+    for row in trace.get("drafts", []):
+        guide, original = row.get("guide"), row.get("original")
+        if (row.get("kind") == "first_email" and row.get("route") == "direct"
+                and guide and guide.get("revision", 0) < DRAFT_REVISION
+                and statuses.get(row["id"]) in {"draft", "scheduled"} and row["contact"] not in replied
+                and original and not row.get("edit_diff")
+                and all(row.get(k) == original.get(k) for k in ("subject", "text", "facts_used"))):
+            result[row["contact"]] = row["id"]
+    return result
 
 
 def templates():

@@ -2285,24 +2285,30 @@ function connectorPath(id, via) {
   return (trace().paths?.connectors || []).find(row => row.id === via && row.target_id === id);
 }
 
+async function prepareContactDrafts(contact, run) {
+  const id = contact.id;
+  const message = `Preparing outreach for ${contact.name}…`;
+  notice(message, 'progress', true);
+  try {
+    await action('regenerate', {contact_id: id, only_if_missing: true}, false);
+    if (run !== runID()) return;
+    const view = await api(`/api/runs/${encodeURIComponent(run)}`);
+    if (run !== runID()) return;
+    state.view = view;
+  } finally {
+    const target = $('#notice');
+    if (target?.dataset?.kind === 'progress' && $('.message', target)?.textContent === message) target.hidden = true;
+  }
+}
+
 async function openContactOutreach(id) {
   const contact = person(id);
   if (!contact || contact.deprioritised_reason || contact.centre === 'connector' || trace().input?.view === 'abm') return;
   const run = runID();
   const drafts = () => draftsFor(id).filter(row => ['email', 'linkedin'].includes(row.channel));
-  if (!drafts().length) {
-    const message = `Preparing outreach for ${contact.name}…`;
-    notice(message, 'progress', true);
-    try {
-      await action('regenerate', {contact_id: id, only_if_missing: true}, false);
-      if (run !== runID()) return;
-      const view = await api(`/api/runs/${encodeURIComponent(run)}`);
-      if (run !== runID()) return;
-      state.view = view;
-    } finally {
-      const target = $('#notice');
-      if (target?.dataset?.kind === 'progress' && $('.message', target)?.textContent === message) target.hidden = true;
-    }
+  if (!drafts().length || state.view?.stale_openers?.[id]) {
+    await prepareContactDrafts(contact, run);
+    if (run !== runID()) return;
   }
   const rows = drafts();
   const direct = rows.filter(row => !row.route || row.route === 'direct');
@@ -3714,6 +3720,11 @@ document.addEventListener('click', async event => {
         const step = nextStep(control.dataset.id);
         const target = outreachTarget(person(control.dataset.id));
         if (!target) return;
+        if (state.view?.stale_openers?.[target.id]) {
+          const run = runID();
+          await prepareContactDrafts(target, run);
+          if (run !== runID()) return;
+        }
         state.touch = step?.touch || null;
         state.channel = step?.channel || null;
         navigate('sequence', target.id);
@@ -4303,6 +4314,14 @@ async function readRoute() {
   if (contact && person(contact) && contact !== state.contact) {
     state.contact = contact;
     state.outreachPath = null;
+  }
+  if (state.screen === 'sequence' && contact && state.view?.stale_openers?.[contact]) {
+    try {
+      await prepareContactDrafts(person(contact), id);
+    } catch (error) {
+      notice(error.message, 'error', true);
+    }
+    if (runID() !== id || state.contact !== contact || state.screen !== 'sequence') return;
   }
   if (!state.view && !standaloneScreens.includes(state.screen)) state.screen = 'start';
   const position = globalThis.history?.state?.position;

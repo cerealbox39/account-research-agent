@@ -860,7 +860,7 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
 
 
 def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_signal=None, notes=(), blocked_steps=None,
-                    previous_steps=(), include_linkedin=False):
+                    previous_steps=(), include_linkedin=False, refresh_id=None):
     positioning = (ROOT / "knowledge" / "positioning.md").read_text(encoding="utf-8")
     rules_text = (ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8")
     rules = active_rules(rules_text)
@@ -874,6 +874,8 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
         raise ValueError("Unknown outreach contact")
     recency_unvalidated = bool(trace["evidence"]) and not (bool(trace.get("research_date")) and "inactive_evidence" in trace)
     if trace["input"]["view"] == "abm" or recency_unvalidated:
+        if refresh_id:
+            raise ValueError("Refresh the account research before updating this opener.")
         trace["drafts"] = [row for row in trace["drafts"] if contact_id and row["contact"] != contact_id]
         return []
     selected = sorted((row for row in known if (row["id"] == contact_id if contact_id else row["include_in_plan"])
@@ -910,11 +912,11 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
                    "icp_badge": match["strength"] if match else "weak", "icp_branch": "light_touch_opener",
                    "signal_strength": strength, "signal_strength_label": signal_label, "outreach_angle": angle,
                    "template_id": "guide_extra" if block == "Follow-up" else "guide_sequence",
-                   "guide": {**context, "block": block, "prose_proof": True}, "proof": proof, "facts_used": [],
+                   "guide": {**context, "block": block, "prose_proof": True, "revision": outreach_guide.DRAFT_REVISION}, "proof": proof, "facts_used": [],
                    "offer": "", "model_response_key": None}
             plan.append(row)
         keep_sequence_identities(plan, prior)
-        pending = [row for row in plan if row["id"] not in delivered]
+        pending = [row for row in plan if row["id"] not in delivered and (not refresh_id or row["id"] == refresh_id)]
         for row in pending:
             row["facts_used"] = [key for key in (context["trigger"], proof and proof["fact_id"]) if key]
             title, text = outreach_guide.render(trace, row, facts)
@@ -942,6 +944,11 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
             row.update(text=text, subject=title, word_count=count, edit_diff="",
                        original={"text": text, "subject": title, "facts_used": list(row["facts_used"])})
             new.append(row)
+    if refresh_id:
+        if len(new) != 1:
+            raise ValueError("The saved research could not produce a replacement opener.")
+        trace["drafts"] = [new[0] if r["id"] == refresh_id else r for r in trace["drafts"]]
+        return new
     trace["drafts"] = [{**LEGACY_DRAFT_DEFAULTS, **r} for r in trace["drafts"]
                        if r["id"] in delivered or contact_id and r["contact"] != contact_id] + new
     return new

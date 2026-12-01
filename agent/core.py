@@ -446,6 +446,15 @@ def regenerate(
         drafts = [row for row in trace["drafts"] if row["contact"] == contact_id
                   and row["channel"] in {"email", "linkedin"}]
         if drafts:
+            from .outreach_guide import stale_openers
+            steps = load_sequence(run_id)
+            if ident := stale_openers(trace, steps).get(contact_id):
+                config = load_run_config()
+                research_drafts(trace, config, contact_id=contact_id, previous_steps=steps, refresh_id=ident)
+                save_trace(trace)
+                write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"],
+                               blocked_steps=[s for s in steps if s["status"] == "blocked"])
+                return [r for r in trace["drafts"] if r["contact"] == contact_id and r["channel"] in {"email", "linkedin"}]
             return drafts
     config = load_run_config()
     if trace["mode"] == "live":

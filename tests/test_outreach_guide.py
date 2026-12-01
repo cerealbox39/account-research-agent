@@ -27,6 +27,22 @@ def test_event_drives_all_four_touches_and_pre_send_checks(warm_sequence, event,
         assert all(c["result"] == "pass" for c in checks if c["id"] in {"sourced_claims","verified_numbers","hard_rules"})
 
 
+def test_recent_demo_outranks_older_launch_in_both_openers(warm_sequence):
+    _, trace = warm_sequence()
+    demo = "Airwallex demonstrated how Claude, AgentOS and its APIs could create corporate cards."
+    launch = "Airwallex unveiled Airi for delegated payments."
+    trace.update(evidence=[], facts=[], drafts=[], research_date="2026-12-01")
+    trace["report_summary"] = {"why_now": [
+        {"reason": launch, "url": "https://example.test/airi", "event_date": "2026-06-25"},
+        {"reason": demo, "url": "https://example.test/demo", "event_date": "2026-11-12"},
+    ]}
+    email, linkedin, *_ = drafts.research_drafts(trace, {}, contact_id="c_james")
+    for opener in (email, linkedin):
+        assert opener["guide"]["event"] == outreach_guide.NEWS
+        assert demo in opener["text"]
+        assert launch not in opener["text"]
+
+
 def test_append_email_persists_and_retries_and_stops_after_reply(warm_sequence):
     run_id, trace = warm_sequence()
     cid = "c_james"

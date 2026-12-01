@@ -1,6 +1,6 @@
 # Devin cold email sequences
 
-Match template sequence according to which of the 4 event type it fits best. Try to match client example by similar industry and use case first. If not, similar use case comes first, then industry.
+Lead with the newest eligible, sourced account event by event date. A recent Why Now finding can outrank an older role change, funding round, launch or expansion. Use the template that fits the selected event. For events on the same day, prefer a specific event template. Try to match client example by similar industry and use case first. If not, similar use case comes first, then industry.
 
 ## 1. New role
 

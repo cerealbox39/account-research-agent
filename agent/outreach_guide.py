@@ -9,7 +9,7 @@ from .sources import public_url
 from .report_facts import why_now
 from .outreach_copy import draftable_fact
 
-DRAFT_REVISION = 6
+DRAFT_REVISION = 7
 GUIDE = ROOT / "config/devin-outreach.md"
 TOUCHES = ((1, "email", "first_email", "Day 1 · Email 1"),
            (1, "linkedin", "linkedin_note", "Day 1 · LinkedIn connection note"),
@@ -29,9 +29,9 @@ def stale_openers(trace, steps, *, retry_note=None):
         guide, original = row.get("guide"), row.get("original")
         wrong_name = incorrect_greeting(row.get("text") or "", row.get("recipient"), row.get("given_name"))
         outdated = (row.get("kind") in {"first_email", "linkedin_note"} and guide and
-                    guide.get("revision", 0) < (DRAFT_REVISION if row["kind"] == "linkedin_note" else 5))
+                    guide.get("revision", 0) < DRAFT_REVISION)
         if guide and guide.get("block") in {"Day 4 · Email 2", "Day 7 · Email 3"}:
-            outdated = guide.get("revision", 0) < DRAFT_REVISION
+            outdated = guide.get("revision", 0) < 6
         if (row.get("route") == "direct"
                 and guide and ((wrong_name or outdated) if retry_note is None else
                                row["id"] == retry_note and row["kind"] == "linkedin_note" and row.get("writing_notice"))
@@ -77,15 +77,18 @@ def select_context(trace, contact, ordered, facts):
     candidates = [(key, claim) for key, claim in ordered if key in facts and public_url(facts[key]["url"])
                   and reference and signal_recency(iso_day(facts[key]["event_date"]), reference) == "current"
                   and draftable_fact(facts[key]["claim"]) and not key.startswith("f_outreach_case_")]
-    candidates.sort(key=lambda row: facts[row[0]]["event_date"], reverse=True)
+    triggers = []
     for key, claim in candidates:
+        fact = facts[key]
+        day = iso_day(fact["event_date"])
         event = event_for(claim, contact["name"])
-        if event != NEWS:
-            break
-    else:
-        event = NEWS
-        key, claim = next(((k, c) for k, c in candidates if (public_url(facts[k]["url"]), iso_day(facts[k]["event_date"])) in why),
-                          next(((k,c) for k,c in candidates if k.startswith("f_pressure_")), ("", "")))
+        in_why_now = (public_url(fact["url"]), day) in why
+        if event != NEWS or in_why_now or key.startswith("f_pressure_"):
+            triggers.append((day, event != NEWS, in_why_now, key, claim, event))
+    key, claim, event = "", "", NEWS
+    if triggers:
+        # On the same event day, prefer a specific template, then a Why Now finding.
+        _, _, _, key, claim, event = max(triggers, key=lambda trigger: trigger[:3])
     pilot = (trace.get("report_summary") or {}).get("devin_use_case") or {}
     context = claim + " " + (pilot.get("claim", "") if public_url(pilot.get("url")) else "")
     pains = (trace.get("report_summary") or {}).get("pain_points") or []

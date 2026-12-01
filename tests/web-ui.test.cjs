@@ -22,6 +22,7 @@ test('the landing screen offers UOB only in Demo and company search only in Live
   assert.match(html, /No keys needed/);
   assert.doesNotMatch(html, /Connect keys/);
   assert.match(html, /data-action="open-uob-demo">Open UOB demo/);
+  assert.match(html, /data-action="open-dbs-demo">Open DBS demo/);
   assert.doesNotMatch(html, /id="search-form"/);
   assert.match(html, /data-action="navigate" data-screen="history">Search history/);
   const live = run('state.settings.offline=false; renderStart()');
@@ -1670,11 +1671,11 @@ test('unreadable provider settings leave the offline start screen available with
   const html = run('renderProviderSettings()');
   assert.match(html, /role="alert"/);
   assert.match(html, /Saved provider settings could not be read/);
-  assert.match(html, /UOB demo is available/);
+  assert.match(html, /UOB or DBS demo is available/);
   assert.doesNotMatch(html, /type="password"|Not added/);
   run('state.settings.offline = false');
   const liveHTML = run('renderProviderSettings()');
-  assert.match(liveHTML, /UOB demo is available/);
+  assert.match(liveHTML, /UOB or DBS demo is available/);
 });
 
 test('first-run setup is optional and disappears once both required keys are present', () => {

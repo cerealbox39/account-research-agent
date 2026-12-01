@@ -10,7 +10,7 @@ from typing import Any, Iterable, Literal, TypedDict
 from urllib.parse import urlencode
 
 from . import run
-from .account_names import known_candidates, learned_candidates, regional_candidates, rerun_target, selected_identity
+from .account_names import dbs_demo_candidate, known_candidates, learned_candidates, regional_candidates, rerun_target, selected_identity
 from ._keys import _NAMES, _read_local_keys, _resolve_keys, _write_local_keys
 from .approval import (
     EMAIL, OPEN, append_outcomes, canonical_domain, check_plan, current_route, outcome, outcome_entry,
@@ -84,6 +84,8 @@ def search_accounts(query: str, *, offline: bool = False, max_spend: float | Non
         return []
     config = load_run_config()
     snapshots = Snapshots(offline or config["mode"] == "offline")
+    if snapshots.offline and (candidate := dbs_demo_candidate(name)):
+        return [candidate]
     if not snapshots.offline:
         lookup = normalize_domain(domain) if domain else name
         if rows := known_candidates(lookup) or learned_candidates(run.ROOT, lookup) or regional_candidates(lookup):
@@ -120,6 +122,12 @@ def start_run(
     if manual_sources and (offline or config["mode"] == "offline"):
         raise ValueError("Adding a source requires Live mode.")
     run_id, trace = start_trace(company, domain=domain, offline=offline, max_spend=max_spend, view=view)
+    if trace["mode"] == "offline" and (candidate := dbs_demo_candidate(company, domain)):
+        from .dbs_demo import open_demo
+        result = open_demo(trace, candidate)
+        if on_ready:
+            on_ready(run_id)
+        return result
     if trace["mode"] == "live" and (identity := selected_identity(company, trace["input"].get("domain"))):
         trace["company_identity"] = identity
     if manual_sources:

@@ -69,7 +69,7 @@ def _entries(trace, notes):
         saved_replies = entry_notes.get("replies", [])
         legacy_reply = replies.get(key)
         if legacy_reply and not any(row.get("outcome_id") == legacy_reply["id"] for row in saved_replies):
-            saved_replies = [{"tag": legacy_reply.get("reply_tag"), "text": None, "recorded_at": None}, *saved_replies]
+            saved_replies = [{"tag": legacy_reply.get("reply_tag"), "text": legacy_reply.get("text"), "recorded_at": None}, *saved_replies]
         if mode == "gmail_compose":
             status = "sent" if sent_at or gmail_sent_at else "compose_prepared"
             copy = _compose_copy(outcome)
@@ -104,13 +104,15 @@ def _domain(account):
 def _account_traces(run_id):
     current = core.load_trace(run_id)
     yield current
+    if current.get("demo_fixture"):
+        return
     domain = _domain(current["input"])
     if domain:
         for row in core.list_runs():
             other = row["run_id"]
             if other != run_id and _domain(row) == domain:
                 trace = core.load_trace(other)
-                if _domain(trace["input"]) == domain:
+                if not trace.get("demo_fixture") and _domain(trace["input"]) == domain:
                     yield trace
 
 

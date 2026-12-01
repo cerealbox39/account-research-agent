@@ -11,7 +11,7 @@ from uuid import uuid4
 
 
 from .outreach_guide import stale_openers, templates as outreach_templates
-from .account_names import rerun_target
+from .account_names import dbs_demo_candidate, rerun_target
 from .evidence import evidence_facts
 from .outreach_writer import needs_linkedin_review
 from ._keys import _NAMES
@@ -24,8 +24,10 @@ log = logging.getLogger(__name__)
 def _require_demo_account(company, domain=None):
     name = company.strip().casefold()
     selected_domain = domain.strip().casefold().rstrip(".").removeprefix("www.") if domain else None
+    if dbs_demo_candidate(name, selected_domain):
+        return
     if name not in ("uob", *UOB_OFFLINE_DOMAINS) or (domain and selected_domain not in UOB_OFFLINE_DOMAINS):
-        raise ValueError("Demo mode only includes UOB. Switch to Live to research another company.")
+        raise ValueError("Demo mode only includes UOB and DBS. Switch to Live to research another company.")
 
 
 class CoreRequestError(RuntimeError):
@@ -244,6 +246,8 @@ class CoreBackend:
         from .outreach_history import sync_gmail
 
         with self._lock:
+            if self.trace(run_id).get("demo_fixture"):
+                return self.outreach_history(run_id)
             return sync_gmail(run_id)
 
     def update_outreach_history(self, run_id, outcome_id, **data):

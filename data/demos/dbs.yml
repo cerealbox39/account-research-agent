@@ -1,0 +1,72 @@
+demo_fixture: dbs
+research_date: '2026-11-20'
+company_brief:
+  text: DBS is a Singapore-headquartered banking group serving consumers and businesses across Asia.
+  sources: [{label: DBS annual report, url: &report 'https://www.dbs.com/annualreports/2025/index.html'}]
+  details:
+    industry: {value: Banking, url: *report}
+    hq_location: {value: Singapore, url: *report}
+sources:
+  - {id: s_dbs_report, type: company_site, status: ok, url: *report}
+facts:
+  - {id: f_services_dbs, source: s_dbs_report, claim: DBS provides consumer and institutional banking services., event_date: null}
+report_summary:
+  why_now:
+    - {reason: 'Demo scenario: the platform team has a payment API change ready for a compatibility review.'}
+  pain_points:
+    - {claim: 'Demo hypothesis: older clients could handle the new payment status incorrectly.'}
+  devin_use_case:
+    task: Have Devin add a regression test for an older client and submit it for engineering review.
+business_report:
+  sections:
+    company: [{claim: DBS provides consumer and institutional banking services., url: *report}]
+    industry: [{claim: DBS operates in financial services across Asia., url: *report}]
+    financial: [{claim: DBS publishes group financial statements in its annual report., url: *report}]
+ai_overview:
+  key_contact_ids: [c_demo_eugene, c_demo_jamie]
+  next_level_contact_ids: [c_demo_morgan]
+  sections:
+    org: [{claim: 'In this fictional example, platform engineering owns the API contract and payments testing owns compatibility coverage.'}]
+    questions: [{claim: 'Which older clients should the regression suite cover first?'}]
+  snapshot_metrics:
+    - {label: Use cases, value: Payment API compatibility testing, context: Fictional demo workflow}
+contacts:
+  - id: c_demo_eugene
+    name: Eugene Huang
+    given_name: Eugene
+    title: Group Chief Information Officer
+    rank: 1
+    centre: executive_sponsor
+    role_status: predicted
+    reason: Executive sponsor example in the DBS demo. Verify current role before live outreach.
+    role_source: *report
+    include_in_plan: true
+    reports_to: null
+  - id: c_demo_jamie
+    name: Jamie Lin (demo)
+    given_name: Jamie
+    title: Platform Engineering Lead
+    rank: 2
+    centre: engineering_platform
+    role_status: predicted
+    reason: Fictional platform lead who reviews API changes in the CRM example.
+    include_in_plan: true
+    reports_to: null
+  - id: c_demo_morgan
+    name: Morgan Teo (demo)
+    given_name: Morgan
+    title: Payments Test Lead
+    rank: 3
+    centre: engineering_platform
+    role_status: predicted
+    reason: Fictional test lead responsible for the compatibility walkthrough.
+    include_in_plan: true
+    reports_to: null
+    possible_reports_to: c_demo_jamie
+route:
+  name: direct
+  reason: Follow up on the example payment API walkthrough.
+  actions: []
+  cold_fallback: false
+inactive_evidence: []
+pipeline_status: {company: complete, contacts: complete, evidence: complete, route: complete, drafts: complete, checks: pending, send: pending, feedback: pending}

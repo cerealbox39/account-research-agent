@@ -1,0 +1,79 @@
+c_demo_jamie:
+  subject: Payment API compatibility
+  messages:
+    - |
+      Hi Jamie,
+
+      You mentioned that each payment API change triggers a round of test updates. Could Devin take the first pass on the compatibility tests for the new status field? Your platform engineers would get a diff to review before changing the contract.
+
+      Which client version would you want to cover first?
+
+      Best,
+    - Hi Jamie, I enjoyed discussing how your team reviews API contracts. Would a sample pull request showing the compatibility test be useful?
+    - |
+      Hi Jamie,
+
+      Another angle is release review. Devin could flag which clients still expect the old status values and attach that list to the pull request.
+
+      Free for 15 minutes this week to walk through it?
+
+      Best,
+    - |
+      Hi Jamie,
+
+      Does your platform team own compatibility reviews, or should I follow up with payments testing?
+
+      Best,
+c_demo_morgan:
+  subject: Testing the older client
+  messages:
+    - |
+      Hi Morgan,
+
+      Following up on the walkthrough, I put together the test diff for the new payment status. Devin could run the older client against the sample response and show exactly where its behaviour changes.
+
+      Which response should the older client return when it sees an unfamiliar status?
+
+      Best,
+    - Hi Morgan, thanks for walking through the sample payment response. I would love to compare the edge cases you picked with the regression tests in the example.
+    - |
+      Hi Morgan,
+
+      One other case is a retry after the status changes. Devin could add a replay test so the reviewer can see whether a second request duplicates the payment.
+
+      Free for 15 minutes this week to compare expected results?
+
+      Best,
+    - |
+      Hi Morgan,
+
+      Is retry coverage on your test plan this quarter?
+
+      Best,
+
+c_demo_eugene:
+  subject: Engineering capacity across payments
+  messages:
+    - |
+      Hi Eugene,
+
+      How much engineering time goes into checking that a release still works with older clients? Across a banking group, even small compatibility changes can draw several teams into the same review.
+
+      Devin could prepare the regression tests and leave release decisions with your engineers. Where would that extra capacity make the biggest difference?
+
+      Best,
+    - Hi Eugene, I’m interested in how banking technology teams keep release reviews manageable across platforms. Where do repeated compatibility checks take the most time?
+    - |
+      Hi Eugene,
+
+      A second opportunity is dependency upgrades. Devin could prepare changes across services so your leads can focus on exceptions that need an engineering decision.
+
+      Free for 15 minutes this week to compare priorities?
+
+      Best,
+    - |
+      Hi Eugene,
+
+      Is engineering capacity for modernisation on your agenda, or would this be better directed to a platform lead?
+
+      Best,

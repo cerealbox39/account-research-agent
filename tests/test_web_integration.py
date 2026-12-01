@@ -515,3 +515,32 @@ def test_real_dry_run_exports_then_reply_pauses_sequence(sequence_workspace):
     assert reply["suggested_referral"] == "c_linh"
     sequence = post(client, view, "sequence", contact_id="c_james")
     assert [step["status"] for step in sequence] == ["replied", "paused", "paused", "paused"]
+
+
+def test_dbs_demo_replays_the_same_account_in_two_clean_workspaces(tmp_path, monkeypatch):
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("DBS demo accessed the network"))
+    for key in ("OPENAI_API_KEY", "OPENROUTER_API_KEY", "TAVILY_API_KEY", "EXA_API_KEY"):
+        monkeypatch.delenv(key, raising=False)
+    snapshots = []
+    for laptop in ("first", "second"):
+        monkeypatch.setattr(run, "ROOT", tmp_path / laptop)
+        with TestClient(create_app(offline=True), base_url="http://localhost") as client:
+            response = client.post("/api/runs", json={"company": "DBS", "domain": "dbs.com"})
+            assert response.status_code == 200, response.text
+            view = response.json()
+            rid = view["trace"]["run_id"]
+            assert client.get(f"/api/runs/{rid}").json() == view
+            assert view["company"]["display_name"] == "DBS Group Holdings Ltd (DBS)"
+            assert "payment API changes" in view["company"]["proprietary_info"]
+            assert view["company"]["crm"]["notes_label"] == "Mock fixture"
+            assert all(row["rep_notes"] for row in view["company"]["crm"]["relationships"])
+            assert len(view["company"]["crm"]["prior_touches"]) == 3
+            assert len(view["trace"]["contacts"]) == 3
+            assert len(view["sequence"]) == len(view["trace"]["drafts"]) == 12
+            assert view["ai_overview"]["key_contact_ids"] and view["business_report"]["sections"]
+            history = client.get(f"/api/runs/{rid}/outreach-history").json()["entries"]
+            assert len(history) == 1 and history[0]["replies"][0]["tag"] == "Interested"
+            assert "older client" in history[0]["replies"][0]["text"]
+            assert post(client, view, "checks", contact_ids=["c_demo_jamie"], touch=1)
+            snapshots.append(json.dumps([view, history], sort_keys=True).replace(rid, "RUN"))
+    assert snapshots[0] == snapshots[1]

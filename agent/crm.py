@@ -71,7 +71,7 @@ def text_list(value):
 
 def proprietary_context(trace):
     try:
-        local = _account(_read_fixture("crm.local.yml"), trace)
+        local = {} if trace.get("demo_fixture") else _account(_read_fixture("crm.local.yml"), trace)
     except (OSError, ValueError):
         LOG.warning("Ignoring data/crm.local.yml: check that it is readable and contains an accounts mapping.")
         local = {}

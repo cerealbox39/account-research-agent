@@ -552,7 +552,7 @@ function navigate(screen, contact = state.contact, {feedbackExcerpt = null} = {}
 
 function accountHeading({showRoute = false, showRerun = false, displayName = '', action = ''} = {}) {
   const account = trace().input || {};
-  const fictional = account.domain?.endsWith('.example');
+  const fictional = trace().demo_fixture || account.domain?.endsWith('.example');
   const hq = state.view?.company?.account_details?.hq_location?.value;
   const route = state.view?.company?.route_display || {};
   const routeText = [route.label, route.detail].filter(Boolean).join(' · ') || 'Cold outreach';
@@ -782,7 +782,8 @@ function renderStart() {
   const demo = Boolean(state.settings.offline);
   const needsSetup = !demo && !liveResearchReady();
   const research = demo
-    ? `<div class="demo-actions"><div><strong>United Overseas Bank (UOB)</strong><p>No keys needed</p></div><button type="button" class="primary" data-action="open-uob-demo">Open UOB demo</button></div>`
+    ? `<div class="demo-actions"><div><strong>United Overseas Bank (UOB)</strong><p>No keys needed</p></div><button type="button" class="primary" data-action="open-uob-demo">Open UOB demo</button></div>
+      <div class="demo-actions"><strong>DBS Group Holdings (DBS)</strong><button type="button" class="primary" data-action="open-dbs-demo">Open DBS demo</button></div>`
     : `<form id="search-form" class="search-form" role="search"><input id="company-search" name="query" type="search" aria-label="Company name or domain" autocomplete="off" maxlength="300" placeholder="Company or website, e.g. DBS" value="${escape(state.query)}" required><button class="primary" type="submit">Search</button></form>
       <div id="search-results" class="search-results" aria-live="polite">${renderCandidates()}</div>`;
   return `<section class="start">
@@ -1809,8 +1810,11 @@ function crmRelationships(contact) {
 
 function renderCRMRelationships() {
   const rows = crmRelationships();
-  return `<div class="table-wrap report-table-wrap" role="region" aria-label="CRM relationships" tabindex="0"><table class="report-table"><thead><tr>${['Name','Role','Status','Owner'].map(text => `<th scope="col">${text}</th>`).join('')}</tr></thead><tbody>
-    ${rows.map(row => `<tr><td>${escape(row.name)}</td><td>${researchProse(row.role)}</td><td>${escape(label(row.status))}</td><td>${escape(row.owner)}</td></tr>`).join('') || '<tr><td colspan="4">No CRM relationships supplied for this research.</td></tr>'}</tbody></table></div>`;
+  const showNotes = trace().demo_fixture && rows.some(row => row.rep_notes?.length);
+  const columns = ['Name', 'Role', 'Status', 'Owner'];
+  if (showNotes) columns.push('Rep notes');
+  return `<div class="table-wrap report-table-wrap" role="region" aria-label="CRM relationships" tabindex="0"><table class="report-table"><thead><tr>${columns.map(text => `<th scope="col">${text}</th>`).join('')}</tr></thead><tbody>
+    ${rows.map(row => `<tr><td>${escape(row.name)}</td><td>${researchProse(row.role)}</td><td>${escape(label(row.status))}</td><td>${escape(row.owner)}</td>${showNotes ? `<td>${escape((row.rep_notes || []).join(' '))}</td>` : ''}</tr>`).join('') || '<tr><td colspan="4">No CRM relationships supplied for this research.</td></tr>'}</tbody></table></div>`;
 }
 
 function draftFailureNotice() {
@@ -2566,7 +2570,7 @@ async function loadOutreachHistory({sync = false} = {}) {
     const result = await api(`/api/runs/${run}/outreach-history`);
     if (version !== state.outreachHistoryVersion) return;
     state.outreachHistory = result;
-    if (sync && (await loadGmailConnection())?.connected && version === state.outreachHistoryVersion
+    if (sync && !trace().demo_fixture && (await loadGmailConnection())?.connected && version === state.outreachHistoryVersion
         && isRepliesPage(state.screen)) {
       try {
         const synced = await api(`/api/runs/${run}/gmail-replies`, {method:'POST', data:{}});
@@ -2655,7 +2659,7 @@ function renderOutreachHistory() {
     </article>`).join('');
   return `<section class="compact outreach-history">
     <div class="heading"><div><div class="eyebrow">${escape(account.name || account.domain || 'Account')}</div>
-      <h1>Outreach results</h1><p class="subtitle">Review outreach and replies for this account.</p></div>
+      <h1>Outreach results</h1><p class="subtitle">${trace().demo_fixture ? 'Sample outreach and replies from the offline demo.' : 'Review outreach and replies for this account.'}</p></div>
       <button type="button" data-action="refresh-outreach-history" ${state.outreachHistoryLoading ? 'disabled' : ''}>Refresh</button></div>
     ${state.gmailSyncError ? `<p role="alert">${escape(state.gmailSyncError)}</p>` : ''}
     ${state.outreachHistoryLoading ? '<p class="empty" role="status">Loading outreach history…</p>' :
@@ -3299,7 +3303,7 @@ function liveResearchReady() {
 
 function renderProviderSettings() {
   if (state.settings.provider_error) {
-    const offlineHint = 'The UOB demo is available from the home screen.';
+    const offlineHint = 'The UOB or DBS demo is available from the home screen.';
     return `<article class="panel provider-setup"><h2>Research tools</h2><p class="note-hint" role="alert">${escape(state.settings.provider_error)} Check config/local-keys.yml, then reload. ${offlineHint}</p></article>`;
   }
   return `<article class="panel provider-setup"><div class="panel-head"><h2>Research tools</h2><button type="button" class="key-instructions-toggle" data-action="toggle-key-instructions" aria-expanded="${state.keyInstructionsOpen ? 'true' : 'false'}">How to get your keys</button></div>
@@ -3730,6 +3734,9 @@ document.addEventListener('click', async event => {
         state.candidates = [];
         navigate('start');
         $(state.settings.offline ? '[data-action="open-uob-demo"]' : '#company-search')?.focus();
+        break;
+      case 'open-dbs-demo':
+        await startCandidateRun({name:'DBS', domain:'dbs.com'});
         break;
       case 'open-uob-demo':
         await startCandidateRun({name:'UOB'});

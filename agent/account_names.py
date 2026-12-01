@@ -98,6 +98,12 @@ def regional_candidates(query):
             for name, domain in _regional_index().get(_key(query), ())]
 
 
+def dbs_demo_candidate(name, domain=None):
+    rows = known_candidates(name)
+    if rows and rows[0]["name"] == "DBS" and (not domain or _key(domain.removeprefix("www.")) == _key(rows[0]["domain"])):
+        return rows[0]
+
+
 def rerun_target(account):
     name, domain = account.get("name"), account.get("domain")
     # Resolve the selected name again against the directory. A saved brand run

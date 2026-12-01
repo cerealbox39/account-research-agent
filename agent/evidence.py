@@ -22,7 +22,7 @@ from .report_facts import (
     tech_stack as detected_tech_stack,
 )
 from .run import normalize_company
-from .sources import ResearchSearch, ResearchSite, MissingSnapshot, ResearchError, Snapshots, Spend, host, public_url, redact, scope, stable_key
+from .sources import ResearchSearch, ResearchSite, MissingSnapshot, ResearchError, Snapshots, Spend, host, prefetch_pages, public_url, redact, scope, stable_key
 
 LEGACY = re.compile(r"\b(?:cobol|mainframe|as/400|java\s*8|\.net framework|angularjs|oracle forms)\b", re.I)
 LEGACY_SYSTEM = re.compile(
@@ -212,15 +212,19 @@ def collect_documents(trace, snapshots, spend):
         add_source(trace, "exa_evidence_search", "https://api.exa.ai/search", search)
         searches.append((search, 6))
     known = {source.get("url") for source in trace["sources"]}
+    selected = []
     for result, limit in searches:
         urls = dict.fromkeys(url for hit in result.get("results", []) if (url := public_url(hit.get("url"))) and url not in known)
         for url in (sorted(urls) if limit == 6 else list(urls))[:limit]:
             known.add(url)
-            if scope(url, domain):
-                page = site.fetch(url, domain)
-                add_source(trace, "evidence_page", page.get("url", url), page)
-            else:
-                add_source(trace, "exa_contents", url, exa.contents(url))
+            selected.append(url)
+    prefetch_pages(exa, selected)
+    for url in selected:
+        if scope(url, domain):
+            page = site.fetch(url, domain)
+            add_source(trace, "evidence_page", page.get("url", url), page)
+        else:
+            add_source(trace, "exa_contents", url, exa.contents(url))
     pages = digest_pages(trace["sources"], snapshots, include_site_name=True, preserve_paragraphs=True)
     account_names = {local_name(name or domain)}
     _, input_domain = normalize_company(name or domain)

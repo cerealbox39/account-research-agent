@@ -180,7 +180,7 @@ def test_grouped_extracts_reuse_pages_and_retry_missing_url(tmp_path, monkeypatc
     def extract(endpoint, payload, **kwargs):
         urls = payload["urls"]
         calls.append(urls)
-        return {"status": "ok", "results": [
+        return {"status": "ok", "snapshot": "tavily-extract/record.json", "fetched_at": "2026-12-01", "results": [
             {"url": url, "text": f"Source text for {url}"} for url in urls if url != missing or len(urls) == 1
         ]}
 
@@ -189,7 +189,10 @@ def test_grouped_extracts_reuse_pages_and_retry_missing_url(tmp_path, monkeypatc
     try:
         sources.prefetch_pages(search, [first, second, first, missing])
         for url in (first, second, missing):
-            assert search.contents(url)["results"][0]["text"] == f"Source text for {url}"
+            result = search.contents(url)
+            assert result["results"][0]["text"] == f"Source text for {url}"
+            assert result["snapshot"] == "tavily-extract/record.json"
+            assert result["fetched_at"] == "2026-12-01"
     finally:
         EXECUTION.reset(token)
     assert calls == [[first, second, missing], [missing]]

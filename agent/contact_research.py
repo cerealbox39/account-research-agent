@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from .contacts import clean_text, contact_record, hierarchy, name_key, rank_contacts, title_role
 from .model import model_json
-from .sources import ResearchSearch, ResearchSite, MissingSnapshot, ResearchError, Snapshots, Spend, public_url, research_source, scope, stable_key
+from .sources import ResearchSearch, ResearchSite, MissingSnapshot, ResearchError, Snapshots, Spend, prefetch_pages, public_url, research_source, scope, stable_key
 
 PROMPT = (
     "Extract names and verbatim job titles of staff at the supplied account from these pages. "
@@ -130,9 +130,11 @@ def collect_sources(trace, snapshots, spend):
         except MissingSnapshot:
             search = exa.search(f"{domain} {TARGETED_TERMS}")
     add_source(trace, "exa_contact_search", "https://api.exa.ai/search", search)
-    for result in search.get("results", []):
-        url = public_url(result.get("url"))
-        if not url or url in existing:
+    urls = [url for hit in search.get("results", []) if (url := public_url(hit.get("url")))]
+    prefetch_pages(exa, (url for url in urls if url not in existing
+                         and (not scope(url, "sec.gov") or "/archives/" in urlsplit(url).path.lower())))
+    for url in urls:
+        if url in existing:
             continue
         if scope(url, domain):
             result = site.fetch(url, domain)
@@ -160,9 +162,10 @@ def collect_sources(trace, snapshots, spend):
                 raise
         else:
             add_source(trace, "exa_official_leadership_search", "https://api.exa.ai/search", roster)
-            for hit in roster.get("results", []):
-                url = public_url(hit.get("url"))
-                if not url or not scope(url, domain) or url in existing:
+            urls = [url for hit in roster.get("results", []) if (url := public_url(hit.get("url"))) and scope(url, domain)]
+            prefetch_pages(exa, (url for url in urls if url not in existing))
+            for url in urls:
+                if url in existing:
                     continue
                 page = site.fetch(url, domain)
                 final = public_url(page.get("url", url))

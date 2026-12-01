@@ -779,6 +779,9 @@ class ResearchSearch(Exa):
         if self.snapshots.offline or not public_url(url):
             return super().contents(url)
         result = self.extract_pages([url], text_chars=text_chars, preserve_markdown=preserve_markdown)
+        if len(result["results"]) == 1:
+            page = result["results"][0]
+            result.update({key: page[key] for key in ("snapshot", "fetched_at") if key in page})
         return self._backup(result, lambda: super(ResearchSearch, self).contents(url))
 
     def extract_pages(self, urls, *, text_chars=24000, preserve_markdown=False):

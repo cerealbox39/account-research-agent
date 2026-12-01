@@ -2675,6 +2675,9 @@ function draftBody(draft) {
   const body = draft.text || draft.body || '';
   const url = draft.proof?.url;
   if (!url || !/^https:\/\/devin\.ai\/customers\/[\w-]+$/.test(url)) return escape(body);
+  const name = draft.proof.name;
+  const anchor = name && name + ' (' + url + ')';
+  if (anchor && body.includes(anchor)) return body.split(anchor).map(escape).join(link(url, name, '', name + ' case study'));
   return body.split(url).map(escape).join(link(url, (draft.proof.name || 'Customer') + ' case study', 'source'));
 }
 

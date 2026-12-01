@@ -317,7 +317,11 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
         if (trace.get("mode") == "live" and guide and guide.get("revision", 0) >= 9
                 and guide.get("block") in outreach_guide.FOLLOWUP_BLOCKS):
             case = outreach_guide.verified_proof(saved_proof, facts[saved_proof]) if saved_proof in facts else None
-            missing_proof = (not case or saved_proof not in row["facts_used"] or case["url"] not in text.split()
+            linked = False
+            if case:
+                linked = (f"{case['name']} ({case['url']})" in text and text.count(case['url']) == 1
+                          if guide["revision"] >= 10 else case["url"] in text.split())
+            missing_proof = (not linked or saved_proof not in row["facts_used"]
                              or case["name"].casefold() not in text.casefold()
                              or bool(unverified_numbers(case["first_touch_result"], "", text)))
             if missing_proof:

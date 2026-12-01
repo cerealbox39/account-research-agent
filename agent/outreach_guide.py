@@ -9,7 +9,7 @@ from .sources import public_url
 from .report_facts import why_now
 from .outreach_copy import draftable_fact
 
-DRAFT_REVISION = 9
+DRAFT_REVISION = 10
 FOLLOWUP_BLOCKS = {"Day 4 · Email 2", "Day 7 · Email 3"}
 LEGACY_FOLLOWUPS = {"T02_email2_new_angle", "T03_email3_better_offer"}
 GUIDE = ROOT / "config/devin-outreach.md"
@@ -177,7 +177,11 @@ def render(trace, row, facts):
     if case and spec.get("revision", 0) >= 9 and block in FOLLOWUP_BLOCKS:
         work_example = case.get("outreach_work")
         work_line = f"{case['name']} used Devin to {work_example}. " if work_example else ""
-        case_example = f"{work_line}{proof} {case['url']}"
+        if spec["revision"] >= 10:
+            linked_name = f"{case['name']} ({case['url']})"
+            case_example = work_line + proof.replace(case["name"], linked_name, 1)
+        else:
+            case_example = f"{work_line}{proof} {case['url']}"
     funding = re.search(r"\bSeries [A-Z](?:[0-9]+)?\b", news)
     market = re.search(r"\b(?:into|entered) (?:the )?([A-Z][\w-]*(?: [A-Z][\w-]*){0,2})", news)
     product = re.search(r"\b(?:launched|released|unveiled) ([A-Z][\w-]*(?: [A-Z][\w-]*){0,2})", news)

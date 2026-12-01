@@ -360,7 +360,8 @@ def test_legacy_followups_reopen_with_a_use_case_impact_and_link(warm_sequence, 
     saved = core.load_trace(run_id)
     for d in fresh:
         assert "Devin could" in d["text"] and d["text"].count("?") == 1
-        assert d["proof"]["url"] in d["text"].split()
+        assert f"{d['proof']['name']} ({d['proof']['url']})" in d["text"]
+        assert d["text"].count(d["proof"]["url"]) == 1
         assert d["proof"]["name"] in d["text"] and "92%" in d["text"]
         _, checks = check_plan(saved, core.load_sequence(run_id), [contact], d["touch"], {}, [])
         assert next(c for c in checks if c["id"] == "sourced_claims")["result"] == "pass"

@@ -3093,3 +3093,10 @@ test('report coverage lint reconciles the model snapshot and cited hierarchy bef
   assert.match(run('renderAIPartners()'), /Microsoft<\/strong> — Reported technology use/);
   assert.equal(run('trace().contacts.length'), 0);
 });
+
+test('the case study opens from the customer name in the result sentence', () => {
+  const run = browser();
+  const html = run(`draftBody({text:'EBANX (https://devin.ai/customers/ebanx) reports 92%.',
+    proof:{name:'EBANX',url:'https://devin.ai/customers/ebanx'}})`);
+  assert.match(html, /href="https:\/\/devin\.ai\/customers\/ebanx"[^>]*>EBANX<\/a> reports 92%\./);
+});

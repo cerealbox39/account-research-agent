@@ -926,7 +926,8 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
             if row["kind"] == "first_email" and proof and len(text.split()) > hard_limits(rules)[0]:
                 row["proof"] = None
                 title, text = outreach_guide.render(trace, row, facts)
-            if proof and outreach_guide.proof_sentence(proof["name"], proof["published_metric"], row["guide"]) not in text:
+            proof_text = text.replace(f" ({proof['url']})", "") if proof else text
+            if proof and outreach_guide.proof_sentence(proof["name"], proof["published_metric"], row["guide"]) not in proof_text:
                 row["proof"] = None
                 row["facts_used"].remove(proof["fact_id"])
             row.update(subject=title, text=text)

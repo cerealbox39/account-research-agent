@@ -285,7 +285,7 @@ Read each email aloud. The opener, proposed work and peer example should lead na
 
 ## Follow-up pain points
 
-For every event, use the first paragraph below for Day 4 and the second for Day 7. Use one stakeholder pain per email, framed as a hypothesis unless sourced. Pair it with one feasible Devin action and a concrete output engineers can review. Tailor the question to the recipient’s role. The two emails must address different problems. Each needs a relevant published Devin customer result and its official case-study URL. Connect the result to the proposed work, preserve the published figures and close with one question. If no relevant case is available, flag the missing proof for review.
+For every event, use the first paragraph below for Day 4 and the second for Day 7. Use one stakeholder pain per email, framed as a hypothesis unless sourced. Pair it with one feasible Devin action and a concrete output engineers can review. Tailor the question to the recipient’s role. The two emails must address different problems. Each needs a relevant published Devin customer result and its official case-study URL. Link the customer name inside the result sentence. In plain text, place the URL in parentheses immediately after that name. Connect the result to the proposed work, preserve the published figures and close with one question. If no relevant case is available, flag the missing proof for review.
 
 ### migration
 

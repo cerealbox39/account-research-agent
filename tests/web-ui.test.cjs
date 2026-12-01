@@ -1157,7 +1157,7 @@ test('LinkedIn follow-ups open the actual recipient’s profile, never the under
     drafts:[{id:'followup',contact:'linh',touch:2,channel:'linkedin',recipient:'Maya',text:'A connector follow-up.'}]},
     sequence:[{id:'followup',contact:'linh',touch:2,channel:'linkedin',status:'scheduled',day:3}],rules:{}};`);
   assert.ok(run('renderSequence()').includes('href="https://www.linkedin.com/in/maya"'));
-  assert.match(run('renderSequence()'), /href="https:\/\/www.linkedin.com\/in\/linh"[^>]*>Linh on LinkedIn/);
+  assert.match(run('renderSequence()'), /href="https:\/\/www.linkedin.com\/in\/linh"[^>]*aria-label="Linh on LinkedIn">LinkedIn profile/);
   run('state.view.trace.contacts[1].profile_url="https://www.linkedin.com/company/example"');
   assert.ok(!run('renderSequence()').includes('Open profile'));
   assert.ok(!run('renderContactCard(person("maya"))').includes('href="https://www.linkedin.com/company/example"'));
@@ -1184,7 +1184,7 @@ test('outreach separates a mutual acquaintance introduction from the contact’s
   run("state.outreachPath='introduction'; state.introductionNames.target='Morgan'");
   const intro = run('renderSequence()');
   assert.match(intro, /Find existing warm connections to introduce us on LinkedIn/);
-  assert.match(intro, /href="https:\/\/www.linkedin.com\/in\/dana-test"[^>]*>Dana Test on LinkedIn/);
+  assert.match(intro, /href="https:\/\/www.linkedin.com\/in\/dana-test"[^>]*aria-label="Dana Test on LinkedIn">LinkedIn profile/);
   assert.match(intro, /Hi Morgan,[\s\S]*introducing me to Dana Test at Acme/);
   assert.doesNotMatch(intro, /Direct message to Dana/);
   run("state.outreachPath='direct'");

@@ -439,23 +439,29 @@ def edit_draft(
 @model_fallback_scope()
 def regenerate(
     run_id: str, *, contact_id: str | None = None, focus_signal: str | None = None, use_notes: bool = False,
-    include_linkedin: bool = False, only_if_missing: bool = False,
+    include_linkedin: bool = False, only_if_missing: bool = False, retry_note: str | None = None,
 ) -> list[Record]:
     trace = load_trace(run_id)
-    if only_if_missing and contact_id:
+    if retry_note and not contact_id:
+        raise ValueError("Select the contact whose LinkedIn note needs revision.")
+    if (only_if_missing or retry_note) and contact_id:
         drafts = [row for row in trace["drafts"] if row["contact"] == contact_id
                   and row["channel"] in {"email", "linkedin"}]
         if drafts:
             from .outreach_guide import stale_openers
             steps = load_sequence(run_id)
-            if stale_ids := stale_openers(trace, steps).get(contact_id):
+            if stale_ids := stale_openers(trace, steps, retry_note=retry_note).get(contact_id):
                 config = load_run_config()
                 research_drafts(trace, config, contact_id=contact_id, previous_steps=steps, refresh_ids=stale_ids)
                 save_trace(trace)
                 write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"],
                                blocked_steps=[s for s in steps if s["status"] == "blocked"])
                 return [r for r in trace["drafts"] if r["contact"] == contact_id and r["channel"] in {"email", "linkedin"}]
+            if retry_note:
+                raise ValueError("Only an untouched, unsent LinkedIn template can be retried.")
             return drafts
+        if retry_note:
+            raise ValueError("LinkedIn draft not found.")
     config = load_run_config()
     if trace["mode"] == "live":
         trace["versions"]["model"] = live_model()

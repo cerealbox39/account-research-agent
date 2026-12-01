@@ -942,13 +942,13 @@ def find_ai_provider_evidence(trace, search, company):
         return []
     try:
         result = search.search(
-            f'"{company}" AI provider partnership model integration internal use Claude Gemini OpenAI Bedrock',
+            f'"{company}" AI provider partnership model integration internal use Claude Gemini OpenAI Bedrock NVIDIA watsonx',
             count=6, text_chars=6000,
             include_domains=[domain, "cloud.google.com", "claude.com", "anthropic.com", "openai.com", "aws.amazon.com", "microsoft.com"],
         )
     except (ResearchError, OSError):
         return []
-    vendor = re.compile(r"\b(?:Claude|Anthropic|Gemini|Vertex AI|OpenAI|ChatGPT|Azure AI|Copilot|Bedrock|Devin)\b", re.I)
+    vendor = re.compile(r"\b(?:Claude|Anthropic|Gemini|Vertex AI|OpenAI|ChatGPT|Azure AI|Copilot|Bedrock|NVIDIA|watsonx|Devin)\b", re.I)
     action = re.compile(r"\b(?:integrat\w+|connect\w*|partner\w*|deploy\w*|uses?|using|build\w*|built|powered|runs?)\b", re.I)
     rows = []
     seen = set()

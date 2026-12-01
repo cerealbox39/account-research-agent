@@ -1563,6 +1563,22 @@ function reportBullets(rows, section, empty = '', date = reportDate) {
   return items.length ? `<ul class="report-bullets">${items.join('')}</ul>` : empty ? `<p class="muted">${escape(empty)}</p>` : '';
 }
 
+function lintReportCoverage() {
+  if (trace().mode !== 'live') return [];
+  const overview = state.view?.ai_overview || {};
+  const {keys, reports} = reportContacts(overview, overview.sections || {});
+  const people = reportChartRows(overview, [...keys, ...reports]);
+  const gaps = [];
+  if (!annualRevenueRow()) gaps.push('Annual revenue has no verified figure.');
+  if (!aiPartners().length) gaps.push('No cited AI provider relationship was identified.');
+  if (!lookalikeRows().length) gaps.push('No documented client match was identified.');
+  if (!people.some(person => people.some(manager => manager.id !== person.id &&
+      (person.reports_to === manager.id || person.possible_reports_to === manager.id)))) {
+    gaps.push('No reporting relationship between two named people was identified.');
+  }
+  return gaps;
+}
+
 function renderSummarySection() {
   const sections = state.view?.company?.sections || {};
   const overview = state.view?.ai_overview;
@@ -1576,9 +1592,11 @@ function renderSummarySection() {
   const pains = summary?.pain_points?.length
     ? reportCard('Top pain points and signals', summary.pain_points, 'inferred-pain-points', '')
     : `<div class="detail-card">${renderEvidence(true)}</div>`;
+  const gaps = lintReportCoverage();
   return renderAccountNextStep(task, !Array.isArray(summary?.pain_points)) + renderResearchMetrics()
     + reportPanel('summary', '1. Summary', `
       <div class="summary-description">${brief}</div>
+      ${gaps.length ? `<details class="small"><summary>Research gaps (${gaps.length})</summary><ul>${gaps.map(gap => `<li>${escape(gap)}</li>`).join('')}</ul></details>` : ''}
       <div class="summary-card-grid">
         <section class="detail-card"><h3>Why now</h3>${whyNow}</section>
         ${pains}
@@ -1899,7 +1917,7 @@ function renderOrgChart(rows) {
       .map(child => branch(child, true)).join('');
     const inferred = hasParent && !(row.reports_to === parents.get(row.id) && row.reporting_evidence?.url);
     return `<li${inferred ? ' class="inferred-line" title="Inferred reporting line"' : ''}><div class="reporting-node">
-      <strong>${link(contactLinkedIn(row), row.name)}</strong><p>${escape(normalizeResearchText(row.title))}</p>
+      <strong>${link(contactLinkedIn(row), row.name)}</strong><p>${escape(normalizeResearchText(row.title))}${row.profileReported ? ' · Profile-reported' : ''}</p>
       </div>${children ? `<ul class="reporting-tree">${children}</ul>` : ''}</li>`;
   }
   const roots = rows.filter(row => !parents.get(row.id)).map(row => branch(row)).join('');
@@ -1907,16 +1925,45 @@ function renderOrgChart(rows) {
   return roots || remaining ? `<ul class="reporting-tree">${roots}${remaining}</ul>` : '';
 }
 
+// Reconcile the displayed roster with the profile tree before declaring a reporting gap.
+function reportChartRows(overview, verified) {
+  const rows = new Map(verified.map(person => [person.name.trim().toLowerCase(), {...person}]));
+  if (!safeURL(overview?.imagine_url)) return [...rows.values()];
+  const excluded = new Set(overview.excluded_profile_names || []);
+  function visit(node, parent) {
+    const name = (node.person || node.name || '').replace(/,\s*(?:C[A-Z]{1,3}O|CEO|CIO|CTO|chief\b.*)$/i, '').trim();
+    const key = name.toLowerCase();
+    let person = rows.get(key);
+    if (name && !excluded.has(key)) {
+      if (!person) {
+        person = {id:'profile:' + key, name, title:node.role || node.detail || '',
+          linkedin_url:linkedinProfile(node.url), profileReported:true};
+        rows.set(key, person);
+      }
+      if (parent && !person.reports_to && !person.possible_reports_to) person.possible_reports_to = parent.id;
+    }
+    for (const child of node.children || []) visit(child, person);
+  }
+  for (const node of overview.reporting_lines || []) visit(node);
+  // Leadership lists can name additional people without specifying their manager.
+  for (const node of overview.leadership_people || []) visit(node);
+  for (const group of overview.org_groups || []) {
+    for (const node of group.people || []) visit(node);
+  }
+  return [...rows.values()];
+}
+
 function renderAIOrgMap(overview, sections) {
   const {keys, reports} = reportContacts(overview, sections);
-  const chart = renderOrgChart([...keys, ...reports]);
+  const rows = reportChartRows(overview, [...keys, ...reports]);
+  const chart = renderOrgChart(rows);
   const organisation = sections.org?.length ? sections.org : (overview?.org_groups || [])
     .filter(group => group.context).map(group => ({claim: group.context, url: group.url}));
   return `<section class="detail-card ai-org-map"><h3>AI Org Map</h3>
     <div class="org-map-columns"><section class="org-map-block"><h4>How engineering is organised</h4>
       ${reportBullets(organisation, 'ai-org', 'No sourced organisation details.')}</section>
     ${chart ? `<section class="org-map-block"><div class="reporting-lines-heading"><h4>Reporting lines</h4><button class="primary" type="button" data-action="navigate" data-screen="contacts">Draft outreach</button></div>
-      <p class="small muted">Dashed lines show inferred reporting relationships.</p>${chart}</section>` : ''}</div>
+      <p class="small muted">Dashed lines show inferred reporting relationships.${rows.some(row => row.profileReported) ? ' Additional roles are reported by ' + link(overview.imagine_url, 'Imagine.ai') + ' and await current-role verification.' : ''}</p>${chart}</section>` : ''}</div>
     </section>`;
 }
 
@@ -1993,13 +2040,15 @@ function aiPartners() {
     ['Anthropic (Claude)', /\b(?:Anthropic|Claude(?: Code)?)\b/i],
     ['OpenAI', /\b(?:OpenAI|ChatGPT|GPT-[\w.]+)\b/i],
     ['Microsoft', /\b(?:Azure OpenAI|Azure AI|Microsoft Copilot|GitHub Copilot)\b/i],
+    ['NVIDIA', /\bNVIDIA\b/i],
+    ['IBM watsonx', /\bwatsonx\b/i],
     ['AWS', /\b(?:Amazon Bedrock|AWS Bedrock|Amazon Q)\b/i],
     ['Cognition (Devin)', /\b(?:Cognition|Devin)\b/i],
   ];
   const partners = new Map();
   const add = (row, label, relationship) => {
     const url = safeURL(row.linked_url) || safeURL(factURL(row));
-    if (!url || /(^|\.)imagine\.ai$/i.test(new URL(url).hostname)) return;
+    if (!url) return;
     const day = datedDay(row.event_date) ? row.event_date : null;
     const prior = partners.get(label);
     const evidence = `${row.name || ''} ${row.claim || ''}`;
@@ -2036,11 +2085,19 @@ function aiPartners() {
     if (vendor && row.usage_status === 'confirmed_engineering_use') add(row, vendor[0], 0);
   }
   const profile = state.view?.ai_overview || {};
+  // A source-labelled Models snapshot is evidence of reported use, never of a partnership.
+  for (const metric of profile.snapshot_metrics || []) {
+    if (metric.label !== 'Models' || !metric.value || /\b(?:unknown|unspecified|evaluat\w*|potential|may|plans?|consider\w*|no|not)\b/i.test(metric.value + ' ' + (metric.context || ''))) continue;
+    for (const [label, pattern] of vendors) {
+      if (pattern.test(metric.value + ' ' + (metric.context || ''))) add({...metric,
+        url:metric.url || profile.imagine_url, claim:metric.value + ' ' + (metric.context || '')}, label, 0);
+    }
+  }
   const overview = profile.sections || {};
   const business = state.view?.business_report?.sections || {};
   for (const row of [...(overview.deploy || []), ...(overview['use-cases'] || []), ...(overview.signals || []),
-    ...(business.news || []), ...(profile.provider_evidence || [])]) {
-    if (!row.claim || /\b(?:evaluat\w*|consider\w*|plans? to|could use|may use|no longer)\b/i.test(row.claim)) continue;
+    ...(business.news || []), ...(business.company || []), ...(overview.answers || []), ...(profile.provider_evidence || [])]) {
+    if (!row.claim || /\b(?:evaluat\w*|consider\w*|plans? to|could use|may use|no longer|does not|do not|did not|never)\b/i.test(row.claim)) continue;
     for (const [label, pattern] of vendors) {
       const match = pattern.exec(row.claim);
       if (!match) continue;
@@ -2588,7 +2645,8 @@ function introductionMessage(contact, acquaintance = '') {
   const company = state.view?.company?.display_name || trace().input?.name;
   const kind = state.introductionKinds[contact.id] || 'Personal Connection';
   const template = state.view?.introduction_templates?.[kind] || '';
-  const topic = draftsFor(contact.id).find(row => row.guide)?.guide?.work || 'recurring engineering work';
+  const opener = draftsFor(contact.id).find(row => row.kind === 'first_email');
+  const topic = opener?.writing_pass?.intro_topic || draftsFor(contact.id).find(row => row.guide)?.guide?.work || 'recurring engineering work';
   const values = {Connector:acquaintance.trim() || '[first name]', Contact:contact.name, Company:company || 'your account',
     'specific engineering task':topic};
   return template.replace(/\[([^\]]+)\]/g, (match, key) => values[key] ?? match);
@@ -2644,7 +2702,8 @@ function renderSequence() {
     ${tag(['confirmed','rep-confirmed'].includes(contact.role_status) ? '✓ ' + role : role)}${paused ? tag('Auto-paused', 'amber') : ''}</div></header>`
     + reachSelector(contact, active);
   if (intro) return header + `<section class="sequence-layout"><div class="sequence-main">${renderIntroduction(contact)}</div>${renderUsefulInformation(contact)}</section>`;
-  return header + `<section class="sequence-layout"><div class="sequence-main">${renderTimeline(steps.filter(item => !item.collapsed), draft)}${steps.some(item => item.collapsed) ? `<details class="cold-backup"><summary>Cold backup · fallback only</summary>${renderTimeline(steps.filter(item => item.collapsed), draft)}</details>` : ''}<article class="panel"><div class="panel-head"><h2>${draft ? `Step ${escape(draft.touch)} · ${escape(channelName(draft.channel))}` : 'Next-step draft'}</h2>${draft && !editing ? `<button class="icon" data-action="edit-draft" aria-label="Edit draft" ${['sent','opened','replied','bounced'].includes(step?.status) ? 'disabled title="Delivered drafts are read-only"' : ''}>✎</button>` : ''}</div>${editing ? renderEditDraft(draft) : `${draft ? `<div class="tags">${signalStrengthTag(draft)}</div>${draft.subject ? `<div class="subject">Subject: ${escape(draft.subject)}</div>` : ''}${draft.writing_notice && !draft.edit_diff ? `<p class="small">Template draft · ${escape(draft.writing_notice)}</p>` : ''}<div class="draft">${escape(draft.text || draft.body || '')}</div>${firstTouchContext(draft)}` : `<p class="empty">${unavailable('load_sequence') ? 'Drafting and sequences are awaiting the shared core.' : 'No draft for this contact yet.'}</p>`}<div class="actions"><button class="primary" data-action="approve-contact" ${!draft || paused || ['sent','opened','copy_ready'].includes(step?.status) ? 'disabled' : ''}>${draft?.channel === 'whatsapp' ? 'Review WhatsApp draft' : `Review step ${escape(draft?.touch || 1)}`}</button>${gmailCompose ? link(gmailCompose.compose_url, 'Open in Gmail ↗', 'secondary-link') : ''}${canRegenerate ? '<button data-action="regenerate-contact">Regenerate</button>' : '<button data-action="navigate" data-screen="contacts">Go to Draft outreach</button>'}${canCopyDraft(draft) ? '<button data-action="copy-draft">Copy</button>' : ''}${draft?.channel === 'linkedin' ? (recipientProfile ? link(recipientProfile,'Open profile ↗','secondary-link') : '<span class="small muted">Recipient profile not supplied.</span>') : ''}</div>${gmailCompose ? `<p class="note-hint">Click Send in Gmail. The app can't confirm delivery.</p>` : ''}`}${paused ? '<p class="note-hint">Later steps stay paused after a reply. Nothing will be sent.</p>' : ''}<details><summary>Focus signal · My notes · Proof · Rules · Sequence details</summary>${canRegenerate ? `<form id="regenerate-form" class="detail-body"><label class="field">Focus signal<select name="focus_signal"><option value="">Use current focus</option>${evidence().map(card=>`<option value="${escape(card.id)}">${escape(label(card.signal))}</option>`).join('')}</select></label><label class="check-label" style="margin-top:15px"><input type="checkbox" name="use_notes">Use My notes when regenerating</label><div class="form-actions"><button type="submit">Regenerate with choices</button></div></form>` : ''}<div class="detail-body"><p>Rules version ${escape(state.view.rules?.version || trace().versions?.rules || 'Unknown')}</p><pre>${escape(JSON.stringify(draft?.facts_used || [],null,2))}</pre></div></details></article><article class="panel reply"><div class="panel-head"><h2>Latest reply</h2>${reply ? tag(label(reply.reply_tag || reply.status),'amber') : ''}</div>${reply ? `<p>${escape(reply.text || reply.reply || label(reply.reply_tag))}</p><p class="small muted" style="margin-top:13px">${escape(reply.next_action || 'Remaining steps are paused after a reply.')}</p>${reply.suggested_referral ? `<button style="margin-top:14px" data-action="open-contact" data-id="${escape(reply.suggested_referral)}">View ${escape(person(reply.suggested_referral)?.name || 'suggested referral')} ↗</button>` : ''}` : '<p class="empty">No reply recorded.</p>'}<details><summary>Record an outcome · Simulate a reply</summary><form id="outcome-form" class="detail-body"><div class="form-row"><label class="field">Outcome<select name="status"><option value="replied">Replied</option><option value="sent">Sent</option><option value="bounced">Bounced</option></select></label><label class="field">Reply tag<select name="reply_tag"><option value="Interested">Interested</option><option value="Not now">Not now</option><option value="Wrong person">Wrong person</option><option value="Unsubscribe">Unsubscribe</option></select></label></div><p class="note-hint">Save an outcome manually, or use <button type="button" data-action="navigate" data-screen="outreach">Outreach results</button> to sync Gmail replies.</p><div class="form-actions"><button type="submit" ${!draft ? 'disabled' : ''}>Save outcome</button></div></form></details></article></div>${renderUsefulInformation(contact)}</section>`;
+  return header + `<section class="sequence-layout"><div class="sequence-main">${renderTimeline(steps.filter(item => !item.collapsed), draft)}${steps.some(item => item.collapsed) ? `<details class="cold-backup"><summary>Cold backup · fallback only</summary>${renderTimeline(steps.filter(item => item.collapsed), draft)}</details>` : ''}<article class="panel"><div class="panel-head"><h2>${draft ? `Step ${escape(draft.touch)} · ${escape(channelName(draft.channel))}` : 'Next-step draft'}</h2>${draft && !editing ? `<button class="icon" data-action="edit-draft" aria-label="Edit draft" ${['sent','opened','replied','bounced'].includes(step?.status) ? 'disabled title="Delivered drafts are read-only"' : ''}>✎</button>` : ''}</div>${editing ? renderEditDraft(draft) : `${draft ? `<div class="tags">${signalStrengthTag(draft)}</div>${draft.subject ? `<div class="subject">Subject: ${escape(draft.subject)}</div>` : ''}${draft.writing_notice && !draft.edit_diff ? `<p class="small">Template draft · ${escape(draft.writing_notice)}</p>` : ''}<div class="draft">${escape(draft.text || draft.body || '')}</div>${firstTouchContext(draft)}` : `<p class="empty">${unavailable('load_sequence') ? 'Drafting and sequences are awaiting the shared core.' : 'No draft for this contact yet.'}</p>`}<div class="actions"><button class="primary" data-action="approve-contact" ${!draft || paused || ['sent','opened','copy_ready'].includes(step?.status) ? 'disabled' : ''}>${draft?.channel === 'whatsapp' ? 'Review WhatsApp draft' : `Review step ${escape(draft?.touch || 1)}`}</button>${gmailCompose ? link(gmailCompose.compose_url, 'Open in Gmail ↗', 'secondary-link') : ''}${canRegenerate ? (draft?.writing_notice && !draft.edit_diff && draft.channel === 'linkedin'
+    ? '<button data-action="retry-linkedin">Retry LinkedIn rewrite</button>' : '<button data-action="regenerate-contact">Regenerate</button>') : '<button data-action="navigate" data-screen="contacts">Go to Draft outreach</button>'}${canCopyDraft(draft) ? '<button data-action="copy-draft">Copy</button>' : ''}${draft?.channel === 'linkedin' ? (recipientProfile ? link(recipientProfile,'Open profile ↗','secondary-link') : '<span class="small muted">Recipient profile not supplied.</span>') : ''}</div>${gmailCompose ? `<p class="note-hint">Click Send in Gmail. The app can't confirm delivery.</p>` : ''}`}${paused ? '<p class="note-hint">Later steps stay paused after a reply. Nothing will be sent.</p>' : ''}<details><summary>Focus signal · My notes · Proof · Rules · Sequence details</summary>${canRegenerate ? `<form id="regenerate-form" class="detail-body"><label class="field">Focus signal<select name="focus_signal"><option value="">Use current focus</option>${evidence().map(card=>`<option value="${escape(card.id)}">${escape(label(card.signal))}</option>`).join('')}</select></label><label class="check-label" style="margin-top:15px"><input type="checkbox" name="use_notes">Use My notes when regenerating</label><div class="form-actions"><button type="submit">Regenerate with choices</button></div></form>` : ''}<div class="detail-body"><p>Rules version ${escape(state.view.rules?.version || trace().versions?.rules || 'Unknown')}</p><pre>${escape(JSON.stringify(draft?.facts_used || [],null,2))}</pre></div></details></article><article class="panel reply"><div class="panel-head"><h2>Latest reply</h2>${reply ? tag(label(reply.reply_tag || reply.status),'amber') : ''}</div>${reply ? `<p>${escape(reply.text || reply.reply || label(reply.reply_tag))}</p><p class="small muted" style="margin-top:13px">${escape(reply.next_action || 'Remaining steps are paused after a reply.')}</p>${reply.suggested_referral ? `<button style="margin-top:14px" data-action="open-contact" data-id="${escape(reply.suggested_referral)}">View ${escape(person(reply.suggested_referral)?.name || 'suggested referral')} ↗</button>` : ''}` : '<p class="empty">No reply recorded.</p>'}<details><summary>Record an outcome · Simulate a reply</summary><form id="outcome-form" class="detail-body"><div class="form-row"><label class="field">Outcome<select name="status"><option value="replied">Replied</option><option value="sent">Sent</option><option value="bounced">Bounced</option></select></label><label class="field">Reply tag<select name="reply_tag"><option value="Interested">Interested</option><option value="Not now">Not now</option><option value="Wrong person">Wrong person</option><option value="Unsubscribe">Unsubscribe</option></select></label></div><p class="note-hint">Save an outcome manually, or use <button type="button" data-action="navigate" data-screen="outreach">Outreach results</button> to sync Gmail replies.</p><div class="form-actions"><button type="submit" ${!draft ? 'disabled' : ''}>Save outcome</button></div></form></details></article></div>${renderUsefulInformation(contact)}</section>`;
 }
 
 const checkNames = {
@@ -3707,6 +3766,10 @@ document.addEventListener('click', async event => {
         openDialog('Add a contact',
           `<form id="add-contact-form"><label class="field">Name<input name="name" required maxlength="200"></label><label class="field">Role / title<input name="title" required maxlength="300"></label><label class="field">Public profile URL (optional)<input name="url" type="url" placeholder="https://"></label><label class="check-label" style="margin-top:16px"><input type="checkbox" name="connector">A connector I know</label><p class="note-hint">Starts as predicted until you verify the role. No email or phone lookup.</p><div class="form-actions"><button class="primary" type="submit">Add contact</button></div></form>`
           );
+        break;
+      case 'retry-linkedin':
+        await action('regenerate', {contact_id:state.contact, retry_note:activeDraft().id});
+        render();
         break;
       case 'regenerate-contact':
         await action('regenerate', {

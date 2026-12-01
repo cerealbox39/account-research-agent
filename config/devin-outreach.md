@@ -222,6 +222,8 @@ Best,
 
 ## Personalisation rules
 
+Use the recipient’s current role to choose the scope of the proposed work and closing question in emails, LinkedIn notes and warm introductions. Ask executives about priorities or capacity, engineering leads about a specific workflow, transformation leads about pilot outcomes, and risk leads about review and controls. Phrase ownership and priorities as questions unless sourced.
+
 Use a dated source for the event. Use a recipient's own appointment for new-role outreach.
 If no event matches, use the latest sourced Why Now news. Omit unsupported specifics.
 If no usable news is available, open with the work question alone.

@@ -22,7 +22,7 @@ WORK = {
     "dependency_maintenance": "tech_debt",
 }
 SECTORS = {
-    "finance": r"bank(?:ing|s)?|fintech|financial (?:services|technology)|insurance|payments",
+    "finance": r"bank(?:ing|s)?|fintech|financial (?:services|technology|platform)|insurance|payments",
     "technology": r"software|tech(?:nology)?|artificial intelligence",
     "retail": r"retail|e[- ]?commerce",
     "logistics": r"logistics|freight|shipping",
@@ -280,6 +280,22 @@ def matching_customer_cases(trace, claim):
     industry = (sourced_industry(trace) or {}).get("value") or ""
     sector = next((key for key, pattern in SECTORS.items()
                    if re.search(rf"\b(?:{pattern})\b", industry, re.I)), None)
+    intro = ((trace.get("ai_overview") or {}).get("sections") or {}).get("intro", [])
+    domain = _domain(trace)
+    company_rows = ((trace.get("business_report") or {}).get("sections") or {}).get("company", [])
+    profile_url = (trace.get("ai_overview") or {}).get("imagine_url")
+    identity = " ".join(row["claim"] for row in [*intro, *company_rows] if row.get("claim")
+                        and (url := public_url(row.get("url")))
+                        and ((domain and scope(url, domain)) or url.split("#")[0] == profile_url))
+    bank = bool(re.search(r"\bbank(?:ing)?\b", industry + " " + account_display_name(trace), re.I)
+                or re.search(r"\b(?:is (?:an? |the )(?:[\w-]+ ){0,3}bank|provides (?:retail|commercial) banking)\b", identity, re.I))
+    why_now = (trace.get("report_summary") or {}).get("why_now") or []
+    if not bank and sector in {None, "finance"}:
+        bank = any(public_url(row.get("url")) and re.search(
+            r"\b(?:core banking|retail banking|credit[- ]assessment tool|credit risk managers)\b",
+            row.get("reason") or row.get("claim") or "", re.I) for row in why_now)
+    if bank and not sector:
+        sector = "finance"
     excluded = OUTREACH_EXCLUDED_CUSTOMERS | {
         name_key(trace["input"].get("name") or ""), name_key(account_display_name(trace)),
         name_key(_domain(trace).partition(".")[0]),
@@ -292,9 +308,9 @@ def matching_customer_cases(trace, claim):
         same_sector = row["industry"] == sector
         shared_work = len(work.intersection(row["use_cases"]))
         if same_sector or shared_work:
-            candidates.append((not same_sector, -shared_work, row["name"].casefold(), row))
+            candidates.append((not same_sector, bank and row.get("subsector") != "banking", -shared_work, row["name"].casefold(), row))
     examples = {}
-    for other_sector, negative_matches, _, row in sorted(candidates, key=lambda match: match[:3]):
+    for other_sector, _, negative_matches, _, row in sorted(candidates, key=lambda match: match[:4]):
         examples.setdefault(row["name"], (row, not other_sector, bool(negative_matches)))
         if len(examples) == 2:
             break

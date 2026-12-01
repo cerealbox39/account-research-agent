@@ -566,6 +566,11 @@ def enrich_people_and_jobs(trace, site, keys, spend, company):
                 if (url := public_url(row.get("url"))) and scope(url, domain)
             )
             excluded = check_reported_departures(trace, site.snapshots, company, list(names)[:8])
+        overview["excluded_profile_names"] = sorted({
+            row["name"].strip().lower() for row in seeds
+            if name_key(row["name"]) in excluded or (
+                name_key(row["name"]) in profiles and not matched_profile(row, profiles, employers))
+        })
         # A missing public profile snippet is inconclusive. Keep a current
         # first-party role, but reject an observed title or employer mismatch.
         for row in contacts:

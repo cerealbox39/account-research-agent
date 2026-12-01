@@ -979,11 +979,12 @@ def enrich_missing_company_fields(trace, pages, publication_dates, snapshots, ex
     if "funding" not in fact_sections and not brief.get("details", {}).get("funding_stage"):
         queries["funding"] = "latest official financing round or stock exchange listing"
     if not annual_revenue(trace):
-        queries["revenue"] = "latest full-year total revenue annual report audited financial results"
+        queries["revenue"] = "latest audited full-year total revenue or total income reporting currency annual financial results"
     if not queries:
         return
     site = ResearchSite(snapshots, spend)
     profile_pages = {}
+    financial_excerpts = {}
     def search_field(field):
         terms = queries[field]
         options = {"include_domains": [domain]} if field == "industry" else {}
@@ -1005,6 +1006,12 @@ def enrich_missing_company_fields(trace, pages, publication_dates, snapshots, ex
             url = public_url(hit.get("url"))
             if not url or (field == "industry" and not scope(url, domain)):
                 continue
+            if field == "revenue" and scope(url, domain) and hit.get("text"):
+                source = add_source(trace, "financial_search_excerpt", url,
+                                    {"status": "ok", "reason": "Official financial search excerpt"})
+                financial_excerpts[url] = (source["id"], hit["text"])
+                if day := iso_day(hit.get("publishedDate")):
+                    publication_dates.setdefault(url, day.isoformat())
             if url not in pages:
                 page = site.fetch(url, host(url).removeprefix("www."))
                 final = public_url(page.get("url", url))
@@ -1022,6 +1029,10 @@ def enrich_missing_company_fields(trace, pages, publication_dates, snapshots, ex
             pages, trace["sources"], publication_dates=publication_dates, reference=recorded_research_date(trace),
             company_name=company_name, domain=domain,
         )
+        if not trace["annual_revenue"]:
+            trace["annual_revenue"] = extract_annual_revenue(
+                financial_excerpts, trace["sources"], publication_dates=publication_dates,
+                reference=recorded_research_date(trace), company_name=company_name, domain=domain)
     if profile_pages:
         facts = extract_company_facts(
             domain, profile_pages, snapshots, spend, model, account_name=company_name,

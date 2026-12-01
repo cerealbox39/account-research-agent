@@ -419,3 +419,14 @@ def test_connectors_can_be_selected_as_outreach_targets(tmp_path, monkeypatch, w
     assert [d["id"] for d in drafts] == [connector["linked_intro"]["draft_id"]]
     bulk_checks = core.run_checks(run_id, contact_ids=[connector["id"], "c_linh"])
     assert next(c["result"] for c in bulk_checks if c["id"] == "sequence") == "pass"
+
+
+def test_completed_financial_section_repairs_empty_bank_revenue():
+    url = "https://www.dbs.com/results"
+    row = {"url": url, "claim": "DBS reported total income of S$22.3 billion and net profit of S$11.4 billion for fiscal year 2024."}
+    trace = {"annual_revenue": None, "facts": [], "sources": [], "input": {"name": "DBS", "domain": "dbs.com"},
+             "business_report": {"sections": {"financial": [row]}}}
+    revenue = annual_revenue(trace)
+    assert (revenue["value"], revenue["currency"], revenue["period"]) == (22_300_000_000, "SGD", "FY2024")
+    row["claim"] = "DBS reported total income of S$2.3 billion for the first quarter of fiscal year 2024."
+    assert annual_revenue(trace) is None

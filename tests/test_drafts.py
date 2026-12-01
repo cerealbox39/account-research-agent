@@ -832,3 +832,11 @@ def test_drafts_skip_mixed_careers_page_text_in_saved_evidence(monkeypatch, warm
     email.update(text=f"Hi Xijing,\n\n{junk}\n\nBest,", facts_used=[fact["id"]])
     _, checks = check_plan(trace, steps, ["c_james"], email["touch"], {}, {}, prefer_email=True)
     assert next(row for row in checks if row["id"] == "sourced_claims")["result"] == "fail"
+
+
+def test_report_matches_published_bank_clients_using_cited_company_description():
+    from agent.crm import matching_customer_cases
+    trace = {"input": {"name": "DBS", "domain": "dbs.com"}, "facts": [], "sources": [],
+             "business_report": {"sections": {"company": [{"claim": "DBS is a Singapore-based bank.",
+                                                            "url": "https://dbs.com/about"}]}}}
+    assert {case["name"] for case, _, _ in matching_customer_cases(trace, "")} == {"Itaú", "Nubank"}

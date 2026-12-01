@@ -489,6 +489,9 @@ NON_ANNUAL_REVENUE = re.compile(
 def _parse_revenue_sentence(sentence):
     if NON_ANNUAL_REVENUE.search(sentence):
         return None
+    if (ANNUAL_PERIOD_MARKER.search(sentence) and not SUB_ANNUAL_MARKER.search(sentence)
+            and re.search(r"\btotal income\b", sentence, re.I)):
+        sentence = re.sub(r"\btotal income\b", "annual total income", sentence, flags=re.I)
     if not REVENUE_SIGNAL.search(sentence):
         return None
     if SUB_ANNUAL_MARKER.search(sentence) and not ANNUAL_PERIOD_MARKER.search(sentence):
@@ -734,13 +737,26 @@ def annual_revenue(trace):
                     "estimated": bool(saved.get("estimated", False)),
                 }
         return None
-    if "annual_revenue" in trace:
-        return None
-    # Older traces without saved annual_revenue: scan sourced facts deterministically.
+    # Financial research can finish after the initial company extraction.
+    rows = ((trace.get("business_report") or {}).get("sections") or {}).get("financial", [])
+    account = trace.get("input") or {}
+    for row in sorted(rows, key=lambda item: item.get("event_date") or "", reverse=True):
+        url = public_url(row.get("url"))
+        if not url or not isinstance(row.get("claim"), str):
+            continue
+        revenue = extract_annual_revenue({url: ("financial", row["claim"])}, [],
+            publication_dates={url: row.get("event_date")}, reference=reference,
+            company_name=account.get("name"), domain=account.get("domain"))
+        if revenue:
+            return revenue
+    # Also check individually sourced facts, including on previously completed runs.
     candidates = []
     for _, fact, url in fact_sources(trace):
         claim_text = fact.get("claim", "")
         if not isinstance(claim_text, str) or claim_text != redact(claim_text):
+            continue
+        if not _belongs_to_company(claim_text, company_name=account.get("name"), domain=account.get("domain"),
+                                   url=url, first_party=False):
             continue
         parsed = _parse_revenue_sentence(claim_text)
         if not parsed:

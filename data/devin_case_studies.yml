@@ -95,6 +95,7 @@
   use_cases:
   - migration
   summary: Migrated legacy .NET applications to Java.
+  outreach_work: migrate legacy .NET services to Java
   url: https://devin.ai/customers/itau
   first_touch_result: "6x faster .NET -> Java migration of 59 services"
   first_touch_topics: [migration]

@@ -8,7 +8,7 @@ from .sources import public_url
 from .report_facts import why_now
 from .outreach_copy import draftable_fact
 
-DRAFT_REVISION = 4
+DRAFT_REVISION = 5
 GUIDE = ROOT / "config/devin-outreach.md"
 TOUCHES = ((1, "email", "first_email", "Day 1 · Email 1"),
            (1, "linkedin", "linkedin_note", "Day 1 · LinkedIn connection note"),
@@ -17,7 +17,7 @@ TOUCHES = ((1, "email", "first_email", "Day 1 · Email 1"),
 NEWS = "5. Recent Why Now news"
 
 
-def stale_openers(trace, steps):
+def stale_openers(trace, steps, *, retry_note=None):
     """Only untouched, unsent opening touches from a previous guide are safe to replace on open."""
     if trace.get("mode") != "live" or (trace.get("input") or {}).get("view") == "abm":
         return {}
@@ -27,7 +27,8 @@ def stale_openers(trace, steps):
     for row in trace.get("drafts", []):
         guide, original = row.get("guide"), row.get("original")
         if (row.get("kind") in {"first_email", "linkedin_note"} and row.get("route") == "direct"
-                and guide and guide.get("revision", 0) < (DRAFT_REVISION if row["kind"] == "linkedin_note" else 3)
+                and guide and ((guide.get("revision", 0) < DRAFT_REVISION) if retry_note is None else
+                               row["id"] == retry_note and row["kind"] == "linkedin_note" and row.get("writing_notice"))
                 and statuses.get(row["id"]) in {"draft", "scheduled"} and row["contact"] not in replied
                 and original and not row.get("edit_diff")
                 and all(row.get(k) == original.get(k) for k in ("subject", "text", "facts_used"))):

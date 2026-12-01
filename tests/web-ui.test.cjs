@@ -3087,3 +3087,17 @@ test('Feedback loads saved writing preferences for all three email days', () => 
   assert.match(html, /Day 4 email<textarea name="instruction-3"[^>]*>Ask about API changes\./);
   assert.match(html, /Day 7 email<textarea name="instruction-4"/);
 });
+
+test('report coverage lint reconciles the model snapshot and cited hierarchy before flagging gaps', () => {
+  const run = browser();
+  run("state.view={trace:{mode:'live',contacts:[]}}");
+  assert.equal(run('lintReportCoverage().length'), 4);
+  run(`state.view.ai_overview={imagine_url:'https://imagine.ai/research/dbs',
+    snapshot_metrics:[{label:'Models',value:'US and Chinese models',context:'Microsoft Copilot for staff'}],
+    reporting_lines:[{person:'Tan Su Shan',role:'CEO',children:[{person:'Eugene Huang',role:'CIO'}]}]}`);
+  assert.equal(run('lintReportCoverage().length'), 2);
+  const html = run('renderAIOrgMap(state.view.ai_overview,{})');
+  assert.match(html, /Tan Su Shan[\s\S]+inferred-line[\s\S]+Eugene Huang/);
+  assert.match(run('renderAIPartners()'), /Microsoft<\/strong> — Reported technology use/);
+  assert.equal(run('trace().contacts.length'), 0);
+});

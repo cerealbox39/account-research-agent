@@ -1429,10 +1429,9 @@ function renderKeyInsight() {
       break;
     }
   }
-  if (!proposal) proposal = 'Ask the engineering owner for one recurring maintenance task. Have Devin make a small change and add a test an engineer can review.';
+  if (!proposal) proposal = 'Have Devin take one recurring maintenance task identified by the engineering owner and submit a tested change for review.';
   return `<section class="detail-card" aria-labelledby="key-insight-heading"><h3 id="key-insight-heading">Top Devin use case</h3>
-    <p class="eyebrow">Pilot hypothesis</p>
-    <p data-commentable data-section="suggested-play">${researchProse(plainPilotProposal(proposal))}</p>
+    <p data-commentable data-section="suggested-play">Hypothesis: ${researchProse(plainPilotProposal(proposal))}</p>
     ${source(citation?.linked_url || citation?.url, citation?.event_date)}</section>`;
 }
 

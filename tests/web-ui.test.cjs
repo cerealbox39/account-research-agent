@@ -2819,11 +2819,11 @@ test('Summary proposes a bounded Devin pilot from the pain and labels it as a hy
     pain_points:[{claim:'Recurring integration maintenance creates pressure.',url:'https://example.test/engineering'}]},
     evidence:{cards:[]}};`);
   const inferred = run('renderKeyInsight()');
-  assert.match(inferred, /Top Devin use case[\s\S]*Pilot hypothesis[\s\S]*reproduce one recurring integration issue/);
+  assert.match(inferred, /Top Devin use case[\s\S]*Hypothesis: Have Devin reproduce one recurring integration issue/);
   assert.match(inferred, /https:\/\/example.test\/engineering/);
   run(`state.view.report_summary.pain_points=[]; state.view.evidence.cards=[
     {signal:'named_migration',devin_relevance:'no'}]`);
-  assert.match(run('renderSummarySection()'), /Ask the engineering owner for one recurring maintenance task/);
+  assert.match(run('renderSummarySection()'), /Have Devin take one recurring maintenance task/);
 });
 
 test('Summary reuses a positively rated saved pilot when synthesis has no proposed task', () => {

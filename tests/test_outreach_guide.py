@@ -470,3 +470,16 @@ def test_sponsor_funding_starter_survives_role_guidance_and_rejects_dateline(war
     assert "accelerate payments development" in email["text"]
     assert "engineering capacity" in email["text"]
     assert "pilot" not in email["text"]
+
+
+@pytest.mark.parametrize("dateline", ["On November 12, 2026,", "On 12 November 2026,", "2026-11-12 —", "On 12/11/2026,"])
+def test_news_dateline_is_for_ranking_only(warm_sequence, dateline):
+    _, trace = warm_sequence()
+    trace.update(drafts=[], facts=[], evidence=[], research_date="2026-12-01")
+    event = "Airwallex described a demo connecting Claude through AgentOS."
+    trace["report_summary"] = {"why_now": [{"reason": f"{dateline} {event}", "event_date": "2026-11-12",
+                                           "url": "https://example.test/demo"}]}
+    for row in drafts.research_drafts(trace, {}, contact_id="c_james")[:2]:
+        assert event in row["text"] and dateline not in row["text"]
+        assert outreach_guide.cadence_issue(row, row["text"].replace(event, f"{dateline} {event}"))
+    assert trace["report_summary"]["why_now"][0]["event_date"] == "2026-11-12"

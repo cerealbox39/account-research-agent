@@ -1,4 +1,5 @@
 """Render the canonical outreach Markdown with sourced facts and verified customer proof."""
+import calendar
 import re
 
 from .cold_email import ANGLE_COPY, role_angle, TOPICS, matched_proof, proof_record, register_proof, verified_proof
@@ -9,7 +10,7 @@ from .sources import public_url
 from .report_facts import why_now
 from .outreach_copy import draftable_fact
 
-DRAFT_REVISION = 13
+DRAFT_REVISION = 14
 DAY3 = "Day 3 · Email 2"
 DAY7 = "Day 7 · Email 3"
 FOLLOWUP_BLOCKS = {DAY3, "Day 4 · Email 2", "Day 7 · Email 3"}
@@ -173,6 +174,37 @@ def proof_sentence(name, result, guide):
     return f'{name} reports “{result}” with Devin.'
 
 
+# Keep the dated source intact for evidence ranking. Format only the outbound copy.
+_MONTH = r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
+_DAY = r"(?:0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?"
+_EVENT_DATE = re.compile(
+    rf"\b(?:(?P<month>{_MONTH})\.?\s+{_DAY}(?:,?\s+\d{{4}})?|"
+    rf"{_DAY}\s+(?P<day_month>{_MONTH})\.?(?:\s+\d{{4}})?|"
+    r"\d{4}-(?P<iso_month>0[1-9]|1[0-2])-\d{2}|\d{1,2}/\d{1,2}/\d{4})\b", re.I)
+
+
+def outreach_news(claim):
+    def shorten(match):
+        month = match["month"] or match["day_month"]
+        if month:
+            year = re.search(r"\b\d{4}$", match[0])
+            return month.capitalize() + (" " + year[0] if year else "")
+        if match["iso_month"]:
+            return f'{calendar.month_name[int(match["iso_month"])]} {match[0][:4]}'
+        return match[0][-4:]
+
+    prefix = re.match(r"^(?:On\s+)?", claim, re.I)
+    first = _EVENT_DATE.match(claim, prefix.end())
+    if first and (prefix.end() or re.match(r"\s*[,–—:-]", claim[first.end():])):
+        rest = claim[first.end():].lstrip(" ,:–—-")
+        if rest:
+            claim = rest[:1].upper() + rest[1:]
+    # An embedded date can qualify a deadline. Preserve its month (or year for
+    # ambiguous numeric dates) and use the appropriate preposition.
+    claim = re.sub(rf"\bon\s+(?={_EVENT_DATE.pattern})", "in ", claim, flags=re.I)
+    return _EVENT_DATE.sub(shorten, claim)
+
+
 def numeric_claim_text(row, text):
     guide = row.get("guide") or {}
     if guide.get("block") == DAY3 and guide.get("revision", 0) >= 12:
@@ -182,6 +214,8 @@ def numeric_claim_text(row, text):
 
 def cadence_issue(row, text):
     spec = row.get("guide") or {}
+    if spec.get("revision", 0) >= 14 and row.get("kind") in {"first_email", "linkedin_note"} and _EVENT_DATE.search(text):
+        return "Describe the event without its exact calendar date."
     if spec.get("revision", 0) >= 13 and row.get("kind") in {"first_email", "linkedin_note"}:
         name = greeting_name(row["recipient"], row.get("given_name"))
         opening = re.sub(rf"^Hi {re.escape(name)},\s*", "", text.strip(), flags=re.I)
@@ -246,6 +280,8 @@ def render(trace, row, facts):
     work = TOPICS[spec["topic"]][1]
     fact = facts.get(spec["trigger"], {})
     news = fact.get("claim", "") if spec["trigger"] in row["facts_used"] else ""
+    if spec.get("revision", 0) >= 14:
+        news = outreach_news(news)
     proof_id = (row.get("proof") or {}).get("fact_id")
     case = verified_proof(proof_id, facts[proof_id]) if proof_id in row["facts_used"] and proof_id in facts else None
     proof = proof_sentence(case["name"], case["first_touch_result"], spec) if case else ""

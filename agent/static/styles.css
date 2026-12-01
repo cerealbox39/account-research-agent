@@ -1476,11 +1476,15 @@ form .field+.field {
   font-size: var(--type-body)
 }
 .start-workspace {
+  font-size: var(--type-body);
   padding: var(--space-6);
   border: var(--border);
   border-radius: var(--radius-card);
   color: var(--ink);
   background: var(--surface)
+}
+.start-workspace :is(button, input, p, .candidate strong, .candidate .small, .avatar) {
+  font-size: inherit
 }
 .start-toolbar, .start .first-run-setup {
   display: flex;
@@ -1509,8 +1513,7 @@ form .field+.field {
 .start .search-form input {
   min-width: 0;
   background: var(--canvas);
-  border-radius: var(--radius-control);
-  font-size: var(--type-subheading)
+  border-radius: var(--radius-control)
 }
 .start .search-form button { padding-inline: var(--space-5) }
 .start .search-hint {
@@ -1525,7 +1528,6 @@ form .field+.field {
   border-top: var(--border)
 }
 .start .first-run-setup p {
-  font-size: var(--type-caption);
   color: var(--muted)
 }
 .start .first-run-setup button { flex-shrink: 0 }

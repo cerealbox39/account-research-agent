@@ -1492,6 +1492,7 @@ body:has(#main > .start) {
   min-height: 100dvh;
 }
 #main:has(> .start) {
+  grid-row: 2;
   display: grid;
   grid-template-rows: 1fr auto 1fr;
   width: 100%;
@@ -1501,7 +1502,7 @@ body:has(#main > .start) {
 }
 #main:has(> .start) > .page-back { grid-row: 1; align-self: start }
 #main > .start { grid-row: 2 }
-body:has(#main > .start) > footer { width: 100% }
+body:has(#main > .start) > footer { grid-row: 3; width: 100% }
 .start {
   width: min(100%, 44rem);
   margin: 0 auto;

@@ -962,6 +962,21 @@ def find_ai_provider_evidence(trace, search, company):
     return rows
 
 
+def early_ai_research(trace, execution, key):
+    """Run the domain-based fallback while facts and named contacts are gathered."""
+    snapshots = Snapshots(False)
+    with execution.stage("early_ai"):
+        profile = locate_profile(trace, snapshots, search=ResearchSearch(snapshots, Spend(0)))
+        if profile:
+            return None
+        from .company import account_display_name
+        domain = trace["input"]["domain"]
+        return domain, search_overview(
+            key, name=account_display_name(trace), domain=domain, reference=recorded_research_date(trace),
+            sections=AI_SECTIONS, snapshot_labels=SNAPSHOT_LABELS, spend=execution.early_ai_spend,
+        )
+
+
 def research_ai_overview(trace, snapshots, keys, model, site, spend):
     from .company import account_display_name
 
@@ -982,7 +997,14 @@ def research_ai_overview(trace, snapshots, keys, model, site, spend):
             trace["ai_overview"].update(profile_details(profile, trace, snapshots, key, model))
     else:
         domain = trace["input"]["domain"]
-        result, status = search_overview(
+        early = None
+        execution = EXECUTION.get()
+        if execution and execution.early_ai:
+            try:
+                early = execution.early_ai.result()
+            except (ResearchError, OSError):
+                pass
+        result, status = early[1] if early and early[0] == domain else search_overview(
             keys.get("OPENAI_API_KEY"), name=account_display_name(trace), domain=domain,
             reference=recorded_research_date(trace) or date.today(), sections=AI_SECTIONS,
             snapshot_labels=SNAPSHOT_LABELS, spend=spend,

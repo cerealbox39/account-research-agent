@@ -91,9 +91,13 @@ def findings_from_response(response, spend, sections, snapshot_labels, reference
     return output if has_findings or output["snapshot_metrics"] or output["jobs"] else {}
 
 
+def search_reservation(max_calls=MAX_SEARCH_CALLS):
+    return terra_reserve(200_000, MAX_OUTPUT_TOKENS) + max_calls * SEARCH_RATE
+
+
 def web_search_request(key, spend, *, guidance, inputs, schema, schema_name, max_calls=MAX_SEARCH_CALLS):
     try:
-        spend.check(terra_reserve(200_000, MAX_OUTPUT_TOKENS) + max_calls * SEARCH_RATE)
+        spend.check(search_reservation(max_calls))
     except ResearchError:
         return {}, "The run’s spend cap prevents OpenAI web search."
     reply = json_request(URL, headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"}, payload={

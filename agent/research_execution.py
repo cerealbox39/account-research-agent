@@ -58,6 +58,8 @@ class ResearchExecution:
         self.stages = {}
         self.prior_stages = prior_stages or {}
         self.calls = defaultdict(Counter)
+        self.early_ai = None
+        self.early_ai_spend = None
         self.overview_discovery = None
         self.company_news = None
         self.call_timings = defaultdict(list)
@@ -190,7 +192,7 @@ def provider_activity(url, *, retry=False):
 def time_overview_call(url, payload):
     execution, stage = EXECUTION.get(), STAGE.get()
     provider = PROVIDERS.get(urlsplit(url).hostname)
-    if not execution or stage not in {"ai_overview", "overview_discovery"} or not provider:
+    if not execution or stage not in {"ai_overview", "overview_discovery", "early_ai"} or not provider:
         yield
         return
     purpose = urlsplit(url).path.rstrip("/").split("/")[-1]

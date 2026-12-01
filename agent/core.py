@@ -1,5 +1,5 @@
 """Shared application API for the CLI and local UI."""
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import nullcontext
 from contextvars import copy_context
 from datetime import datetime, timezone
@@ -29,11 +29,12 @@ from .model import (
     FALLBACK, GEMINI_FALLBACK_MODEL, GEMINI_FALLBACK_URL, ModelUnavailable, _parse_openai_base_url,
     _validate_openai_model, live_model, model_fallback_scope,
 )
+from .openai_research import search_reservation
 from .partner_evidence import PartnerEvidence
 from .positioning import apply_positioning, propose_positioning
 from .rep_rules import apply_candidate, clean_rule_text, enforceable, read_rulebook, update_rule
 from .research_execution import EXECUTION, REPORT_PARTS, ResearchExecution
-from .research_overview import early_profile_discovery, report_sections_view, research_report_sections, section_state
+from .research_overview import early_ai_research, early_profile_discovery, report_sections_view, research_report_sections, section_state
 from .routing import research_route, write_connectors
 from .run import iter_run_records, list_runs, load_trace, normalize_company, offline_company_name, save_trace, start_trace, trace_path
 from .sources import (
@@ -120,17 +121,29 @@ def start_run(
         elif on_ready:
             on_ready(run_id)
         if execution and trace["input"].get("domain") and _resolve_keys("TAVILY_API_KEY")["TAVILY_API_KEY"][0]:
-            with ThreadPoolExecutor(max_workers=2) as pool:
+            with ThreadPoolExecutor(max_workers=3) as pool:
                 execution.overview_discovery = pool.submit(copy_context().run, early_profile_discovery,
                                                            dict(trace["input"]), execution)
+                identity = {"input": dict(trace["input"]), "sources": [], "research_date": trace["research_date"]}
+                key = _resolve_keys("OPENAI_API_KEY")["OPENAI_API_KEY"][0]
+                cap = config["max_spend"] if max_spend is None else max_spend
+                reservation = search_reservation()
+                if key and reservation <= cap * 0.1:
+                    execution.early_ai_spend = Spend(reservation)
+                    execution.early_ai = pool.submit(copy_context().run, early_ai_research,
+                                                     {**identity, "sources": []}, execution, key)
                 if not _resolve_keys("EXA_API_KEY")["EXA_API_KEY"][0]:
                     # Tavily news needs only the selected identity and research date.
-                    identity = {"input": dict(trace["input"]), "sources": [], "research_date": trace["research_date"]}
                     execution.company_news = pool.submit(copy_context().run, early_company_news, identity, execution)
                 return _finish_run(trace, config, max_spend, generate_drafts, execution)
         return _finish_run(trace, config, max_spend, generate_drafts, execution)
     except Exception:
         if execution and execution.state == "running":
+            if execution.early_ai_spend:
+                failure_spend = Spend(config["max_spend"] if max_spend is None else max_spend)
+                failure_spend.add(trace["totals"])
+                charge_early_ai(execution, failure_spend)
+                save_report_usage(trace, failure_spend)
             execution.checkpoint(trace, state="failed")
         raise
     finally:
@@ -162,7 +175,10 @@ def _finish_run(trace, config, max_spend, generate_drafts, execution):
         for step, research in stages:
             try:
                 with execution.stage(step) if execution else nullcontext():
-                    research(trace, config, max_spend)
+                    limit = max_spend
+                    if execution and execution.early_ai_spend:
+                        limit = (config["max_spend"] if max_spend is None else max_spend) - execution.early_ai_spend.maximum
+                    research(trace, config, limit)
             except ResearchError as exc:
                 if attempt != alias and isinstance(exc, MissingSnapshot):
                     break
@@ -182,7 +198,9 @@ def _finish_run(trace, config, max_spend, generate_drafts, execution):
                 execution.checkpoint(trace, RESEARCH_PHASES.get(next_step, "building_reports"))
         else:
             break
-    report_spend = Spend(config["max_spend"] if max_spend is None else max_spend)
+    cap = config["max_spend"] if max_spend is None else max_spend
+    reserved = execution.early_ai_spend if execution else None
+    report_spend = Spend(cap - (reserved.maximum if reserved else 0))
     report_spend.add(trace["totals"])
     fallback = FALLBACK.get()
     fallback.report_spend = report_spend
@@ -190,6 +208,9 @@ def _finish_run(trace, config, max_spend, generate_drafts, execution):
         research_report_sections(trace, spend=report_spend)
     except (ResearchError, OSError) as exc:
         trace.setdefault("business_report", {"sections": {}, "status": str(exc)})
+    if reserved:
+        # The profile branch may finish without consuming the early result.
+        charge_early_ai(execution, report_spend)
     save_report_usage(trace, report_spend)
     write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, config["send_mode"], blocked_steps=blocked_steps)
     if execution:
@@ -200,6 +221,13 @@ def _finish_run(trace, config, max_spend, generate_drafts, execution):
     else:
         save_trace(trace)
     return run_id, load_trace(run_id)
+
+
+def charge_early_ai(execution, spend):
+    wait([execution.early_ai])
+    usage = execution.early_ai_spend
+    spend.add({"cost_usd": usage.cost, "tokens_in": usage.tokens_in, "tokens_out": usage.tokens_out})
+    execution.early_ai_spend = None
 
 
 def save_report_usage(trace, spend):

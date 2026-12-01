@@ -248,3 +248,41 @@ def test_overview_call_timings_exclude_credentials_and_query(monkeypatch):
     row, = execution.measurements()["ai_overview"]["call_timings"]
     assert set(row) == {"start_ms", "elapsed_ms", "provider", "purpose"}
     assert row["provider"] == "Tavily" and row["purpose"] == "search"
+
+
+def test_company_ai_search_starts_before_company_finishes_and_is_reused(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setenv("TAVILY_API_KEY", "test-key")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr(core, "early_profile_discovery", lambda *_: ("acme.example", {}))
+    monkeypatch.setattr(core, "early_company_news", lambda *_: ("acme.example", ([], [])))
+    monkeypatch.setattr(report, "locate_profile", lambda *a, **kw: None)
+    monkeypatch.setattr(report, "fallback_overview", lambda _: {})
+    monkeypatch.setattr(report, "enrich_people_and_jobs", lambda *a: None)
+    started = Event()
+    release = Event()
+    calls = []
+
+    def search(key, *, spend, domain, **kwargs):
+        calls.append(domain)
+        started.set()
+        assert release.wait(2)
+        spend.add({"cost_usd": 0.01})
+        return {"sections": {}, "snapshot_metrics": [], "jobs": []}, ""
+
+    monkeypatch.setattr(report, "search_overview", search)
+
+    def finish(trace, config, cap, drafts, execution):
+        assert started.wait(2)
+        release.set()
+        spend = sources.Spend(1)
+        report.research_ai_overview(trace, None, {"OPENAI_API_KEY": "test-key"}, "test", SimpleNamespace(search=None), spend)
+        core.charge_early_ai(execution, spend)
+        assert spend.cost == 0.01
+        assert trace["ai_overview"]["provider"] == "OpenAI web search"
+        return trace["run_id"], trace
+
+    monkeypatch.setattr(core, "_finish_run", finish)
+    core.start_run("Acme", domain="acme.example", max_spend=5)
+    assert calls == ["acme.example"]

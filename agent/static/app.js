@@ -839,7 +839,7 @@ function renderAccounts() {
 }
 
 const stageNames = {
-  company_news: 'Company news searches', overview_discovery: 'AI profile discovery', account_lookup: 'Company search and domain lookup', company: 'Company facts', contacts: 'Contacts', evidence: 'Evidence', route: 'Outreach plan',
+  early_ai: 'Early company AI research', company_news: 'Company news searches', overview_discovery: 'AI profile discovery', account_lookup: 'Company search and domain lookup', company: 'Company facts', contacts: 'Contacts', evidence: 'Evidence', route: 'Outreach plan',
   drafts: 'Drafts', detailed_report: 'Detailed Report', ai_overview: 'AI Overview',
   synthesis: 'Synthesis', product_sources: 'Devin product sources',
 };
@@ -853,7 +853,7 @@ function renderResearchTiming(metrics) {
     return `<tr><td>${escape(stageNames[stage] || label(stage))}</td><td>${duration(value.elapsed_ms)}</td>
       <td>${escape(calls || '—')}</td><td>${escape(retries || '—')}</td><td>${value.reused_pages || 0}</td></tr>`;
   });
-  const overviewCalls = ['overview_discovery', 'ai_overview'].flatMap(stage => metrics.stages?.[stage]?.call_timings || [])
+  const overviewCalls = ['overview_discovery', 'early_ai', 'ai_overview'].flatMap(stage => metrics.stages?.[stage]?.call_timings || [])
     .sort((a, b) => a.start_ms - b.start_ms)
     .map(call => `<tr><td>${escape(call.provider)}</td><td>${escape(call.purpose)}</td><td>${duration(call.start_ms)}</td><td>${duration(call.elapsed_ms)}</td></tr>`);
   const timings = [`First findings ${duration(metrics.first_result_ms)}`,

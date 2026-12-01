@@ -3786,6 +3786,7 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   align-items: start;
   gap: var(--space-5) var(--space-4);
   padding: var(--space-6);
+  padding-inline-end: var(--space-3);
   background: var(--canvas);
   border: var(--border);
   color: var(--ink);
@@ -3799,6 +3800,7 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   font-weight: var(--weight-strong);
   margin: 0;
 }
+#research-content .next-step-cta { justify-self: end }
 .next-step-use-case { grid-column: 1 / -1 }
 .use-case-heading { display: flex; align-items: baseline; gap: var(--space-2) }
 #research-content .use-case-heading h4 {
@@ -3817,7 +3819,6 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
 #research-content .next-step-use-case p { margin: var(--space-2) 0 0 }
 @media (max-width: 620px) {
   #research-content > .detail-card.summary-next-step { grid-template-columns: minmax(0, 1fr) }
-  #research-content .next-step-cta { justify-self: start }
 }
 
 /* Contact cards use the same three type roles in their open and closed states. */
@@ -3843,8 +3844,7 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
 .active-rules textarea, .feedback-queue .empty { font-size: var(--type-body) }
 .active-rules textarea { width: 100%; line-height: 1.6; margin-bottom: var(--space-3) }
 @media (min-width: 621px) {
-  .heading:has(.account-route [data-action="track-account"]) { padding-inline-end: calc(var(--space-6) + 1px) }
-  #research-content .next-step-cta { justify-self: end }
+  .heading:has(.account-route [data-action="track-account"]) { padding-inline-end: calc(var(--space-3) + 1px) }
 }
 
 .tools button.primary[data-screen="accounts"] { background: var(--blue); color: var(--canvas) }

@@ -33,6 +33,7 @@
   first_touch_topics: [bug triage]
 - name: Nubank
   industry: finance
+  subsector: banking
   use_cases:
   - data engineering
   - migration
@@ -90,6 +91,7 @@
   first_touch_cues: [Redshift, Snowflake, data warehouse]
 - name: Itaú
   industry: finance
+  subsector: banking
   use_cases:
   - migration
   summary: Migrated legacy .NET applications to Java.

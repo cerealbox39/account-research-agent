@@ -6,7 +6,6 @@ import yaml
 
 from .cold_email import STYLE as FIRST_TOUCH_STYLE, compose_first_touch, role_angle
 from . import outreach_guide, outreach_writer
-from .report_facts import why_now
 from .company import evidence_date
 from .config import ROOT, document_version, load_yaml
 from .contact_research import add_source
@@ -249,16 +248,15 @@ def add_report_outreach_facts(trace):
         return
     sections = (trace.get("ai_overview") or {}).get("sections") or {}
     report = (trace.get("business_report") or {}).get("sections") or {}
-    findings = [*(trace.get("report_summary") or {}).get("why_now", []),
-                *why_now(trace), *sections.get("signals", []), *sections.get("deploy", []), *report.get("news", [])]
+    findings = [*outreach_guide.why_now_rows(trace), *sections.get("signals", []), *sections.get("deploy", []), *report.get("news", [])]
     urls = {row["url"]: row for row in trace["sources"] if row.get("url")}
     ratings = trace.get("evidence_relevance", {})
     rejected = {row["claim"].casefold() for row in trace["facts"] if ratings.get(row["id"]) == "no"}
     for row in findings:
         url, day = public_url(row.get("url")), iso_day(row.get("event_date"))
-        claim = " ".join((row.get("claim") or row.get("reason") or "").split())
+        claim = " ".join((row.get("reason") or row.get("claim") or "").split())
         if (not url or signal_recency(day, reference) != "current"
-                or row.get("devin_relevance") == "no" or claim.casefold() in rejected
+                or row.get("devin_relevance") == "no" or claim.casefold() in rejected or (row.get("claim") or "").casefold() in rejected
                 or not claim.endswith((".", "!", "?")) or not draftable_fact(claim)
                 or SECURITY_LEAD.search(claim) or redact(claim) != claim):
             continue

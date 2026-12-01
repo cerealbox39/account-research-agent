@@ -40,10 +40,14 @@ def event_for(claim, name):
     return NEWS
 
 
+def why_now_rows(trace):
+    summary = (trace.get("report_summary") or {}).get("why_now") or []
+    return [*summary, *(trace.get("evidence_fallback") or []), *why_now(trace)]
+
+
 def select_context(trace, contact, ordered, facts):
     reference = recorded_research_date(trace)
-    reasons = (trace.get("report_summary") or {}).get("why_now") or []
-    why = {(r.get("url"), r.get("event_date")) for r in [*reasons, *why_now(trace)]}
+    why = {(public_url(r.get("url")), iso_day(r.get("event_date"))) for r in why_now_rows(trace)}
     candidates = [(key, claim) for key, claim in ordered if key in facts and public_url(facts[key]["url"])
                   and reference and signal_recency(iso_day(facts[key]["event_date"]), reference) == "current"
                   and draftable_fact(facts[key]["claim"]) and not key.startswith("f_outreach_case_")]
@@ -54,13 +58,18 @@ def select_context(trace, contact, ordered, facts):
             break
     else:
         event = NEWS
-        key, claim = next(((k, c) for k, c in candidates if (facts[k]["url"], facts[k]["event_date"]) in why),
+        key, claim = next(((k, c) for k, c in candidates if (public_url(facts[k]["url"]), iso_day(facts[k]["event_date"])) in why),
                           next(((k,c) for k,c in candidates if k.startswith("f_pressure_")), ("", "")))
     pilot = (trace.get("report_summary") or {}).get("devin_use_case") or {}
     context = claim + " " + (pilot.get("claim", "") if public_url(pilot.get("url")) else "")
+    pains = (trace.get("report_summary") or {}).get("pain_points") or []
+    context += " " + " ".join(p.get("inference") or p.get("claim") or "" for p in pains if public_url(p.get("url")) and p.get("devin_relevance") != "no")
     if not any(pattern and re.search(pattern, context, re.I) for _, _, pattern in TOPICS.values()):
         context += " " + " ".join(c for k, c in candidates if k != key)
     topic = next((k for k, (_, _, pattern) in TOPICS.items() if pattern and re.search(pattern, context, re.I)), "backlog")
+    if topic == "backlog" and re.search(r"\b(?:rollout|rolled out)\b", context, re.I) and re.search(
+            r"\b(?:tool|software|platform|workflow)\b", context, re.I):
+        topic = "regression testing"
     case = matched_proof(trace, topic, context, industry_fallback=True)
     proof = proof_record(case) if case else None
     if proof:

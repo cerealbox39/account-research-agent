@@ -2,11 +2,12 @@
 import re
 
 from .model import openai_json
-from .sources import ResearchError, Snapshots, Spend, _live_keys, stable_key
+from .sources import ResearchError, Snapshots, Spend, _live_keys, public_url, stable_key
 
 PROMPT = """Use the facts to transform the email into something an AE or SDR would send to their leads after lots of research.
 Rewrite each email as natural plain text. Connect the event to its documented consequence for this recipient.
-Frame possible engineering work as a hypothesis. Never infer what funding is for without a source.
+Tie the opening to the supplied event when the first email has one. Use sourced pain points as hypotheses only.
+If a peer did different work, identify what that customer actually achieved. Frame possible engineering work as a hypothesis. Never infer what funding is for without a source.
 Use the supplied template's purpose, customer, metric, denominator and attribution. Fold proof into a
 grammatical sentence without quotation marks or a repeated "with Devin". Preserve every published figure.
 Keep follow-ups distinct and brief. Apply enabled rep rules and writing preferences, including the language,
@@ -50,6 +51,11 @@ def polish(trace, rows, facts, settings, rules, cap):
                    "title": next((c.get("title") for c in trace.get("contacts", []) if c["id"] == emails[0].get("contact")), ""),
                    "preferences": prefs, "first_email_word_limit": hard_limits(rules)[0],
                    "active_rules": rules, "emails": {}}
+        pains = (trace.get("report_summary") or {}).get("pain_points") or []
+        payload["possible_pain_points"] = [
+            {"hypothesis": p.get("inference") or p["claim"], "source": p["url"]} for p in pains
+            if public_url(p.get("url")) and (p.get("inference") or p.get("claim")) and p.get("devin_relevance") != "no"
+        ][:3]
         for r in emails:
             payload["emails"][r["id"]] = {"subject": r["subject"], "text": r["text"],
                 "step_instruction": settings["instructions"].get(str(r["touch"]), ""),

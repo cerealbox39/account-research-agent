@@ -98,3 +98,20 @@ def test_writing_pass_uses_feedback_and_pre_send_checks(warm_sequence, monkeypat
     assert all("writing_pass" not in row for row in rows[1:])
     _, checks = check_plan(trace, [dict(row, status="scheduled") for row in rows], ["c_james"], 1, {}, [])
     assert all(c["result"] == "pass" for c in checks if c["id"] in {"sourced_claims","verified_numbers","hard_rules"})
+
+
+def test_bank_email_uses_sidebar_reason_and_documented_bank_win(warm_sequence):
+    _, trace = warm_sequence()
+    trace["input"].update(name="DBS", domain="dbs.com")
+    trace.update(evidence=[], facts=[], drafts=[], research_date="2026-12-01")
+    reason = "DBS signed an agreement to train staff in AI and redesign jobs."
+    trace["report_summary"] = {"why_now": [{"claim": "Raw source extract " * 60, "reason": reason,
+        "url": "https://dbs.com/news/skills", "event_date": "2026-08-24"}],
+        "pain_points": [{"inference": "The credit-assessment tool rollout may require continued review.",
+                         "url": "https://dbs.com/news/rollout"}]}
+    first, *_ = drafts.research_drafts(trace, {}, contact_id="c_james")
+    assert reason in first["text"]
+    assert first["guide"]["topic"] == "regression testing"
+    assert first["proof"]["name"] in {"Nubank", "Itaú"}
+    assert first["proof"]["published_metric"] in first["text"]
+    assert first["proof"]["url"].startswith("https://devin.ai/customers/")

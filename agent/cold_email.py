@@ -89,12 +89,21 @@ def matched_proof(trace, topic, context, *, industry_fallback=False):
     if not sector and re.search(r"\b(?:financial platform|payments? (?:processing|providers?|integrations?))\b",
                                 f"{industry} {context}", re.I):
         sector = "finance"
+    bank = industry_fallback and bool(
+        re.search(r"\bbank(?:s|ing)?\b", industry + " " + account_display_name(trace), re.I)
+        or sector in (None, "finance") and re.search(r"\b(?:core banking|retail banking|credit[- ]assessment tool|credit risk managers)\b", context, re.I))
+    if bank:
+        sector = "finance"
     company = trace["input"]
     names = {name_key(company.get("name") or ""), name_key(account_display_name(trace)),
              name_key((company.get("domain") or "").partition(".")[0])}
-    matches = [row for row in proof_catalog() if topic in row["first_touch_topics"] and name_key(row["name"]) not in names]
+    eligible = [row for row in proof_catalog() if name_key(row["name"]) not in names]
+    if bank:
+        bank_cases = [row for row in eligible if row.get("subsector") == "banking"]
+        eligible = bank_cases or eligible
+    matches = [row for row in eligible if topic in row["first_touch_topics"]]
     if not matches and industry_fallback and sector:
-        matches = [row for row in proof_catalog() if row["industry"] == sector and name_key(row["name"]) not in names]
+        matches = [row for row in eligible if row["industry"] == sector]
     def rank(row):
         overlap = sum(bool(re.search(rf"(?<!\w){re.escape(term)}(?!\w)", context, re.I))
                       for term in row.get("first_touch_cues", ()))

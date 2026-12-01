@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from .config import ROOT
+from .config import ROOT, load_yaml
 from .evidence_sources import iso_day
 from .sources import host, public_url, scope
 
@@ -258,6 +258,31 @@ def social_proof_line(trace, cards):
     if len(names) == 1:
         return f"{names[0]} already uses Devin. Would you be open to joining them?"
     return f"{names[0]} and {names[1]} already use Devin. Would you be open to joining them?"
+
+
+def outreach_case_examples(trace, claim):
+    """Pick distinct customers with a published, concise description of their work."""
+    from .company import sourced_industry
+    from .report_synthesis import work_matches
+
+    work = work_matches(claim)
+    if re.search(r"\b(?:production code|coding agents?|software.development)\b", claim, re.I):
+        work.add("software delivery")
+    industry = (sourced_industry(trace) or {}).get("value") or ""
+    sector = next((key for key, pattern in SECTORS.items()
+                   if re.search(rf"\b(?:{pattern})\b", industry, re.I)), None)
+    company = trace["input"].get("name", "").casefold()
+    candidates = [row for row in load_yaml("data/devin_case_studies.yml") if row.get("outreach_work")
+                  and official_customer_url(row.get("url")) and row["name"].casefold() != company]
+    matches = sorted(candidates, key=lambda row: (
+        -len(work.intersection(row["use_cases"])), row["industry"] != sector, row["name"],
+    ))
+    examples = {}
+    for row in matches:
+        examples.setdefault(row["name"], row)
+        if len(examples) == 2:
+            break
+    return list(examples.values())
 
 
 def customer_case_line(trace, cards):

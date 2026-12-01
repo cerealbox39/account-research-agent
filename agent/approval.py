@@ -95,7 +95,7 @@ def supported_text(draft, facts, company_name=""):
 
 def draft_specificity(draft, contact, quotes, fixed, grounded):
     boilerplate = {fixed.get(key) for key in ("greeting", "signoff", "cold_signature")}
-    specific_keys = ["cold_opener", "cold_account_opener"]
+    specific_keys = ["cold_opener", "cold_account_opener", "personalized_opener"]
     if draft.get("cold_template") == ROLE_LED_FIRST_EMAIL:
         specific_keys.append("cold_cta")
     specific_lines = {fixed[key]: key for key in reversed(specific_keys) if fixed.get(key)}
@@ -242,6 +242,8 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
         role_led = row.get("cold_template") == ROLE_LED_FIRST_EMAIL
         sourced_openers = ({"cold_opener", "cold_account_opener"}
                            if role_led else {"cold_opener"} if row.get("cold_template") == MIGRATION_FOLLOW_UP else set())
+        if "personalized_opener" in grounded:
+            sourced_openers.add("personalized_opener")
         body_exclusions = {"subject", "cold_subject", "cold_signature"} | sourced_openers
         allowed = {value for variant in [fixed, *translated] for key, value in variant.items() if key not in body_exclusions}
         fixed_subjects = {variant[key] for variant in [fixed, *translated]

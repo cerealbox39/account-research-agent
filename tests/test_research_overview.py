@@ -196,6 +196,33 @@ def test_job_research_shows_only_live_individual_openings_with_engineering_work(
     assert [(job["url"], job["use_case"]) for job in jobs] == [(live, "Build core banking migration tooling.")]
 
 
+def test_empty_job_report_checks_official_roles_and_matches_canonical_url():
+    from datetime import date
+    from types import SimpleNamespace
+
+    from agent.report_people import find_open_jobs
+
+    listing = "https://careers.acme.example/job/8858b315-3daf-4d13-b88b-e6a3ce4ec6bb/"
+    canonical = listing + "software-engineer/"
+
+    def search(query, *, count, include_domains):
+        assert "migration" in query and "Acme" in query
+        assert include_domains == ["acme.example"]
+        return {"results": [{"url": listing, "title": "Software Engineer - Acme Careers"}]}
+
+    def extract(urls, **kwargs):
+        assert urls == [listing]
+        return {"results": [{"url": canonical,
+                             "text": "Software Engineer\nBuild developer tooling for cloud migrations. Apply now."}]}
+
+    trace = {"input": {"domain": "acme.example"}, "sources": []}
+    site = SimpleNamespace(search=SimpleNamespace(search=search, extract_pages=extract))
+    root = {"url": "https://careers.acme.example/jobs", "title": "View careers page"}
+    assert find_open_jobs(trace, site, [root], date(2026, 12, 1), "Acme") == [
+        {"url": canonical, "title": "Software Engineer", "event_date": None, "use_case": ""},
+    ]
+
+
 def test_summary_compares_both_reports_to_current_devin_and_uses_their_citations(monkeypatch):
     from agent import report_synthesis as summary
 

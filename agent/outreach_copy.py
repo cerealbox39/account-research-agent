@@ -439,6 +439,13 @@ def _fact_mentions_person(trace, fact_ids, name):
     return any(fact["id"] in wanted and pattern.search(fact.get("claim", "")) for fact in trace.get("facts", ()))
 
 
+def named_engineering_platform(claim):
+    if not re.search(r"\b(?:internal (?:AI|coding|developer|software)|production code|coding agents?)\b", claim, re.I):
+        return None
+    match = re.search(r"\b([A-Z][a-z]+(?:[A-Z][A-Za-z]*)+)\s+(?:is|had|has|lets|helps|enables|ships|supports)\b", claim)
+    return match[1] if match else None
+
+
 def outreach_lines(trace, draft, *, language="en", grounded=None):
     from .crm import social_proof_line
     angle = draft.get("outreach_angle") or "pilot"
@@ -514,6 +521,35 @@ def outreach_lines(trace, draft, *, language="en", grounded=None):
                 lines["congrats"] = templates["congrats"]
     if recipient_sourced and person_name(recipient):
         lines["greeting"] = BOILERPLATE["greeting"].format(first_name=recipient.split()[0])
+    if language == "en" and direct and draft.get("personalized_email") and draft.get("kind") == "first_email":
+        from .crm import outreach_case_examples
+        cited = set(draft.get("facts_used", ()))
+        fact = next((row for row in trace["facts"] if row["id"] in cited and not row["id"].startswith("f_proof_")), None)
+        if fact:
+            claim = fact["claim"]
+            if examples := outreach_case_examples(trace, claim):
+                lead, *rest = examples
+                proof = f"{lead['name']} uses Devin to {lead['outreach_work']}"
+                if rest:
+                    second = rest[0]
+                    proof += f", and {second['name']} uses it to {second['outreach_work']}"
+                lines["social_proof"] = proof + "."
+            technical = target.get("centre") in {"engineering_platform", "modernisation_programme", "executive_sponsor"}
+            tool = named_engineering_platform(claim) if technical and fact["id"].startswith("f_outreach_report_") else None
+            funding = re.search(r"\bseries ([A-Z])\b", claim, re.I) if re.search(
+                r"\b(?:announced|raised|closed|secured|completed)\b", claim, re.I,
+            ) and re.search(r"\b(?:funding|round|raised|financing)\b", claim, re.I) else None
+            if tool:
+                lines.update(personalized_opener=f"Which team runs {tool} day to day?",
+                             subject=f"Who runs {tool} day to day?",
+                             personalized_offer=f"We'd love to see where Devin could help alongside {tool}.")
+            elif funding:
+                round_name = f"Series {funding[1].upper()}"
+                lines.update(personalized_opener=f"Congrats on the {round_name}.",
+                             subject=f"Congrats on the {round_name}",
+                             personalized_offer="Would it be useful to compare notes on recurring engineering work Devin could take on?")
+            if grounded is not None and "personalized_opener" in lines:
+                grounded["personalized_opener"] = fact["id"]
     if is_intro and not direct and recipient_sourced and target_sourced:
         lines["intro_ask"] = templates["intro_ask"].format(intro_person=target_name)
         lines["intro_ask_short"] = templates["intro_ask_short"].format(intro_person=target_name)

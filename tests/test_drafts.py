@@ -163,6 +163,39 @@ def test_employee_count_is_not_used_as_company_news():
     assert drafts.company_news_facts(trace) == [("f_evidence_news", "Acme announced a ledger migration.")]
 
 
+@pytest.mark.parametrize(("include_platform", "expected_opener"), [
+    (True, "Which team runs BuildFlow day to day?"),
+    (False, "Congrats on the Series H."),
+])
+def test_first_email_uses_saved_report_and_names_customer_work(monkeypatch, warm_sequence,
+                                                            include_platform, expected_opener):
+    run_id, trace = warm_sequence()
+    trace["mode"] = "live"
+    trace["evidence"] = []
+    trace["drafts"] = []
+    trace["route"]["name"] = "direct"
+    trace["research_date"] = "2026-12-01"
+    domain = trace["input"]["domain"]
+    trace["report_summary"] = {"why_now": [{
+        "url": f"https://{domain}/funding", "event_date": "2026-08-10",
+        "claim": "The company raised Series H funding.",
+    }]}
+    trace["ai_overview"] = {"sections": {"deploy": [{
+        "url": f"https://{domain}/engineering", "event_date": "2026-07-15",
+        "claim": "BuildFlow is an internal software platform for coding agents that write tests.",
+    }] if include_platform else []}}
+    monkeypatch.setattr(drafts, "model_json", model_with_valid_placeholders)
+    drafts_ = drafts.research_drafts(trace, {"max_spend": 5}, contact_id="c_james")
+    first = next(row for row in drafts_ if row["kind"] == "first_email" and row["route"] == "direct")
+    assert expected_opener in first["text"]
+    assert " uses Devin to " in first["text"]
+    assert " uses it to " in first["text"]
+    assert first["facts_used"][0].startswith("f_outreach_report_")
+    grounded = {}
+    assert outreach_lines(trace, first, grounded=grounded)["personalized_opener"] == expected_opener
+    assert grounded["personalized_opener"] == first["facts_used"][0]
+
+
 def test_warm_and_direct_drafts_track_sequence(tmp_path, monkeypatch, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline drafts used the network"))

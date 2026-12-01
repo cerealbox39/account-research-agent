@@ -25,6 +25,7 @@
   - bug triage
   - regression testing
   summary: Reproduced and tested issues in a Windows environment.
+  outreach_work: reproduce bugs and test fixes in a Windows environment
   url: https://devin.ai/customers/ripple
 - name: Nubank
   industry: finance
@@ -32,12 +33,14 @@
   - data engineering
   - migration
   summary: Decomposed tightly coupled ETL jobs into more modular components.
+  outreach_work: break up tightly coupled ETL jobs
   url: https://devin.ai/customers/nubank
 - name: AngelList
   industry: finance
   use_cases:
   - incident triage
   summary: Used Devin to handle the first pass on engineering issues during on-call work.
+  outreach_work: investigate on-call engineering issues
   url: https://devin.ai/customers/angellist-oncall
 - name: Común
   industry: finance
@@ -52,6 +55,7 @@
   - integration
   - software delivery
   summary: Used Devin to maintain and extend the open-source GOAT integration toolkit.
+  outreach_work: maintain its open-source integration toolkit
   url: https://devin.ai/customers/crossmint
 - name: EBANX
   industry: finance
@@ -60,12 +64,14 @@
   - software delivery
   summary: Introduced Devin through a production engineering project and expanded it into the payment engineering
     workflow.
+  outreach_work: support its payment engineering workflow
   url: https://devin.ai/customers/ebanx
 - name: AngelList
   industry: finance
   use_cases:
   - migration
   summary: Used parallel agents to divide work on a software migration.
+  outreach_work: divide migration work across parallel agents
   url: https://devin.ai/customers/angellist
 - name: Itaú
   industry: finance
@@ -79,6 +85,7 @@
   - regression testing
   - technical debt
   summary: Delegated maintenance and test performance work.
+  outreach_work: maintain its codebase and improve test performance
   url: https://devin.ai/customers/ramp
 - name: Citi
   industry: finance
@@ -274,6 +281,7 @@
   - regression testing
   - software delivery
   summary: Built and rolled out a testing contract across multiple services with Devin.
+  outreach_work: standardize testing across services
   url: https://devin.ai/customers/exa
 - name: Gamma
   industry: technology

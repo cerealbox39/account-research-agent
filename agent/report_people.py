@@ -189,33 +189,40 @@ def add_leaders(trace, candidates, reference):
 
 def active_jobs(trace, site, candidates, reference):
     domain = trace["input"]["domain"]
-    by_url = {}
+    def listing_key(url):
+        parsed = urlsplit(url)
+        path = parsed.path.rstrip("/")
+        match = re.search(r"/jobs?/([a-f0-9-]{36})(?:/|$)", path, re.I)
+        return host(url), path[:match.end(1)] if match else path, parsed.query
+
+    listings_by_key = {}
     for row in candidates:
         url = job_listing_url(row.get("url"), domain)
         event = iso_day(row.get("event_date"))
-        if not url or url in by_url or (event and signal_recency(event, reference) != "current"):
+        if not url or (event and signal_recency(event, reference) != "current"):
             continue
         normalized = report_job_links([row], domain)
         if normalized:
-            by_url[url] = (normalized[0], row)
-        if len(by_url) == 12:
+            listings_by_key.setdefault(listing_key(url), (normalized[0], row))
+        if len(listings_by_key) == 12:
             break
-    if not by_url:
+    if not listings_by_key:
         return []
     try:
-        batch = site.search.extract_pages(list(by_url), text_chars=16000)
+        batch = site.search.extract_pages([job["url"] for job, _ in listings_by_key.values()], text_chars=16000)
     except (OSError, ResearchError):
         return []
 
     listings = []
     for page in batch.get("results", []):
         url, text = page["url"], page.get("text", "")
-        if url not in by_url or not text:
+        key = listing_key(url)
+        if key not in listings_by_key or not text:
             continue
         if re.search(r"\b(?:job (?:is |has )?no longer (?:available|open)|(?:position|role) (?:has been|is) filled|posting (?:has expired|is closed)|no longer accepting applications)\b",
                      text, re.I):
             continue
-        job, row = by_url[url]
+        job, row = listings_by_key[key]
         title, body = job["title"], name_key(text)
         if name_key(title) not in body or not re.search(
             r"\b(?:apply now|apply for|apply|application form|submit application)\b", text, re.I,
@@ -227,16 +234,39 @@ def active_jobs(trace, site, candidates, reference):
             use_case = clean_text(row.get("use_case"), 200)
         elif kinds := work_matches(title):
             use_case = ""
+        elif re.search(r"\b(?:engineer|developer|architect)\b", title, re.I):
+            # Some listings use a broad title but name the actual work in the description.
+            duties = re.split(r"\b(?:recruitment scams|to protect you from|equal opportunity employer)\b", text, maxsplit=1, flags=re.I)[0]
+            kinds, use_case = work_matches(duties), ""
         else:
             continue
         if kinds <= {"documentation"}:
             continue
-        listings.append({**job, "use_case": use_case})
-        by_url.pop(url)
+        listings.append({**job, "url": url, "use_case": use_case})
+        listings_by_key.pop(key)
         add_source(trace, "verified_job_listing", url, batch)
         if len(listings) == 6:
             break
     return sorted(listings, key=lambda row: row.get("event_date") or "", reverse=True)
+
+
+def find_open_jobs(trace, site, candidates, reference, company):
+    if listings := active_jobs(trace, site, candidates, reference):
+        return listings
+    domain = trace["input"]["domain"]
+    if not domain:
+        return []
+    try:
+        results = site.search.search(
+            f"{company} open engineering jobs cloud platform developer experience AI enablement software migration apply",
+            count=12, include_domains=[domain],
+        )
+    except (OSError, ResearchError):
+        return []
+    suffix = rf"\s+[-–—|@]\s+{re.escape(company)}(?:\s+Careers)?$"
+    found = [{"url": row["url"], "title": re.sub(suffix, "", row.get("title") or "", flags=re.I)}
+             for row in results.get("results", []) if job_listing_url(row.get("url"), domain)]
+    return active_jobs(trace, site, found, reference)
 
 
 def enrich_people_and_jobs(trace, site, keys, spend, company):
@@ -300,4 +330,4 @@ def enrich_people_and_jobs(trace, site, keys, spend, company):
     if key and google_key:
         match_google_profiles(site, google_key, key, spend, company, candidates)
     add_leaders(trace, candidates, reference)
-    trace["report_jobs"] = active_jobs(trace, site, jobs, reference) if jobs else []
+    trace["report_jobs"] = find_open_jobs(trace, site, jobs, reference, company)

@@ -3469,3 +3469,75 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
 .tracked-account > details {
   margin-top: var(--space-3);
 }
+
+/* Research is a reading surface. Give actions and evidence distinct levels. */
+#research-content > .report-section {
+  background: var(--canvas);
+  box-shadow: none;
+}
+#research-content .report-section + .report-section::before { content: none }
+#research-content > .report-section > .panel-head h2 {
+  font-size: var(--type-section);
+  letter-spacing: -.025em;
+}
+#research-content .detail-report-grid { gap: var(--space-5) }
+#research-content .detail-card-pair { gap: var(--space-6) }
+#research-content .detail-card {
+  padding: var(--space-4) 0 0;
+  border: 0;
+  border-top: var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+#research-content .detail-card > h3 {
+  padding: 0;
+  margin-bottom: var(--space-3);
+  border: 0;
+}
+#research-content .summary-next-step {
+  padding: var(--space-4);
+  border: 0;
+  border-inline-start: 3px solid var(--blue);
+  border-radius: var(--radius-control);
+  background: var(--tint);
+  box-shadow: none;
+}
+#research-content .next-step-action {
+  font-size: var(--type-subheading);
+  letter-spacing: normal;
+}
+#research-content .account-summary-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--line);
+  border: var(--border);
+  border-radius: var(--radius-control);
+}
+#research-content .account-summary-metrics .metric {
+  margin: 0;
+  padding: var(--space-3);
+  border: 0;
+  border-radius: 0;
+  background: var(--canvas);
+  box-shadow: none;
+}
+#research-content .metric strong {
+  font-size: var(--type-subheading);
+  line-height: 1.4;
+  letter-spacing: normal;
+}
+#research-content .metric-facts { gap: var(--space-1) }
+#research-content .metric .eyebrow {
+  font-size: var(--type-caption);
+  font-weight: var(--weight-medium);
+  text-transform: none;
+  letter-spacing: normal;
+}
+@media (max-width: 760px) {
+  #research-content .account-summary-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  #research-content .detail-card-pair { gap: var(--space-4) }
+}

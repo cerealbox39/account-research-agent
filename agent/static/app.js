@@ -1516,6 +1516,7 @@ function renderSummarySection() {
   return reportPanel('summary', '1. Summary', `
     <div class="detail-report-grid">
       ${renderAccountNextStep(task, !Array.isArray(summary?.pain_points))}
+      ${renderResearchMetrics()}
       <section class="detail-card"><h3>Brief description</h3>${brief}</section>
       <div class="detail-card-pair">
         <section class="detail-card"><h3>Why now</h3>${whyNow}</section>
@@ -1636,7 +1637,6 @@ function renderResearch() {
     return `${accountHeading({showRoute:true, displayName:state.view?.company?.display_name,
       action:trackButton(runID(), accountKey(trace().input?.name, trace().input?.domain))})}<div class="layout">${railHTML()}<section id="research-content">
     ${draftFailureNotice()}
-    ${renderResearchMetrics()}
     ${trace().synthesis_status ? `<div class="research-part-status"><p class="muted">${escape(trace().synthesis_status)}</p>${researchPartStatus('summary', 'Summary')}</div>` : ''}
     ${renderSummarySection()}
     ${reportPanel('detail','2. Detailed report',renderDetailedReport())}

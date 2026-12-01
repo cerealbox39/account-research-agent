@@ -446,7 +446,9 @@ test('Summary concludes with one Devin task after the top pain points', () => {
     evidence:{cards:[]}};`);
   const html = run('renderSummarySection()');
   const headings = ['Recommended next step','Brief description','Why now','Top pain points and signals','Top Devin use case','AI Partners'];
-  for (let i=1;i<headings.length;i++) assert.ok(html.indexOf(headings[i-1]) < html.indexOf(headings[i]),headings[i]);
+  const titles = [...html.matchAll(/<h[2-4]\b[^>]*>([^<]+)<\/h[2-4]>/g)].map(match => match[1]);
+  assert.deepEqual(titles.filter(title => headings.includes(title)), headings);
+  assert.ok(html.indexOf('class="detail-card summary-next-step"') < html.indexOf('aria-label="Account summary metrics"'));
   for (const text of ['Acme processes payments.', 'Signal 1', 'Signal 2', 'Signal 3', 'Test the &lt;bounded&gt; ledger module.'])
     assert.ok(html.includes(text), text);
   assert.doesNotMatch(html, /Signal 4|<bounded>|Top Devin use cases|What we don’t know|Competitive intel|Review contacts/);

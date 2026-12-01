@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from .business_guidance import SECTION_GUIDANCE, TOPICS, report_source_priority
 from .config import ROOT
 from .contact_research import add_source
-from .imagine_leadership import html_outline, lint_profile_outline, markdown_outline
+from .imagine_leadership import html_outline, lint_profile_outline, lint_reporting_person, markdown_outline
 from .model import (
     FALLBACK, OPENAI_PRIMARY_MODEL, OPENROUTER_LIMITS, OPENROUTER_URL, TRANSIENT_ERRORS, ModelFallback, ModelUnavailable,
     gemini_fallback_json, live_model, note_openrouter_failure, openai_json, structured_object, using_gemini_fallback,
@@ -397,6 +397,8 @@ def profile_excerpts(profile):
             heading = "h4" if section == "leadership" else "dt"
             for first, second in zip(blocks, blocks[1:]):
                 if first["tag"] == heading and second["tag"] == ("p" if heading == "h4" else "dd"):
+                    if section == "leadership" and lint_reporting_person({"name": first["text"], "role": second["text"]}):
+                        continue
                     claims.append((f"{first['text']} — {second['text']}", second.get("links", [])))
         elif section != "signals":
             claims = [(block["text"], block.get("links", [])) for block in blocks if block["tag"] in {"p", "li"}]
@@ -869,7 +871,6 @@ def profile_details(profile, trace, snapshots, key, model):
     output = {field: deepcopy(profile.get(field, [])) for field in (
         "reporting_lines", "org_groups", "leadership_people", "original_sources",
     )}
-    lint_profile_outline(output)
     output["snapshot_metrics"] = snapshot_metrics(profile)
     details([*output["reporting_lines"], *output["org_groups"], *output["leadership_people"], *output["snapshot_metrics"]])
     if key and fields:
@@ -885,7 +886,7 @@ def profile_details(profile, trace, snapshots, key, model):
                 row[field] = rows[0]["claim"]
     for row, field in fields.values():
         row[field] = short_excerpt(row[field], 230)
-    return output
+    return lint_profile_outline(output)
 
 
 def summary_signals(trace, snapshots, key, model, sections, fallback):
@@ -1215,6 +1216,8 @@ def report_sections_view(trace):
     careers = next((url for row in trace["sources"] if row.get("type") == "careers_site" and row.get("status") == "ok"
                     and (url := company_careers_url(row.get("url"), domain))), None)
     overview = trace.get("ai_overview") or {"sections": fallback_overview(trace), "imagine_url": None}
+    if overview.get("imagine_url"):
+        overview = lint_profile_outline(overview)
     overview = {**overview, **report_contact_groups(trace, overview)}
     sections = overview.get("sections") or {}
     if intro := sections.get("intro"):

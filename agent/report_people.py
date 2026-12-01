@@ -10,6 +10,7 @@ from .contact_research import (
 )
 from .contacts import contact_record, hierarchy, name_key, next_level_contact, rank_contacts, title_role
 from .evidence_sources import iso_day, job_listing_url, recorded_research_date, report_job_links, signal_recency
+from .imagine_leadership import lint_reporting_person
 from .model import ModelUnavailable, openai_json
 from .openai_research import clean_text, list_field, web_result, web_search_request
 from .report_synthesis import work_matches
@@ -48,8 +49,10 @@ def profile_person(row):
 def profile_nodes(rows, parent=""):
     for row in rows:
         name, title = profile_person(row)
-        yield name, title, parent, row
-        yield from profile_nodes(row.get("children") or row.get("people") or [], name or parent)
+        valid = not lint_reporting_person({"name": name, "role": title})
+        if valid:
+            yield name, title, parent, row
+        yield from profile_nodes(row.get("children") or row.get("people") or [], name if valid else "")
 
 
 def leadership_seeds(overview):

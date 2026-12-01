@@ -18,6 +18,8 @@ def infer_flag(detail):
 def lint_reporting_person(row):
     """Return the invalid card field, or None for a compact name and title."""
     name = row.get("person") or row.get("name") or ""
+    if not isinstance(name, str):
+        return "name"
     name = re.sub(r",\s*(?:C[A-Z]{1,3}O|chief\b.*)$", "", name, flags=re.I).strip()
     words = name.split()
     if (not 1 <= len(words) <= 8 or not all(
@@ -26,7 +28,7 @@ def lint_reporting_person(row):
             or re.search(r"\b(?:employees?|workforce|committee|staff|teams?|managers|workers|roles)\b", name, re.I)):
         return "name"
     title = row.get("role") or row.get("detail") or ""
-    if (not title.strip() or len(title) > 120 or len(title.split()) > 16
+    if (not isinstance(title, str) or not title.strip() or len(title) > 120 or len(title.split()) > 16
             or re.search(r"^(?:leads|runs|oversees|manages)\b|https?:|www\.|\]\(|[;%!?]|\b(?:announced|retired|rolled out|had started)\b|"
                          r"\b\w{2,}\.\s+\w|\.$", title, re.I)):
         return "title"
@@ -43,17 +45,18 @@ def lint_profile_outline(outline):
             for child in children:
                 visit(child, roots)
             return
-        row["children"] = []
+        row = {**row, "children": []}
         siblings.append(row)
         for child in children:
             visit(child, row["children"])
 
-    for row in outline["reporting_lines"]:
+    for row in outline.get("reporting_lines", []):
         visit(row, roots)
-    outline["reporting_lines"] = roots
-    outline["leadership_people"] = [row for row in outline["leadership_people"] if not lint_reporting_person(row)]
-    for group in outline["org_groups"]:
-        group["people"] = [row for row in group.get("people", []) if not lint_reporting_person(row)]
+    return {**outline, "reporting_lines": roots,
+            "leadership_people": [row for row in outline.get("leadership_people", []) if not lint_reporting_person(row)],
+            "org_groups": [{**group, "people": [row for row in group.get("people", []) if not lint_reporting_person(row)]}
+                           for group in outline.get("org_groups", [])]}
+
 
 
 @dataclass
@@ -182,7 +185,7 @@ def html_outline(text):
                        "detail": " ".join(fields[1:]), "url": heading.person_url()})
     bibliography = [{"label": node.plain(), "url": url} for node in sources.find(tag="a")
                     if (url := public_url(node.attrs.get("href"))) and not scope(url, "imagine.ai")]
-    return {"reporting_lines": reporting, "org_groups": groups, "leadership_people": people, "original_sources": bibliography}
+    return lint_profile_outline({"reporting_lines": reporting, "org_groups": groups, "leadership_people": people, "original_sources": bibliography})
 
 
 MARKDOWN_LINK = re.compile(r"\[([^\]]+)\]\((https?://[^\s)]+)\)")
@@ -272,4 +275,4 @@ def markdown_outline(text):
         elif lane == "sources":
             sources.extend({"label": label, "url": url} for label, raw_url in anchors
                            if (url := public_url(raw_url)) and not scope(url, "imagine.ai"))
-    return {"reporting_lines": lines, "org_groups": groups, "leadership_people": people, "original_sources": sources}
+    return lint_profile_outline({"reporting_lines": lines, "org_groups": groups, "leadership_people": people, "original_sources": sources})

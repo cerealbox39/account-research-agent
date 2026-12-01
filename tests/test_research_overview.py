@@ -691,7 +691,23 @@ def test_reporting_card_lint_rejects_dbs_prose_and_metrics_before_publication():
     outline = {"reporting_lines": [{"person": "Derrick Goh", "role": "Group COO", "children": [
         {**metric, "children": [valid]}]}], "leadership_people": [narrative, valid],
         "org_groups": [{"people": [linked, valid]}]}
-    lint_profile_outline(outline)
+    outline = lint_profile_outline(outline)
     assert [row["person"] for row in outline["reporting_lines"]] == ["Derrick Goh", "Soh Kian Tiong"]
     assert not outline["reporting_lines"][0]["children"]
     assert outline["leadership_people"] == outline["org_groups"][0]["people"] == [valid]
+
+@pytest.mark.parametrize("company", ["DBS", "Example Bank"])
+@pytest.mark.parametrize("html", [True, False])
+def test_imagine_person_rule_applies_at_import_and_to_cached_contact_seeds(company, html):
+    from agent.report_people import leadership_seeds
+
+    if html:
+        source = f'<main><h1>{company}</h1><section id="org"><h3>Reporting lines</h3><ul>' + (
+            '<li><div><p>Operations</p><p>Employees given the tool</p></div></li>'
+            '<li><div><p>Head of Data</p><p>Rae Tan</p></div></li></ul></section></main>')
+    else:
+        source = f"# {company}\n## AI Org Map\n### Reporting lines\n- Operations — Employees given the tool\n- Head of Data — Rae Tan"
+    profile = report.parse_profile(source, "https://imagine.ai/research/example")
+    assert [row["person"] for row in profile["reporting_lines"]] == ["Rae Tan"]
+    profile["leadership_people"].append({"name": "Employees given the tool", "role": "Operations"})
+    assert [row["name"] for row in leadership_seeds(profile)] == ["Rae Tan"]

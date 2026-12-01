@@ -14,14 +14,14 @@ function browser(data = {}) {
   return code => vm.runInContext(code, context);
 }
 
-test('the landing screen offers UOB only in Demo and company search only in Live', () => {
+test('the landing screen offers DBS only in Demo and company search only in Live', () => {
   const run = browser();
   const html = run('state.settings.offline=true; renderStart()');
   assert.match(html, /aria-pressed="true">Demo/);
-  assert.match(html, /United Overseas Bank \(UOB\)/);
-  assert.match(html, /No keys needed/);
+  assert.doesNotMatch(html, /United Overseas Bank \(UOB\)/);
+  assert.doesNotMatch(html, /No keys needed/);
   assert.doesNotMatch(html, /Connect keys/);
-  assert.match(html, /data-action="open-uob-demo">Open UOB demo/);
+  assert.doesNotMatch(html, /data-action="open-uob-demo">Open UOB demo/);
   assert.match(html, /data-action="open-dbs-demo">Open DBS demo/);
   assert.doesNotMatch(html, /id="search-form"/);
   assert.match(html, /data-action="navigate" data-screen="history">Search history/);
@@ -1667,15 +1667,15 @@ test('provider setup shows presence and source but never credential values', () 
 test('unreadable provider settings leave the offline start screen available without fake missing statuses', () => {
   const run = browser();
   run(`state.settings = {provider_error:'Saved provider settings could not be read.',offline:true};`);
-  assert.match(run('renderStart()'), /open-uob-demo/);
+  assert.match(run('renderStart()'), /open-dbs-demo/);
   const html = run('renderProviderSettings()');
   assert.match(html, /role="alert"/);
   assert.match(html, /Saved provider settings could not be read/);
-  assert.match(html, /UOB or DBS demo is available/);
+  assert.match(html, /DBS demo is available/);
   assert.doesNotMatch(html, /type="password"|Not added/);
   run('state.settings.offline = false');
   const liveHTML = run('renderProviderSettings()');
-  assert.match(liveHTML, /UOB or DBS demo is available/);
+  assert.match(liveHTML, /DBS demo is available/);
 });
 
 test('first-run setup is optional and disappears once both required keys are present', () => {

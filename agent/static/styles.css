@@ -1574,9 +1574,7 @@ body:has(#main > .start) > footer {
   gap: var(--space-3);
   color: var(--muted)
 }
-.start .demo-actions + .demo-actions { margin-top: var(--space-3); padding-top: var(--space-3); border-top: var(--border) }
 .start .demo-actions strong { color: var(--ink) }
-.start .demo-actions p { margin: 0; font-size: var(--type-caption) }
 .start .first-run-setup {
   margin-top: var(--space-5);
   padding-top: var(--space-4);

@@ -15,7 +15,7 @@ agent serve --port 8173
 Keep that terminal running. Open [Account Cracker on port 8173](http://127.0.0.1:8173).
 
 - **Live research** uses provider keys saved under **Connections**. Use the [Tavily report setup](README.md#tavily-report-and-ai-overview) when setting up the Detailed Report backend on a new machine.
-- **Offline demos** start with `agent serve --offline --port 8173`. Choose **Open DBS demo** or **Open UOB demo**. Each DBS launch opens a fresh editable copy of saved run `r_040128_e232`. Open Research to see the saved report and Internal Data to see the fictional CRM notes. The saved run has no drafts or replies. Search history and tracked accounts reflect activity on this computer.
+- **Offline demos** start with `agent serve --offline --port 8173`. Choose **Open DBS demo**. Each DBS launch opens a fresh editable copy of saved run `r_040128_e232`. Open Research to see the saved report and Internal Data to see the fictional CRM notes. The saved run has no drafts or replies. Search history and tracked accounts reflect activity on this computer.
 - **Gmail reply sync** requires `python -m pip install -e '.[serve,gmail]'` and a Google Desktop OAuth client. Then open **Connections → Connect Gmail**. [Gmail setup guide](docs/gmail-setup.md)
 
 ## Pull an update and restart
@@ -47,7 +47,7 @@ stateDiagram-v2
     Starting --> PortInUse: Address already in use
     PortInUse --> Starting: Stop own server or choose a free port
     Starting --> Ready: Server listening on loopback
-    Ready --> Demo: Open UOB or DBS demo
+    Ready --> Demo: Open DBS demo
     Ready --> Live: Select Live and choose a company
     Ready --> Stopped: Ctrl+C in server terminal
     Demo --> Stopped: Ctrl+C in server terminal
@@ -60,7 +60,7 @@ stateDiagram-v2
 ```mermaid
 stateDiagram-v2
     [*] --> Landing
-    Landing --> Researching: Run Live research or replay UOB
+    Landing --> Researching: Run Live research or replay DBS
     Landing --> SavedReport: Open a run from History
     Researching --> SavedReport: Open the completed report
     SavedReport --> Draft: Send outreach from a contact

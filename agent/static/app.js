@@ -783,8 +783,7 @@ function renderStart() {
   const demo = Boolean(state.settings.offline);
   const needsSetup = !demo && !liveResearchReady();
   const research = demo
-    ? `<div class="demo-actions"><div><strong>United Overseas Bank (UOB)</strong><p>No keys needed</p></div><button type="button" class="primary" data-action="open-uob-demo">Open UOB demo</button></div>
-      <div class="demo-actions"><strong>DBS Group Holdings (DBS)</strong><button type="button" class="primary" data-action="open-dbs-demo">Open DBS demo</button></div>`
+    ? `<div class="demo-actions"><strong>DBS Group Holdings (DBS)</strong><button type="button" class="primary" data-action="open-dbs-demo">Open DBS demo</button></div>`
     : `<form id="search-form" class="search-form" role="search"><input id="company-search" name="query" type="search" aria-label="Company name or domain" autocomplete="off" maxlength="300" placeholder="Company or website, e.g. DBS" value="${escape(state.query)}" required><button class="primary" type="submit">Search</button></form>
       <div id="search-results" class="search-results" aria-live="polite">${renderCandidates()}</div>`;
   return `<section class="start">
@@ -3334,7 +3333,7 @@ function liveResearchReady() {
 
 function renderProviderSettings() {
   if (state.settings.provider_error) {
-    const offlineHint = 'The UOB or DBS demo is available from the home screen.';
+    const offlineHint = 'The DBS demo is available from the home screen.';
     return `<article class="panel provider-setup"><h2>Research tools</h2><p class="note-hint" role="alert">${escape(state.settings.provider_error)} Check config/local-keys.yml, then reload. ${offlineHint}</p></article>`;
   }
   return `<article class="panel provider-setup"><div class="panel-head"><h2>Research tools</h2><button type="button" class="key-instructions-toggle" data-action="toggle-key-instructions" aria-expanded="${state.keyInstructionsOpen ? 'true' : 'false'}">How to get your keys</button></div>
@@ -3764,13 +3763,10 @@ document.addEventListener('click', async event => {
         state.query = '';
         state.candidates = [];
         navigate('start');
-        $(state.settings.offline ? '[data-action="open-uob-demo"]' : '#company-search')?.focus();
+        $(state.settings.offline ? '[data-action="open-dbs-demo"]' : '#company-search')?.focus();
         break;
       case 'open-dbs-demo':
         await startCandidateRun({name:'DBS', domain:'dbs.com'});
-        break;
-      case 'open-uob-demo':
-        await startCandidateRun({name:'UOB'});
         break;
       case 'navigate':
         navigate(control.dataset.screen, state.contact, {

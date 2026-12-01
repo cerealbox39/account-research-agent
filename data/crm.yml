@@ -31,6 +31,40 @@ accounts:
       event_date: '2026-02-24'
   uob.com.sg: *uob
 
+  dbs.com: &dbs
+    proprietary_info: "Fictional DBS example. The platform team spends a day updating regression tests whenever a payment API changes. For the next walkthrough, use a sample API change and show the test diff an engineer would review."
+    relationships:
+      - name: Jamie Lin (demo)
+        role: Platform engineering lead
+        status: replied
+        owner: Demo account lead
+        rep_notes: [Asked to see how engineers review a generated test change.]
+      - name: Morgan Teo (demo)
+        role: Payments test lead
+        status: replied
+        owner: Demo solutions engineer
+        rep_notes: [Offered to provide a synthetic payment API specification.]
+    prior_touches:
+      - date: '2026-11-05'
+        contact: Jamie Lin (demo)
+        type: Discovery call
+        owner: Demo account lead
+        what: Discussed the manual test updates that follow payment API changes.
+        outcome: Jamie suggested a walkthrough with the payments test lead.
+      - date: '2026-11-12'
+        contact: Morgan Teo (demo)
+        type: Workshop
+        owner: Demo solutions engineer
+        what: Reviewed a sample change to a payment status field.
+        outcome: Morgan requested a test for how older clients handle the new value.
+      - date: '2026-11-19'
+        contact: Jamie Lin (demo)
+        type: Follow-up email
+        owner: Demo account lead
+        what: Shared the example test diff for engineering review.
+        outcome: Awaiting feedback on coverage for older clients.
+  dbs.com.sg: *dbs
+
 # Public Devin customers from the supplied official-source research.
 # Order breaks ties between equally similar verified examples. Report-only
 # why, work_summary, work_date, impact, deal_size, and status are mock fields.

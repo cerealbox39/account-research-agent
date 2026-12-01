@@ -237,6 +237,10 @@ h3 {
 }
 
 .nav {
+  line-height: normal;
+  font-size: var(--type-caption);
+  font-weight: var(--weight-medium);
+  letter-spacing: normal;
   display: flex;
   gap: var(--space-1)
 }
@@ -246,14 +250,13 @@ h3 {
   align-items: center;
   gap: var(--space-2);
   white-space: nowrap;
-  font-size: var(--type-caption);
   color: var(--muted)
 }
 
 .view-selector select {
   width: auto;
-  font-size: inherit;
-  color: var(--ink);
+  font: inherit;
+  color: inherit;
   padding: var(--space-1) var(--space-2)
 }
 
@@ -263,6 +266,7 @@ h3 {
 }
 
 .nav button {
+  font: inherit;
   background: transparent;
   color: var(--muted);
   padding: 9px 15px

@@ -5,6 +5,7 @@
   - incident triage
   summary: Triaged vehicle-access support tickets by collecting logs and running parsing scripts for engineers
     to review.
+  outreach_work: triage vehicle access issues before engineers review them
   url: https://devin.ai/customers/rvtech
 - name: Mercedes-Benz
   industry: automotive
@@ -18,6 +19,7 @@
   use_cases:
   - software delivery
   summary: Expanded Devin from a single team to engineering work across the company.
+  outreach_work: help build data pipelines and dashboards
   url: https://devin.ai/customers/eight-sleep
 - name: Ripple Treasury
   industry: finance
@@ -119,6 +121,7 @@
   - bug triage
   - documentation
   summary: Used Devin to prepare regulated-development documentation and investigate bugs.
+  outreach_work: draft software requirements from its codebase and Jira tickets
   url: https://devin.ai/customers/evinova
 - name: Compiled Health
   industry: healthcare
@@ -126,6 +129,7 @@
   - regression testing
   - software delivery
   summary: Translated clinical guidelines into executable logic and evaluated the results.
+  outreach_work: build automated checks for clinical decision logic
   url: https://devin.ai/customers/compiledhealth
 - name: Latent Health
   industry: healthcare
@@ -138,6 +142,7 @@
   use_cases:
   - engineering planning
   summary: Turned requirements into user stories grounded in existing repositories.
+  outreach_work: turn feature requests into user stories grounded in its codebase
   url: https://devin.ai/customers/geaerospace
 - name: Crosby
   industry: legal
@@ -152,12 +157,14 @@
   - incident triage
   - workflow automation
   summary: Used background agents for engineering operations and incident investigation.
+  outreach_work: investigate production alerts
   url: https://devin.ai/customers/tavrn
 - name: Litera
   industry: legal
   use_cases:
   - regression testing
   summary: Applied Devin to quality engineering and automated tests.
+  outreach_work: develop and run regression tests
   url: https://devin.ai/customers/litera
 - name: Finch Legal
   industry: legal
@@ -168,15 +175,19 @@
 - name: Odyssey Logistics
   industry: logistics
   use_cases:
+  - migration
   - software delivery
   summary: Put AI-assisted software engineering into production with Cognizant.
+  outreach_work: migrate legacy shipment workflows to a new platform
   url: https://news.cognizant.com/2026-09-23-Cognizant-and-Cognition-put-autonomous-AI-engineering-into-production-at-Odyssey-Logistics,-with-a-37-percent-net-cost-saving
 - name: The Citation Group
   industry: professional services
   use_cases:
+  - migration
   - regression testing
   - technical debt
   summary: Delegated bounded engineering tasks and measured review effort and code quality.
+  outreach_work: modernize a legacy compliance application
   url: https://devin.ai/customers/thecitationgroup
 - name: Gap Inc.
   industry: retail
@@ -190,6 +201,7 @@
   - migration
   - regression testing
   summary: Used a stalled database migration and regression testing to evaluate Devin.
+  outreach_work: move a stalled database migration forward
   url: https://devin.ai/customers/wayfair
 - name: Gumroad
   industry: retail
@@ -197,6 +209,7 @@
   - software delivery
   - workflow automation
   summary: Built support automation and used agents to prepare pull requests.
+  outreach_work: turn feature ideas into pull requests and investigate support bugs
   url: https://devin.ai/customers/gumroad
 - name: Rohlik Group
   industry: retail
@@ -204,6 +217,7 @@
   - software delivery
   - workflow automation
   summary: Introduced coding agents across e-commerce engineering workflows.
+  outreach_work: review pull requests for its grocery platform
   url: https://devin.ai/customers/rohlikgroup
 - name: Modal
   industry: technology
@@ -212,6 +226,7 @@
   - documentation
   - incident triage
   summary: Applied Devin to on-call first response, CI hardening and engineering documentation.
+  outreach_work: investigate production alerts and harden CI tests
   url: https://devin.ai/customers/modal
 - name: Airbyte
   industry: technology
@@ -220,6 +235,7 @@
   - documentation
   - integration
   summary: Maintained connectors and APIs, investigated issues and updated documentation.
+  outreach_work: triage and fix data connector issues
   url: https://devin.ai/customers/airbyte
 - name: Hamming
   industry: technology
@@ -267,6 +283,7 @@
   - migration
   - technical debt
   summary: Modernized a mature codebase and reduced the manual work needed to update it.
+  outreach_work: modernize its legacy ERP codebase
   url: https://devin.ai/customers/comarch
 - name: Eon
   industry: technology

@@ -5,6 +5,7 @@ import pytest
 import yaml
 
 from agent import cli, core, drafts, positioning, run, sources
+from agent.crm import outreach_case_examples
 from agent.outreach_copy import outreach_lines, split_intro
 
 
@@ -163,19 +164,23 @@ def test_employee_count_is_not_used_as_company_news():
     assert drafts.company_news_facts(trace) == [("f_evidence_news", "Acme announced a ledger migration.")]
 
 
-@pytest.mark.parametrize(("include_platform", "expected_opener"), [
-    (True, "Which team runs BuildFlow day to day?"),
-    (False, "Congrats on the Series H."),
+@pytest.mark.parametrize(("industry", "include_platform", "expected_opener", "expected_peers"), [
+    ("Financial technology", True, "Which team runs BuildFlow day to day?", ("EBANX", "Ramp")),
+    ("Retail", True, "Which team runs BuildFlow day to day?", ("Gumroad", "Rohlik Group")),
+    ("Healthcare", False, "Congrats on the Series H.", ("Compiled Health", "Evinova")),
 ])
 def test_first_email_uses_saved_report_and_names_customer_work(monkeypatch, warm_sequence,
-                                                            include_platform, expected_opener):
-    run_id, trace = warm_sequence()
+                                                            industry, include_platform, expected_opener, expected_peers):
+    _, trace = warm_sequence()
     trace["mode"] = "live"
     trace["evidence"] = []
     trace["drafts"] = []
     trace["route"]["name"] = "direct"
     trace["research_date"] = "2026-12-01"
     domain = trace["input"]["domain"]
+    trace["sources"].append({"id": "s_test_about", "url": f"https://{domain}/about"})
+    trace["facts"].append({"id": "f_industry_test", "source": "s_test_about", "event_date": "2026-11-28",
+                          "claim": f"Our industry is {industry}.", "value": industry})
     trace["report_summary"] = {"why_now": [{
         "url": f"https://{domain}/funding", "event_date": "2026-08-10",
         "claim": "The company raised Series H funding.",
@@ -191,13 +196,19 @@ def test_first_email_uses_saved_report_and_names_customer_work(monkeypatch, warm
     assert " uses Devin to " in first["text"]
     assert " uses it to " in first["text"]
     assert "Exa uses" not in first["text"] and "Crossmint uses" not in first["text"]
-    if include_platform:
-        assert "EBANX uses Devin to build payment provider integrations" in first["text"]
-        assert "Ramp uses it to fix slow and flaky tests" in first["text"]
+    assert all(name in first["text"] for name in expected_peers), first["text"]
     assert first["facts_used"][0].startswith("f_outreach_report_")
     grounded = {}
     assert outreach_lines(trace, first, grounded=grounded)["personalized_opener"] == expected_opener
     assert grounded["personalized_opener"] == first["facts_used"][0]
+
+
+def test_peer_matching_without_industry_requires_relevant_work_and_excludes_account():
+    trace = {"input": {"name": "Airbyte, Inc.", "domain": "airbyte.com"}, "facts": [], "sources": []}
+    assert outreach_case_examples(trace, "The company raised a funding round.") == []
+    examples = outreach_case_examples(trace, "The team is maintaining API connectors.")
+    assert examples and all("integration" in row["use_cases"] for row in examples)
+    assert not {"Airbyte", "Crossmint", "Exa"}.intersection(row["name"] for row in examples)
 
 
 def test_warm_and_direct_drafts_track_sequence(tmp_path, monkeypatch, warm_sequence):

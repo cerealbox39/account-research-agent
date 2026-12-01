@@ -28,9 +28,10 @@ SECTORS = {
     "logistics": r"logistics|freight|shipping",
     "healthcare": r"health(?:care|tech)?|biotech|pharma(?:ceuticals)?",
     "automotive": r"automotive|automaker",
-    "industrials": r"aerospace|industrials|industrial manufacturing",
+    "industrials": r"aerospace|industrials?|manufacturing",
     "legal": r"legal|law",
-    "consumer": r"consumer goods|consumer hardware",
+    "consumer": r"consumer goods|consumer hardware|consumer electronics",
+    "professional services": r"professional services|consulting",
 }
 
 
@@ -264,8 +265,9 @@ def social_proof_line(trace, cards):
 
 
 def outreach_case_examples(trace, claim):
-    """Pick distinct customers with a published, concise description of their work."""
-    from .company import sourced_industry
+    """Prefer industry peers and use relevant engineering work to fill gaps."""
+    from .company import account_display_name, sourced_industry
+    from .contacts import name_key
     from .report_synthesis import work_matches
 
     work = work_matches(claim)
@@ -274,15 +276,21 @@ def outreach_case_examples(trace, claim):
     industry = (sourced_industry(trace) or {}).get("value") or ""
     sector = next((key for key, pattern in SECTORS.items()
                    if re.search(rf"\b(?:{pattern})\b", industry, re.I)), None)
-    company = trace["input"].get("name", "").casefold()
-    excluded = OUTREACH_EXCLUDED_CUSTOMERS | {company}
-    candidates = [row for row in load_yaml("data/devin_case_studies.yml") if row.get("outreach_work")
-                  and official_customer_url(row.get("url")) and row["name"].casefold() not in excluded]
-    matches = sorted(candidates, key=lambda row: (
-        row["industry"] != sector, -len(work.intersection(row["use_cases"])), row["name"],
-    ))
+    excluded = OUTREACH_EXCLUDED_CUSTOMERS | {
+        name_key(trace["input"].get("name") or ""), name_key(account_display_name(trace)),
+        name_key(_domain(trace).partition(".")[0]),
+    }
+    candidates = []
+    for row in load_yaml("data/devin_case_studies.yml"):
+        if (not row.get("outreach_work") or not official_customer_url(row.get("url"))
+                or name_key(row["name"]) in excluded):
+            continue
+        same_sector = row["industry"] == sector
+        shared_work = len(work.intersection(row["use_cases"]))
+        if same_sector or shared_work:
+            candidates.append((not same_sector, -shared_work, row["name"].casefold(), row))
     examples = {}
-    for row in matches:
+    for _, _, _, row in sorted(candidates, key=lambda match: match[:3]):
         examples.setdefault(row["name"], row)
         if len(examples) == 2:
             break

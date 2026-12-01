@@ -447,8 +447,10 @@ def named_engineering_platform(claim):
 
 
 def outreach_lines(trace, draft, *, language="en", grounded=None):
-    from .crm import social_proof_line
+    from .crm import outreach_case_examples, social_proof_line
     angle = draft.get("outreach_angle") or "pilot"
+    peer_examples = (trace.get("mode") == "live" and language == "en" and draft.get("channel") == "email"
+                     and draft.get("route") == "direct" and draft.get("kind") == "first_email")
     templates = {**BOILERPLATE, **LOCALIZED_LINES.get(language, {})}
     if angle in ANGLE_BOILERPLATE:
         templates.update(ANGLE_BOILERPLATE[angle])
@@ -476,7 +478,7 @@ def outreach_lines(trace, draft, *, language="en", grounded=None):
                 templates["subject"] = concrete_subject
             else:
                 templates["offer"] = f"Could we scope a pilot for {PILOT_TASKS[focus_card['signal']]}?"
-    if language == "en" and draft.get("kind") == "first_email":
+    if language == "en" and draft.get("kind") == "first_email" and not peer_examples:
         cards = [card for card in trace.get("evidence", ()) if card["id"] == draft.get("focus_signal")]
         if social := social_proof_line(trace, cards):
             templates["social_proof"] = social
@@ -521,19 +523,18 @@ def outreach_lines(trace, draft, *, language="en", grounded=None):
                 lines["congrats"] = templates["congrats"]
     if recipient_sourced and person_name(recipient):
         lines["greeting"] = BOILERPLATE["greeting"].format(first_name=recipient.split()[0])
-    if language == "en" and direct and draft.get("personalized_email") and draft.get("kind") == "first_email":
-        from .crm import outreach_case_examples
+    if peer_examples:
         cited = set(draft.get("facts_used", ()))
         fact = next((row for row in trace["facts"] if row["id"] in cited and not row["id"].startswith("f_proof_")), None)
-        if fact:
-            claim = fact["claim"]
-            if examples := outreach_case_examples(trace, claim):
-                lead, *rest = examples
-                proof = f"{lead['name']} uses Devin to {lead['outreach_work']}"
-                if rest:
-                    second = rest[0]
-                    proof += f", and {second['name']} uses it to {second['outreach_work']}"
-                lines["social_proof"] = proof + "."
+        claim = fact["claim"] if fact else ""
+        if examples := outreach_case_examples(trace, claim):
+            lead, *rest = examples
+            proof = f"{lead['name']} uses Devin to {lead['outreach_work']}"
+            if rest:
+                second = rest[0]
+                proof += f", and {second['name']} uses it to {second['outreach_work']}"
+            lines["social_proof"] = proof + "."
+        if fact and draft.get("personalized_email"):
             technical = target.get("centre") in {"engineering_platform", "modernisation_programme", "executive_sponsor"}
             tool = named_engineering_platform(claim) if technical and fact["id"].startswith("f_outreach_report_") else None
             funding = re.search(r"\bseries ([A-Z])\b", claim, re.I) if re.search(

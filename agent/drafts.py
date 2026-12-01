@@ -750,10 +750,13 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
                                             BLURB_START, blurb, BLURB_END]))
         else:
             line_limit = email_body_limit(row, limits[0])
+            social = None if public_modernisation_topic(facts.get(fact_id)) else allowed.get("social_proof")
+            peer_proof = social if trace.get("mode") == "live" and slot["route"] == "direct" else None
             fixed_copy = None
             if cold == "first_email" and "cold_opener" in lines:
                 fixed_copy = fit_email(
-                    [lines["cold_opener"], lines["cold_offer"], lines["cold_cta"], signoff], line_limit, [signoff])
+                    [lines["cold_opener"], peer_proof, lines["cold_offer"], lines["cold_cta"], signoff],
+                    line_limit, [signoff, peer_proof])
             elif cold == "follow_up" and "cold2_opener" in lines:
                 fixed_copy = fit_email([lines["cold2_opener"], lines.get("cold2_case"), lines["cold2_interest"],
                                         lines["cold2_call"], signoff], line_limit, [signoff, lines.get("cold2_case")])
@@ -777,9 +780,7 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
                                  or text.index("{{offer}}") < text.index("{{fact}}"))):
                         body = [offer, claim]
                 if not personalized:
-                    social = (lines.get("social_proof") if not public_modernisation_topic(facts.get(fact_id))
-                              and not contains_banned_phrase(lines.get("social_proof", ""), limits[1]) else None)
-                    text = fit_email([greeting, *body, social, "" if social else cta, signoff],
+                    text = fit_email([greeting, *body, social, cta if peer_proof or not social else "", signoff],
                                      line_limit, [signoff, cta, social, congrats])
         if slot["channel"] == "email" and not migration_copy:
             subject_keys = ("short_cta", "subject", "offer", "cta") if settings["language"] == "vi" else ("subject", "offer", "cta")

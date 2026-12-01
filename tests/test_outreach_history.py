@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from agent import core, run
@@ -93,7 +94,8 @@ def test_manually_sent_whatsapp_can_receive_a_reply(tmp_path, monkeypatch):
     assert result.status_code == 200
 
 
-def test_gmail_refresh_imports_only_replies_to_matched_sent_outreach(tmp_path, monkeypatch):
+@pytest.mark.parametrize("self_reply", [False, True])
+def test_gmail_refresh_imports_only_replies_to_matched_sent_outreach(tmp_path, monkeypatch, self_reply):
     import base64
 
     from agent import gmail, outreach_history
@@ -118,6 +120,13 @@ def test_gmail_refresh_imports_only_replies_to_matched_sent_outreach(tmp_path, m
     reply = message("reply", "Contact A <contact@example.test>", "Let's talk.", day=6000)
     unrelated = message("unrelated", "someone@example.test", "Unrelated body.", day=7000)
     earlier = message("earlier", "contact@example.test", "Before outreach.", day=-6000)
+    mailbox_address = "contact@example.test" if self_reply else "rep@example.test"
+    if self_reply:
+        sent["payload"]["headers"][0]["value"] = mailbox_address
+        sent["payload"]["headers"].append({"name": "Message-ID", "value": "<original@example.test>"})
+        reply["labelIds"] = ["SENT", "INBOX"]
+        reply["payload"]["headers"].append({"name": "In-Reply-To", "value": "<original@example.test>"})
+        unrelated = message("unrelated", mailbox_address, "Separate outgoing message", sent=True, day=8000)
     detailed_lookups, queries = [], []
 
     class Request:
@@ -132,7 +141,7 @@ def test_gmail_refresh_imports_only_replies_to_matched_sent_outreach(tmp_path, m
             return self
 
         def getProfile(self, **_):
-            return Request({"emailAddress": "rep@example.test"})
+            return Request({"emailAddress": mailbox_address})
 
         def messages(self):
             return self

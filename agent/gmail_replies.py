@@ -101,11 +101,20 @@ def lookup_replies(service, entries, seen):
         results = {match["message"]: [] for _, match in valid}
         for message in sorted(by_id.values(), key=_date):
             labels = set(message.get("labelIds", []))
-            if ({"SENT", "DRAFT", "SPAM", "TRASH"} & labels or (mailbox, message["id"]) in seen
+            if ({"DRAFT", "SPAM", "TRASH"} & labels or (mailbox, message["id"]) in seen
                     or _header(message, "Auto-Submitted").casefold() not in {"", "no"}):
                 continue
             eligible = [(entry, match) for entry, match in valid if _date(message) > match["sent_ms"]
                         and entry["to"].casefold() in _addresses(_header(message, "From"))]
+            if "SENT" in labels:
+                # Gmail also labels replies to oneself as sent. Require a real
+                # reply header tied to the tracked send before importing one.
+                parents = set(re.findall(r"<[^<>\s]+>", _header(message, "In-Reply-To")))
+                eligible = [(entry, match) for entry, match in eligible
+                            if entry["to"].casefold() == mailbox
+                            and mailbox in _addresses(_header(message, "To"))
+                            and _header(by_id[match["message"]], "Message-ID").strip() in parents
+                            and message["id"] not in results]
             if eligible:
                 _, parent = max(eligible, key=lambda item: item[1]["sent_ms"])
                 text = _text(message.get("payload", {})).strip() or message.get("snippet", "").strip()

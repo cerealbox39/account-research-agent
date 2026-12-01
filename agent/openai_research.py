@@ -131,6 +131,8 @@ def search_overview(key, *, name, domain, reference, sections, snapshot_labels, 
         "Keep consumer-facing features separate from AI used to build software. Do not infer reporting lines. "
         "For snapshot findings, include the matching metric_label and metric_value, with the period in the claim. "
         "For jobs, use the role title as the claim and link to the actual listing. "
+        "For Quick Answers (answers), write a natural question followed by a concise sourced answer in the claim, "
+        "for example 'How do employees use AI? Engineers use it to draft tests for human review.' "
         "Recent signals and jobs need an exact published or event date within 12 months of the research date. "
         "Use YYYY-MM-DD, or an empty string when no precise date is supported. Use an empty string for unused fields. "
         "Write at most four findings per section and one introduction. Phrase unanswered research questions as questions. "

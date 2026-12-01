@@ -128,6 +128,7 @@ def contact_summary(trace):
             "next_level_contacts": [
                 row["id"] for row in rows if row["centre"] not in {"connector", "security_risk"} and (
                     row.get("reports_to") or row.get("possible_reports_to")
+                    or row["id"] in trace.get("ai_overview", {}).get("next_level_contact_ids", ())
                     or (title_role(row["title"], config) or {}).get("id") in NEXT_LEVEL_ROLES
                 )
             ]} if trace.get("group_contact_priority") else {}),

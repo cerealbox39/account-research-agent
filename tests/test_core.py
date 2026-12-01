@@ -71,7 +71,7 @@ def test_live_run_preserves_report_after_draft_provider_outage_and_can_retry(tmp
         run_id = view["trace"]["run_id"]
         assert view["trace"]["pipeline_status"]["drafts"] == "pending"
         assert draft_requests == []
-        assert view["ai_overview"] == snapshot
+        assert view["ai_overview"] == {**snapshot, "key_contact_ids": ["c_dbs"], "next_level_contact_ids": []}
         assert view["sequence"] == []
         url = f"/api/runs/{run_id}/regenerate"
         assert client.post(url, json={"data": {}}).status_code == 400

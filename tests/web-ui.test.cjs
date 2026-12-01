@@ -252,24 +252,27 @@ test('key contacts show named minus ones with unverified reporting lines', () =>
   assert.match(html, /reporting line unverified/);
 });
 
-test('Detailed Report has only the four Tavily lanes and AI Overview shows the full profile', () => {
+test('Detailed Report has four Tavily lanes and AI Overview uses the shared contact chart', () => {
   const run = browser();
   run(`const item={claim:'Acme published its results.',url:'https://example.test/results',event_date:'2026-10-31'};
     const profileLink='https://imagine.ai/research/acme';
     state.view={trace:{contacts:[{id:'cio',name:'CIO Test',title:'Chief Information Officer',centre:'executive_sponsor',
-      role_since:'2026-04',linkedin_url:'https://www.linkedin.com/in/cio-test/'}]},
+      role_since:'2026-04',linkedin_url:'https://www.linkedin.com/in/cio-test/'},
+      {id:'child',name:'Engineering Test',title:'Engineering Manager',centre:'engineering_platform',
+        possible_reports_to:'cio',reason:'Private role notes',linkedin_url:'https://www.linkedin.com/in/engineering-test'}]},
       company:{},contacts:{},business_report:{sections:{financial:[{...item,citations:['https://example.test/filing']}]}},
       ai_overview:{imagine_url:profileLink,
-        key_contact_ids:['cio'],
+        key_contact_ids:['cio'],next_level_contact_ids:['child'],
         snapshot_metrics:[{label:'Employees',value:'39,892 FTE',context:'Jun 30, 2026',url:'https://example.test/snapshot'}],
-        reporting_lines:[{role:'CEO',person:'Chief Test',children:[{role:'Group Technology',person:'CIO Test',
-          url:'https://www.linkedin.com/in/cio-test/',inferred:true}]}],
-        org_groups:[{title:'Executive sponsors',people:[{name:'Chief Test',detail:'Leads the company AI strategy.'}]}],
         original_sources:[{label:'Annual report',url:'https://example.test/annual'}],
         sections:{intro:[{claim:'Acme develops software. Its teams build <internal> tools.',quote:'Acme develops software.'}],
           deploy:[{...item,claim:'Acme runs an in-house platform.'}],
+          org:[{...item,claim:'Group Technology owns the platform.'}],
+          answers:[{...item,claim:'How do employees use AI? Answer: Engineers use AI to draft tests.'},
+            {...item,claim:'AI-assisted development increased deployment velocity.'}],
           signals:[{...item,url:profileLink+'#signals',source_kind:'Imagine.ai profile',linked_url:item.url}]}},
-      report_jobs:[{title:'Platform engineer',url:'https://example.test/jobs/platform-engineer',event_date:'2026-10-20'}]};`);
+      report_jobs:[{title:'Platform engineer',url:'https://example.test/jobs/platform-engineer',event_date:'2026-10-20'}],
+      report_careers_url:'https://example.test/jobs'};`);
   const html = run('renderResearch()');
   const boundaries = [...html.matchAll(/class="panel report-section" id="report-([^"]+)"/g)].map(match=>match[1]);
   assert.deepEqual(boundaries, ['summary', 'detail', 'ai-overview', 'internal']);
@@ -290,12 +293,43 @@ test('Detailed Report has only the four Tavily lanes and AI Overview shows the f
   assert.match(overview, /Since <time datetime="2026-04">Apr 2026<\/time>/);
   assert.match(overview, /data-action="send-outreach" data-id="cio"[^>]*>Send outreach/);
   assert.doesNotMatch(overview, /href="https:\/\/(?:imagine\.ai|example.test\/snapshot)/);
-  assert.match(overview, /Reporting lines[\s\S]*Chief Test[\s\S]*Group Technology[\s\S]*Inferred reporting line/);
+  assert.match(overview, /Minus-one contacts[\s\S]*Engineering Test/);
+  const chart = overview.slice(overview.indexOf('<h3>AI Org Map</h3>'));
+  assert.match(chart, /How engineering is organised[\s\S]*Group Technology owns the platform/);
+  assert.match(chart, /Reporting lines[\s\S]*CIO Test[\s\S]*class="inferred-line"[\s\S]*<a href="https:\/\/www.linkedin.com\/in\/engineering-test"[^>]*>Engineering Test<\/a>[\s\S]*Engineering Manager/);
+  assert.doesNotMatch(chart, /Private role notes|Send outreach/);
   assert.match(overview, /href="https:\/\/www.linkedin.com\/in\/cio-test\/"/);
-  assert.match(overview, /Executive sponsors/);
   assert.match(overview, /href="https:\/\/example.test\/results"/);
   assert.match(overview, /href="https:\/\/example.test\/annual"/);
   assert.match(overview, /href="https:\/\/example.test\/jobs\/platform-engineer"[^>]*>Platform engineer/);
+  assert.doesNotMatch(overview, /Browse company careers/);
+  assert.match(overview, /<strong>How do employees use AI\?<\/strong><\/p><p>Engineers use AI to draft tests\.<\/p>/);
+  assert.match(overview, /<strong>What impact has AI had on delivery\?<\/strong>/);
+});
+
+test('source labels shorten company URLs and inline Markdown citations', () => {
+  const run = browser();
+  run(`state.view={company:{display_name:'Airwallex'},trace:{input:{domain:'airwallex.com'}}};`);
+  const site = 'https://www.airwallex.com/global/newsroom/company-results?trk=article-ssr-frontend-pulse_little-text-block';
+  const careers = 'https://careers.airwallex.com/blog/how-airwallex-builds-fintech-ai-agents/';
+  const text = `It published results ([airwallex.com](${site})). Find the engineering team at ${careers}.`;
+  const display = run(`researchText(${JSON.stringify(text)}, 'detail')`);
+  assert.match(display, /<a[^>]*>Airwallex Site<\/a>/);
+  assert.match(display, /<a[^>]*>Airwallex Careers<\/a>\./);
+  assert.ok(display.includes(`href="${site}"`));
+  assert.ok(display.includes(`href="${careers}"`));
+  assert.doesNotMatch(display, /\[airwallex\.com\]|>https?:\/\//);
+  assert.match(run(`source(${JSON.stringify(careers)}, '2026-10-31')`), />Airwallex Careers · 2026-10-31</);
+});
+
+test('Summary presents customer examples as prose and places the approach in the next step', () => {
+  const run = browser();
+  run(`state.view={trace:{},evidence:{cards:[{id:'pilot',devin_relevance:'weak',suggested_pilot:'If a suitable task comes up, propose a small pilot.'}],
+    lookalike_rows:[{name:'Example customer',work_summary:'Migrated a service.',url:'https://example.test/case'}]}};`);
+  const similar = run('renderSimilarAccounts()');
+  assert.match(similar, /<p><strong>[\s\S]*Example customer[\s\S]*Migrated a service\./);
+  assert.doesNotMatch(similar, /<table|Recommended approach|If a suitable task/);
+  assert.match(run('renderAccountNextStep(null, true)'), /Recommended next step[\s\S]*If a suitable task comes up/);
 });
 
 test('AI Overview gives sourced fallback findings and identifies missing coverage', () => {
@@ -997,7 +1031,7 @@ test('lookalikes use six sourced columns without per-row fixture tags', () => {
   assert.doesNotMatch(html, /fictional and are not supported by the public customer source|Similarity heuristic only|Public customer source\./);
   assert.match(html, /href="https:\/\/example.test\/customer" target="_blank" rel="noopener noreferrer"/);
   assert.match(html, /<time datetime="2026-05-12">/);
-  assert.match(run('renderSimilarAccounts()'), /Try a &lt;test&gt;\./);
+  assert.match(run('renderAccountNextStep(null, true)'), /Try a &lt;test&gt;\./);
   assert.doesNotMatch(html, /<bank>|<size>|<pilot>|<reviews>/);
   run(`state.view.evidence.lookalike_rows=[{name:'Unlinked <example>',url:'javascript:alert(1)'}]`);
   assert.doesNotMatch(run('renderLookalikeTable()'), /javascript:|<example>|<a /);
@@ -1416,7 +1450,7 @@ test('the research report shows regulatory context with recency without ranking 
   const html = run('renderResearch()');
   assert.match(html, /Regulatory context \(context only\)/);
   assert.match(html, /MAS Notice FSM-N05/);
-  assert.match(html, /www\.mas\.gov\.sg · 2024-05-10 · Stale/);
+  assert.match(html, />mas\.gov\.sg · 2024-05-10 · Stale/);
   assert.doesNotMatch(html, /evidence-row/);
   assert.equal(run('evidence().length'), 0);
 });
@@ -2765,8 +2799,8 @@ test('research normalizes displayed facts, claims and roles while retaining orig
   assert.equal(run('researchProse("eBay uses iOS.")'), 'eBay uses iOS.');
   assert.equal(run('researchProse("example.test hosts the report.")'), 'example.test hosts the report.');
   assert.equal(run('researchProse("the chief technology officer works with apis.")'), 'The Chief Technology Officer works with APIs.');
-  assert.equal(run('researchProse("email cio@example.test or visit https://example.test/?role=cio")'),
-    'Email cio@example.test or visit https://example.test/?role=cio');
+  assert.match(run('researchProse("email cio@example.test or visit https://example.test/?role=cio")'),
+    /^Email cio@example\.test or visit <a href="https:\/\/example\.test\/\?role=cio"[^>]+>example\.test<\/a>$/);
   assert.equal(run('state.view.trace.contacts[0].title'), 'group chief information officer');
 });
 

@@ -17,13 +17,18 @@ live_roles:
     centre: engineering_platform
     priority: 10
     reports_to: [budget_owner]
+  - id: ai_owner
+    pattern: '\bchief ai officer\b|\b(?:head|director|vice president|vp|svp|general manager)\b.*\b(?:ai|genai|artificial intelligence|machine learning)\b'
+    centre: modernisation_programme
+    priority: 24
+    reports_to: [budget_owner]
   - id: change_champion
     pattern: '\b(?:head|managing director)\b.*\b(?:group strategy (?:and|&) transformation|digital transformation|digital strategy|ai|genai|innovation|engineering excellence|technology productivity)\b'
     centre: modernisation_programme
     priority: 30
     reports_to: [budget_owner]
   - id: engineering_manager
-    pattern: '\b(?:engineering manager|director of engineering|tribe lead|chapter lead|platform lead|mainframe lead|lead[, ]+core banking|core banking lead|programme director.*(?:moderni[sz]ation|migration)|(?:s\.?v\.?p\.?|v\.?p\.?|(?:senior )?vice president).*\b(?:engineering|application development))\b'
+    pattern: '\b(?:engineering manager|engineering director|director of engineering|tribe lead|chapter lead|platform lead|mainframe lead|lead[, ]+core banking|core banking lead|programme director.*(?:moderni[sz]ation|migration)|(?:s\.?v\.?p\.?|v\.?p\.?|(?:senior )?vice president).*\b(?:engineering|application development))\b'
     centre: engineering_platform
     priority: 40
     reports_to: [engineering_owner, budget_owner]
@@ -36,7 +41,7 @@ live_roles:
     pattern: '\b(?:ai engineering lead|head of mlops|transformation lead|programme manager.*digital)\b'
     centre: modernisation_programme
     priority: 42
-    reports_to: [change_champion, engineering_owner]
+    reports_to: [ai_owner, change_champion, engineering_owner]
 roles:
   - id: group_transformation_executive
     live_only: true

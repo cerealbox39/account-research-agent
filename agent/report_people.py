@@ -4,7 +4,7 @@ import re
 from urllib.parse import urlsplit, urlunsplit
 
 from .contact_research import add_source
-from .contacts import contact_record, hierarchy, name_key, title_role
+from .contacts import NEXT_LEVEL_ROLES, contact_record, hierarchy, name_key, rank_contacts, title_role
 from .evidence_sources import iso_day, job_listing_url, recorded_research_date, report_job_links, signal_recency
 from .model import ModelUnavailable, openai_json
 from .openai_research import clean_text, list_field, web_result, web_search_request
@@ -12,9 +12,9 @@ from .report_synthesis import work_matches
 from .sources import ResearchError, host, profile_url, public_url, scope
 
 FIELDS = {name: {"type": "string"} for name in (
-    "name", "title", "url", "quote", "linkedin", "since", "event_date", "use_case",
+    "name", "title", "url", "quote", "linkedin", "since", "event_date", "use_case", "manager", "reporting_quote",
 )}
-FIELDS["type"] = {"type": "string", "enum": ["leader", "job"]}
+FIELDS["type"] = {"type": "string", "enum": ["leader", "report", "job"]}
 SCHEMA = {"type": "object", "additionalProperties": False, "required": ["results"], "properties": {
     "results": {"type": "array", "items": {"type": "object", "additionalProperties": False,
                                           "properties": FIELDS, "required": list(FIELDS)}},
@@ -29,18 +29,26 @@ def linkedin_profile(value):
             return urlunsplit(("https", "www.linkedin.com", parsed.path.rstrip("/"), "", ""))
 
 
-def leadership_seeds(overview):
-    def nodes(rows):
-        for row in rows:
-            yield row
-            yield from nodes(row.get("children") or row.get("people") or [])
+def profile_person(row):
+    name = clean_text(row.get("name") or row.get("person"), 100)
+    title = clean_text(row.get("role") or row.get("detail"), 120)
+    person, _, suffix = name.partition(", ")
+    if suffix and re.search(r"\b(?:chief|CIO|CTO|director|head|VP|president)\b", suffix, re.I):
+        return person, suffix
+    return name, title
 
-    candidates = list(nodes([*overview.get("leadership_people", []), *overview.get("reporting_lines", []),
-                             *overview.get("org_groups", [])]))
+
+def profile_nodes(rows, parent=""):
+    for row in rows:
+        name, title = profile_person(row)
+        yield name, title, parent, row
+        yield from profile_nodes(row.get("children") or row.get("people") or [], name or parent)
+
+
+def leadership_seeds(overview):
     seeds = {}
-    for row in candidates:
-        name = clean_text(row.get("name") or row.get("person"), 100)
-        title = clean_text(row.get("role") or row.get("detail"), 120)
+    for name, title, _, row in profile_nodes([*overview.get("leadership_people", []),
+                                             *overview.get("reporting_lines", []), *overview.get("org_groups", [])]):
         if len(name_key(name).split()) >= 2 and title:
             seeds.setdefault(name_key(name), {"name": name, "title": title, "url": profile_url(row.get("url"))})
     return list(seeds.values())
@@ -92,13 +100,38 @@ def since_month(value, quote, reference):
         return value
 
 
+def report_contact_groups(trace, overview, config=None):
+    config = config or hierarchy(live=True)
+    leaders = set(overview.get("key_contact_ids", ()))
+    reports = set(overview.get("next_level_contact_ids", ()))
+    sections = overview.get("sections", {})
+    ownership = (row.get("value") or "" for row in overview.get("snapshot_metrics", []) if row.get("label") == "Who owns AI")
+    named = " " + name_key(" ".join([*(row.get("claim", "") for row in sections.get("leadership", [])), *ownership])) + " "
+    keys, minus_ones = [], []
+    for row in trace.get("contacts", []):
+        if row["centre"] in {"connector", "security_risk"}:
+            continue
+        ident, name = row["id"], name_key(row["name"])
+        role = title_role(row["title"], config) or {}
+        role_id = role.get("id")
+        if ident in leaders or (len(name.split()) >= 2 and f" {name} " in named):
+            keys.append(ident)
+        elif ident in reports or role_id in NEXT_LEVEL_ROLES:
+            minus_ones.append(ident)
+        elif role_id and role_id != "platform_engineer":
+            keys.append(ident)
+        elif row.get("reports_to") or row.get("possible_reports_to"):
+            minus_ones.append(ident)
+    return {"key_contact_ids": keys, "next_level_contact_ids": minus_ones}
+
+
 def add_leaders(trace, candidates, reference):
     overview = trace["ai_overview"]
     config = hierarchy(live=True)
     existing = {name_key(row["name"]): row for row in trace["contacts"] if row["centre"] != "connector"}
-    claims = " ".join(row["claim"] for row in overview.get("sections", {}).get("leadership", []))
-    names = name_key(claims)
-    ids = [row["id"] for key, row in existing.items() if len(key.split()) >= 2 and f" {key} " in f" {names} "]
+    profiles = {link: row for row in existing.values()
+                if (link := linkedin_profile(row.get("linkedin_url") or row.get("profile_url")))}
+    leaders, reports = [], []
     rank = max((row["rank"] or 0 for row in trace["contacts"]), default=0)
     domain = trace["input"]["domain"] or ""
     for candidate in candidates:
@@ -106,9 +139,9 @@ def add_leaders(trace, candidates, reference):
         url = public_url(candidate.get("url"))
         linkedin = linkedin_profile(candidate.get("linkedin"))
         key = name_key(name)
-        contact = existing.get(key)
+        role = title_role(title, config)
+        contact = existing.get(key) or profiles.get(linkedin)
         if not contact:
-            role = title_role(title, config)
             # Preserve reported executive names even if their role isn't a buying centre.
             if not role and not re.search(r"\b(?:chief|CEO|COO|CTO|CIO|president|director|head|lead)\b", title, re.I):
                 continue
@@ -122,17 +155,36 @@ def add_leaders(trace, candidates, reference):
             rank += 1
             contact["rank"] = rank
             trace["contacts"].append(contact)
-            existing[key] = contact
+        existing[key] = contact
         if linkedin:
             contact.setdefault("linkedin_url", linkedin)
+            profiles[linkedin] = contact
+        if role and candidate.get("quote") and url and scope(url, domain) and contact["role_status"] == "predicted":
+            contact.update(title=title, role_status="confirmed", centre=role["centre"], profile_url=url)
         if url and host(url) != "imagine.ai":
             contact.setdefault("role_source", url)
         if (name_key(contact["title"]) == name_key(title)
                 and (since := since_month(candidate.get("since"), candidate.get("quote", ""), reference))):
             contact.setdefault("role_since", since)
-        if contact["id"] not in ids:
-            ids.append(contact["id"])
-    overview["key_contact_ids"] = ids
+        manager = clean_text(candidate.get("manager"), 100)
+        reporting = clean_text(candidate.get("reporting_quote"), 500)
+        line = re.split(r"\breport(?:s|ing) to\b", name_key(reporting), maxsplit=1)
+        if (manager and url and scope(url, domain) and len(line) == 2 and name_key(name) in line[0]
+                and name_key(manager) in line[1] and not re.search(r"\b(?:never|not|formerly)\b", line[0])):
+            contact.setdefault("reporting_evidence", {"target": manager, "url": url, "event_date": None})
+        if candidate.get("type") == "report":
+            reports.append(contact["id"])
+        else:
+            leaders.append(contact["id"])
+    if candidates:
+        trace["group_contact_priority"] = True
+        trace["contacts"] = rank_contacts(trace["contacts"], config, manual_order=True, live=True)
+        for name, _, parent, _ in profile_nodes(overview.get("reporting_lines", [])):
+            child, manager = existing.get(name_key(name)), existing.get(name_key(parent))
+            if child and manager and child is not manager and not child.get("reports_to"):
+                child["possible_reports_to"] = manager["id"]
+    overview.update(key_contact_ids=leaders, next_level_contact_ids=reports)
+    overview.update(report_contact_groups(trace, overview, config))
 
 
 def active_jobs(trace, site, candidates, reference):
@@ -204,16 +256,24 @@ def enrich_people_and_jobs(trace, site, keys, spend, company):
             "For roles, prefer migration, platform architecture, modernization, or AI transformation with code or test work. "
             "Use the exact job title and URL of the individual listing. Quote a contiguous phrase from the listing describing "
             "the relevant work and write a complete one-sentence use_case. Return the posting date if explicitly stated. "
-            "For leaders, prefer people named in the supplied leadership claims and reporting chart. Return their full name, "
+            "For people, first verify the current CTO and/or CIO, and leaders who own AI, data, infrastructure, developer productivity "
+            "or internal coding agents. Check the Who owns AI snapshot and engineering blog for named decision makers, including "
+            "engineering directors with ownership of an internal coding platform. Search for named engineering managers, deputies "
+            "and team leads one level below them. Use leader for decision makers and report for next-level roles. "
+            "If an official page explicitly says who a person reports to, return the manager's name and a verbatim reporting_quote. "
+            "Do not guess manager names or infer a confirmed line. Return each person's full name, "
             "current title, source URL and quote stating that title and name. Return YYYY-MM for since only if the quote "
             "expressly dates the person taking that role. If google_profile_search is true, leave LinkedIn blank so a later "
             "step can match Google results. Otherwise use public indexed result snippets or first-party links. Do not open LinkedIn pages. "
             "Require an exact linkedin.com/in/ URL, same person and same employer. Never guess profile URLs. "
-            "Omit private contact data and unsupported details. Use empty strings for unused fields. Return up to eight leaders."
+            "Omit private contact data and unsupported details. Use empty strings for unused fields. Return up to eight leaders and four named reports."
         )
         response, error = web_search_request(key, spend, guidance=guidance, schema=SCHEMA, schema_name="report_people_and_jobs",
-            max_calls=5, inputs={"company": company, "domain": domain, "research_date": reference.isoformat(),
+            max_calls=6, inputs={"company": company, "domain": domain, "research_date": reference.isoformat(),
                 "leadership_claims": overview.get("sections", {}).get("leadership", []), "reported_people": seeds[:10],
+                "engineering_org": overview.get("sections", {}).get("org", []),
+                "ai_ownership": [row for row in overview.get("snapshot_metrics", []) if row.get("label") == "Who owns AI"],
+                "internal_ai_deployments": overview.get("sections", {}).get("deploy", []),
                 "existing_contacts": [{field: row[field] for field in ("name", "title")} for row in contacts[:8]],
                 "google_profile_search": bool(google_key), "potential_jobs": jobs[:6]})
         if not error:
@@ -221,12 +281,12 @@ def enrich_people_and_jobs(trace, site, keys, spend, company):
             profiles = {link for url in urls if (link := linkedin_profile(url))}
             profiles.update(link for row in seeds if (link := linkedin_profile(row.get("url"))))
             found_jobs = []
-            for row in list_field(result, "results")[:14]:
+            for row in list_field(result, "results")[:18]:
                 if not isinstance(row, dict) or not (url := public_url(row.get("url"))) or url not in urls:
                     continue
                 if row.get("type") == "job" and job_listing_url(url, domain):
                     found_jobs.append(row)
-                if row.get("type") != "leader":
+                if row.get("type") not in {"leader", "report"}:
                     continue
                 name, title, quote = (clean_text(row.get(field), limit) for field, limit in
                                       (("name", 100), ("title", 120), ("quote", 600)))

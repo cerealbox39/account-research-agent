@@ -34,7 +34,20 @@ function normalizeResearchText(value) {
     (match, prefix, first, rest) => /[\p{Lu}@_\/]|\.\p{L}/u.test(rest) ? match : prefix + first.toLocaleUpperCase() + rest);
 }
 
-const researchProse = value => escape(normalizeResearchText(value));
+const inlineSourceLinks = /\[[^\]\n]*\]\((https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))+)\)|(https?:\/\/[^\s<>()\[\]"']+)/giu;
+
+function researchProse(value) {
+  const text = normalizeResearchText(value);
+  let result = '', end = 0;
+  for (const match of text.matchAll(inlineSourceLinks)) {
+    const target = match[1] || match[2].replace(/[.,;:!?]+$/u, '');
+    result += escape(text.slice(end, match.index));
+    result += safeURL(target) ? link(target, sourceLabel(target), 'source') +
+      (match[2] ? escape(match[2].slice(target.length)) : '') : escape(match[0]);
+    end = match.index + match[0].length;
+  }
+  return result + escape(text.slice(end));
+}
 const capitalize = value => String(value ?? '').replace(/\S/u, character => character.toLocaleUpperCase());
 const label = value => capitalize(String(value ?? '').replaceAll('_', ' ').replaceAll('-', ' '));
 const evidenceHeadlines = new Map([
@@ -141,10 +154,26 @@ function link(value, text, className = '', ariaLabel = '') {
     `<span class="${escape(className)}">${escape(text)}</span>`;
 }
 
+function sourceLabel(value) {
+  const {hostname, pathname} = new URL(value);
+  const domain = (trace().input?.domain || '').toLowerCase().replace(/^www\./, '').replace(/\.$/, '');
+  const site = hostname.replace(/^www\./, '');
+  if (domain && (site === domain || site.endsWith(`.${domain}`))) {
+    const company = state.view?.company;
+    const brand = company?.abbreviation || company?.display_name || trace().input?.name || '';
+    const shortName = brand && brand.length <= 28 && !/[./]/u.test(brand)
+      ? capitalize(brand) : capitalize(domain.split('.')[0]);
+    const careers = /^(?:careers?|jobs)\./i.test(site) || /(?:^|\/)(?:careers?|jobs?)(?:[/.]|$)/i.test(pathname);
+    return `${shortName} ${careers ? 'Careers' : 'Site'}`;
+  }
+  if (/(^|\.)linkedin\.com$/i.test(site)) return 'LinkedIn';
+  return site;
+}
+
 function source(value, date, recency) {
   const url = safeURL(value);
   const status = recency ? ` · ${label(recency)}` : '';
-  return url ? link(url, `${new URL(url).hostname}${date ? ` · ${date}` : ''}${status}`, 'source') : '';
+  return url ? link(url, `${sourceLabel(url)}${date ? ` · ${date}` : ''}${status}`, 'source') : '';
 }
 
 function linkedinProfile(value) {
@@ -606,6 +635,20 @@ let researchClaims = null;
 const researchSentences = new Intl.Segmenter('en', {granularity:'sentence'});
 const researchClaimKey = text => text.replace(/^\d{4}-\d{2}-\d{2}\s*[—–:]\s*/u,'').trim().replace(/\s+/gu,' ').toLocaleLowerCase();
 
+function researchSegments(value) {
+  const text = String(value ?? '');
+  const links = [...text.matchAll(inlineSourceLinks)];
+  const segments = [];
+  let start = 0;
+  for (const {segment, index} of researchSentences.segment(text)) {
+    const end = index + segment.length;
+    if (links.some(link => link.index < end && link.index + link[0].length > end)) continue;
+    const sentence = text.slice(start, end);
+    if (sentence.trim()) segments.push(sentence);
+    start = end;
+  }
+  return segments;
+}
 
 function claimPoints(sentence) {
   const points = sentence.split(/(?<=;)\s+/u);
@@ -614,15 +657,15 @@ function claimPoints(sentence) {
 
 function researchText(text, section, points = false) {
   const segmentHTML = segment => points ? claimPoints(segment.trim()) : researchProse(segment);
-  const segments = [...researchSentences.segment(String(text ?? ''))].filter(({segment}) => segment.trim());
-  if (!researchClaims) return segments.map(({segment}) => segmentHTML(segment)).join(' ');
+  const segments = researchSegments(text);
+  if (!researchClaims) return segments.map(segmentHTML).join(' ');
   const names = {'brief-description':'Brief description','why-now':'Why now','suggested-play':'Key insight',
     summary:'A less obvious angle',detail:'Detailed report','recent-news':'News and activity',
     'tech-stack':'Tech stack','tech-stack-lifecycle':'Tech stack','competitive-intel':'Competitive intel',
     metrics:'Account summary',internal:'Internal info',partners:'Existing partners','similar-accounts':'Similar won accounts',
     'inactive-evidence':'Inactive evidence','regulatory-context':'Regulatory context'};
   const name = section.startsWith('evidence:') ? 'Buying signals' : names[section] || 'Summary';
-  return segments.map(({segment}) => {
+  return segments.map(segment => {
     const key = researchClaimKey(segment);
     const home = researchClaims.get(key);
     if (home) {
@@ -774,7 +817,8 @@ function renderReportingLines(includeMissing = true) {
   const nextLevel = [...new Set([...(summary.next_level_contacts || []), ...reportManagers.keys()])]
     .map(person).filter(Boolean);
   const nextLevelIDs = new Set(nextLevel.map(row => row.id));
-  const primary = rows.filter(row => !nextLevelIDs.has(row.id) && !row.reports_to &&
+  const keyIds = state.view?.ai_overview?.key_contact_ids;
+  const primary = rows.filter(row => (keyIds ? keyIds.includes(row.id) : !nextLevelIDs.has(row.id) && !row.reports_to) &&
     row.centre !== 'connector' && row.centre !== 'security_risk' && !row.deprioritised_reason);
   const nextLevelRows = nextLevel.map(row => {
     const manager = person(row.reports_to || reportManagers.get(row.id) || row.possible_reports_to);
@@ -957,6 +1001,20 @@ function renderAccountOverview() {
   return `<div class="claim account-overview" data-commentable data-section="brief-description"><p>${researchText(overview.text,'brief-description')}</p><div>${citations}</div></div>`;
 }
 
+function quickAnswer(claim) {
+  const pair = /^([^?]+\?)\s+(.+)$/su.exec(claim.trim());
+  if (pair) return [pair[1].replace(/^(?:Q|Question):\s*/i, ''), pair[2].replace(/^(?:A|Answer):\s*/i, '')];
+  const topics = [
+    [/deployment velocity|productivity|time sav|faster|measured impact/i, 'What impact has AI had on delivery?'],
+    [/governance|human review|permissions|controls/i, 'How is AI use governed?'],
+    [/employee|engineer|staff|internal|workforce/i, 'How do employees use AI?'],
+    [/customer|merchant|customer-facing/i, 'How do customers use AI?'],
+    [/model|platform|tool/i, 'What AI tools does the company use?'],
+  ];
+  const heading = topics.find(([pattern]) => pattern.test(claim))?.[1];
+  return [heading || 'What has the company reported about AI?', claim];
+}
+
 function reportBullets(rows, section, empty = '') {
   const items = (rows || []).filter(row => row.claim).map(row => {
     const profile = row.source_kind?.startsWith('Imagine.ai profile');
@@ -967,9 +1025,16 @@ function reportBullets(rows, section, empty = '') {
       + (row.citations || []).map(url => source(url)).join('');
     const when = !citation && datedDay(row.event_date) ? `<time datetime="${escape(row.event_date)}">${escape(row.event_date)}</time>` : '';
     const id = findSummaryFact(row)?.id;
-    const claim = section === 'ai-intro' ? researchProse(row.claim) : researchText(row.claim, section);
+    let content;
+    if (section === 'ai-answers') {
+      const [question, answer] = quickAnswer(row.claim);
+      content = `<p><strong>${escape(question)}</strong></p><p>${researchProse(answer)}</p>`;
+    } else {
+      const claim = section === 'ai-intro' ? researchProse(row.claim) : researchText(row.claim, section);
+      content = `<p>${claim}</p>`;
+    }
     return `<li class="report-bullet" data-commentable data-section="${escape(section)}"${id ? ` data-fact-id="${escape(id)}"` : ''}>
-      <p>${claim}</p>${citation}${when}</li>`;
+      ${content}${citation}${when}</li>`;
   });
   return items.length ? `<ul class="report-bullets">${items.join('')}</ul>` : empty ? `<p class="muted">${escape(empty)}</p>` : '';
 }
@@ -1015,6 +1080,7 @@ function renderSummarySection() {
 function renderAccountNextStep(task, useSavedPilot) {
   const owner = orderedContacts().find(row => row.name && row.centre !== 'connector' && row.include_in_plan !== false);
   const pilot = task?.task || (useSavedPilot && evidence().find(row => row.devin_relevance === 'yes' && row.suggested_pilot)?.suggested_pilot);
+  const conditionalPilot = !pilot && evidence().find(card => card.devin_relevance !== 'no' && card.suggested_pilot)?.suggested_pilot;
   const route = state.view?.company?.route_display;
   const warm = route?.category === 'warm_intro' && route.detail?.startsWith('via ');
   const action = pilot && owner
@@ -1023,7 +1089,8 @@ function renderAccountNextStep(task, useSavedPilot) {
       : pilot ? 'Identify the owner of the proposed pilot before drafting outreach.'
         : 'Identify the engineering owner and confirm a priority before drafting outreach.';
   return `<section class="detail-card summary-next-step" data-commentable data-section="next-action">
-    <h3>Recommended next step</h3><p>${escape(action)}</p></section>`;
+    <h3>Recommended next step</h3><p>${escape(action)}</p>
+    ${conditionalPilot ? `<p>${researchProse(conditionalPilot)}</p>` : ''}</section>`;
 }
 
 function renderTechStack() {
@@ -1055,11 +1122,11 @@ function fixtureNote(rows) {
 
 function renderSimilarAccounts() {
   const rows = lookalikeRows();
-  const play = evidence().find(card => card.suggested_pilot)?.suggested_pilot;
-  return `<div class="tags">${tag('Similarity heuristic','amber')}</div><div class="table-wrap report-table-wrap" role="region" aria-label="Similar won accounts" tabindex="0"><table class="report-table"><thead><tr><th scope="col">Similar won account (sample)</th><th scope="col">Play that worked</th></tr></thead><tbody>
-    ${rows.map(row => `<tr><td>${link(row.url,row.name)}</td><td>${researchText(row.work_summary,'similar-accounts') || 'No completed play supplied.'}${row.work_date && datedDay(row.work_date) ? `<p class="small">${escape(row.work_date)}</p>` : ''}</td></tr>`).join('') || '<tr><td colspan="2">No won-account records available for this research.</td></tr>'}</tbody></table></div>
-    ${fixtureNote(rows)}
-    <p class="small"><strong>Recommended approach.</strong> ${researchText(play,'similar-accounts') || 'No account-specific approach supplied.'}</p>`;
+  if (!rows.length) return '<p class="muted">No won-account records available for this research.</p>';
+  return `<div class="tags">${tag('Similarity heuristic','amber')}</div>
+    ${rows.map(row => `<p><strong>${link(row.url,row.name)}.</strong> ${researchText(row.work_summary,'similar-accounts') || 'No completed play supplied.'}
+      ${datedDay(row.work_date) ? `<time class="small muted" datetime="${escape(row.work_date)}">${escape(row.work_date)}</time>` : ''}</p>`).join('')}
+    ${fixtureNote(rows)}`;
 }
 
 function renderLookalikeTable() {
@@ -1182,16 +1249,6 @@ function renderDetailedReport() {
           ? renderAnnualRevenue() : '')).join('')}</div></div>`;
 }
 
-function renderReportingTree(nodes) {
-  return `<ul class="reporting-tree">${nodes.map(node => `<li>
-    <div class="reporting-node"><strong>${escape(node.role)}</strong>
-      ${node.person ? `<p>${link(node.url, node.person)}</p>` : ''}
-      ${node.inferred ? tag('Inferred reporting line', 'amber') : ''}
-      ${node.detail ? `<p class="muted">${researchProse(node.detail)}</p>` : ''}
-    </div>${node.children?.length ? renderReportingTree(node.children) : ''}
-  </li>`).join('')}</ul>`;
-}
-
 function renderProfilePeople(people) {
   return `<ul class="profile-people">${people.map(person => `<li>
     <strong>${link(person.url, person.name)}</strong>
@@ -1200,18 +1257,21 @@ function renderProfilePeople(people) {
   </li>`).join('')}</ul>`;
 }
 
-function renderProfileLeadership(overview, sections) {
-  const hierarchy = overview?.reporting_lines || [];
-  const people = overview?.leadership_people || [];
+function reportContacts(overview, sections) {
   const listed = new Set(overview?.key_contact_ids || []);
   const named = (sections.leadership || []).map(row => row.claim || '').join(' ').toLowerCase();
-  const rows = orderedContacts().filter(row => row.centre !== 'connector' && (
-    listed.has(row.id) || people.some(person => person.name.toLowerCase() === row.name.toLowerCase())
-    || row.name.includes(' ') && named.includes(row.name.toLowerCase())
-  ));
-  const matched = new Set(rows.map(row => row.name.toLowerCase()));
-  return `<section class="detail-card"><h3>Key contacts</h3>
-    ${rows.length ? `<ul class="report-bullets leadership-contacts">${rows.map(row => {
+  const rows = orderedContacts().filter(row => !['connector', 'security_risk'].includes(row.centre) && !row.deprioritised_reason);
+  const keys = rows.filter(row => listed.has(row.id) || (
+    !Array.isArray(overview?.key_contact_ids) && row.name.includes(' ') && named.includes(row.name.toLowerCase())));
+  const reports = new Set(overview?.next_level_contact_ids || state.view?.contacts?.next_level_contacts || []);
+  return {keys, reports: rows.filter(row => !keys.includes(row) && reports.has(row.id))};
+}
+
+function renderProfileLeadership(overview, sections) {
+  const people = overview?.leadership_people || [];
+  const {keys, reports} = reportContacts(overview, sections);
+  const rows = [...keys, ...reports];
+  const list = people => `<ul class="report-bullets leadership-contacts">${people.map(row => {
       const profile = contactLinkedIn(row);
       const since = /^\d{4}-(?:0[1-9]|1[0-2])$/.test(row.role_since || '')
         ? new Intl.DateTimeFormat('en', {month:'short', year:'numeric', timeZone:'UTC'}).format(new Date(`${row.role_since}-01T00:00:00Z`)) : '';
@@ -1220,31 +1280,55 @@ function renderProfileLeadership(overview, sections) {
         ${since ? `<p class="muted small">Since <time datetime="${escape(row.role_since)}">${escape(since)}</time></p>` : ''}
         ${row.role_source ? source(row.role_source) : ''}</div>
         ${outreachButton(row)}</li>`;
-    }).join('')}</ul>` : ''}
-    ${hierarchy.length ? `<h4>Reporting lines</h4>${renderReportingTree(hierarchy)}` : ''}
-    ${people.some(row => !matched.has(row.name.toLowerCase())) ? renderProfilePeople(people.filter(row => !matched.has(row.name.toLowerCase())))
-      : !rows.length ? reportBullets(sections.leadership, 'ai-leadership', hierarchy.length ? '' : 'No sourced leadership findings.') : ''}</section>`;
+    }).join('')}</ul>`;
+  return `<section class="detail-card"><h3>Key contacts</h3>
+    ${keys.length ? list(keys) : ''}
+    ${reports.length ? `<h4>Minus-one contacts</h4>${list(reports)}` : ''}
+    ${!rows.length ? (people.length ? renderProfilePeople(people) :
+      reportBullets(sections.leadership, 'ai-leadership', 'No sourced leadership findings.')) : ''}</section>`;
+}
+
+function renderOrgChart(rows) {
+  const people = new Set(rows.map(row => row.id));
+  const parents = new Map(rows.map(row => {
+    const parent = [row.reports_to, row.possible_reports_to].find(id => id !== row.id && people.has(id));
+    return [row.id, parent];
+  }));
+  const visited = new Set();
+  function branch(row, hasParent = false) {
+    if (visited.has(row.id)) return '';
+    visited.add(row.id);
+    const children = rows.filter(child => parents.get(child.id) === row.id)
+      .map(child => branch(child, true)).join('');
+    const inferred = hasParent && !(row.reports_to === parents.get(row.id) && row.reporting_evidence?.url);
+    return `<li${inferred ? ' class="inferred-line" title="Inferred reporting line"' : ''}><div class="reporting-node">
+      <strong>${link(contactLinkedIn(row), row.name)}</strong><p>${escape(normalizeResearchText(row.title))}</p>
+      </div>${children ? `<ul class="reporting-tree">${children}</ul>` : ''}</li>`;
+  }
+  const roots = rows.filter(row => !parents.get(row.id)).map(row => branch(row)).join('');
+  const remaining = rows.filter(row => !visited.has(row.id)).map(row => branch(row)).join('');
+  return roots || remaining ? `<ul class="reporting-tree">${roots}${remaining}</ul>` : '';
 }
 
 function renderAIOrgMap(overview, sections) {
-  const groups = overview?.org_groups || [];
+  const {keys, reports} = reportContacts(overview, sections);
+  const chart = renderOrgChart([...keys, ...reports]);
+  const organisation = sections.org?.length ? sections.org : (overview?.org_groups || [])
+    .filter(group => group.context).map(group => ({claim: group.context, url: group.url}));
   return `<section class="detail-card"><h3>AI Org Map</h3>
-    ${reportBullets(sections.org, 'ai-org', groups.length ? '' : 'No sourced organisation details.')}
-    ${groups.length ? `<div class="profile-org-groups">${groups.map(group => `<section>
-      <h4>${escape(group.title)}</h4>${group.context ? `<p class="muted">${researchProse(group.context)}</p>` : ''}
-      ${group.people?.length ? renderProfilePeople(group.people) : ''}
-    </section>`).join('')}</div>` : ''}</section>`;
+    <h4>How engineering is organised</h4>
+    ${reportBullets(organisation, 'ai-org', 'No sourced organisation details.')}
+    ${chart ? `<h4>Reporting lines</h4><p class="small muted">Dashed lines show inferred reporting relationships.</p>${chart}` : ''}
+    </section>`;
 }
 
 function renderRecentJobPostings() {
   const jobs = (state.view?.report_jobs || []).filter(row => safeURL(row.url) && row.title && row.title !== 'View careers page');
-  const careers = safeURL(state.view?.report_careers_url);
   return `<section class="detail-card"><h3>Recent Job Postings</h3>
     ${jobs.length ? `<ul class="report-bullets">${jobs.map(row => `<li class="report-bullet">${link(row.url, row.title)}
       ${row.use_case ? `<p>${researchProse(row.use_case)}</p>` : ''}
       ${datedDay(row.event_date) ? `<time datetime="${escape(row.event_date)}">${escape(row.event_date)}</time>` : ''}</li>`).join('')}</ul>`
-      : '<p class="muted">No matching engineering openings found.</p>'}
-    ${careers && !jobs.some(row => safeURL(row.url) === careers) ? `<p>${link(careers, 'Browse company careers')}</p>` : ''}</section>`;
+      : '<p class="muted">No matching engineering openings found.</p>'}</section>`;
 }
 
 function renderAIOverview() {
@@ -1271,7 +1355,7 @@ function renderAIOverview() {
       reportCard(title, sections[id], `ai-${id}`, 'No sourced findings for this section.')).join('')}
     ${renderRecentJobPostings()}</div>
     ${externalSources.length ? `<details class="detail-card detail-disclosure"><summary>Original sources</summary>
-      <div class="detail-body"><ul>${externalSources.map(row => `<li>${link(row.url, row.label || new URL(row.url).hostname)}</li>`).join('')}</ul></div></details>` : ''}
+      <div class="detail-body"><ul>${externalSources.map(row => `<li>${link(row.url, row.label || sourceLabel(row.url))}</li>`).join('')}</ul></div></details>` : ''}
     ${!overview?.imagine_url && (state.view?.company?.tech_stack || []).length
       ? `<details class="detail-card detail-disclosure"><summary>Tech stack sources</summary><div class="detail-body">${renderTechStack()}</div></details>` : ''}
   </div>`;

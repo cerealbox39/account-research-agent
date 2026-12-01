@@ -20,7 +20,7 @@ from .model import (
 )
 from .evidence_sources import company_careers_url, iso_day, recorded_research_date, recency_cutoff, report_job_links, signal_recency
 from .openai_research import search_overview
-from .report_people import enrich_people_and_jobs
+from .report_people import enrich_people_and_jobs, report_contact_groups
 from .report_synthesis import current_devin_product, summarize_account
 from .sources import PageParser, ResearchError, ResearchSearch, ResearchSite, Snapshots, Spend, _live_keys, json_request, public_url, redact, scope
 
@@ -914,6 +914,7 @@ def report_sections_view(trace):
     careers = next((url for row in trace["sources"] if row.get("type") == "careers_site" and row.get("status") == "ok"
                     and (url := company_careers_url(row.get("url"), domain))), None)
     overview = trace.get("ai_overview") or {"sections": fallback_overview(trace), "imagine_url": None}
+    overview = {**overview, **report_contact_groups(trace, overview)}
     sections = overview.get("sections") or {}
     if intro := sections.get("intro"):
         overview = {**overview, "sections": {**sections, "intro": [

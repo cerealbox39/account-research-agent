@@ -132,6 +132,40 @@ def test_summary_keeps_weak_and_secondary_signals_but_rejects_them_as_devin_task
         assert result["devin_use_case"] is None
 
 
+def test_decision_makers_and_minus_ones_share_the_contact_roster():
+    from datetime import date
+
+    from agent.contact_report import contact_summary
+    from agent.contacts import contact_record, hierarchy
+    from agent.report_people import add_leaders
+
+    site = "https://acme.example/engineering"
+    cto = contact_record("Dana Test", "Chief Technology Officer", "confirmed", "Official roster.", site,
+                         config=hierarchy(live=True))
+    cto.update(rank=1, include_in_plan=True)
+    trace = {"input": {"domain": "acme.example"}, "contacts": [cto], "ai_overview": {
+        "snapshot_metrics": [{"label": "Who owns AI", "value": "Lee Example"}], "sections": {},
+    }}
+    add_leaders(trace, [
+        {"name": "Lee Example", "title": "VP of Data and AI", "type": "leader", "url": site,
+         "quote": "Lee Example is VP of Data and AI.", "linkedin": "https://www.linkedin.com/in/lee-example"},
+        {"name": "Alex Example", "title": "Engineering Director", "type": "leader", "url": site,
+         "quote": "Engineering Director Alex Example oversees the internal coding platform."},
+        {"name": "Robin Example", "title": "AI Engineering Lead", "type": "report", "url": site,
+         "quote": "Robin Example is AI Engineering Lead."},
+    ], date(2026, 12, 1))
+    rows = {row["name"]: row for row in trace["contacts"]}
+    keys = trace["ai_overview"]["key_contact_ids"]
+    assert {name for name, row in rows.items() if row["id"] in keys} == {"Dana Test", "Lee Example", "Alex Example"}
+    assert rows["Dana Test"]["include_in_plan"]
+    assert rows["Lee Example"]["linkedin_url"] == "https://www.linkedin.com/in/lee-example"
+    robin = rows["Robin Example"]
+    assert trace["ai_overview"]["next_level_contact_ids"] == [robin["id"]]
+    assert robin["possible_reports_to"] == rows["Lee Example"]["id"]
+    assert robin["reports_to"] is None
+    assert robin["id"] in contact_summary(trace)["possible_reports"][rows["Lee Example"]["id"]]
+
+
 def test_job_research_shows_only_live_individual_openings_with_engineering_work():
     from datetime import date
     from types import SimpleNamespace

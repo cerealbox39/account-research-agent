@@ -3150,3 +3150,13 @@ test('saved research compacts repeated profile facts, headcount and embedded sna
   assert.equal(run("compactHeadcount('39,892 FTE')"), '39,892 FTE');
   assert.equal(run("snapshotText('Reported in March. ([example.com](https://example.com/article))')"), 'Reported in March.');
 });
+
+test('report bullets keep one dated citation per destination and preserve other articles', () => {
+  const run = browser();
+  const html = run(`reportBullets([{claim:'A finding. ([example.test](https://example.test/jobs/?utm_source=feed))',
+    url:'https://example.test/jobs',event_date:'2026-09-19',citations:['https://example.test/jobs','https://example.test/another']}], 'ai-deploy')`);
+  assert.equal((html.match(/href=/g) || []).length, 2);
+  assert.match(html, /example.test · 2026-09-19/);
+  assert.match(html, /href="https:\/\/example.test\/another"/);
+  assert.doesNotMatch(html, /utm_source|\(\s*\)/);
+});

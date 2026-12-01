@@ -1485,25 +1485,56 @@ function quickAnswer(claim) {
   return [heading || 'What has the company reported about AI?', claim];
 }
 
+// Compare destinations per finding, keeping article paths and meaningful query parameters.
+function citationKey(value) {
+  const href = safeURL(value);
+  if (!href) return null;
+  const url = new URL(href);
+  for (const key of [...url.searchParams.keys()]) {
+    if (/^utm_|^(?:trk|fbclid|gclid)$/i.test(key)) url.searchParams.delete(key);
+  }
+  url.pathname = url.pathname.replace(/\/$/, '');
+  return url.href;
+}
+
+function withoutRepeatedLinks(text, cited) {
+  return text.replace(inlineSourceLinks, (match, markdownURL, plainURL) => {
+    const url = markdownURL || plainURL.replace(/[.,;:!?]+$/u, '');
+    if (!cited.has(citationKey(url))) return match;
+    if (!markdownURL) return plainURL.slice(url.length);
+    const caption = match.slice(1, match.indexOf('](')).trim();
+    const host = new URL(url).hostname.replace(/^www\./i, '');
+    return /^(?:https?:\/\/|www\.)/i.test(caption) || caption.toLowerCase() === host ||
+      caption === sourceLabel(url) ? '' : caption;
+  }).replace(/\s*\(\s*\)/gu, '').replace(/\s+([.,;!?])/gu, '$1').trim();
+}
+
 function reportBullets(rows, section, empty = '', date = reportDate) {
   const items = newestFirst((rows || []).filter(row => row.claim), date).map(row => {
     const profile = row.source_kind?.startsWith('Imagine.ai profile');
     const linked = safeURL(row.linked_url);
     const original = linked && !/(^|\.)imagine\.ai$/i.test(new URL(linked).hostname) ? linked : '';
-    const citation = source(original || (profile ? '' : row.url), row.event_date,
-      row.source_kind === 'Tavily search excerpt' ? 'search excerpt' : null)
-      + (row.citations || []).map(url => source(url)).join('');
+    const primary = original || (profile ? '' : row.url);
+    const cited = new Set();
+    const citation = [primary, ...(row.citations || [])].map((url, index) => {
+      const key = citationKey(url);
+      if (!key || cited.has(key)) return '';
+      cited.add(key);
+      return source(url, index === 0 ? row.event_date : null,
+        index === 0 && row.source_kind === 'Tavily search excerpt' ? 'search excerpt' : null);
+    }).join('');
+    const text = withoutRepeatedLinks(row.claim, cited);
     const when = !citation && datedDay(row.event_date) ? `<time datetime="${escape(row.event_date)}">${escape(row.event_date)}</time>` : '';
     const id = findSummaryFact(row)?.id;
     let content;
     if (section === 'ai-answers') {
-      const [question, answer] = quickAnswer(row.claim);
+      const [question, answer] = quickAnswer(text);
       content = `<p><strong>${escape(question)}</strong></p><p>${researchProse(answer)}</p>`;
     } else if (section === 'partners' && row.partner_name) {
       const relationship = row.relationship_label ? ` — ${escape(row.relationship_label)}` : '';
       content = `<p><strong>${escape(row.partner_name)}</strong>${relationship}</p>`;
     } else {
-      const claim = section === 'ai-intro' ? researchProse(row.claim) : researchText(row.claim, section);
+      const claim = section === 'ai-intro' ? researchProse(text) : researchText(text, section);
       content = `<p>${claim}</p>`;
     }
     return `<li class="report-bullet" data-commentable data-section="${escape(section)}"${id ? ` data-fact-id="${escape(id)}"` : ''}>

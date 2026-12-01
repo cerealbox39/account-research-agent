@@ -26,9 +26,20 @@ const researchTermOrLiteral = new RegExp(
   String.raw`\x60[^\x60\n]*\x60|(?:https?://|www\.)[^\s<>]+|[^\s<>@]+@[^\s<>@]+|(?<![\p{L}\p{N}_./@])(?:` +
   researchTermPattern + String.raw`)(?![\p{L}\p{N}_/@]|\.[\p{L}\p{N}])`, 'giu');
 
+const currencyPrefixes = {USD:['US$'], SGD:['S$', 'SG$'], AUD:['A$', 'AU$'], CAD:['C$', 'CA$'],
+  HKD:['HK$'], NZD:['NZ$'], GBP:['£'], EUR:['€'], INR:['₹'], JPY:['JP¥'], CNY:['CN¥']};
+
+const prefixedAmount = /([A-Z]{1,3}\$|[£€₹]|[A-Z]{2}¥)\s*[\d,.]+(?:\s+(?:thousand|million|billion|trillion|[MBT]))?\s*\(([A-Z]{3})\)/gi;
+
+function withoutRepeatedCurrency(value) {
+  return value.replace(prefixedAmount, (text, symbol, code) =>
+    (currencyPrefixes[code.toUpperCase()] || []).some(prefix => prefix.toUpperCase() === symbol.toUpperCase())
+      ? text.slice(0, text.lastIndexOf('(')).trimEnd() : text);
+}
+
 // Format prose for display while retaining the original source text and identifier casing.
 function normalizeResearchText(value) {
-  const text = String(value ?? '').trim().replace(researchTermOrLiteral,
+  const text = withoutRepeatedCurrency(String(value ?? '').trim()).replace(researchTermOrLiteral,
     match => researchTerms.get(match.toLowerCase().replace(/\s+/g,' ')) ?? match);
   return text.replace(/^((?:\d{4}-\d{2}-\d{2}\s*[—–:]\s*)?[“"‘'«(\[–—-]*\s*)(\p{Ll})([^\s]*)/u,
     (match, prefix, first, rest) => /[\p{Lu}@_\/]|\.\p{L}/u.test(rest) ? match : prefix + first.toLocaleUpperCase() + rest);
@@ -114,6 +125,9 @@ const state = {
   candidates: [],
   runs: [],
   historyLoading: false,
+  historyQuery: "",
+  trackedAccounts: null,
+  trackedAccountsVersion: 0,
   historyError: '',
   historyVersion: 0,
   gtmDashboard: {runs: [], requests: []},
@@ -380,7 +394,7 @@ async function loadRunHistory() {
   const version = ++state.historyVersion;
   state.historyLoading = true;
   state.historyError = '';
-  if (state.screen === 'history') render();
+  if (accountScreens.includes(state.screen)) render();
   try {
     const runs = await api('/api/runs');
     if (version === state.historyVersion) state.runs = runs;
@@ -389,8 +403,62 @@ async function loadRunHistory() {
   } finally {
     if (version === state.historyVersion) {
       state.historyLoading = false;
-      if (state.screen === 'history') render();
+      if (accountScreens.includes(state.screen)) render();
     }
+  }
+}
+
+function accountKey(company, domain) {
+  return (domain || '').trim().toLowerCase().replace(/\.+$/, '').replace(/^www\./, '') ||
+    (company || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+const accountScreens = ['history', 'accounts'];
+const standaloneScreens = ['start', 'settings', ...accountScreens, 'feedback', 'gtm-engineer'];
+
+async function loadTrackedAccounts() {
+  const version = ++state.trackedAccountsVersion;
+  try {
+    const accounts = await api('/api/tracked-accounts');
+    if (version !== state.trackedAccountsVersion) return;
+    state.trackedAccounts = accounts;
+  } catch (error) {
+    if (state.screen === 'accounts') notice(error.message, 'error');
+  }
+  if (['accounts', 'history', 'research'].includes(state.screen)) render();
+}
+
+async function trackAccount(id, tracked) {
+  ++state.trackedAccountsVersion;
+  state.trackedAccounts = await api(`/api/runs/${encodeURIComponent(id)}/track-account`, {
+    method:'POST', data:{tracked},
+  });
+  render();
+  notice(tracked ? 'Added to Accounts.' : 'Account untracked.');
+}
+
+function trackButton(id, key) {
+  if (!id || !key) return '';
+  const tracked = Object.hasOwn(state.trackedAccounts || {}, key);
+  return `<button type="button" data-action="track-account" data-id="${escape(id)}" aria-pressed="${tracked}">${tracked ? 'Untrack account' : 'Track account'}</button>`;
+}
+
+function rememberPage() {
+  if (!globalThis.history?.replaceState) return;
+  const params = new URLSearchParams((window.location?.hash || '').slice(1));
+  if (params.has('run') && params.get('run') !== runID()) return;
+  history.replaceState?.({...history.state, accountCrackerDepth: history.state?.accountCrackerDepth || 0,
+    position: {y: window.scrollY || 0, report: state.report, contactGroup: state.contactGroup,
+      touch: state.touch, channel: state.channel, outreachPath: state.outreachPath}}, '');
+}
+
+function goBack() {
+  if (history.state?.accountCrackerDepth > 0) {
+    rememberPage();
+    history.back();
+  } else if (state.screen !== 'start') {
+    history.replaceState(null, '', '#screen=start');
+    return readRoute();
   }
 }
 
@@ -409,8 +477,9 @@ async function loadGtmEngineer() {
   }
 }
 
-async function openSavedRun(id) {
-  if (await loadRun(id) !== false) navigate('research');
+async function openSavedRun(id, screen = 'research') {
+  rememberPage();
+  if (await loadRun(id) !== false) navigate(screen);
 }
 async function action(operation, data = {}, refresh = true) {
   const result = await api(`/api/runs/${encodeURIComponent(runID())}/${operation}`, {
@@ -434,7 +503,8 @@ async function setting(data) {
 }
 
 function navigate(screen, contact = state.contact, {feedbackExcerpt = null} = {}) {
-  if (!state.view && !['start', 'settings', 'history', 'feedback', 'gtm-engineer'].includes(screen)) screen = 'start';
+  rememberPage();
+  if (!state.view && !standaloneScreens.includes(screen)) screen = 'start';
   if (screen !== 'sequence' || screen !== state.screen || contact !== state.contact) state.outreachPath = null;
   state.screen = screen;
   state.contact = contact;
@@ -446,14 +516,15 @@ function navigate(screen, contact = state.contact, {feedbackExcerpt = null} = {}
   const params = new URLSearchParams({
     screen
   });
-  if (runID() && !['start', 'history', 'gtm-engineer'].includes(screen)) params.set('run', runID());
+  if (runID() && !['start', ...accountScreens, 'gtm-engineer'].includes(screen)) params.set('run', runID());
   if (screen === 'sequence' && contact) params.set('contact', contact);
   lastHash = `#${params}`;
-  history.pushState(null, '', lastHash);
+  history.pushState({accountCrackerDepth: (history.state?.accountCrackerDepth || 0) + 1}, '', lastHash);
   if (showsOutreachHistory(screen)) void loadOutreachHistory({sync: isRepliesPage(screen)});
   if (screen === 'settings') void loadGmailConnection();
   render();
-  if (screen === 'history') void loadRunHistory();
+  if (accountScreens.includes(screen)) void loadRunHistory();
+  if (accountScreens.includes(screen) || screen === 'research') void loadTrackedAccounts();
   if (screen === 'gtm-engineer') void loadGtmEngineer();
   window.scrollTo(0, 0);
   $('#main').focus({
@@ -467,7 +538,7 @@ function accountHeading({showRoute = false, displayName = '', action = ''} = {})
   const hq = state.view?.company?.account_details?.hq_location?.value;
   const route = state.view?.company?.route_display || {};
   const routeText = [route.label, route.detail].filter(Boolean).join(' · ') || 'Cold outreach';
-  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(displayName || state.view?.company?.display_name || account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(routeText)}</p><button class="primary" data-action="navigate" data-screen="drafts">Open drafts</button><button data-action="rerun-research">Re-run</button></div>` : action && `<div class="actions account-heading-actions">${action}</div>`}</div>`;
+  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(displayName || state.view?.company?.display_name || account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(routeText)}</p><button class="primary" data-action="navigate" data-screen="drafts">Open drafts</button><button data-action="rerun-research">Re-run</button>${action}</div>` : action && `<div class="actions account-heading-actions">${action}</div>`}</div>`;
 }
 
 function accountDetailValue(key, fallback, prefix = '', suffix = '') {
@@ -620,6 +691,7 @@ async function watchResearch(jobId, {run = null, section = null} = {}) {
 
 async function startCandidateRun(candidate, accountView = 'ae') {
   if (!candidate) return;
+  rememberPage();
   $$('.candidate, .header-search-item').forEach(button => button.disabled = true);
   notice('Researching the account…', 'progress', true);
   const request = {method: 'POST', data: {company: candidate.name, domain: candidate.domain, view: accountView}};
@@ -644,15 +716,15 @@ async function retryResearchSection(section) {
 function renderChrome() {
   const active = ['sequence', 'approve', 'drafts'].includes(state.screen) ? 'contacts' :
     state.screen === 'outreach-history' ? 'outreach' : state.screen;
-  const showHeaderSearch = Boolean(!state.settings.offline && state.view && !['start', 'history', 'gtm-engineer'].includes(state.screen));
-  const pages = state.view ? ['research', 'contacts', 'outreach', 'history'] : [];
+  const showHeaderSearch = Boolean(!state.settings.offline && state.view && !['start', ...accountScreens, 'gtm-engineer'].includes(state.screen));
+  const pages = state.view ? ['research', 'contacts', 'outreach', 'history', 'accounts'] : ['history', 'accounts'];
   if (state.screen === 'start') pages.push('gtm-engineer');
   const navigation = pages.map(screen =>
     `<button data-action="navigate" data-screen="${screen}" class="${active === screen ? 'active' : ''}" ${active === screen ? 'aria-current="page"' : ''}>${screen === 'gtm-engineer' ? 'GTM Engineer' : label(screen)}</button>`).join('');
   $('#header').innerHTML =
-    `<button class="brand" data-action="new-search" aria-label="Account Cracker, new search"><img class="logo" src="/static/cracker.svg" alt="" width="29" height="29">Account Cracker <span class="local">LOCAL</span></button><nav class="nav" aria-label="Main navigation">${navigation}</nav><div class="spacer"></div>${showHeaderSearch ? renderHeaderSearch() : ''}<div class="tools">${showHeaderSearch ? `<button type="button" class="mobile-search-toggle${state.headerSearchOpen ? ' active' : ''}" data-action="toggle-header-search" aria-label="Search another company" aria-expanded="${state.headerSearchOpen ? 'true' : 'false'}">${searchIcon}</button>` : ''}<button data-action="navigate" data-screen="feedback">Feedback</button>${state.view ? '<button class="hide-mobile" data-action="navigate" data-screen="sources">Sources</button>' : ''}<button data-action="navigate" data-screen="settings">Connections</button></div>`;
+    `<button class="brand" data-action="new-search" aria-label="Account Cracker, new search"><img class="logo" src="/static/cracker.svg" alt="" width="29" height="29">Account Cracker <span class="local">LOCAL</span></button><nav class="nav" aria-label="Main navigation">${navigation}</nav><div class="spacer"></div>${showHeaderSearch ? renderHeaderSearch() : ''}<div class="tools">${showHeaderSearch ? `<button type="button" class="mobile-search-toggle${state.headerSearchOpen ? ' active' : ''}" data-action="toggle-header-search" aria-label="Search another company" aria-expanded="${state.headerSearchOpen ? 'true' : 'false'}">${searchIcon}</button>` : ''}<button data-action="navigate" data-screen="feedback">Feedback</button><button data-action="navigate" data-screen="settings">Connections</button></div>`;
   if (typeof window !== 'undefined') $('#header').classList.toggle('scrolled', window.scrollY > 4);
-  $('#footer').innerHTML = state.view && !['start', 'history', 'gtm-engineer'].includes(state.screen) ?
+  $('#footer').innerHTML = state.view && !['start', ...accountScreens, 'gtm-engineer'].includes(state.screen) ?
     `<span>${escape(trace().input?.name)}${trace().input?.domain?.endsWith('.example') ? ' · Fictional demo' : ''}</span><span>Routing thresholds are placeholders.</span><span>${escape(trace().mode || '')} research · $${Number(trace().totals?.cost_usd || 0).toFixed(4)} actual cost</span>` :
     '<span>Account Cracker · Local</span><span>No login. No enrichment.</span>';
   $('#mobile-notes-button').hidden = !state.view || !['research','contacts'].includes(state.screen);
@@ -663,6 +735,7 @@ function render() {
   const screens = {
     start: renderStart,
     history: renderHistory,
+    accounts: renderAccounts,
     'gtm-engineer': renderGtmEngineer,
     research: renderResearch,
     contacts: renderContacts,
@@ -676,7 +749,9 @@ function render() {
     settings: renderSettings,
     trace: renderTrace
   };
-  $('#main').innerHTML = (screens[state.screen] || renderStart)();
+  const canGoBack = state.screen !== 'start' || (globalThis.history?.state?.accountCrackerDepth || 0) > 0;
+  const back = canGoBack ? '<div class="page-back"><button type="button" data-action="go-back">← Back</button></div>' : '';
+  $('#main').innerHTML = back + (screens[state.screen] || renderStart)();
   renderComments();
   if (state.screen === 'research') attachCommentPins();
   updateSendGate();
@@ -699,21 +774,68 @@ function renderCandidates() {
     ).join('');
 }
 
-function renderHistory() {
-  let content;
-  if (state.historyLoading) content = '<p class="empty" role="status">Loading saved research…</p>';
-  else if (state.historyError) content = `<p role="alert">${escape(state.historyError)}</p><button data-action="refresh-history">Try again</button>`;
-  else if (!state.runs.length) content = '<p class="empty">No saved research yet. Search for a company to get started.</p>';
-  else content = state.runs.map(row => `<button class="row history-run" data-action="open-run" data-id="${escape(row.run_id)}">
-    <span class="row-body"><strong>${escape(row.company || row.domain || 'Unnamed account')}</strong>
-      <span class="small muted">${escape(row.domain || 'Domain unknown')} · ${escape(label(row.mode))} · ${escape(label(row.view))}</span>
-      <span class="small muted">${escape(row.signal_count)} signals · ${escape(row.contact_count)} contacts · ${escape(row.draft_count)} drafts</span>
+function groupedRuns(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    const name = row.company || row.domain || 'Unnamed account';
+    const key = accountKey(name, row.domain);
+    if (!groups.has(key)) groups.set(key, {key, name, domain:row.domain, runs:[]});
+    groups.get(key).runs.push(row);
+  }
+  return groups;
+}
+
+function historyRun(row) {
+  return `<button class="row history-run" data-action="open-run" data-id="${escape(row.run_id)}">
+    <span class="row-body"><strong>${escape(row.mode === 'offline' ? 'Demo run' : 'Live run')} · ${escape(label(row.view || 'ae'))}</strong>
+      <span class="small muted">${escape(row.signal_count || 0)} signals · ${escape(row.contact_count || 0)} contacts · ${escape(row.draft_count || 0)} drafts</span>
       <span class="small muted">${escape(label(row.deal_band || 'Unknown'))} deal band · ${escape(label(row.route || 'Not routed'))}</span>
       <time class="small muted" datetime="${escape(row.updated_at)}">${escape(timestamp(row.updated_at))}</time>
-    </span><span aria-hidden="true">↗</span></button>`).join('');
+    </span><span aria-hidden="true">↗</span></button>`;
+}
+
+function renderHistoryGroups() {
+  if (state.historyLoading) return '<p class="empty" role="status">Loading saved research…</p>';
+  if (state.historyError) return `<p role="alert">${escape(state.historyError)}</p><button data-action="refresh-history">Try again</button>`;
+  if (!state.runs.length) return '<p class="empty">No saved research yet. Search for a company to get started.</p>';
+  const query = state.historyQuery.trim().toLowerCase();
+  const groups = [...groupedRuns(state.runs).values()].filter(group => group.runs.some(row =>
+    [row.company, row.domain].some(value => value?.toLowerCase().includes(query))) || !query);
+  return groups.map(({key,name,domain,runs}) => `<article class="tracked-account">
+    <div class="panel-head"><div><h2>${escape(name)}</h2>${domain ? `<p class="small muted">${escape(domain)}</p>` : ''}</div>
+      ${trackButton(runs[0].run_id, key)}</div>${runs.map(historyRun).join('')}</article>`).join('') ||
+    '<p class="empty">No saved companies match this search.</p>';
+}
+
+function renderHistory() {
   return `<section class="compact"><div class="heading"><div><h1>Run history</h1><p class="subtitle">Saved on this computer · newest first</p></div></div>
-    <div class="actions"><button class="primary" data-action="new-search">New research</button><button data-action="refresh-history" ${state.historyLoading ? 'disabled' : ''}>Refresh</button></div>
-    <section class="panel history-list" aria-label="Saved research" aria-busy="${state.historyLoading}">${content}</section></section>`;
+    <div class="actions history-search"><input type="search" id="history-query" aria-label="Search saved companies" placeholder="Search by company or domain" value="${escape(state.historyQuery)}"><button data-action="refresh-history" ${state.historyLoading ? 'disabled' : ''}>Refresh</button></div>
+    <section class="panel history-list" id="history-results" aria-label="Saved research" aria-busy="${state.historyLoading}">${renderHistoryGroups()}</section></section>`;
+}
+
+function renderAccounts() {
+  const grouped = groupedRuns(state.runs);
+  const tracked = Object.entries(state.trackedAccounts || {}).sort(([a], [b]) => {
+    const recent = key => grouped.get(key)?.runs[0]?.updated_at || '';
+    return recent(b).localeCompare(recent(a));
+  });
+  const content = tracked.map(([key, account]) => {
+    const runs = grouped.get(key)?.runs || [];
+    const latest = runs[0];
+    const button = (screen, title) => latest ? `<button data-action="open-run" data-id="${escape(latest.run_id)}" data-screen="${screen}">${title}</button>` : '';
+    return `<article class="panel tracked-account"><div class="panel-head"><div><h2>${escape(account.name || account.domain)}</h2>
+      ${account.domain ? `<p class="small muted">${escape(account.domain)}</p>` : ''}
+      ${latest ? `<p class="small muted">Latest activity · ${escape(timestamp(latest.updated_at))}</p>
+        <p class="small">${escape(latest.contact_count || 0)} contacts · ${escape(latest.draft_count || 0)} saved drafts</p>` : ''}</div>
+      ${trackButton(latest?.run_id || account.run_id, key)}</div>
+      ${latest ? `<div class="actions">${button('research','Open latest report')}${button('contacts','Contacts')}${button('drafts','Drafts')}${button('outreach','Sent &amp; replies')}</div>
+        <details><summary>Saved runs (${runs.length})</summary>${runs.map(historyRun).join('')}</details>` : '<p class="small muted">No saved runs are available for this account.</p>'}
+    </article>`;
+  }).join('');
+  return `<section class="compact"><div class="heading"><h1>Accounts</h1></div>
+    ${state.historyError ? `<p role="alert">${escape(state.historyError)}</p><button data-action="refresh-history">Try again</button>` : ''}
+    ${state.historyLoading ? '<p role="status">Loading accounts…</p>' : content ||
+      '<p class="empty">No tracked accounts yet. Choose Track account in Run history or on a research report.</p>'}</section>`;
 }
 
 const stageNames = {
@@ -960,7 +1082,9 @@ function renderEvidence(embedded = false) {
   const element = embedded ? 'div' : 'section';
   const heading = embedded ? 'h3' : 'h2';
   const summary = state.view.evidence || {};
-  const cards = evidence().map(card => renderEvidenceCard(card, embedded ? 'h4' : 'h3')).join('');
+  const dates = new Map((trace().facts || []).map(fact => [fact.id, reportDate(fact)]));
+  const cardDate = card => (card.facts || []).reduce((latest, id) => (dates.get(id) || '') > latest ? dates.get(id) : latest, '');
+  const cards = newestFirst(evidence(), cardDate).map(card => renderEvidenceCard(card, embedded ? 'h4' : 'h3')).join('');
   const leads = !cards && embedded ? newestFirst((summary.fallback_signals ?? trace().evidence_fallback ?? [
     ...(state.view.company?.sections?.['Current pressure'] || []),
     ...(whyNowRows() || []),
@@ -971,7 +1095,7 @@ function renderEvidence(embedded = false) {
     : '<p class="empty">No strong, sourced evidence found.</p>';
   const inactive = renderEvidenceContext(summary.inactive_evidence || trace().inactive_evidence, 'Inactive evidence', 'inactive-evidence');
   const regulation = renderEvidenceContext(summary.regulatory_context, 'Regulatory context', 'regulatory-context');
-  return `<${element} class="${embedded ? 'report-subsection' : 'panel'}" id="evidence"><div class="panel-head"><${heading}>${embedded ? 'Top pain points and signals' : 'Evidence to act on'}</${heading}>${cards ? '<span class="small muted">Ranked by the core</span>' : ''}</div>${cards || fallback}${inactive}${regulation}<details><summary>Dropped evidence</summary><ul class="plain-list detail-body">${(state.view.evidence?.dropped || trace().dropped_evidence || []).map(item => `<li><strong>${escape(label(item.signal))}</strong><br>${researchProse(item.reason)}</li>`).join('') || '<li>Nothing dropped.</li>'}</ul></details></${element}>`;
+  return `<${element} class="${embedded ? 'report-subsection' : 'panel'}" id="evidence"><div class="panel-head"><${heading}>${embedded ? 'Top pain points and signals' : 'Evidence to act on'}</${heading}>${cards ? '<span class="small muted">Newest sources first</span>' : ''}</div>${cards || fallback}${inactive}${regulation}<details><summary>Dropped evidence</summary><ul class="plain-list detail-body">${(state.view.evidence?.dropped || trace().dropped_evidence || []).map(item => `<li><strong>${escape(label(item.signal))}</strong><br>${researchProse(item.reason)}</li>`).join('') || '<li>Nothing dropped.</li>'}</ul></details></${element}>`;
 }
 
 function findSummaryFact(row) {
@@ -1133,15 +1257,24 @@ function annualRevenueRow() {
   return row && Number.isFinite(row.value) && row.value >= 0 && row.currency && row.period && safeURL(row.url) ? row : null;
 }
 
+function annualRevenueAmount(row) {
+  const value = withoutRepeatedCurrency((row.display || row.value.toLocaleString('en-US')).trim());
+  const currency = row.currency;
+  const codeValue = currency.toUpperCase();
+  const prefix = (currencyPrefixes[codeValue] || []).some(prefix => value.toUpperCase().startsWith(prefix));
+  const code = value.toUpperCase().startsWith(codeValue + ' ') || value.toUpperCase().endsWith(' ' + codeValue);
+  return prefix || code ? value : `${value} (${currency})`;
+}
+
 function annualRevenueText(row) {
-  return `Annual revenue: ${row.display || row.value.toLocaleString('en-US')} (${row.currency}) for ${row.period}${row.estimated === true ? ' (estimated)' : ''}.`;
+  return `Annual revenue: ${annualRevenueAmount(row)} for ${row.period}${row.estimated === true ? ' (estimated)' : ''}.`;
 }
 
 function annualRevenueMetricText() {
   const row = annualRevenueRow();
   if (!row) return 'Unknown';
   const period = /^annual$/i.test(row.period.trim()) ? '' : ` for ${row.period}`;
-  return `${row.display || row.value.toLocaleString('en-US')} (${row.currency})${period}${row.estimated === true ? ' (estimated)' : ''}`;
+  return `${annualRevenueAmount(row)}${period}${row.estimated === true ? ' (estimated)' : ''}`;
 }
 
 function renderAnnualRevenue(inFactBox = false) {
@@ -1224,7 +1357,7 @@ const buyingSignalSummaries = {
 function buyingSignalSummary() {
   const signals = evidence().filter(card => card.devin_relevance !== 'no').map(card => card.signal);
   const triggers = (whyNowRows() || []).filter(row => row.devin_relevance !== 'no').map(row => row.trigger);
-  const descriptions = [...new Set([...signals, ...triggers].map(signal => buyingSignalSummaries[signal]).filter(Boolean))].slice(0, 3);
+  const descriptions = [...new Set([...signals, ...triggers].map(signal => buyingSignalSummaries[signal]).filter(Boolean))].slice(0, 2);
   if (!descriptions.length) {
     const hasReasons = state.view?.report_summary?.why_now?.some(row => row.devin_relevance !== 'no' && (row.reason || row.claim));
     return hasReasons ? '<p>See sourced developments under Why now</p>' : '<p>No buying signals in saved research</p>';
@@ -1488,7 +1621,8 @@ function renderResearch() {
   const previous = researchClaims;
   researchClaims = new Map();
   try {
-    return `${accountHeading({showRoute:true, displayName:state.view?.company?.display_name})}<div class="layout">${railHTML()}<section id="research-content">
+    return `${accountHeading({showRoute:true, displayName:state.view?.company?.display_name,
+      action:trackButton(runID(), accountKey(trace().input?.name, trace().input?.domain))})}<div class="layout">${railHTML()}<section id="research-content">
     ${draftFailureNotice()}
     ${renderResearchMetrics()}
     ${trace().synthesis_status ? `<div class="research-part-status"><p class="muted">${escape(trace().synthesis_status)}</p>${researchPartStatus('summary', 'Summary')}</div>` : ''}
@@ -1681,13 +1815,14 @@ function renderProfileLeadership(overview, sections) {
   const people = overview?.leadership_people || [];
   const {keys, reports} = reportContacts(overview, sections);
   const supporting = orderedContacts().filter(row => row.centre === 'security_risk' && !row.deprioritised_reason);
-  const list = people => `<ul class="report-bullets leadership-contacts">${people.map(row => {
+  const list = people => `<ul class="report-bullets leadership-contacts">${newestFirst(people, row => row.role_since || '').map(row => {
       const profile = contactLinkedIn(row);
       const since = /^\d{4}-(?:0[1-9]|1[0-2])$/.test(row.role_since || '')
         ? new Intl.DateTimeFormat('en', {month:'short', year:'numeric', timeZone:'UTC'}).format(new Date(`${row.role_since}-01T00:00:00Z`)) : '';
       return `<li><div><p><strong>${escape(row.name)}</strong> – ${researchProse(row.title)}
         ${profile ? `(${link(profile, 'LinkedIn profile', '', `LinkedIn profile for ${row.name}`)})` : ''}</p>
         ${since ? `<p class="muted small">Since <time datetime="${escape(row.role_since)}">${escape(since)}</time></p>` : ''}
+        ${row.linkedin_check_inconclusive ? '<p class="small muted">Company-sourced role · LinkedIn title unverified</p>' : ''}
         ${row.role_source ? source(row.role_source) : ''}</div>
         ${outreachButton(row)}</li>`;
     }).join('')}</ul>`;
@@ -1695,7 +1830,9 @@ function renderProfileLeadership(overview, sections) {
     ${keys.length ? list(keys) : ''}
     ${reports.length ? `<h4>Minus-one contacts</h4>${list(reports)}` : ''}
     ${!keys.length && !reports.length ? (overview?.linkedin_roles_checked ?
-      (supporting.length ? '' : '<p class="muted">No key contacts had a matching current title and employer on LinkedIn.</p>') :
+      (supporting.length ? '' : overview.company_role_fallback_checked ?
+        '<p class="muted">No current roles were confirmed by LinkedIn or company sources.</p>' :
+        '<p class="muted">This saved run required a LinkedIn title and employer match. Re-run to check company sources as well.</p>') :
       people.length ? renderProfilePeople(people) :
       reportBullets(sections.leadership, 'ai-leadership', supporting.length ? '' : 'No sourced leadership findings.')) : ''}
     ${supporting.length ? `<h4>Supporting contacts in security, risk and compliance</h4>${list(supporting)}` : ''}</section>`;
@@ -1740,7 +1877,6 @@ function renderRecentJobPostings() {
   const jobs = newestFirst((state.view?.report_jobs || []).filter(row => safeURL(row.url) && row.title && row.title !== 'View careers page'));
   return `<section class="detail-card"><h3>Recent Job Postings</h3>
     ${jobs.length ? `<ul class="report-bullets">${jobs.map(row => `<li class="report-bullet">${link(row.url, row.title)}
-      ${row.use_case ? `<p>${researchProse(row.use_case)}</p>` : ''}
       ${datedDay(row.event_date) ? `<time datetime="${escape(row.event_date)}">${escape(row.event_date)}</time>` : ''}</li>`).join('')}</ul>`
       : '<p class="muted">No matching engineering openings found.</p>'}</section>`;
 }
@@ -1928,7 +2064,7 @@ function contactBadges(contact) {
 
 function contactCardBadges(contact) {
   const predicted = contact.role_status === 'predicted';
-  const verification = predicted ?
+  const verification = contact.linkedin_check_inconclusive && contact.role_status !== 'rep-confirmed' ? tag('Company-sourced') : predicted ?
     `<select class="tag amber contact-verification" data-contact-verification="${escape(contact.id)}" aria-label="Role status for ${escape(contact.name)}">
       <option value="predicted">Predicted</option><option value="verified">Verified</option>
     </select>` : ['rep-confirmed', 'confirmed'].includes(contact.role_status) ? tag('Verified','green') : '';
@@ -3315,6 +3451,7 @@ document.addEventListener('click', async event => {
         }
         state.researchWatch = null;
         clearResearchNotice();
+        rememberPage();
         resetRunState();
         state.searchVersion += 1;
         state.searchController?.abort();
@@ -3363,8 +3500,14 @@ document.addEventListener('click', async event => {
         </form>`);
         break;
       }
+      case 'go-back':
+        await goBack();
+        break;
+      case 'track-account':
+        await trackAccount(control.dataset.id, control.getAttribute('aria-pressed') !== 'true');
+        break;
       case 'open-run':
-        await openSavedRun(control.dataset.id);
+        await openSavedRun(control.dataset.id, control.dataset.screen || 'research');
         break;
       case 'view-contacts':
         navigate('contacts');
@@ -3904,6 +4047,10 @@ document.addEventListener('submit', async event => {
   }, $('button[type="submit"]', form));
 });
 document.addEventListener('input', event => {
+  if (event.target.id === 'history-query') {
+    state.historyQuery = event.target.value;
+    $('#history-results').innerHTML = renderHistoryGroups();
+  }
   if (event.target.matches('#feedback-form select[name="category"]')) {
     selectFeedbackCategory(event.target.form, event.target.value);
   }
@@ -4052,10 +4199,14 @@ async function readRoute() {
   const params = new URLSearchParams(location.hash.slice(1));
   const id = params.get('run');
   state.screen = params.get('screen') || 'start';
+  if (state.screen === 'start' && !id && state.view) {
+    resetRunState();
+    state.view = null;
+  }
   state.feedbackExcerpt = null;
   state.feedbackCategory = 'drafts';
   const contact = params.get('contact');
-  if (id && !['history', 'gtm-engineer'].includes(state.screen) && id !== runID()) {
+  if (id && ![...accountScreens, 'gtm-engineer'].includes(state.screen) && id !== runID()) {
     try { if (await loadRun(id) === false) return; } catch (error) {
       state.view = null;
       state.screen = 'start';
@@ -4067,20 +4218,32 @@ async function readRoute() {
     state.contact = contact;
     state.outreachPath = null;
   }
-  if (!state.view && !['start', 'settings', 'history', 'feedback', 'gtm-engineer'].includes(state.screen)) state.screen = 'start';
+  if (!state.view && !standaloneScreens.includes(state.screen)) state.screen = 'start';
+  const position = globalThis.history?.state?.position;
+  if (position) {
+    state.report = position.report;
+    state.contactGroup = position.contactGroup;
+    state.touch = position.touch;
+    state.channel = position.channel;
+    state.outreachPath = position.outreachPath;
+  }
   if (showsOutreachHistory(state.screen)) {
     const loading = loadOutreachHistory({sync: isRepliesPage(state.screen)});
     render();
     await loading;
+    if (position) window.scrollTo(0, position.y);
     return;
   }
   render();
   if (state.screen === 'settings') await loadGmailConnection();
-  if (state.screen === 'history') await loadRunHistory();
+  if (accountScreens.includes(state.screen)) await Promise.all([loadRunHistory(), loadTrackedAccounts()]);
+  if (state.screen === 'research') await loadTrackedAccounts();
   if (state.screen === 'gtm-engineer') await loadGtmEngineer();
   if (state.screen === 'approve') await runChecks();
-  if (state.screen === 'research' && params.has('fact')) focusResearchFact(params.get('fact'));
+  if (position) window.scrollTo(0, position.y);
+  else if (state.screen === 'research' && params.has('fact')) focusResearchFact(params.get('fact'));
 }
+history.scrollRestoration = 'manual';
 window.addEventListener('popstate', () => work('navigation', readRoute));
 new ResizeObserver(() => {
   document.documentElement.style.setProperty('--header-height', `${$('#header').offsetHeight}px`);

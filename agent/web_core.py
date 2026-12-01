@@ -208,6 +208,18 @@ class CoreBackend:
         with self._lock:
             return self._call(self.core.list_runs, limit=limit)
 
+    def tracked_accounts(self):
+        from .tracked_accounts import tracked_accounts
+
+        with self._lock:
+            return tracked_accounts()
+
+    def track_account(self, run_id, tracked):
+        from .tracked_accounts import set_tracked
+
+        with self._lock:
+            return set_tracked(run_id, tracked)
+
     def gtm_engineer(self):
         with self._lock:
             return self._call(self.core.gtm_engineer_dashboard)

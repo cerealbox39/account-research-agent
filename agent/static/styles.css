@@ -3417,3 +3417,65 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
 .research-timing .table-wrap {
   margin-top: 10px;
 }
+
+/* Use one type scale for section titles, subheadings, body copy and citations. */
+:root {
+  --section-title-size: clamp(1.5rem, 3vw, 2rem);
+  --subsection-title-size: 1.125rem;
+  --body-copy-size: .9375rem;
+  --citation-size: .8125rem;
+}
+
+#main h1,
+#main .report-section > .panel-head h2 {
+  font-size: var(--section-title-size);
+}
+
+#main h2,
+.report-section .detail-card h3,
+.report-section .detail-card h4,
+.draft-why-now h3,
+.tracked-account h2,
+.gtm-engineer .history-run strong {
+  font-size: var(--subsection-title-size);
+  line-height: 1.35;
+}
+
+.report-bullets p,
+.report-bullet,
+.why-now-body .points,
+#main .panel > p:not(.small, .muted, .note-hint) {
+  font-size: var(--body-copy-size);
+  line-height: 1.55;
+}
+
+.report-bullet .source,
+.report-bullet time,
+.why-now-body .source,
+.gtm-engineer .research-timing summary {
+  font-size: var(--citation-size);
+}
+
+.page-back {
+  margin-bottom: 12px;
+}
+
+.history-search input {
+  flex: 1;
+  min-width: 200px;
+}
+
+.history-list .tracked-account + .tracked-account {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.tracked-account > .actions {
+  flex-wrap: wrap;
+  margin-block: 12px;
+}
+
+.tracked-account > details {
+  margin-top: 12px;
+}

@@ -213,18 +213,26 @@ def test_contact_enrichment_rejects_changed_titles_and_employers_and_includes_cu
         profiles.append(dict(name=name, title=title, employer=employer, url=url, snippet=f"{title} at {employer}"))
     ciso = dict(name="Riley Security", title="Chief Information Security Officer", type="leader",
                 url=official, quote="Riley Security is Chief Information Security Officer.")
+    official_only = dict(name="Morgan Official", title="Head of Platform Engineering", type="leader",
+                         url=official, quote="Morgan Official is Head of Platform Engineering.")
+    contradicted = dict(name="Sam Changed", title="CTO", type="leader", url=official, quote="Sam Changed is CTO.")
     monkeypatch.setattr(report_people, "web_search_request", lambda *a, **kw: ({}, ""))
     monkeypatch.setattr(report_people, "web_result", lambda *a: (
-        {"results": [ciso], "profiles": profiles}, {official, *(profile["url"] for profile in profiles)}))
+        {"results": [ciso, official_only, contradicted], "profiles": profiles},
+        {official, *(profile["url"] for profile in profiles)}))
     monkeypatch.setattr(report_people, "find_open_jobs", lambda *a: [])
 
     report_people.enrich_people_and_jobs(trace, SimpleNamespace(), {"OPENAI_API_KEY": "mock"}, None, company)
 
-    sponsor, head, gatekeeper = trace["contacts"]
-    assert [row["name"] for row in trace["contacts"]] == ["Jamie Executive", "Alex Scoped", "Riley Security"]
-    assert all(row["role_status"] == "confirmed" and row["linkedin_role_checked"] for row in trace["contacts"])
+    sponsor, company_sourced, head, gatekeeper = trace["contacts"]
+    assert [row["name"] for row in trace["contacts"]] == [
+        "Jamie Executive", "Morgan Official", "Alex Scoped", "Riley Security",
+    ]
+    assert company_sourced["linkedin_check_inconclusive"] and not company_sourced.get("linkedin_role_checked")
+    assert company_sourced["role_source"] == official
+    assert all(row["role_status"] == "confirmed" and row["linkedin_role_checked"] for row in (sponsor, head, gatekeeper))
     assert head["reports_to"] is None and head["possible_reports_to"] == sponsor["id"]
-    assert trace["ai_overview"]["key_contact_ids"] == [sponsor["id"]]
+    assert trace["ai_overview"]["key_contact_ids"] == [sponsor["id"], company_sourced["id"]]
     assert trace["ai_overview"]["next_level_contact_ids"] == [head["id"]]
     assert gatekeeper["centre"] == "security_risk"
     assert "Security / risk lead" not in contact_summary(trace)["missing_roles"]

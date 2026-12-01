@@ -696,7 +696,7 @@ test('annual revenue is sourced, escaped and explicit about estimates and missin
   run(`state.view={company:{annual_revenue:{value:1840000000,display:'S$1.84 billion',currency:'SGD',period:'FY2026',
     url:'https://example.test/results',event_date:'2026-10-12',recency:'current',estimated:false}}};`);
   const metrics = run('renderResearchMetrics()');
-  assert.match(metrics, /Annual revenue <strong>S\$1.84 billion \(SGD\) for FY2026/);
+  assert.match(metrics, /Annual revenue <strong>S\$1.84 billion for FY2026/);
   assert.doesNotMatch(metrics, /<a\s|href=|Engineers|deal band|inputs known/i);
   assert.match(run('renderAnnualRevenue()'), /href="https:\/\/example.test\/results"[\s\S]*2026-10-12 · Current/);
   assert.doesNotMatch(run('renderAnnualRevenue()'), /estimated|Undated/);
@@ -801,7 +801,7 @@ test('Summary uses slim sizing cards and Detailed report awaits Tavily on older 
       {id:'one',signal:'eng_hiring',tier:'top',facts:['f1'],why_it_matters:'A named <capacity> gap.',suggested_pilot:'Try a <pilot>.'},
       {id:'two',signal:'funding',tier:'mid',facts:[]}]}};`);
   const metrics = run('renderResearchMetrics()');
-  assert.match(metrics, /<div class="metric"><div class="eyebrow">Company size<\/div><div class="metric-facts"><p>Employees <strong>12,000<\/strong><\/p><p>Annual revenue <strong>US\$500 million \(USD\) for FY2026<\/strong><\/p><\/div><\/div>\s*<div class="metric metric-industry"><div class="eyebrow">Industry<\/div><strong>Unknown<\/strong>/);
+  assert.match(metrics, /<div class="metric"><div class="eyebrow">Company size<\/div><div class="metric-facts"><p>Employees <strong>12,000<\/strong><\/p><p>Annual revenue <strong>US\$500 million for FY2026<\/strong><\/p><\/div><\/div>\s*<div class="metric metric-industry"><div class="eyebrow">Industry<\/div><strong>Unknown<\/strong>/);
   for (const text of ['The company is hiring engineering staff','Recent funding may support new priorities','Comparable &lt;bank&gt;']) assert.ok(metrics.includes(text), text);
   assert.doesNotMatch(metrics, /Similarity heuristic|1 top · 1 mid/);
   assert.doesNotMatch(metrics, /<a\s|href=|Engineers|Series|Large deal band|8 points|inputs known/i);
@@ -1338,7 +1338,7 @@ test('history is a standalone route and navigation drops the previous run', asyn
   await run('readRoute()');
   assert.equal(run('state.screen'), 'history');
   assert.equal(run('state.view'), null);
-  assert.deepEqual(requests, ['/api/runs']);
+  assert.deepEqual(requests, ['/api/runs','/api/tracked-accounts']);
   run("state.view={trace:{run_id:'previous'}}; loadRunHistory=async()=>{}; navigate('history')");
   assert.equal(hashes.at(-1), '#screen=history');
   assert.equal(run('renderHeaderSearch()'), '');
@@ -1357,7 +1357,7 @@ test('opening history loads the selected saved run without starting research', a
   });
   run("render=()=>{};state.view={trace:{run_id:'previous'}};state.approved=true;state.notesDraft='Previous notes'");
   await run("openSavedRun('saved')");
-  assert.deepEqual(requests, [{path:'/api/runs/saved',method:'GET'}]);
+  assert.deepEqual(requests, [{path:'/api/runs/saved',method:'GET'}, {path:'/api/tracked-accounts',method:'GET'}]);
   assert.equal(hashes.at(-1), '#screen=research&run=saved');
   assert.equal(run('state.contact'), 'contact');
   assert.equal(run('state.approved'), false);
@@ -3094,4 +3094,42 @@ test('Gmail only syncs on a connected Sent and replies visit or explicit refresh
   calls.length=0;
   await run("state.screen='settings'; loadGmailConnection()");
   assert.deepEqual(calls.map(([path])=>path), ['/api/connections/gmail']);
+});
+
+test('History groups runs by account and Accounts exposes the latest report and outreach', () => {
+  const run = browser();
+  run(`state.runs=[
+    {company:'Acme',domain:'acme.example',run_id:'newer',updated_at:'2026-11-30T00:00:00Z'},
+    {company:'Acme Co',domain:'www.Acme.example.',run_id:'older'},
+    {company:'Another bank',domain:'other.example',run_id:'other'}
+  ];
+  state.trackedAccounts={'acme.example':{name:'Acme',domain:'acme.example',run_id:'older'}};
+  state.historyQuery='acme co';`);
+  const history = run('renderHistory()');
+  assert.match(history, /Search saved companies/);
+  assert.match(history, /<h2>Acme<\/h2>[\s\S]*Untrack account[\s\S]*data-id="newer"[\s\S]*data-id="older"/);
+  assert.doesNotMatch(history, /Another bank|New research/);
+  const accounts = run('renderAccounts()');
+  assert.match(accounts, /<h1>Accounts<\/h1>/);
+  assert.match(accounts, /data-id="newer" data-screen="outreach">Sent &amp; replies/);
+  assert.doesNotMatch(accounts, /Another bank/);
+});
+
+test('Back restores the saved report selection and scroll position', async () => {
+  const locations = [];
+  const run = browser({location:{hash:'#screen=research&run=saved'},
+    window:{scrollTo:(x,y)=>locations.push([x,y])},
+    history:{state:{position:{y:420,report:'ai-overview',contactGroup:'group-0'}}}});
+  run("state.view={trace:{run_id:'saved'}}; render=()=>{}; loadTrackedAccounts=async()=>{}");
+  await run('readRoute()');
+  assert.equal(run('state.report'), 'ai-overview');
+  assert.deepEqual(locations, [[0,420]]);
+});
+
+test('The currency and buying-signal limits apply to the research display', () => {
+  const run = browser();
+  assert.equal(run("normalizeResearchText('Revenue reached US$1 billion (USD).')"), 'Revenue reached US$1 billion.');
+  assert.equal(run("normalizeResearchText('Revenue reached $1 billion (USD).')"), 'Revenue reached $1 billion (USD).');
+  run("state.view={evidence:{cards:[{signal:'eng_hiring'},{signal:'ai_investment'},{signal:'funding'}]}}");
+  assert.equal((run('buyingSignalSummary()').match(/<li>/g) || []).length, 2);
 });

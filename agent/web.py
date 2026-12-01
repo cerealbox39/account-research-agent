@@ -42,6 +42,10 @@ class OutreachHistoryUpdate(BaseModel):
     text: str | None = Field(default=None, max_length=10000)
 
 
+class TrackAccount(BaseModel):
+    tracked: bool
+
+
 class GmailConnectionChange(BaseModel):
     operation: Literal["connect", "disconnect"]
 
@@ -100,6 +104,15 @@ def create_app(backend=None, *, offline=False):
     @app.get("/api/runs")
     def runs(limit: int | None = Query(default=None, ge=0)):
         return backend.runs(limit=limit)
+
+    @app.get("/api/tracked-accounts")
+    def tracked_accounts():
+        return backend.tracked_accounts()
+
+    @app.post("/api/runs/{run_id}/track-account")
+    def track_account(run_id: str, body: TrackAccount):
+        validate_run_id(run_id)
+        return backend.track_account(run_id, body.tracked)
 
     @app.get("/api/gtm-engineer")
     def gtm_engineer():

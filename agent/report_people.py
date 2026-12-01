@@ -3,7 +3,7 @@ from datetime import date
 import re
 from urllib.parse import urlsplit, urlunsplit
 
-from .contact_research import EMPLOYER_SUFFIX, add_source, contact_employer_keys, employer_key
+from .contact_research import EMPLOYER_SUFFIX, LEADERSHIP_PAGE, add_source, contact_employer_keys, employer_key
 from .contacts import contact_record, hierarchy, name_key, next_level_contact, rank_contacts, title_role
 from .evidence_sources import iso_day, job_listing_url, recorded_research_date, report_job_links, signal_recency
 from .model import ModelUnavailable, openai_json
@@ -209,6 +209,11 @@ def add_leaders(trace, candidates, reference):
         if candidate.get("verified_linkedin"):
             contact["linkedin_url"] = linkedin
             contact["linkedin_role_checked"] = True
+            contact.pop("linkedin_check_inconclusive", None)
+        elif candidate.get("official_fallback") and not contact.get("linkedin_role_checked"):
+            contact["linkedin_check_inconclusive"] = True
+            if contact["role_status"] != "rep-confirmed":
+                contact["reason"] = "Role sourced from the company. LinkedIn title could not be verified."
         if url and host(url) != "imagine.ai":
             contact.setdefault("role_source", url)
         if (name_key(contact["title"]) == name_key(title)
@@ -376,7 +381,8 @@ def enrich_people_and_jobs(trace, site, keys, spend, company):
                 name, title, quote = (clean_text(row.get(field), limit) for field, limit in
                                       (("name", 100), ("title", 120), ("quote", 600)))
                 if (len(name_key(name).split()) >= 2 and f" {name_key(name)} " in f" {name_key(quote)} "
-                        and title and name_key(title) in name_key(quote)):
+                        and title and name_key(title) in name_key(quote)
+                        and not re.search(r"\b(?:former(?:ly)?|previously|stepped down|departed)\b", quote, re.I)):
                     candidates.append({**row, "name": name, "title": title, "quote": quote, "url": url})
             jobs = [*found_jobs, *jobs]
     candidates.extend({"name": row["name"], "title": row["title"],
@@ -389,16 +395,37 @@ def enrich_people_and_jobs(trace, site, keys, spend, company):
         employers = contact_employer_keys(trace, {})
         if company:
             employers.add(employer_key(EMPLOYER_SUFFIX.sub("", company)))
+        # A missing public profile snippet is inconclusive. Keep a current
+        # first-party role, but reject an observed title or employer mismatch.
+        for row in contacts:
+            url = public_url(row.get("role_source") or row.get("profile_url"))
+            reason = row.get("reason", "")
+            cited = re.search(r" · (\d{4}-\d{2}-\d{2})\]", reason)
+            role_day = iso_day(cited[1]) if cited else None
+            current_company_role = url and scope(url, domain) and (
+                LEADERSHIP_PAGE.search(urlsplit(url).path) or signal_recency(role_day, reference) == "current"
+            )
+            if (row["role_status"] == "confirmed" and current_company_role
+                    and name_key(row["name"]) not in profiles and not row.get("linkedin_role_checked")):
+                row["role_source"] = url
+                row["linkedin_check_inconclusive"] = True
         trace["contacts"] = [row for row in trace["contacts"] if (
             row["centre"] == "connector" or row["role_status"] == "rep-confirmed" or row.get("rep_added")
             or row["reason"].startswith("Rep-added role") or matched_profile(row, profiles, employers)
-            or (row.get("linkedin_role_checked") and name_key(row["name"]) not in profiles)
+            or (name_key(row["name"]) not in profiles and
+                (row.get("linkedin_role_checked") or row.get("linkedin_check_inconclusive")))
         )]
-        verified = [{**row, "linkedin": link, "verified_linkedin": True} for row in candidates
-                    if (link := matched_profile(row, profiles, employers))]
-        add_leaders(trace, verified, reference)
+        accepted = []
+        for row in candidates:
+            if link := matched_profile(row, profiles, employers):
+                accepted.append({**row, "linkedin": link, "verified_linkedin": True})
+            elif (name_key(row["name"]) not in profiles and row.get("quote") and row.get("url")
+                  and scope(row["url"], domain)):
+                accepted.append({**row, "official_fallback": True})
+        add_leaders(trace, accepted, reference)
         trace["group_contact_priority"] = True
         overview["linkedin_roles_checked"] = True
+        overview["company_role_fallback_checked"] = True
     else:
         add_leaders(trace, candidates, reference)
     trace["report_jobs"] = find_open_jobs(trace, site, jobs, reference, company)

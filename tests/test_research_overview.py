@@ -711,3 +711,26 @@ def test_imagine_person_rule_applies_at_import_and_to_cached_contact_seeds(compa
     assert [row["person"] for row in profile["reporting_lines"]] == ["Rae Tan"]
     profile["leadership_people"].append({"name": "Employees given the tool", "role": "Operations"})
     assert [row["name"] for row in leadership_seeds(profile)] == ["Rae Tan"]
+
+
+def test_reported_contacts_available_for_drafts_on_saved_run(tmp_path, monkeypatch):
+    import json
+    from agent import run
+    from agent.contacts import contact_summary
+    from agent.report_people import include_reported_contacts
+
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    path = run.trace_path("saved")
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"mode": "live", "contacts": [], "ai_overview": {
+        "imagine_url": "https://imagine.ai/research/example",
+        "excluded_profile_names": ["former employee"],
+        "reporting_lines": [{"person": "Eugene Huang, Group CIO", "role": "Technology"},
+                            {"person": "Rae Tan", "role": "Regional Operations"},
+                            {"person": "Former Employee", "role": "CTO"}]}}))
+    trace = run.load_trace("saved")
+    include_reported_contacts(trace)
+    groups = contact_summary(trace)["buying_centres"]
+    people = [row for rows in groups.values() for row in rows]
+    assert sorted(row["name"] for row in people) == ["Eugene Huang", "Rae Tan"]
+    assert all(row["role_status"] == "predicted" and not row["include_in_plan"] for row in people)

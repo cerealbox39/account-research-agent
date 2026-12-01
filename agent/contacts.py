@@ -70,18 +70,18 @@ def name_key(name):
     return " ".join(re.findall(r"\w+", name.casefold()))
 
 
-def contact_record(name, title, status, reason, url=None, *, connector=False, contact_id=None, config):
+def contact_record(name, title, status, reason, url=None, *, connector=False, contact_id=None, config, fallback_centre=None):
     name, title = clean_text(name), clean_text(title)
     if not name_key(name) or not title or status not in ROLE_STATUS_ORDER:
         return None
     role = title_role(title, config)
-    if role is None and not connector:
+    if role is None and not connector and not fallback_centre:
         return None
     return {
         "id": contact_id or "c_" + stable_key(name_key(name))[:12],
         "name": name, "title": title, "role_status": status, "reason": redact(reason),
         "reports_to": None, "profile_url": profile_url(url), "rank": None,
-        "centre": "connector" if connector else role["centre"], "include_in_plan": False,
+        "centre": "connector" if connector else (role["centre"] if role else fallback_centre), "include_in_plan": False,
     }
 
 
@@ -190,6 +190,8 @@ def contact_summary(trace):
     config = hierarchy(live=live)
     rows = ordered_contacts(trace, config, live=live)
     groups = {label: [row for row in rows if row["centre"] == centre] for centre, label in CENTRES.items()}
+    if reported := [row for row in rows if row["centre"] == "profile_reported"]:
+        groups["Other reported contacts"] = reported
     roles = {role["id"] for row in rows if row["centre"] != "connector" and (role := title_role(row["title"], config))}
     missing = [gap["title"] for gap in config["missing"].values() if roles.isdisjoint(gap["roles"])]
     return {

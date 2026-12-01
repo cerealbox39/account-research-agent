@@ -20,7 +20,7 @@ def lint_reporting_person(row):
     name = row.get("person") or row.get("name") or ""
     if not isinstance(name, str):
         return "name"
-    name = re.sub(r",\s*(?:C[A-Z]{1,3}O|chief\b.*)$", "", name, flags=re.I).strip()
+    name = re.sub(r",\s*(?:(?:group |global )?(?:C[A-Z]{1,3}O|chief\b.*))$", "", name, flags=re.I).strip()
     words = name.split()
     if (not 1 <= len(words) <= 8 or not all(
             all(c.isalpha() or unicodedata.category(c).startswith("M") or c in "-’'" for c in word) or

@@ -2039,11 +2039,11 @@ function renderOrgChart(rows) {
 
 // Reconcile the displayed roster with the profile tree before declaring a reporting gap.
 function reportChartRows(overview, verified) {
-  const rows = new Map(verified.map(person => [person.name.trim().toLowerCase(), {...person}]));
+  const rows = new Map(verified.map(person => [person.name.trim().toLowerCase(), {...person, profileReported:person.profile_reported && person.role_status === 'predicted'}]));
   if (!safeURL(overview?.imagine_url)) return [...rows.values()];
   const excluded = new Set(overview.excluded_profile_names || []);
   function visit(node, parent) {
-    const name = (node.person || node.name || '').replace(/,\s*(?:C[A-Z]{1,3}O|CEO|CIO|CTO|chief\b.*)$/i, '').trim();
+    const name = (node.person || node.name || '').replace(/,\s*(?:(?:group |global )?(?:C[A-Z]{1,3}O|chief\b.*))$/i, '').trim();
     const key = name.toLowerCase();
     let person = rows.get(key);
     // Profile exports can put entire paragraphs or workforce metrics in person fields.
@@ -2405,7 +2405,7 @@ function renderContacts() {
     ${cards.map(({contact,group}) => renderContactCard(contact, {
       id:group.id, hidden:Boolean(centre && group !== centre)
     })).join('')}
-    <p id="empty-contact-centre" class="empty"${(centre ? centre.rows.length : cards.length) ? ' hidden' : ''}>No public contact found. No name has been inferred.</p></section>
+    <p id="empty-contact-centre" class="empty"${(centre ? centre.rows.length : cards.length) ? ' hidden' : ''}>${centre ? 'No contacts in this buying centre.' : 'No named outreach contacts in this report.'}</p></section>
     ${renderPartnerEvidence()}
     ${renderMissingRoles()}</section>
   </div>`;

@@ -64,6 +64,32 @@ def leadership_seeds(overview):
     return list(seeds.values())
 
 
+def include_reported_contacts(trace):
+    overview = trace.get("ai_overview") or {}
+    source = public_url(overview.get("imagine_url"))
+    if not source or not scope(source, "imagine.ai"):
+        return
+    contacts = trace.setdefault("contacts", [])
+    seen = {name_key(row["name"]) for row in contacts}
+    seen.update(name_key(name) for name in overview.get("excluded_profile_names", []))
+    config = hierarchy(live=True)
+    for seed in leadership_seeds(overview):
+        key = name_key(seed["name"])
+        if key in seen:
+            continue
+        row = contact_record(seed["name"], seed["title"], "predicted",
+                             "Named by Imagine.ai. Current role awaits verification.", source,
+                             config=config, fallback_centre="profile_reported")
+        if row:
+            row["rank"] = len(contacts) + 1
+            row["role_source"] = source
+            row["profile_reported"] = True
+            if linkedin := linkedin_profile(seed.get("url")):
+                row["linkedin_url"] = linkedin
+            contacts.append(row)
+            seen.add(key)
+
+
 def title_key(value):
     words = name_key(re.sub(r"&", " and ", value))
     for short, full in (
@@ -633,9 +659,11 @@ def enrich_people_and_jobs(trace, site, keys, spend, company):
             if link := matched_profile(current, profiles, employers):
                 accepted.append({**current, "url": link, "linkedin": link, "verified_linkedin": True})
         add_leaders(trace, accepted, reference)
+        include_reported_contacts(trace)
         trace["group_contact_priority"] = True
         overview["linkedin_roles_checked"] = True
         overview["company_role_fallback_checked"] = True
     else:
         add_leaders(trace, candidates, reference)
+        include_reported_contacts(trace)
     trace["report_jobs"] = find_open_jobs(trace, site, jobs, reference, company)

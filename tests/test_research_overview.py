@@ -587,3 +587,47 @@ def test_ex_employee_profile_blocks_official_fallback():
         matches = current_profiles([{**person, "snippet": snippet}], {url: None})
         assert name_key(person["name"]) in matches
         assert not matched_profile(person, matches, {"airwallex"})
+
+
+def test_contact_timeout_recovers_leader_from_cited_company_article(monkeypatch):
+    from types import SimpleNamespace
+
+    from agent import contact_research, report_people
+    from agent.sources import Spend
+
+    blog = "https://careers.acme.example/blog/engineering-teams"
+    other = "https://another.example/blog/engineering-teams"
+    trace = {
+        "input": {"name": "Acme", "domain": "acme.example"}, "contacts": [], "sources": [],
+        "research_date": "2026-12-01", "versions": {"model": "model"},
+        "ai_overview": {"sections": {"leadership": [
+            {"url": blog, "claim": "Maya Chen leads platform engineering.", "event_date": "2026-10-01"},
+            {"url": other, "claim": "Pat Lee leads engineering.", "event_date": "2026-10-01"},
+        ]}},
+    }
+    fetched = []
+
+    def fetch(url, domain):
+        fetched.append(url)
+        return {"status": "ok", "url": url, "text": "Acme Head of Platform Engineering Maya Chen leads the team."}
+
+    def extract(snapshots, spend, model, prompt, inputs):
+        assert "Head of Enterprise Technologies" in prompt
+        return {"contacts": [
+            {"name": "Maya Chen", "title": "Head of Platform Engineering", "source_url": blog},
+            {"name": "Pat Lee", "title": "Head of Platform Engineering", "source_url": blog},
+        ]}
+
+    monkeypatch.setattr(contact_research, "model_json", extract)
+    monkeypatch.setattr(report_people, "web_search_request", lambda *a, **kw: ({}, "Request failed or timed out"))
+    monkeypatch.setattr(report_people, "check_reported_departures", lambda *a: set())
+    monkeypatch.setattr(report_people, "find_open_jobs", lambda *a: [])
+    site = SimpleNamespace(fetch=fetch, search=None, snapshots=None)
+
+    report_people.enrich_people_and_jobs(trace, site, {"TAVILY_API_KEY": "mock", "OPENAI_API_KEY": "mock"}, Spend(1), "Acme")
+
+    assert fetched == [blog]
+    contact, = trace["contacts"]
+    assert contact["name"] == "Maya Chen" and contact["role_source"] == blog
+    assert contact["linkedin_check_inconclusive"]
+    assert trace["ai_overview"]["contact_verification_error"] == "Request failed or timed out"

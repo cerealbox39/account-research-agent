@@ -47,17 +47,17 @@ def test_event_date_accepts_iso_timestamp():
     assert contact_research.event_date("Appointed 2026-03-01T09:00, began 2026-04-01T08:30Z") is None
 
 
-def test_official_roster_fallback_and_verified_employer_aliases(fixture_page_transport, tmp_path, monkeypatch):
+def test_targeted_contact_searches_and_verified_employer_aliases(fixture_page_transport, tmp_path, monkeypatch):
     roster = "https://www.dbs.com/about-us/our-leadership/group-management-committee.page"
     trace = {"input": {"name": "DBS", "domain": "dbs.com"}, "sources": [],
              "company_identity": {"legal_name": "DBS Bank Ltd", "legal_name_url": roster}}
 
+    queries = []
+
     def search(_, query, **options):
-        if options:
-            assert options == {"count": 4, "include_domains": ["dbs.com"]}
-            assert "Chief Information Officer" in query
-            return {"status": "ok", "results": [{"url": roster}]}
-        return {"status": "empty", "results": []}
+        assert options == {"count": 4, "include_domains": ["dbs.com"]}
+        queries.append(query)
+        return {"status": "ok", "results": [{"url": roster}]}
 
     def request(url, **kwargs):
         if url.endswith("/robots.txt"):
@@ -67,9 +67,13 @@ def test_official_roster_fallback_and_verified_employer_aliases(fixture_page_tra
         return 404, {}, b""
 
     monkeypatch.setattr(sources.ResearchSearch, "search", search)
+    monkeypatch.setenv("TAVILY_API_KEY", "test-only")
     monkeypatch.setattr(sources.ResearchSearch, "people", lambda *args: {"status": "empty"})
     monkeypatch.setattr(sources, "request", request)
     pages, _ = contact_research.collect_sources(trace, sources.Snapshots(False, tmp_path), sources.Spend(1))
+    assert len(queries) == 2
+    assert "Chief Information Officer" in queries[0] and "Group Strategy and Transformation" in queries[0]
+    assert "Engineering Director" in queries[1] and "Platform Engineering" in queries[1]
     assert pages[roster][1] == "Eugene Huang Chief Information Officer"
     keys = contact_research.contact_employer_keys(trace, pages)
     for employer, accepted in [("DBS Bank", True), ("DBS Bank Ltd", True), ("DBS Bank Indonesia", False)]:

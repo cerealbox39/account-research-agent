@@ -1834,7 +1834,8 @@ function renderProfileLeadership(overview, sections) {
     ${keys.length ? list(keys) : ''}
     ${reports.length ? `<h4>Minus-one contacts</h4>${list(reports)}` : ''}
     ${!keys.length && !reports.length ? (overview?.linkedin_roles_checked ?
-      (supporting.length ? '' : overview.company_role_fallback_checked ?
+      (overview.contact_verification_error ? '<p class="muted">Contact verification did not finish. No eligible contacts could be recovered from the cited company sources.</p>' :
+        supporting.length ? '' : overview.company_role_fallback_checked ?
         '<p class="muted">No current roles were confirmed by LinkedIn or company sources.</p>' :
         '<p class="muted">This saved run required a LinkedIn title and employer match. Re-run to check company sources as well.</p>') :
       people.length ? renderProfilePeople(people) :

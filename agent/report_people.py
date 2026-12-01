@@ -5,13 +5,15 @@ from datetime import date
 import re
 from urllib.parse import urlsplit, urlunsplit
 
-from .contact_research import EMPLOYER_SUFFIX, LEADERSHIP_PAGE, add_source, contact_employer_keys, employer_key
+from .contact_research import (
+    EMPLOYER_SUFFIX, LEADERSHIP_PAGE, add_source, contact_employer_keys, document_contacts, employer_key,
+)
 from .contacts import contact_record, hierarchy, name_key, next_level_contact, rank_contacts, title_role
 from .evidence_sources import iso_day, job_listing_url, recorded_research_date, report_job_links, signal_recency
 from .model import ModelUnavailable, openai_json
 from .openai_research import clean_text, list_field, web_result, web_search_request
 from .report_synthesis import work_matches
-from .sources import ResearchError, ResearchSearch, Spend, host, profile_url, public_url, redact, scope
+from .sources import ResearchError, ResearchSearch, Spend, host, prefetch_pages, profile_url, public_url, redact, scope
 
 FIELDS = {name: {"type": "string"} for name in (
     "name", "title", "url", "quote", "since", "event_date", "use_case", "manager", "reporting_quote",
@@ -234,6 +236,7 @@ def add_leaders(trace, candidates, reference):
         linkedin = linkedin_profile(candidate.get("linkedin"))
         key = name_key(name)
         role = title_role(title, config)
+        company_sourced = url and scope(url, domain) and (candidate.get("quote") or candidate.get("official_fallback"))
         contact = existing.get(key) or profiles.get(linkedin)
         if not contact:
             if not role and not (re.search(r"\b(?:director|head|lead|VP|chief)\b", title, re.I)
@@ -243,7 +246,7 @@ def add_leaders(trace, candidates, reference):
                 *config["roles"], {"pattern": f"^{re.escape(title)}$", "centre": "executive_sponsor"},
             ]}
             linked = candidate.get("verified_linkedin")
-            status = "confirmed" if linked or candidate.get("quote") and url and scope(url, domain) else "predicted"
+            status = "confirmed" if linked or company_sourced else "predicted"
             reason = ("Current role matched against the public LinkedIn profile." if linked
                       else "Named in AI Overview leadership research.")
             contact = contact_record(name, title, status, reason, url, config=group)
@@ -256,8 +259,7 @@ def add_leaders(trace, candidates, reference):
         if linkedin:
             contact.setdefault("linkedin_url", linkedin)
             profiles[linkedin] = contact
-        if role and (candidate.get("verified_linkedin")
-                     or candidate.get("quote") and url and scope(url, domain)) and contact["role_status"] == "predicted":
+        if role and (candidate.get("verified_linkedin") or company_sourced) and contact["role_status"] == "predicted":
             contact.update(title=title, role_status="confirmed", centre=role["centre"], profile_url=url)
             if candidate.get("verified_linkedin"):
                 contact["reason"] = "Current role matched against the public LinkedIn profile."
@@ -379,6 +381,38 @@ def find_open_jobs(trace, site, candidates, reference, company):
     return active_jobs(trace, site, found, reference)
 
 
+def recover_cited_leaders(trace, site, spend, reference):
+    """Extract roles from recent first-party leadership citations when verification yielded no leads."""
+    domain = trace["input"]["domain"]
+    model = trace.get("versions", {}).get("model")
+    if not model or not domain:
+        return []
+    overview = trace["ai_overview"]
+    dates = {}
+    for finding in (overview.get("sections") or {}).get("leadership", []):
+        url, day = public_url(finding.get("url")), iso_day(finding.get("event_date"))
+        if url and scope(url, domain) and signal_recency(day, reference) == "current":
+            dates.setdefault(url, day)
+    pages = {}
+    prefetch_pages(site.search, list(dates)[:4])
+    for url in list(dates)[:4]:
+        try:
+            page = site.fetch(url, domain)
+        except (ResearchError, OSError):
+            continue
+        if page.get("status") == "ok" and page.get("url", url) == url and page.get("text"):
+            source = add_source(trace, "ai_leadership_citation", url, page)
+            pages[url] = (source, " ".join(page["text"].split()))
+    try:
+        contacts = document_contacts(pages, domain, contact_employer_keys(trace, pages),
+                                     site.snapshots, spend, model, hierarchy(live=True),
+                                     reference=reference, publication_dates=dates)
+    except (ResearchError, OSError):
+        return []
+    return [{"name": row["name"], "title": row["title"], "url": row["profile_url"], "official_fallback": True}
+            for row in contacts if row["role_status"] == "confirmed" and row["centre"] != "security_risk"]
+
+
 def enrich_people_and_jobs(trace, site, keys, spend, company):
     overview = trace["ai_overview"]
     domain = trace["input"]["domain"]
@@ -442,6 +476,17 @@ def enrich_people_and_jobs(trace, site, keys, spend, company):
                         and not re.search(r"\b(?:former(?:ly)?|previously|stepped down|departed)\b", quote, re.I)):
                     candidates.append({**row, "name": name, "title": title, "quote": quote, "url": url})
             jobs = [*found_jobs, *jobs]
+        if error:
+            overview["contact_verification_error"] = error
+        if domain and keys.get("TAVILY_API_KEY"):
+            config = hierarchy(live=True)
+            company_leads = any(
+                (url := public_url(row.get("url"))) and scope(url, domain)
+                and (role := title_role(row["title"], config)) and role["centre"] != "security_risk"
+                for row in candidates
+            )
+            if not company_leads:
+                candidates.extend(recover_cited_leaders(trace, site, spend, reference))
     candidates.extend({"name": row["name"], "title": row["title"],
                        "url": row.get("role_source") or row.get("profile_url")} for row in contacts)
     candidates.extend(seeds)
@@ -490,7 +535,8 @@ def enrich_people_and_jobs(trace, site, keys, spend, company):
                 continue
             if link := matched_profile(row, profiles, employers):
                 accepted.append({**row, "linkedin": link, "verified_linkedin": True})
-            elif (name_key(row["name"]) not in profiles and row.get("quote") and row.get("url")
+            elif (name_key(row["name"]) not in profiles and (row.get("quote") or row.get("official_fallback"))
+                  and row.get("url")
                   and scope(row["url"], domain)):
                 accepted.append({**row, "official_fallback": True})
         add_leaders(trace, accepted, reference)

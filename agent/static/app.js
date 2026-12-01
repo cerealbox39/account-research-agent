@@ -774,7 +774,7 @@ function renderStart() {
     : `<form id="search-form" class="search-form" role="search"><input id="company-search" name="query" type="search" aria-label="Company name or domain" autocomplete="off" maxlength="300" placeholder="Company or website, e.g. DBS" value="${escape(state.query)}" required><button class="primary" type="submit">Search</button></form>
       <div id="search-results" class="search-results" aria-live="polite">${renderCandidates()}</div>`;
   return `<section class="start">
-    <h1>Crack your next account</h1><p class="intro">Research an account, draft outreach and send it.</p>
+    <div class="start-heading"><h1>Crack your next account</h1><p class="intro">Research an account, draft outreach and send it.</p></div>
     <div class="start-workspace">
       <div class="start-toolbar"><div class="research-mode" role="group" aria-label="Research mode"><button type="button" data-action="start-demo-research" aria-pressed="${demo}">Demo</button><button type="button" data-action="start-live-research" aria-pressed="${!demo}">Live</button></div>
       <button class="start-history" type="button" data-action="navigate" data-screen="history">View history</button></div>

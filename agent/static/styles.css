@@ -1462,63 +1462,73 @@ form .field+.field {
 }
 
 .start {
-  max-width: 770px;
-  margin: 108px auto 0
-}
-
-.start > :is(.eyebrow, h1, .intro, .search-hint) {
+  max-width: 44rem;
+  margin: clamp(var(--space-8), 8vh, 5rem) auto 0;
   color: var(--on-background)
 }
-
-.start .eyebrow {
-  margin-bottom: 15px
-}
-
 .start h1 {
   font-size: var(--type-title);
-  line-height: 1.23;
-  max-width: 600px;
-  margin-bottom: 14px
+  letter-spacing: -.035em;
+  line-height: 1.25
 }
-
 .start .intro {
-  font-size: var(--type-body);
-  margin-bottom: 30px
+  margin: var(--space-1) 0 var(--space-6);
+  font-size: var(--type-body)
 }
-
-.research-mode {
-  display: flex;
-  gap: var(--space-1);
-  margin-bottom: var(--space-5);
-}
-.research-mode button[aria-pressed="true"] {
-  background: var(--ink);
-  color: #fff;
-}
-.search-form {
-  display: flex;
-  gap: 10px;
-  padding: var(--space-2);
-  background: #fffffff0;
+.start-workspace {
+  padding: var(--space-6);
   border: var(--border);
   border-radius: var(--radius-card);
-  align-items: center
+  color: var(--ink);
+  background: var(--surface)
 }
-
-.search-form input {
-  border: 0;
+.start-toolbar, .start .first-run-setup {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4)
+}
+.start-toolbar { margin-bottom: var(--space-4) }
+.start .research-mode {
+  display: inline-flex;
+  padding: var(--space-1);
+  background: var(--soft);
+  border-radius: var(--radius-pill)
+}
+.start .research-mode button { background: transparent }
+.start .research-mode button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--canvas)
+}
+.start .start-history {
   background: transparent;
-  border-radius: var(--radius-card);
-  font-size: var(--type-subheading);
-  padding: 12px 14px
+  color: var(--link)
 }
-
-.search-form button {
-  white-space: nowrap;
-  padding: 12px 23px;
-  font-size: var(--type-caption)
+.start .start-history:hover { text-decoration: underline }
+.start .search-form { display: flex; gap: var(--space-2) }
+.start .search-form input {
+  min-width: 0;
+  background: var(--canvas);
+  border-radius: var(--radius-control);
+  font-size: var(--type-subheading)
 }
-
+.start .search-form button { padding-inline: var(--space-5) }
+.start .search-hint {
+  margin: var(--space-2) 0 0;
+  color: var(--muted)
+}
+.start .search-results:empty { margin: 0 }
+.start .demo-description { margin-bottom: var(--space-3) }
+.start .first-run-setup {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: var(--border)
+}
+.start .first-run-setup p {
+  font-size: var(--type-caption);
+  color: var(--muted)
+}
+.start .first-run-setup button { flex-shrink: 0 }
 .search-results {
   margin-top: 15px
 }
@@ -2804,27 +2814,10 @@ dialog .intro {
     margin-left: auto
   }
 
-  .start {
-    margin: 65px auto 0
-  }
-
-  .start h1 {
-    font-size: var(--type-title)
-  }
-
-  .search-form {
-    gap: 2px
-  }
-
-  .search-form input {
-    font-size: var(--type-body);
-    padding: 12px 8px
-  }
-
-  .search-form button {
-    font-size: var(--type-caption);
-    padding: 12px 15px
-  }
+  .start { margin-top: var(--space-6) }
+  .start-workspace { padding: var(--space-4) }
+  .start .first-run-setup { align-items: flex-start; flex-direction: column; gap: var(--space-2) }
+  .start button { min-height: var(--control-touch) }
 
   .search-results .candidate {
     padding: 17px
@@ -2943,19 +2936,6 @@ dialog .intro {
 
 .provider-label .tag {
   font-weight: var(--weight-normal);
-}
-
-.first-run-setup {
-  margin: 34px auto 0;
-  max-width: 570px;
-  text-align: left;
-}
-
-.first-run-setup p {
-  margin: 12px 0 18px;
-  color: var(--muted);
-  font-size: var(--type-caption);
-  line-height: 1.8;
 }
 
 .fit-top-list {

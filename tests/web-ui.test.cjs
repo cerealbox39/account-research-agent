@@ -1697,11 +1697,11 @@ test('unreadable provider settings leave the offline start screen available with
 
 test('first-run setup is optional and disappears once both required keys are present', () => {
   const run = browser();
-  assert.match(run('renderStart()'), /Ready to research live accounts/);
+  assert.match(run('renderStart()'), /Live research needs Tavily/);
   assert.match(run('renderStart()'), /offline demo doesn’t need keys/);
   assert.match(run('renderStart()'), /id="search-form"/);
   run(`state.settings.key_status = {TAVILY_API_KEY:{present:true,source:'local'},OPENROUTER_API_KEY:{present:true,source:'env'}};`);
-  assert.doesNotMatch(run('renderStart()'), /Ready to research live accounts/);
+  assert.doesNotMatch(run('renderStart()'), /Live research needs Tavily/);
 });
 
 test('provider form posts only new active credentials', () => {

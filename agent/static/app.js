@@ -761,11 +761,17 @@ function renderStart() {
   const demo = Boolean(state.settings.offline);
   const needsSetup = !liveResearchReady();
   const research = demo
-    ? `<p class="search-hint">Replay the UOB account offline.</p><button type="button" class="primary" data-action="open-uob-demo">Open UOB demo</button>`
-    : `<form id="search-form" class="search-form" role="search"><input id="company-search" name="query" type="search" aria-label="Company name or domain" aria-describedby="company-search-hint" autocomplete="off" maxlength="300" placeholder="Company name, e.g. DBS" value="${escape(state.query)}" required><button class="primary" type="submit">Search</button></form><p id="company-search-hint" class="search-hint">Type a company name to see suggested domains.</p><div id="search-results" class="search-results" aria-live="polite">${renderCandidates()}</div>`;
-  return `<section class="start"><div class="eyebrow">Account Cracker</div><h1>Crack your next account</h1><p class="intro">Research, draft comms and send them</p>
-    <div class="research-mode" role="group" aria-label="Research mode"><button type="button" data-action="start-demo-research" aria-pressed="${demo}">Demo</button><button type="button" data-action="start-live-research" aria-pressed="${!demo}">Live</button></div>
-    ${research}<button type="button" data-action="navigate" data-screen="history">View history</button>${needsSetup ? `<article class="panel first-run-setup"><h2>Ready to research live accounts?</h2><p>Save your Tavily and OpenAI keys, then choose Live to look up companies. The offline demo doesn’t need keys.</p><button type="button" data-action="navigate" data-screen="settings">Open Connections</button></article>` : ''}</section>`;
+    ? `<p class="demo-description">Explore the saved UOB report offline.</p><button type="button" class="primary" data-action="open-uob-demo">Open UOB demo</button>`
+    : `<form id="search-form" class="search-form" role="search"><input id="company-search" name="query" type="search" aria-label="Company name or domain" aria-describedby="company-search-hint" autocomplete="off" maxlength="300" placeholder="Company, e.g. DBS" value="${escape(state.query)}" required><button class="primary" type="submit">Search</button></form>
+      <p id="company-search-hint" class="search-hint">Choose a suggested domain or enter the company website.</p><div id="search-results" class="search-results" aria-live="polite">${renderCandidates()}</div>`;
+  return `<section class="start">
+    <h1>Crack your next account</h1><p class="intro">Research an account, draft outreach and send it.</p>
+    <div class="start-workspace">
+      <div class="start-toolbar"><div class="research-mode" role="group" aria-label="Research mode"><button type="button" data-action="start-demo-research" aria-pressed="${demo}">Demo</button><button type="button" data-action="start-live-research" aria-pressed="${!demo}">Live</button></div>
+      <button class="start-history" type="button" data-action="navigate" data-screen="history">View history</button></div>
+      ${research}
+      ${needsSetup ? `<aside class="first-run-setup"><p>Live research needs Tavily and either OpenAI or OpenRouter. The offline demo doesn’t need keys.</p><button type="button" data-action="navigate" data-screen="settings">Open Connections</button></aside>` : ''}
+    </div></section>`;
 }
 
 function renderCandidates() {

@@ -32,6 +32,11 @@ accounts:
   uob.com.sg: *uob
 
   dbs.com: &dbs
+    partner_contacts:
+      - company: Microsoft
+        name: Alex Tan
+        given_name: Alex
+        role: Copilot Lead
     proprietary_info: "Crystal Lim (AE), 5 Nov 26: The platform team spends a day updating regression tests whenever a payment API changes. For the next walkthrough, use a sample API change and show the test diff an engineer would review."
     relationships:
       - name: Jamie Lin (demo)

@@ -2249,8 +2249,18 @@ function renderAIPartners() {
 function renderPartnerEvidence() {
   const partners = state.view.contacts?.partner_evidence || [];
   const findings = partners.filter(row => ['confirmed-with-source', 'possible-unconfirmed'].includes(row.status));
-  const params = new URLSearchParams({run:runID() || '',screen:'research',fact:'report-partners'});
-  const reference = aiPartners().length ? `<p>See the <a class="report-reference" href="#${escape(params.toString())}">AI partners summary ↗</a> for AI vendors and integrations.</p>` : '';
+  const crm = state.view.company?.crm || {};
+  const partnersInTouch = crm.partner_contacts || [];
+  const targets = orderedContacts().filter(row => row.centre !== 'connector');
+  const directory = partnersInTouch.length ? `<h3>Partners we're in contact with</h3>
+    ${crm.partner_contacts_label === 'Mock fixture' ? '<p class="small muted">Fictional CRM data</p>' : ''}
+    <ul class="partner-list">${partnersInTouch.map((partner, index) => `<li class="partner-row">
+      <strong>${escape(partner.company)}</strong><p>${escape(partner.name)} · ${escape(partner.role)}</p>
+      ${targets.length ? `<form data-form="partner-intro" data-index="${index}" class="actions">
+        <label class="field">Request introduction to<select name="target">${targets.map(row =>
+          `<option value="${escape(row.id)}">${escape(row.name)}</option>`).join('')}</select></label>
+        <button class="primary" type="submit">Draft warm introduction</button></form>` : '<p class="small muted">Add an account contact to request an introduction.</p>'}
+    </li>`).join('')}</ul>` : '';
   const account = trace().input?.name || trace().input?.domain || 'this account';
   const published = existingPartners();
   const publishedList = published.length ? `<details><summary>Published partnerships</summary>
@@ -2260,7 +2270,7 @@ function renderPartnerEvidence() {
     'Partner evidence is not available for this saved research.';
   return `<article class="panel partner-evidence" aria-labelledby="partner-evidence-title">
     <h2 id="partner-evidence-title">Partner evidence</h2>
-    ${reference}
+    ${directory}
     ${publishedList}
     ${findings.length ? `<ul class="partner-list">${findings.map(row => {
       const confirmed = row.status === 'confirmed-with-source';
@@ -2275,7 +2285,7 @@ function renderPartnerEvidence() {
           <div class="partner-source">${safeURL(row.source_url) ? link(row.source_url, 'View source', 'source') : '<span class="small muted">Source unavailable.</span>'}${eventDate}</div>` :
           '<p>A possible link was found, but the work is not confirmed by a dated public source.</p>'}
       </li>`;
-    }).join('')}</ul>` : reference || published.length ? '' : `<p>${escape(empty)}</p>`}
+    }).join('')}</ul>` : directory || published.length ? '' : `<p>${escape(empty)}</p>`}
   </article>`;
 }
 
@@ -2410,6 +2420,9 @@ function renderContacts() {
       id:group.id, hidden:Boolean(centre && group !== centre)
     })).join('')}
     <p id="empty-contact-centre" class="empty"${(centre ? centre.rows.length : cards.length) ? ' hidden' : ''}>${centre ? 'No contacts in this buying centre.' : 'No named outreach contacts in this report.'}</p></section>
+    ${crmRelationships().length ? `<article class="panel"><h2>Existing CRM Contacts</h2>
+      ${crmRelationships().some(row => row.label === 'Mock fixture') ? '<p class="small muted">Includes fictional CRM data.</p>' : ''}
+      ${renderCRMRelationships()}</article>` : ''}
     ${renderPartnerEvidence()}
     ${renderMissingRoles()}</section>
   </div>`;
@@ -2763,9 +2776,8 @@ function firstTouchContext(draft) {
   </div>`;
 }
 
-function introductionMessage(contact, acquaintance = '') {
+function introductionMessage(contact, acquaintance = '', kind = state.introductionKinds[contact.id] || 'Personal Connection') {
   const company = state.view?.company?.display_name || trace().input?.name;
-  const kind = state.introductionKinds[contact.id] || 'Personal Connection';
   const template = state.view?.introduction_templates?.[kind] || '';
   const opener = draftsFor(contact.id).find(row => row.kind === 'first_email');
   const topic = opener?.writing_pass?.intro_topic || draftsFor(contact.id).find(row => row.guide)?.guide?.work || 'recurring engineering work';
@@ -4153,6 +4165,20 @@ document.addEventListener('submit', async event => {
   const name = form.dataset?.form || form.id;
   await work(name, async () => {
     switch (name) {
+      case 'partner-intro': {
+        const partner = state.view.company?.crm?.partner_contacts?.[form.dataset.index];
+        const target = person(data.get('target'));
+        if (!partner || !target) throw new Error('Choose an account contact for this introduction.');
+        const message = introductionMessage(target, partner.given_name || partner.name, 'Cognition Partner');
+        openDialog('Warm introduction', `<form id="copy-partner-intro">
+          <label class="field">Message to ${escape(partner.name)} · ${escape(partner.company)}
+            <textarea name="message" rows="8" required>${escape(message)}</textarea></label>
+          <div class="form-actions"><button class="primary" type="submit">Copy introduction request</button></div></form>`);
+        break;
+      }
+      case 'copy-partner-intro':
+        await copyText(String(data.get('message')).trim());
+        break;
       case 'introduction-form': {
         const contact = person(form.dataset.id);
         const acquaintance = String(data.get('acquaintance') || '').trim();

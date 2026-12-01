@@ -122,9 +122,9 @@ def start_run(
     if manual_sources and (offline or config["mode"] == "offline"):
         raise ValueError("Adding a source requires Live mode.")
     run_id, trace = start_trace(company, domain=domain, offline=offline, max_spend=max_spend, view=view)
-    if trace["mode"] == "offline" and (candidate := dbs_demo_candidate(company, domain)):
+    if trace["mode"] == "offline" and dbs_demo_candidate(company, domain):
         from .dbs_demo import open_demo
-        result = open_demo(trace, candidate)
+        result = open_demo(trace)
         if on_ready:
             on_ready(run_id)
         return result

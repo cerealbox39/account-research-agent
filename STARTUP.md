@@ -15,7 +15,7 @@ agent serve --port 8173
 Keep that terminal running. Open [Account Cracker on port 8173](http://127.0.0.1:8173).
 
 - **Live research** uses provider keys saved under **Connections**. Use the [Tavily report setup](README.md#tavily-report-and-ai-overview) when setting up the Detailed Report backend on a new machine.
-- **Offline demos** start with `agent serve --offline --port 8173`. Choose **Open DBS demo** or **Open UOB demo**. Each DBS launch starts a fresh editable copy of the bundled example. To walk through it, open Research → Internal Data, Draft outreach → Jamie Lin (demo), then Outreach results for Morgan’s simulated reply. Search history and tracked accounts reflect activity on this computer.
+- **Offline demos** start with `agent serve --offline --port 8173`. Choose **Open DBS demo** or **Open UOB demo**. Each DBS launch opens a fresh editable copy of saved run `r_040128_e232`. Open Research to see the saved report and Internal Data to see the fictional CRM notes. The saved run has no drafts or replies. Search history and tracked accounts reflect activity on this computer.
 - **Gmail reply sync** requires `python -m pip install -e '.[serve,gmail]'` and a Google Desktop OAuth client. Then open **Connections → Connect Gmail**. [Gmail setup guide](docs/gmail-setup.md)
 
 ## Pull an update and restart

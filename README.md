@@ -12,7 +12,7 @@ agent serve --offline
 
 Open **http://127.0.0.1:8000** and select **Open UOB demo**. The same light-only, responsive interface works on desktop and phone widths. No login, database, cloud service, frontend build or API keys are needed for offline replay. The server binds only to `127.0.0.1` or `localhost`. Use `--port 8173` to choose another local port.
 
-On the home screen, **Demo** offers the offline UOB replay and a bundled DBS Group example. Choose **Open DBS demo** for the same research, contacts, draft sequences and sample reply on each fresh checkout. Save **Tavily** and **OpenAI** under **API keys**, return to the home screen, and choose **Live**. Type a company name and select a suggested domain. An **Exa** key enables backup search and indexed text when Tavily has no usable results. For companies that web search providers miss, you can enter the official domain directly.
+On the home screen, **Demo** offers the offline UOB replay and a bundled DBS Group example. Choose **Open DBS demo** for a fresh copy of saved DBS run `r_040128_e232`, including its research and empty outreach sequence, plus fictional CRM notes under Internal Data. Save **Tavily** and **OpenAI** under **API keys**, return to the home screen, and choose **Live**. Type a company name and select a suggested domain. An **Exa** key enables backup search and indexed text when Tavily has no usable results. For companies that web search providers miss, you can enter the official domain directly.
 
 Use **Sources → Add source** to supply a public URL to a live run. You can also attach a public, text-based PDF up to 20 MB and use its public URL as the citation. The app starts a fresh run and keeps the original in History.
 

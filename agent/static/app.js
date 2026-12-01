@@ -552,11 +552,11 @@ function navigate(screen, contact = state.contact, {feedbackExcerpt = null} = {}
 
 function accountHeading({showRoute = false, showRerun = false, displayName = '', action = ''} = {}) {
   const account = trace().input || {};
-  const fictional = trace().demo_fixture || account.domain?.endsWith('.example');
+  const demoLabel = trace().source_run_id ? 'Saved demo' : (trace().demo_fixture || account.domain?.endsWith('.example')) ? 'Fictional demo' : '';
   const hq = state.view?.company?.account_details?.hq_location?.value;
   const route = state.view?.company?.route_display || {};
   const routeText = [route.label, route.detail].filter(Boolean).join(' · ') || 'Cold outreach';
-  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(displayName || state.view?.company?.display_name || account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(routeText)}</p>${showRerun ? '<button data-action="rerun-research">Re-run</button>' : ''}${action}</div>` : action && `<div class="actions account-heading-actions">${action}</div>`}</div>`;
+  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(displayName || state.view?.company?.display_name || account.name || account.domain || 'Account')}${demoLabel ? `<span class="fictional">${demoLabel}</span>` : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(routeText)}</p>${showRerun ? '<button data-action="rerun-research">Re-run</button>' : ''}${action}</div>` : action && `<div class="actions account-heading-actions">${action}</div>`}</div>`;
 }
 
 function accountDetailValue(key, fallback, prefix = '', suffix = '') {

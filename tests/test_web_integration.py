@@ -535,12 +535,14 @@ def test_dbs_demo_replays_the_same_account_in_two_clean_workspaces(tmp_path, mon
             assert view["company"]["crm"]["notes_label"] == "Mock fixture"
             assert all(row["rep_notes"] for row in view["company"]["crm"]["relationships"])
             assert len(view["company"]["crm"]["prior_touches"]) == 3
-            assert len(view["trace"]["contacts"]) == 3
-            assert len(view["sequence"]) == len(view["trace"]["drafts"]) == 12
-            assert view["ai_overview"]["key_contact_ids"] and view["business_report"]["sections"]
+            assert view["trace"]["source_run_id"] == "r_040128_e232"
+            assert view["trace"]["mode"] == "offline"
+            assert len(view["trace"]["sources"]) == 109
+            assert len(view["trace"]["facts"]) == 15
+            assert view["trace"]["report_summary"]["why_now"]
+            assert view["business_report"]["sections"]
+            assert view["sequence"] == view["trace"]["drafts"] == []
             history = client.get(f"/api/runs/{rid}/outreach-history").json()["entries"]
-            assert len(history) == 1 and history[0]["replies"][0]["tag"] == "Interested"
-            assert "older client" in history[0]["replies"][0]["text"]
-            assert post(client, view, "checks", contact_ids=["c_demo_jamie"], touch=1)
+            assert history == []
             snapshots.append(json.dumps([view, history], sort_keys=True).replace(rid, "RUN"))
     assert snapshots[0] == snapshots[1]

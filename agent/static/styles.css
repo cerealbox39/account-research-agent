@@ -1959,50 +1959,23 @@ button.contact-rank {
   color: var(--canvas)
 }
 
-.draft-person-meta, .sequence-paths label, .draft-channel-options {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-}
-
-.draft-person-meta {
-  font-size: var(--type-caption);
-  color: var(--muted);
-  margin-top: var(--space-2);
+.sequence-channels {
+  margin-top: var(--space-6)
 }
 
 .sequence-paths {
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--space-5)
 }
 
-.sequence-paths select {
-  width: auto;
-  font-size: var(--type-body);
+.sequence-paths .segmented,
+.sequence-channels .segmented {
+  max-width: 100%;
+  flex-wrap: wrap
 }
 
-.draft-channel-options {
-  gap: var(--space-1);
-  border-bottom: var(--border);
-}
-
-.draft-channel-options button {
-  background: transparent;
-  border-radius: 0;
-  border-bottom: 2px solid transparent;
-}
-
-.draft-channel-options button[aria-pressed="true"] {
-  color: var(--link);
-  border-bottom-color: currentColor;
-}
-
-.draft-channel-options button:hover:enabled { background: var(--tint) }
-
-.channel-guidance {
-  margin: var(--space-2) 0 var(--space-4);
-  padding: 0;
-  border: 0;
+.sequence-paths .note-hint,
+.sequence-channels .note-hint {
+  margin-top: var(--space-2)
 }
 
 .sendbar {

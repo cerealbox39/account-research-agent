@@ -40,7 +40,7 @@ def stale_openers(trace, steps, *, retry_note=None):
                 and ((guide and wrong_name or outdated) if retry_note is None else
                                row["id"] == retry_note and row["kind"] == "linkedin_note" and row.get("writing_notice"))
                 and statuses.get(row["id"]) in {"draft", "scheduled"} and row["contact"] not in replied
-                and original and not row.get("edit_diff")
+                and original and not row.get("edit_diff") and not row.get("formatting")
                 and all(row.get(k) == original.get(k) for k in ("subject", "text", "facts_used"))):
             result.setdefault(row["contact"], []).append(row["id"])
     return result

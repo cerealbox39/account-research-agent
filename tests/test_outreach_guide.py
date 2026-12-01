@@ -369,3 +369,29 @@ def test_legacy_followups_reopen_with_a_use_case_impact_and_link(warm_sequence, 
     bad["text"] = bad["text"].replace(bad["proof"]["url"], "")
     _, checks = check_plan(saved, core.load_sequence(run_id), [contact], bad["touch"], {}, [])
     assert next(c for c in checks if c["id"] == "sourced_claims")["result"] == "fail"
+
+
+def test_edit_preserves_rich_body_and_plain_links_for_delivery(warm_sequence):
+    import base64
+    from email import message_from_bytes
+    from agent import gmail
+    from agent.draft_format import draft_bodies
+
+    run_id, trace = warm_sequence()
+    row = next(r for r in trace["drafts"] if r["kind"] == "first_email")
+    greeting, rest = row["text"].split("\n", 1)
+    runs = [{"text": greeting, "bold": True, "italic": True, "underline": True,
+             "href": "https://example.org/story"}, {"text": "\n" + rest}]
+    plain, html = draft_bodies(runs)
+    args = (run_id, row["contact"], row["channel"], row["touch"])
+    core.edit_draft(*args, text=plain, formatting=runs)
+    saved = next(r for r in core.load_trace(run_id)["drafts"] if r["id"] == row["id"])
+    assert saved["formatting"] == runs and saved["text"] == plain
+    message = message_from_bytes(base64.urlsafe_b64decode(gmail._mime("rep@example.org", "Test", plain, html)["raw"]))
+    assert [part.get_content_type() for part in message.get_payload()] == ["text/plain", "text/html"]
+    assert '<a href="https://example.org/story"><u><em><strong>' in html
+    with pytest.raises(ValueError):
+        core.edit_draft(*args, text=plain, formatting=[{"text": plain, "href": "javascript:invalid"}])
+    with pytest.raises(ValueError):
+        core.edit_draft(*args, text=plain, formatting=[{"text": "Different body"}])
+    assert "formatting" not in core.edit_draft(*args, text=row["text"], formatting=[])

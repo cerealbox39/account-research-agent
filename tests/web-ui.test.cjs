@@ -1902,7 +1902,7 @@ test('Review step opens a single email dialog and saves edits before rechecking 
   assert.equal(run('state.screen'), 'sequence');
   assert.equal(calls[0].title, 'Review Step 1 · Mei Tan');
   const html = calls[0].html;
-  assert.match(html, /data-recipient="mei"[\s\S]*name="subject"[\s\S]*<textarea name="text"[\s\S]*I've reviewed the draft[\s\S]*Pre-send checks[\s\S]*Send via email/);
+  assert.match(html, /data-recipient="mei"[\s\S]*name="subject"[\s\S]*id="review-rich-body"[\s\S]*I've reviewed the draft[\s\S]*Pre-send checks[\s\S]*Send via email/);
   assert.doesNotMatch(html, /Wei Lim|id="later"/);
   assert.equal(run('canSend()'), false);
   elements['#human-approval'].checked = true;
@@ -2766,7 +2766,7 @@ test('the draft page and editor show the top three Why now signals beside the dr
   assert.equal([...editAside.matchAll(/<li>/g)].length, 3);
   run(`state.draftEdit={subject:'Unsaved subject',text:'Unsaved <body>'}`);
   const rerendered = run('renderSequence()');
-  assert.match(rerendered, /value="Unsaved subject"[\s\S]*>Unsaved &lt;body&gt;<\/textarea>/);
+  assert.match(rerendered, /value="Unsaved subject"[\s\S]*>Unsaved &lt;body&gt;<\/div>/);
   run(`stopEditingDraftFor('another-contact')`);
   assert.match(run('renderSequence()'), /Unsaved &lt;body&gt;/);
   run(`stopEditingDraftFor(contactId(activeDraft()) || state.contact)`);
@@ -3099,4 +3099,13 @@ test('the case study opens from the customer name in the result sentence', () =>
   const html = run(`draftBody({text:'EBANX (https://devin.ai/customers/ebanx) reports 92%.',
     proof:{name:'EBANX',url:'https://devin.ai/customers/ebanx'}})`);
   assert.match(html, /href="https:\/\/devin\.ai\/customers\/ebanx"[^>]*>EBANX<\/a> reports 92%\./);
+});
+
+test('formatting part of a link keeps one destination in rich and plain copies', () => {
+  const run = browser();
+  run(`const runs = [{text:'Read '},{text:'the ',href:'https://example.org/story'},
+    {text:'case',href:'https://example.org/story',bold:true,italic:true,underline:true},{text:'.'}]`);
+  assert.equal(run('formattedBody(runs,false)'), 'Read the case (https://example.org/story).');
+  assert.match(run('formattedBody(runs,true)'), /the <u><em><strong>case<\/strong><\/em><\/u><\/a>\./);
+  assert.equal(run("initialEditorBody({},'New text',[])"), 'New text');
 });

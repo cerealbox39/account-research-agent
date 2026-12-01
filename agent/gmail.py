@@ -5,6 +5,7 @@ The google libraries are imported lazily so the offline test suite never needs t
 import base64
 import json
 import os
+from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -143,24 +144,29 @@ def status():
             "reason": None if _read_token() else "credentials.json found; run agent gmail-auth once"}
 
 
-def _mime(to, subject, body):
+def _mime(to, subject, body, html=None):
     if not to or "@" not in to:
         raise ValueError("A recipient email address is required for Gmail delivery")
     message = MIMEText(body, "plain", "utf-8")
+    if html is not None:
+        alternative = MIMEMultipart("alternative")
+        alternative.attach(message)
+        alternative.attach(MIMEText(html, "html", "utf-8"))
+        message = alternative
     message["to"] = to
     message["subject"] = subject or ""
     return {"raw": base64.urlsafe_b64encode(message.as_bytes()).decode("ascii")}
 
 
-def create_draft(service, to, subject, body):
+def create_draft(service, to, subject, body, *, html=None):
     """Create a Gmail draft the rep reviews and sends themselves. Returns the draft id."""
-    created = service.users().drafts().create(userId="me", body={"message": _mime(to, subject, body)}).execute()
+    created = service.users().drafts().create(userId="me", body={"message": _mime(to, subject, body, html)}).execute()
     return created["id"]
 
 
-def send_message(service, to, subject, body):
+def send_message(service, to, subject, body, *, html=None):
     """Send the email immediately. Returns the message id."""
-    sent = service.users().messages().send(userId="me", body=_mime(to, subject, body)).execute()
+    sent = service.users().messages().send(userId="me", body=_mime(to, subject, body, html)).execute()
     return sent["id"]
 
 

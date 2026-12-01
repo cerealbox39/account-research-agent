@@ -3849,3 +3849,9 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
 
 .tools button.primary[data-screen="accounts"] { background: var(--blue); color: var(--canvas) }
 .tools button.primary[data-screen="accounts"]:hover { background: var(--action-hover) }
+
+.draft-editor-frame { border: var(--border); border-radius: var(--radius-control); background: var(--canvas); }
+.draft-toolbar { display: flex; gap: var(--space-1); padding: var(--space-1); border-bottom: var(--border); }
+.draft-toolbar button { min-width: var(--control-compact); min-height: var(--control-compact); border-radius: var(--radius-control); }
+.rich-body { min-height: 14rem; padding: var(--space-3); white-space: pre-wrap; overflow-wrap: anywhere; font-weight: var(--weight-normal); }
+.rich-body:focus-visible { outline: var(--focus-ring); border-radius: var(--radius-control); }

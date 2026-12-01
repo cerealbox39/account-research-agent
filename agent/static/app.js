@@ -1372,9 +1372,94 @@ function renderUsefulInformation(contact) {
       ${reportBullets(pains.filter(row => row.devin_relevance !== 'no'), 'outreach-pain-points', 'No sourced pain points found.')}</section></aside>`;
 }
 
+function formatRuns(editor) {
+  const runs = [];
+  function read(node, marks) {
+    if (node.nodeType === 3 || node.nodeName === 'BR') {
+      const text = node.nodeType === 3 ? node.nodeValue : '\n';
+      if (text) runs.push({...marks, text});
+      return;
+    }
+    const next = {...marks};
+    if (['B','STRONG'].includes(node.nodeName)) next.bold = true;
+    if (['I','EM'].includes(node.nodeName)) next.italic = true;
+    if (node.nodeName === 'U') next.underline = true;
+    const url = node.nodeName === 'A' && safeURL(node.getAttribute('href'));
+    if (url) next.href = url;
+    if (['DIV','P'].includes(node.nodeName) && node !== editor && node.previousSibling) runs.push({text:'\n'});
+    for (const child of node.childNodes) read(child, next);
+  }
+  read(editor, {});
+  return runs;
+}
+
+function formattedBody(runs, html) {
+  let result = '', label = '', content = '', url = null;
+  function finish() {
+    if (html) result += url ? '<a href="' + escape(url) + '" target="_blank" rel="noopener noreferrer">' + content + '</a>' : content;
+    else result += url && label !== url ? label + ' (' + url + ')' : label;
+    label = content = '';
+  }
+  for (const run of runs) {
+    const href = safeURL(run.href);
+    if (href !== url) { finish(); url = href; }
+    label += run.text;
+    let part = escape(run.text);
+    for (const [key, tag] of [['bold','strong'],['italic','em'],['underline','u']]) {
+      if (run[key]) part = '<' + tag + '>' + part + '</' + tag + '>';
+    }
+    content += part;
+  }
+  finish();
+  return result;
+}
+
+function initialEditorBody(draft, text, formatting) {
+  if (formatting !== undefined) return formatting.length ? formattedBody(formatting, true) : escape(text);
+  if (draft.formatting && text === draft.text) return formattedBody(draft.formatting, true);
+  const proof = draft.proof;
+  const anchor = proof?.name && safeURL(proof.url) && proof.name + ' (' + proof.url + ')';
+  return anchor ? text.split(anchor).map(escape).join(link(proof.url, proof.name)) : escape(text);
+}
+
+function richEditor(draft, text, formatting, id) {
+  const controls = [['bold','Bold','<strong>B</strong>'],['italic','Italic','<em>I</em>'],
+    ['underline','Underline','<u>U</u>'],['createLink','Add link','Link']];
+  return `<div class="field"><span id="${id}-label">Draft</span><div class="draft-editor-frame">
+    <div class="draft-toolbar" role="group" aria-label="Text formatting">${controls.map(([cmd,label,icon]) =>
+      `<button type="button" data-action="format-draft" data-command="${cmd}" aria-label="${label}" title="${label}">${icon}</button>`).join('')}</div>
+    <div id="${id}" class="rich-body" role="textbox" aria-multiline="true" aria-labelledby="${id}-label" contenteditable="true">${initialEditorBody(draft,text,formatting)}</div></div></div>`;
+}
+
 function renderEditDraft(draft) {
   const {subject = draft.subject || '', text = draft.text || draft.body || ''} = state.draftEdit;
-  return `<form id="edit-draft-form">${draft.channel === 'whatsapp' ? '' : `<label class="field">Subject<input name="subject" maxlength="500" value="${escape(subject)}"></label>`}<label class="field">Draft<textarea name="text" required maxlength="30000" style="min-height:280px">${escape(text)}</textarea></label><p class="note-hint">The core saves the edit diff for feedback.</p><div class="form-actions"><button type="button" data-action="cancel-edit-draft">Cancel</button><button class="primary" type="submit">Save draft</button></div></form>`;
+  return `<form id="edit-draft-form">${draft.channel === 'whatsapp' ? '' : `<label class="field">Subject<input name="subject" maxlength="500" value="${escape(subject)}"></label>`}
+    ${richEditor(draft, text, state.draftEdit.formatting, 'draft-rich-body')}
+    <div class="form-actions"><button type="button" data-action="cancel-edit-draft">Cancel</button><button class="primary" type="submit">Save draft</button></div></form>`;
+}
+
+function applyDraftFormat(command, control) {
+  const editor = control.closest('.draft-editor-frame').querySelector('.rich-body');
+  const selection = window.getSelection();
+  if (!editor || !selection.rangeCount || !editor.contains(selection.anchorNode) || !editor.contains(selection.focusNode)) {
+    notice('Select the draft text to format.', 'info');
+    return;
+  }
+  const range = selection.getRangeAt(0).cloneRange();
+  let url;
+  if (command === 'createLink') {
+    const supplied = window.prompt('Link URL', 'https://');
+    if (!supplied) return;
+    url = safeURL(supplied);
+    if (!url) { notice('Enter a valid HTTP or HTTPS link.', 'error'); return; }
+  }
+  editor.focus();
+  selection.removeAllRanges();
+  selection.addRange(range);
+  document.execCommand('styleWithCSS', false, false);
+  if (url && range.collapsed) document.execCommand('insertHTML', false, '<a href="' + escape(url) + '">' + escape(url) + '</a>');
+  else document.execCommand(command, false, url);
+  editor.dispatchEvent(new Event('input', {bubbles:true}));
 }
 
 const buyingSignalSummaries = {
@@ -2672,6 +2757,7 @@ function renderIntroduction(contact) {
 }
 
 function draftBody(draft) {
+  if (draft.formatting) return formattedBody(draft.formatting, true);
   const body = draft.text || draft.body || '';
   const url = draft.proof?.url;
   if (!url || !/^https:\/\/devin\.ai\/customers\/[\w-]+$/.test(url)) return escape(body);
@@ -2860,8 +2946,9 @@ function approvalPayload() {
     ...approvalRecipientPayload()};
 }
 
-function reviewHasEdits({draft, subject, text}) {
-  return subject !== (draft.subject || '') || text !== (draft.text || draft.body || '');
+function reviewHasEdits({draft, subject, text, formatting}) {
+  return subject !== (draft.subject || '') || text !== (draft.text || draft.body || '') ||
+    (formatting !== undefined && JSON.stringify(formatting) !== JSON.stringify(draft.formatting || []));
 }
 
 function reviewDialogHTML(review) {
@@ -2875,7 +2962,7 @@ function reviewDialogHTML(review) {
   return `<div id="review-draft" class="review-draft">
     ${fields || (draft.channel === 'email' ? '<p class="note-hint">This draft has no available recipient. Check its route before preparing it.</p>' : '')}
     ${draft.channel === 'email' ? `<label class="field">Subject<input name="subject" maxlength="500" value="${escape(subject)}"></label>` : ''}
-    <label class="field">Draft<textarea name="text" required maxlength="30000" rows="8">${escape(text)}</textarea></label>
+    ${richEditor(draft, text, review.formatting, 'review-rich-body')}
     <label class="check-label"><input id="human-approval" type="checkbox" data-action="human-approval">I've reviewed the draft</label>
     <details open><summary>Pre-send checks · <span id="approval-check-summary" aria-live="polite">${escape(approvalCheckSummary(groups, whatsappOnly))}</span></summary><div id="approval-checks" class="detail-body">${approvalChecksHTML(groups, whatsappOnly)}</div></details>
     <div class="sendbar"><button id="send-button" class="primary" data-action="send" disabled>${action}</button></div>
@@ -2911,16 +2998,16 @@ async function openReviewDialog(id, touch, {via} = {}) {
 
 if (globalThis.window) window.openReviewDialog = openReviewDialog;
 
-function saveDraft(draft, text, subject) {
+function saveDraft(draft, text, subject, formatting) {
   return action('edit-draft', {contact_id: contactId(draft) || state.contact, channel: draft.channel,
-    touch: draft.touch, text, subject});
+    touch: draft.touch, text, subject, ...(formatting !== undefined ? {formatting} : {})});
 }
 
 async function approveReviewDraft(review) {
   if (reviewHasEdits(review)) {
     const {text, subject} = review;
     if (!text.trim()) throw new Error('Enter a draft before approving it.');
-    review.draft = await saveDraft(review.draft, text, review.draft.channel === 'email' ? subject : null);
+    review.draft = await saveDraft(review.draft, text, review.draft.channel === 'email' ? subject : null, review.formatting);
     if (state.review !== review || reviewHasEdits(review)) return;
   }
   await runChecks();
@@ -2941,7 +3028,7 @@ function showReviewResult(review, result) {
   const recipient = contacts().find(row => row.name === review.draft.recipient);
   const profile = contactLinkedIn(recipient);
   $('#review-draft').innerHTML = compose
-    ? `<p>Ready for ${escape(compose.to)}.</p><p class="note-hint">Click Send in Gmail. The app can't confirm delivery.</p>
+    ? `<p>Ready for ${escape(compose.to)}.</p>${review.draft.formatting ? '<p>Paste the formatted draft into Gmail to keep its styling.</p><button data-action="copy-review">Copy formatted draft</button>' : ''}<p class="note-hint">Click Send in Gmail. The app can't confirm delivery.</p>
       ${outcome?.id ? `<form id="confirm-review-sent"><label class="check-label"><input type="checkbox" required>Confirm sent</label>
       <div class="form-actions">${link(compose.url, 'Open in Gmail ↗', 'secondary-link')}<button type="button" data-action="close-dialog">Send later</button><button type="submit" class="primary">Save confirmation</button></div></form>` :
       `<div class="form-actions">${link(compose.url, 'Open in Gmail ↗', 'secondary-link')}<button data-action="close-dialog">Done</button></div>`}`
@@ -3518,6 +3605,21 @@ function jumpToComment(id) {
     preventScroll: true
   });
 }
+async function copyDraft(draft) {
+  if (draft?.formatting && navigator.clipboard?.write && globalThis.ClipboardItem) {
+    const html = formattedBody(draft.formatting, true).replace(/\n/g, '<br>');
+    try {
+      await navigator.clipboard.write([new ClipboardItem({
+        'text/plain': new Blob([draft.text], {type:'text/plain'}),
+        'text/html': new Blob([html], {type:'text/html'}),
+      })]);
+      notice('Copied.');
+      return;
+    } catch { /* Fall back to plain text on browsers without rich clipboard access. */ }
+  }
+  await copyText(draft?.text || draft?.body || '');
+}
+
 async function copyText(text) {
   try {
     await navigator.clipboard.writeText(text);
@@ -3814,13 +3916,16 @@ document.addEventListener('click', async event => {
       case 'select-reach':
         selectReach(control.dataset.method);
         break;
+      case 'format-draft':
+        applyDraftFormat(control.dataset.command, control);
+        break;
       case 'edit-draft': {
         const draft = activeDraft();
         if (!draft) return;
         state.editingDraft = draftKey(draft);
         state.draftEdit = {};
         render();
-        document.querySelector('#edit-draft-form textarea')?.focus();
+        document.querySelector('#draft-rich-body')?.focus();
         break;
       }
       case 'cancel-edit-draft':
@@ -3829,7 +3934,7 @@ document.addEventListener('click', async event => {
         break;
       case 'copy-draft':
         if (!canCopyDraft()) return;
-        await copyText(activeDraft()?.text || activeDraft()?.body || '');
+        await copyDraft(activeDraft());
         break;
       case 'approve-all':
         await enterApproval();
@@ -3848,7 +3953,7 @@ document.addEventListener('click', async event => {
         updateSendGate();
         break;
       case 'copy-review':
-        if (state.review?.result) await copyText(state.review.text);
+        if (state.review?.result) await copyDraft(state.review.draft);
         break;
       case 'send': {
         if (!canSend(true)) return;
@@ -4092,7 +4197,10 @@ document.addEventListener('submit', async event => {
         break;
       case 'edit-draft-form': {
         const draft = activeDraft();
-        await saveDraft(draft, data.get('text'), data.get('subject'));
+        const runs = formatRuns($('#draft-rich-body'));
+        const text = formattedBody(runs, false);
+        if (!text.trim()) throw new Error('Enter draft text before saving.');
+        await saveDraft(draft, text, data.get('subject'), runs.some(r => Object.keys(r).length > 1) ? runs : []);
         stopEditingDraft();
         state.checks = null;
         render();
@@ -4204,14 +4312,19 @@ document.addEventListener('input', event => {
   }
   if (event.target.matches('#notes-form textarea, #mobile-notes-form textarea')) state.notesDraft = event.target.value;
   if (event.target.matches('#notes-form select, #mobile-notes-form select')) state.interestDraft = event.target.value;
+  if (event.target.id === 'draft-rich-body') state.draftEdit.formatting = formatRuns(event.target);
   if (event.target.matches('#edit-draft-form [name]')) state.draftEdit[event.target.name] = event.target.value;
   if (event.target.matches('#introduction-form [name="acquaintance"]')) {
     const id = event.target.form.dataset.id;
     state.introductionNames[id] = event.target.value;
     $('#introduction-message').textContent = introductionMessage(person(id), event.target.value);
   }
-  if (state.review && event.target.matches('#review-draft [name]:not([readonly])')) {
-    state.review[event.target.name] = event.target.value;
+  if (state.review && (event.target.id === 'review-rich-body' || event.target.matches('#review-draft [name]:not([readonly])'))) {
+    if (event.target.id === 'review-rich-body') {
+      const runs = formatRuns(event.target);
+      state.review.text = formattedBody(runs, false);
+      state.review.formatting = runs.some(r => Object.keys(r).length > 1) ? runs : [];
+    } else state.review[event.target.name] = event.target.value;
     state.approved = false;
     state.checks = null;
     ++checksVersion;
@@ -4420,6 +4533,24 @@ async function readRoute() {
   if (position) window.scrollTo(0, position.y);
   else if (state.screen === 'research' && params.has('fact')) focusResearchFact(params.get('fact'));
 }
+document.addEventListener('mousedown', event => {
+  if (event.target.closest('[data-action="format-draft"]')) event.preventDefault();
+});
+document.addEventListener('paste', event => {
+  if (!event.target.closest('.rich-body')) return;
+  event.preventDefault();
+  document.execCommand('insertText', false, event.clipboardData.getData('text/plain'));
+});
+document.addEventListener('drop', event => {
+  if (event.target.closest('.rich-body')) event.preventDefault();
+});
+document.addEventListener('beforeinput', event => {
+  if (event.target.classList.contains('rich-body') && ['insertParagraph','insertLineBreak'].includes(event.inputType)) {
+    event.preventDefault();
+    document.execCommand('insertText', false, '\n');
+  }
+});
+
 history.scrollRestoration = 'manual';
 window.addEventListener('popstate', () => work('navigation', readRoute));
 new ResizeObserver(() => {

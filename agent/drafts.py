@@ -5,6 +5,7 @@ from collections import defaultdict, deque
 import yaml
 
 from .cold_email import STYLE as FIRST_TOUCH_STYLE, compose_first_touch, role_angle
+from .draft_format import draft_bodies
 from . import outreach_guide, outreach_writer
 from .company import evidence_date
 from .config import ROOT, document_version, load_yaml
@@ -963,7 +964,7 @@ def copy_contents(draft):
     return draft["text"], draft["subject"], draft["facts_used"]
 
 
-def edit_saved_draft(trace, contact_id, channel, touch, text, subject=None, facts_used=None):
+def edit_saved_draft(trace, contact_id, channel, touch, text, subject=None, facts_used=None, formatting=None):
     draft = next((row for row in trace["drafts"] if (row["contact"], row["channel"], row["touch"]) ==
                   (contact_id, channel, touch)), None)
     if draft is None:
@@ -982,12 +983,23 @@ def edit_saved_draft(trace, contact_id, channel, touch, text, subject=None, fact
     if draft.get("guide"):
         _, canonical = outreach_guide.render(trace, draft, facts)
         meeting_ask = next((line for line in canonical.splitlines() if line.startswith("Open to 15 minutes")), None)
-    count = validate_copy(text, current_subject, draft, hard_limits(rules),
+    if formatting is not None:
+        if (formatting != [] and draft_bodies(formatting)[0] != text) or len(text) > 30000:
+            raise ValueError("Formatted content must match the draft text.")
+    elif draft["text"] == text:
+        formatting = draft.get("formatting")
+    checked_text = draft_bodies(formatting, include_urls=False, proof_url=(draft.get("proof") or {}).get("url"))[0] if formatting else text
+    count = validate_copy(checked_text, current_subject, draft, hard_limits(rules),
                           allowed_number_text="\n".join([draft["offer"], *(facts[key]["claim"] for key in keys)]),
                           meeting_ask=meeting_ask)
     original = draft["original"]
     updated = diff(original["subject"] + "\n\n" + original["text"] + "\n", current_subject + "\n\n" + text + "\n")
-    changed = copy_contents(draft) != (text, current_subject, keys)
+    changed_style = draft.get("formatting") != formatting
+    if formatting:
+        draft["formatting"] = formatting
+    else:
+        draft.pop("formatting", None)
+    changed = changed_style or copy_contents(draft) != (text, current_subject, keys)
     draft.update(text=text, subject=current_subject, facts_used=keys, edit_diff=updated, word_count=count)
     return draft, changed
 

@@ -10,6 +10,7 @@ from . import outreach_guide, outreach_writer
 from .cold_email import STYLE as FIRST_TOUCH_STYLE, first_touch_lines, verified_proof
 from .config import ROOT
 from .contacts import name_key
+from .draft_format import draft_bodies
 from .drafts import active_rules, unverified_numbers
 from .evidence import evidence_facts
 from .evidence_sources import iso_day
@@ -241,6 +242,8 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
             duplicate_ids.append(row["id"])
         quotes = supported_text(row, facts, company_name)
         text, subject = row["text"], row["subject"]
+        if row.get("formatting"):
+            text, _ = draft_bodies(row["formatting"], include_urls=False, proof_url=(row.get("proof") or {}).get("url"))
         grounded = {}
         first_touch = row.get("first_touch")
         fixed = first_touch_lines(trace, row, facts) if first_touch else outreach_lines(trace, row, grounded=grounded)

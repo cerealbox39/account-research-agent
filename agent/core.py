@@ -21,6 +21,7 @@ from .config import ROOT, load_run_config, load_yaml, positioning_version, rules
 from .contact_report import contact_summary
 from .contact_research import research_contacts
 from .contacts import add_contact, deprioritise_contact, name_key, rank_contact, restore_contact, set_included, verify_contact
+from .draft_format import draft_bodies
 from .drafts import (
     DELIVERED_STATES, LEGACY_DRAFT_DEFAULTS, copy_contents, edit_saved_draft, read_sequence, research_drafts,
     settings_for, use_whatsapp_copy, write_draft_settings, write_sequence,
@@ -415,6 +416,7 @@ def append_outreach_email(run_id: str, contact_id: str, day: int, after_touch: i
     row["facts_used"] = [base["guide"]["trigger"]] if base["guide"]["trigger"] else []
     title, body = outreach_guide.render(trace, row, evidence_facts(trace))
     row.pop("writing_pass", None)
+    row.pop("formatting", None)
     row.update(subject=title, text=body)
     rules = active_rules((ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8"))
     outreach_writer.polish(trace, [row], evidence_facts(trace), settings_for(), rules, load_run_config()["max_spend"])
@@ -429,14 +431,14 @@ def append_outreach_email(run_id: str, contact_id: str, day: int, after_touch: i
 
 def edit_draft(
     run_id: str, contact_id: str, channel: str, touch: int, *, text: str,
-    subject: str | None = None, facts_used: Iterable[str] | None = None,
+    subject: str | None = None, facts_used: Iterable[str] | None = None, formatting: list | None = None,
 ) -> Record:
     trace = load_trace(run_id)
     steps = load_sequence(run_id)
     if any((row["contact"], row["channel"], row["touch"]) == (contact_id, channel, touch)
            and row["status"] in DELIVERED_STATES for row in steps):
         raise ValueError("Cannot edit a delivered sequence step; choose an unsent step")
-    row, changed = edit_saved_draft(trace, contact_id, channel, touch, text, subject, facts_used)
+    row, changed = edit_saved_draft(trace, contact_id, channel, touch, text, subject, facts_used, formatting)
     if changed and channel == "whatsapp" and any(step["id"] == row["id"] and step["status"] == "copy_ready" for step in steps):
         blocked_steps = [step for step in steps if step["status"] == "blocked"]
         write_sequence(trace_path(run_id).with_name("sequence.yml"), trace, load_run_config()["send_mode"],
@@ -619,10 +621,9 @@ def send(
             if draft["channel"] != "email":
                 continue
             try:
-                if send_mode == "gmail_send":
-                    gmail_id = send_message(gmail_service, recipients[draft["id"]], draft["subject"], draft["text"])
-                else:
-                    gmail_id = create_draft(gmail_service, recipients[draft["id"]], draft["subject"], draft["text"])
+                deliver = send_message if send_mode == "gmail_send" else create_draft
+                options = {"html": draft_bodies(draft["formatting"])[1]} if draft.get("formatting") else {}
+                gmail_id = deliver(gmail_service, recipients[draft["id"]], draft["subject"], draft["text"], **options)
                 delivery["delivered"].append({"id": draft["id"], "gmail_id": gmail_id})
                 if send_mode == "gmail_draft":
                     copies.add(draft["id"])

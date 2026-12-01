@@ -20,7 +20,7 @@ ENGINEERING_ROLES = (
     "CTO, CIO, Group Head of Technology and Operations, Head of Applications Technology and Operations, "
     "Head of Enterprise Technologies, Group Strategy and Transformation, "
     "Head of Engineering, Engineering Director, Platform Engineering, Developer Experience, "
-    "Software and Application Development, Data and AI, SRE, Cloud, Core Banking and Modernisation"
+    "Chief of Staff for Technology or Engineering, Software and Application Development, Data and AI, SRE, Cloud, Core Banking and Modernisation"
 )
 LIVE_PROMPT = (
     PROMPT + " Focus on named engineering sponsors and leads in these roles: " + ENGINEERING_ROLES + ". "
@@ -29,6 +29,7 @@ LIVE_PROMPT = (
     "technology or transformation. Keep CISO and technology risk contacts as support."
 )
 CONTACT_SEARCHES = (
+    ("developer_productivity", "internal AI coding agents software development engineering director developer productivity engineering team interview"),
     ("sponsors", "current Chief Information Officer (CIO) Chief Technology Officer (CTO) "
      "Group Head Technology and Operations Enterprise Technologies Applications Group Strategy and Transformation "
      "technology sponsor leadership biography or appointment"),
@@ -56,7 +57,7 @@ LEADERSHIP_PAGE = re.compile(r"leadership|management[-_/ ]committee|executive[-_
 EMPLOYER_SUFFIX = re.compile(r"(?:,?\s+(?:limited|ltd\.?|incorporated|inc\.?|plc|llc|corporation|corp\.?))+$", re.I)
 ROLE_TEXT = re.compile(
     r"\b(?:chief information officer|chief technology officer|chief digital officer|chief information security officer"
-    r"|CIO|CTO|CISO|reports? to|head of|director of|vice president|leadership|moderni[sz]ation lead)\b", re.I,
+    r"|engineering director|chief of staff|CIO|CTO|CISO|reports? to|head of|director of|vice president|leadership|moderni[sz]ation lead)\b", re.I,
 )
 REPORTS = re.compile(r"\b(?:reports?|reporting) to\s+(?:the\s+)?([^.;,]{2,100}?)(?=\s+(?:and|who)\b|[.;,]|$)", re.I)
 DATES = re.compile(

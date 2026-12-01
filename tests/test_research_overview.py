@@ -198,7 +198,8 @@ def test_contact_enrichment_rejects_changed_titles_and_employers_and_includes_cu
         return contact_record(name, title, "predicted", "Older role clue.", official, config=hierarchy(live=True))
 
     roster = [row("Sam Changed", "CTO"), row("Robin Former", "Engineering Director"),
-              row("Jamie Executive", "CTO"), row("Alex Scoped", "Head of Engineering, Data and AI")]
+              row("Jamie Executive", "CTO"), row("Alex Scoped", "Head of Engineering, Data and AI"),
+              row("Lee Example", "Engineering Director")]
     trace = {"input": {"name": company, "domain": "acme.example"}, "contacts": roster, "sources": [], "ai_overview": {
         "leadership_people": [{"name": "Taylor Unchecked", "role": "Engineering Director", "url": official}],
     }}
@@ -206,6 +207,7 @@ def test_contact_enrichment_rejects_changed_titles_and_employers_and_includes_cu
         ("Sam Changed", "COO", company), ("Robin Former", "Engineering Director", "Other Bank"),
         ("Jamie Executive", "Chief Technology Officer", company), ("Alex Scoped", "Head of Engineering, Data & AI", company),
         ("Riley Security", "Chief Information Security Officer", company),
+        ("Lee Example", "Chief of Staff - Technology", company),
     ]
     profiles = []
     for name, title, employer in active:
@@ -228,19 +230,21 @@ def test_contact_enrichment_rejects_changed_titles_and_employers_and_includes_cu
         "title": "Casey Example (@casey)", "url": "https://x.com/casey",
         "text": "# Casey Example (@casey)\n\nex-Engineering @ Acme, now at Other Bank",
     }]})
+    monkeypatch.setattr(report_people.ResearchSearch, "indexed_people", lambda *a: {"results": []})
     report_people.enrich_people_and_jobs(trace, SimpleNamespace(snapshots=None),
                                          {"OPENAI_API_KEY": "mock", "TAVILY_API_KEY": "mock"}, None, company)
 
-    sponsor, company_sourced, head, gatekeeper = trace["contacts"]
+    sponsor, company_sourced, head, deputy, gatekeeper = trace["contacts"]
     assert [row["name"] for row in trace["contacts"]] == [
-        "Jamie Executive", "Morgan Official", "Alex Scoped", "Riley Security",
+        "Jamie Executive", "Morgan Official", "Alex Scoped", "Lee Example", "Riley Security",
     ]
     assert company_sourced["linkedin_check_inconclusive"] and not company_sourced.get("linkedin_role_checked")
     assert company_sourced["role_source"] == official
-    assert all(row["role_status"] == "confirmed" and row["linkedin_role_checked"] for row in (sponsor, head, gatekeeper))
+    assert all(row["role_status"] == "confirmed" and row["linkedin_role_checked"] for row in (sponsor, head, deputy, gatekeeper))
     assert head["reports_to"] is None and head["possible_reports_to"] == sponsor["id"]
     assert trace["ai_overview"]["key_contact_ids"] == [sponsor["id"], company_sourced["id"]]
-    assert trace["ai_overview"]["next_level_contact_ids"] == [head["id"]]
+    assert trace["ai_overview"]["next_level_contact_ids"] == [head["id"], deputy["id"]]
+    assert deputy["title"] == "Chief of Staff - Technology"
     assert gatekeeper["centre"] == "security_risk"
     assert "Security / risk lead" not in contact_summary(trace)["missing_roles"]
     assert any(source["type"] == "former_contact_bio" and source["url"] == "https://x.com/casey"
@@ -622,6 +626,7 @@ def test_contact_timeout_recovers_leader_from_cited_company_article(monkeypatch)
     monkeypatch.setattr(report_people, "web_search_request", lambda *a, **kw: ({}, "Request failed or timed out"))
     monkeypatch.setattr(report_people, "check_reported_departures", lambda *a: set())
     monkeypatch.setattr(report_people, "find_open_jobs", lambda *a: [])
+    monkeypatch.setattr(report_people, "indexed_current_roles", lambda *a: {})
     site = SimpleNamespace(fetch=fetch, search=None, snapshots=None)
 
     report_people.enrich_people_and_jobs(trace, site, {"TAVILY_API_KEY": "mock", "OPENAI_API_KEY": "mock"}, Spend(1), "Acme")
@@ -631,3 +636,32 @@ def test_contact_timeout_recovers_leader_from_cited_company_article(monkeypatch)
     assert contact["name"] == "Maya Chen" and contact["role_source"] == blog
     assert contact["linkedin_check_inconclusive"]
     assert trace["ai_overview"]["contact_verification_error"] == "Request failed or timed out"
+
+def test_indexed_roles_require_a_named_personal_profile_and_current_experience(monkeypatch):
+    from agent import report_people
+
+    url = "https://www.linkedin.com/in/lee-example"
+    results = [
+        {"title": "Lee Example - Acme", "url": url, "text":
+            "## Experience\n- Chief of Staff - Technology at Acme (Dec 2021 to present)\n"
+            "- Engineering Director at Acme (2019 to 2021)"},
+        {"title": "Lee Other - Acme", "url": url, "text": "CTO at Acme (2020 to present)"},
+    ]
+    monkeypatch.setattr(report_people.ResearchSearch, "indexed_people", lambda *a: {"results": results})
+    assert report_people.indexed_current_roles(None, "Acme", ["Lee Example"]) == {
+        "lee example": [{"title": "Chief of Staff - Technology", "employer": "Acme", "url": url, "past": False}]}
+
+
+def test_prior_names_are_scoped_to_confirmed_roles_at_same_account(monkeypatch):
+    from agent import report_people, run
+
+    def record(domain, name):
+        return ({"run_id": name, "mode": "live", "domain": domain},
+                {"contacts": [{"name": name, "role_status": "confirmed", "centre": "engineering_platform",
+                               "role_source": f"https://{domain}/leadership"}]})
+
+    records = [record("other.example", "Other Person"), record("acme.example", "Lee Example")]
+    monkeypatch.setattr(run, "iter_run_records", lambda: iter(records))
+    trace = {"run_id": "new", "input": {"domain": "acme.example"}}
+    assert report_people.prior_contact_names(trace, []) == ["Lee Example"]
+    assert report_people.prior_contact_names(trace, [{"name": "Lee Example"}]) == []

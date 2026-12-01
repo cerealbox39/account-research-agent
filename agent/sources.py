@@ -712,7 +712,7 @@ class ResearchSearch(Exa):
                     continue
                 text = hit.get("raw_content") or (hit.get("content") if endpoint == "search" else None)
                 row = {"url": url, "title": hit.get("title") or ""}
-                if not people and isinstance(text, str) and text.strip():
+                if (not people or text_chars) and isinstance(text, str) and text.strip():
                     if endpoint == "extract" and not preserve_markdown:
                         # Keep the original links for discovery, with readable prose for quote validation.
                         row["links"] = list(dict.fromkeys(link for raw in re.findall(r"\]\(([^\s)]+)\)", text)
@@ -768,6 +768,10 @@ class ResearchSearch(Exa):
     def backup_company_search(self, query, *, count):
         return self._backup(source_result("empty", "No usable Tavily company matches", results=[]),
                             lambda: super(ResearchSearch, self).search(query, category="company", count=count))
+
+    def indexed_people(self, query):
+        return self._tavily("search", {"query": query, "max_results": 3, "include_domains": ["linkedin.com"],
+                                       "include_raw_content": False}, people=True, text_chars=1800)
 
     def people(self, query):
         if self.snapshots.offline:

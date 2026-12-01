@@ -71,9 +71,10 @@ def test_targeted_contact_searches_and_verified_employer_aliases(fixture_page_tr
     monkeypatch.setattr(sources.ResearchSearch, "people", lambda *args: {"status": "empty"})
     monkeypatch.setattr(sources, "request", request)
     pages, _ = contact_research.collect_sources(trace, sources.Snapshots(False, tmp_path), sources.Spend(1))
-    assert len(queries) == 2
-    assert "Chief Information Officer" in queries[0] and "Group Strategy and Transformation" in queries[0]
-    assert "Engineering Director" in queries[1] and "Platform Engineering" in queries[1]
+    assert len(queries) == 3
+    assert "developer productivity" in queries[0]
+    assert "Chief Information Officer" in queries[1] and "Group Strategy and Transformation" in queries[1]
+    assert "Engineering Director" in queries[2] and "Platform Engineering" in queries[2]
     assert pages[roster][1] == "Eugene Huang Chief Information Officer"
     keys = contact_research.contact_employer_keys(trace, pages)
     for employer, accepted in [("DBS Bank", True), ("DBS Bank Ltd", True), ("DBS Bank Indonesia", False)]:
@@ -205,3 +206,22 @@ def test_live_source_paths_then_offline_replay_use_only_people_title_and_url(fix
     assert roles["Pat Test"]["possible_reports_to"] == roles["Amelia Test"]["id"]
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline contacted the network"))
     assert research("offline")["contacts"] == live["contacts"]
+
+
+def test_indexed_people_retains_public_profile_excerpts_without_requesting_pages(tmp_path, monkeypatch):
+    def request(url, *, headers, payload):
+        assert url == "https://api.tavily.com/search"
+        assert payload["include_domains"] == ["linkedin.com"] and not payload["include_raw_content"]
+        return {"data": {"results": [
+            {"title": "Lee Example", "url": "https://www.linkedin.com/in/lee-example",
+             "content": "Chief of Staff - Technology at Acme (2022 to present)"},
+            {"title": "Company update", "url": "https://www.linkedin.com/posts/example", "content": "Other"},
+        ]}}
+
+    monkeypatch.setenv("TAVILY_API_KEY", "test-only")
+    monkeypatch.setattr(sources, "json_request", request)
+    search = sources.ResearchSearch(sources.Snapshots(False, tmp_path), sources.Spend(1))
+    assert search.indexed_people("Lee Example Acme")["results"] == [{
+        "title": "Lee Example", "url": "https://www.linkedin.com/in/lee-example",
+        "text": "Chief of Staff - Technology at Acme (2022 to present)",
+    }]

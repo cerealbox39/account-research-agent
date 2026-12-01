@@ -33,7 +33,7 @@ live_roles:
     priority: 40
     reports_to: [engineering_owner, budget_owner]
   - id: technology_deputy
-    pattern: '\b(?:deputy (?:cio|cto)|(?:deputy head|managing director|executive director|(?:senior )?vice president|svp|vp).*\btechnology)\b'
+    pattern: '\bchief of staff[ ,:/–—-]+(?:(?:for|of|to) (?:the )?)?(?:technology|engineering|cto)\b|\b(?:technology|engineering) chief of staff\b|\b(?:deputy (?:cio|cto)|(?:deputy head|managing director|executive director|(?:senior )?vice president|svp|vp).*\btechnology)\b'
     centre: engineering_platform
     priority: 41
     reports_to: [budget_owner]

@@ -134,6 +134,7 @@ const state = {
   historyVersion: 0,
   gtmDashboard: {runs: [], requests: []},
   gtmAccount: '',
+  gtmHistoryCollapsed: false,
   gtmLoading: false,
   gtmError: '',
   query: '',
@@ -973,10 +974,14 @@ function renderGtmEngineer() {
         <p>${inbox.filter(item => item.status !== 'approved').length} need review</p></div>
     </div>
     <div class="detail-card-pair gtm-columns">
-      <section class="panel" aria-busy="${state.gtmLoading}"><h2>Request inbox</h2>${inboxHTML ||
-        `<p class="empty">${state.gtmLoading ? 'Loading feedback…' : 'No feedback requests for this view.'}</p>`}</section>
-      <section class="panel history-list" aria-busy="${state.gtmLoading}"><h2>Account history</h2>${historyHTML ||
-        `<p class="empty">${state.gtmLoading ? 'Loading account history…' : 'No saved runs for this view.'}</p>`}</section>
+      <section class="panel" aria-busy="${state.gtmLoading}"><h2>Request inbox</h2>
+        <div class="gtm-scroll" role="region" aria-label="Feedback requests" tabindex="0">${inboxHTML ||
+          `<p class="empty">${state.gtmLoading ? 'Loading feedback…' : 'No feedback requests for this view.'}</p>`}</div></section>
+      <section class="panel history-list" data-collapsed="${state.gtmHistoryCollapsed}" aria-busy="${state.gtmLoading}">
+        <div class="panel-head"><h2>Account history</h2><button class="icon collapse-toggle" data-action="toggle-gtm-history"
+          aria-expanded="${!state.gtmHistoryCollapsed}" aria-controls="gtm-history-body" aria-label="${state.gtmHistoryCollapsed ? 'Expand' : 'Collapse'} account history">›</button></div>
+        <div id="gtm-history-body" class="gtm-scroll" role="region" aria-label="Saved runs" tabindex="0"${state.gtmHistoryCollapsed ? ' hidden' : ''}>${historyHTML ||
+          `<p class="empty">${state.gtmLoading ? 'Loading account history…' : 'No saved runs for this view.'}</p>`}</div></section>
     </div></section>`;
 }
 
@@ -3775,6 +3780,11 @@ document.addEventListener('click', async event => {
         break;
       case 'refresh-history':
         await loadRunHistory();
+        break;
+      case 'toggle-gtm-history':
+        state.gtmHistoryCollapsed = !state.gtmHistoryCollapsed;
+        render();
+        $('[data-action="toggle-gtm-history"]').focus();
         break;
       case 'refresh-gtm-engineer':
         await loadGtmEngineer();

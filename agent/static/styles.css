@@ -1318,8 +1318,16 @@ details[open]>summary::before {
 }
 
 .gtm-columns > .panel {
+  display: flex;
+  flex-direction: column;
+  block-size: clamp(16rem, 50vh, 32rem);
+  min-inline-size: 0;
   margin: 0;
 }
+
+.gtm-columns > .panel[data-collapsed="true"] { block-size: auto; align-self: start }
+.gtm-columns [data-collapsed="true"] .collapse-toggle { transform: rotate(0deg) }
+.gtm-scroll { min-block-size: 0; overflow: auto; scrollbar-gutter: stable }
 
 .gtm-columns .row-body {
   min-width: 0;

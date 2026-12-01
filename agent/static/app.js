@@ -1442,9 +1442,13 @@ function renderKeyInsight() {
     }
   }
   if (!proposal) proposal = 'Have Devin take one recurring maintenance task identified by the engineering owner and submit a tested change for review.';
-  return `<h4>Top Devin use case</h4><div class="use-case-body">
-    <p data-commentable data-section="suggested-play">Hypothesis: ${researchProse(plainPilotProposal(proposal))}</p>
-    ${source(citation?.linked_url || citation?.url, citation?.event_date)}</div>`;
+  return renderUseCase(proposal, source(citation?.linked_url || citation?.url, citation?.event_date));
+}
+
+function renderUseCase(proposal, citation) {
+  const task = plainPilotProposal(proposal).replace(/^Have Devin\s+/i, '');
+  return `<div class="use-case-heading"><h4>Top Devin use case</h4><span class="hypothesis-label">Hypothesis</span></div>
+    <p data-commentable data-section="suggested-play">${researchProse(capitalize(task))}</p>${citation}`;
 }
 
 function plainPilotProposal(task) {
@@ -1584,19 +1588,19 @@ function renderAccountNextStep(task, useSavedPilot) {
   const warm = route?.category === 'warm_intro' && route.detail?.startsWith('via ');
   const action = pilot && owner
     ? `${warm ? `Ask for an introduction to ${owner.name} ${route.detail}` : `Contact ${owner.name}`} about the proposed pilot.`
-    : owner ? `Confirm the engineering priority with ${owner.name} before proposing a pilot.`
+    : owner ? `Confirm engineering priority with ${owner.name}`
       : pilot ? 'Identify the owner of the proposed pilot before drafting outreach.'
         : 'Identify the engineering owner and confirm a priority before drafting outreach.';
   const citation = task?.url ? source(task.url, task.event_date)
     : signal?.sources?.[0]?.url ? source(signal.sources[0].url, signal.sources[0].event_date) : '';
   return `<section class="detail-card summary-next-step" data-commentable data-section="next-action">
-    <div><h3 class="next-step-label">Recommended next step</h3><p class="next-step-action">${escape(action)}</p>
-      <div class="next-step-use-case">
-        ${pilot || conditionalPilot ? `<h4>Top Devin use case</h4><div class="use-case-body"><p data-commentable data-section="suggested-play">${researchProse(plainPilotProposal(pilot || conditionalPilot))}</p>${citation}</div>` : renderKeyInsight()}
+    <div><h3 class="next-step-label">Next step</h3><p class="next-step-action">${escape(action)}</p></div>
+    ${owner ? outreachButton(owner, 'next-step-cta') : ''}
+    <div class="next-step-use-case">
+        ${pilot || conditionalPilot ? renderUseCase(pilot || conditionalPilot, citation) : renderKeyInsight()}
         ${task?.example && safeURL(task.example.url) ? link(task.example.url, `Devin customer example · ${task.example.name}`, 'source') : ''}
         ${task?.capability && safeURL(task.capability.url) ? link(task.capability.url, task.capability.label, 'source') : ''}
-      </div></div>
-    ${owner ? outreachButton(owner, 'next-step-cta') : ''}</section>`;
+    </div></section>`;
 }
 
 function renderTechStack() {

@@ -391,7 +391,7 @@ test('Summary presents customer examples as bullets and places the approach in t
   const similar = run('renderSimilarAccounts()');
   assert.match(similar, /<li class="report-bullet"><strong>[\s\S]*Example customer[\s\S]*Migrated a service\./);
   assert.doesNotMatch(similar, /<table|Recommended approach|If a suitable task|Similarity heuristic/);
-  assert.match(run('renderAccountNextStep(null, true)'), /Recommended next step[\s\S]*If a suitable task comes up/);
+  assert.match(run('renderAccountNextStep(null, true)'), /Next step[\s\S]*If a suitable task comes up/);
 });
 
 test('AI Overview gives sourced fallback findings and identifies missing coverage', () => {
@@ -441,7 +441,7 @@ test('Summary concludes with one Devin task after the top pain points', () => {
       devin_use_case:{task:'Test the <bounded> ledger module.',url:'https://example.test/build'}},
     evidence:{cards:[]}};`);
   const html = run('renderSummarySection()');
-  const headings = ['Recommended next step','Top Devin use case','Why now','Top pain points and signals','Similarity to current clients','AI Partners'];
+  const headings = ['Next step','Top Devin use case','Why now','Top pain points and signals','Similarity to current clients','AI Partners'];
   const titles = [...html.matchAll(/<h[2-4]\b[^>]*>([^<]+)<\/h[2-4]>/g)].map(match => match[1]);
   assert.deepEqual(titles.filter(title => headings.includes(title)), headings);
   assert.ok(html.indexOf('class="detail-card summary-next-step"') < html.indexOf('aria-label="Account summary metrics"'));
@@ -449,7 +449,7 @@ test('Summary concludes with one Devin task after the top pain points', () => {
     assert.ok(html.includes(text), text);
   assert.doesNotMatch(html, /Signal 4|<bounded>|Top Devin use cases|What we don’t know|Competitive intel|Review contacts/);
   assert.match(html, /href="https:\/\/example.test\/build"/);
-  assert.match(html, /summary-next-step[\s\S]*Test the &lt;bounded&gt; ledger module\.[\s\S]*data-action="send-outreach" data-id="lead"[^>]*>Send outreach/);
+  assert.match(html, /summary-next-step[\s\S]*data-action="send-outreach" data-id="lead"[^>]*>Send outreach[\s\S]*Test the &lt;bounded&gt; ledger module\./);
 });
 
 test('sidebar arrangement hides the standalone Source health but preserves its shared preference slot', () => {
@@ -2815,11 +2815,11 @@ test('Summary proposes a bounded Devin pilot from the pain and labels it as a hy
     pain_points:[{claim:'Recurring integration maintenance creates pressure.',url:'https://example.test/engineering'}]},
     evidence:{cards:[]}};`);
   const inferred = run('renderKeyInsight()');
-  assert.match(inferred, /Top Devin use case[\s\S]*Hypothesis: Have Devin reproduce one recurring integration issue/);
+  assert.match(inferred, /Top Devin use case[\s\S]*Hypothesis[\s\S]*Reproduce one recurring integration issue/);
   assert.match(inferred, /https:\/\/example.test\/engineering/);
   run(`state.view.report_summary.pain_points=[]; state.view.evidence.cards=[
     {signal:'named_migration',devin_relevance:'no'}]`);
-  assert.match(run('renderSummarySection()'), /Have Devin take one recurring maintenance task/);
+  assert.match(run('renderSummarySection()'), /Take one recurring maintenance task/);
 });
 
 test('Summary reuses a positively rated saved pilot when synthesis has no proposed task', () => {
@@ -3033,7 +3033,7 @@ test('Reporting lines and recommendations prioritise engineering contacts', () =
     {id:'c_compliance',name:'Carolyn Renzin',title:'Chief Regulatory and Compliance Officer',centre:'security_risk',rank:1}
   ]},ai_overview:{key_contact_ids:['c_cio','c_compliance']}};`);
   assert.doesNotMatch(run('renderAIOrgMap(state.view.ai_overview, {})'), /Carolyn Renzin/);
-  assert.match(run('renderAccountNextStep(null, false)'), /Confirm the engineering priority with Engineering Lead/);
+  assert.match(run('renderAccountNextStep(null, false)'), /Confirm engineering priority with Engineering Lead/);
 });
 
 test('Sales Rep and GTM Engineer share a view switcher and Accounts sits beside Feedback', () => {

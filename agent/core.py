@@ -1,5 +1,7 @@
 """Shared application API for the CLI and local UI."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
+from contextvars import copy_context
 from datetime import datetime, timezone
 from functools import partial
 from hashlib import sha256
@@ -31,7 +33,7 @@ from .partner_evidence import PartnerEvidence
 from .positioning import apply_positioning, propose_positioning
 from .rep_rules import apply_candidate, clean_rule_text, enforceable, read_rulebook, update_rule
 from .research_execution import EXECUTION, REPORT_PARTS, ResearchExecution
-from .research_overview import report_sections_view, research_report_sections, section_state
+from .research_overview import early_profile_discovery, report_sections_view, research_report_sections, section_state
 from .routing import research_route, write_connectors
 from .run import iter_run_records, list_runs, load_trace, normalize_company, offline_company_name, save_trace, start_trace, trace_path
 from .sources import (
@@ -117,6 +119,11 @@ def start_run(
             execution.checkpoint(trace)
         elif on_ready:
             on_ready(run_id)
+        if execution and trace["input"].get("domain") and _resolve_keys("TAVILY_API_KEY")["TAVILY_API_KEY"][0]:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                execution.overview_discovery = pool.submit(copy_context().run, early_profile_discovery,
+                                                           dict(trace["input"]), execution)
+                return _finish_run(trace, config, max_spend, generate_drafts, execution)
         return _finish_run(trace, config, max_spend, generate_drafts, execution)
     except Exception:
         if execution and execution.state == "running":

@@ -11,6 +11,18 @@ from urllib.parse import urlsplit, urlunsplit
 
 EXECUTION = ContextVar("research_execution", default=None)
 STAGE = ContextVar("research_stage", default=None)
+CALL_PURPOSE = ContextVar("provider_call_purpose", default=None)
+
+
+@contextmanager
+def call_purpose(name):
+    token = CALL_PURPOSE.set(name)
+    try:
+        yield
+    finally:
+        CALL_PURPOSE.reset(token)
+
+
 REPORT_PARTS = ("company", "industry", "financial", "news", "ai_overview", "summary")
 PROVIDERS = {
     "api.tavily.com": "Tavily", "api.exa.ai": "Exa", "api.openai.com": "OpenAI",
@@ -46,6 +58,8 @@ class ResearchExecution:
         self.stages = {}
         self.prior_stages = prior_stages or {}
         self.calls = defaultdict(Counter)
+        self.overview_discovery = None
+        self.call_timings = defaultdict(list)
         self.retries = defaultdict(Counter)
         self.cache_hits = Counter()
         self.pages = {}
@@ -77,6 +91,7 @@ class ResearchExecution:
     def measurements(self):
         with self.lock:
             return {name: {"elapsed_ms": elapsed, "calls": dict(self.calls[name]),
+                           "call_timings": list(self.call_timings[name]),
                            "retries": dict(self.retries[name]), "reused_pages": self.cache_hits[name]}
                     for name, elapsed in self.stages.items()}
 
@@ -169,3 +184,24 @@ def page_key(url):
 def provider_activity(url, *, retry=False):
     if (execution := EXECUTION.get()) and (provider := PROVIDERS.get(urlsplit(url).hostname)):
         execution.activity(provider, retries=int(retry))
+
+@contextmanager
+def time_overview_call(url, payload):
+    execution, stage = EXECUTION.get(), STAGE.get()
+    provider = PROVIDERS.get(urlsplit(url).hostname)
+    if not execution or stage not in {"ai_overview", "overview_discovery"} or not provider:
+        yield
+        return
+    purpose = urlsplit(url).path.rstrip("/").split("/")[-1]
+    if isinstance(payload, dict):
+        schema = (payload.get("text") or {}).get("format") or {}
+        purpose = {"company_ai_overview": "Company AI research",
+                   "report_people_and_jobs": "Verify people and jobs"}.get(schema.get("name"), purpose)
+    started = monotonic()
+    try:
+        yield
+    finally:
+        row = {"provider": provider, "purpose": CALL_PURPOSE.get() or purpose, "start_ms": round((started - execution.started) * 1000),
+               "elapsed_ms": execution.elapsed(started)}
+        with execution.lock:
+            execution.call_timings[stage].append(row)

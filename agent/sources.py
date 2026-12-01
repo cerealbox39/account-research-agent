@@ -24,7 +24,7 @@ from xml.etree import ElementTree
 
 from ._keys import _KeyStoreError, _resolve_keys
 from .config import ROOT, load_run_config
-from .research_execution import EXECUTION, provider_activity
+from .research_execution import EXECUTION, provider_activity, time_overview_call
 from .trace import atomic_text
 
 USER_AGENT = "AccountResearchAgent/0.1"
@@ -264,7 +264,8 @@ def request(url, *, headers=None, payload=None, public_only=False):
 
 def json_request(url, *, headers=None, payload=None):
     provider_activity(url)
-    code, _, body = request(url, headers=headers, payload=payload)
+    with time_overview_call(url, payload):
+        code, _, body = request(url, headers=headers, payload=payload)
     if not 200 <= code < 300:
         return source_result("blocked", f"HTTP {code}" if code else "Request failed or timed out")
     try:

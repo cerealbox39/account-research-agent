@@ -24,7 +24,7 @@ from .model import (
 from .evidence_sources import company_careers_url, iso_day, recorded_research_date, recency_cutoff, report_job_links, signal_recency
 from .openai_research import search_overview
 from .report_people import enrich_people_and_jobs, report_contact_groups
-from .research_execution import EXECUTION, overview_findings
+from .research_execution import EXECUTION, call_purpose, overview_findings
 from .report_synthesis import current_devin_product, summarize_account
 from .sources import PageParser, ResearchError, ResearchSearch, ResearchSite, Snapshots, Spend, _live_keys, json_request, prefetch_pages, public_url, redact, scope
 
@@ -245,6 +245,26 @@ def slug(value):
     return "-".join(re.findall(r"[a-z0-9]+", str(value or "").lower()))
 
 
+def discover_profile(account, search):
+    domain = account["domain"].removeprefix("www.")
+    return search.search(f"{account['name']} {domain} AI research profile Imagine.ai",
+                         include_domains=["imagine.ai"], count=4)
+
+
+@call_purpose("Discover and retrieve AI profile")
+def early_profile_discovery(account, execution):
+    with execution.stage("overview_discovery"):
+        # A speculative search may use Tavily. The normal lane owns the Exa backup budget.
+        search = ResearchSearch(Snapshots(False), Spend(0))
+        result = discover_profile(account, search)
+        candidates = [hit["url"] for hit in result.get("results", [])
+                      if re.fullmatch(r"https://imagine\.ai/research/[a-z0-9-]+", hit["url"])]
+        if candidates:
+            prefetch_pages(search, candidates[:1])
+        return account["domain"], result
+
+
+@call_purpose("Locate Imagine.ai profile")
 def locate_profile(trace, snapshots, *, search=None):
     account = trace["input"]
     identity = trace.get("company_identity", {})
@@ -254,8 +274,17 @@ def locate_profile(trace, snapshots, *, search=None):
         identity.get("display_name"), account.get("name"), identity.get("legal_name"), identity.get("abbreviation"), stem,
     ) if name))
     search = search if search is not None else ResearchSearch(snapshots, Spend(0))
-    discovery = search.search(f"{account['name']} {domain} AI research profile Imagine.ai",
-                              include_domains=["imagine.ai"], count=4)
+    discovery = None
+    execution = EXECUTION.get()
+    if execution and execution.overview_discovery:
+        try:
+            selected_domain, early = execution.overview_discovery.result()
+            if selected_domain == account["domain"] and early.get("results"):
+                discovery = early
+        except (ResearchError, OSError):
+            pass
+    if discovery is None:
+        discovery = discover_profile(account, search)
     add_source(trace, "exa_imagine_search", "https://api.exa.ai/search", discovery)
     candidates = [hit["url"] for hit in discovery.get("results", [])
                   if re.fullmatch(r"https://imagine\.ai/research/[a-z0-9-]+", hit["url"])
@@ -759,6 +788,7 @@ def fallback_overview(trace):
             "questions": [{"claim": text} for text in company["what_we_dont_know"][:4]]}
 
 
+@call_purpose("Summarise AI profile")
 def imagine_overview(trace, snapshots, key, model, profile, fallback, *, site):
     from .report_facts import _extract_days, extract_account_partners, merge_account_partner_mentions
 
@@ -811,6 +841,7 @@ def imagine_overview(trace, snapshots, key, model, profile, fallback, *, site):
             for section in AI_SECTIONS if section != "snapshot"}
 
 
+@call_purpose("Summarise leadership and snapshot")
 def profile_details(profile, trace, snapshots, key, model):
     fields = {}
 
@@ -887,6 +918,7 @@ def summary_signals(trace, snapshots, key, model, sections, fallback):
     return {"why_now": why_now, "devin_use_case": task}
 
 
+@call_purpose("Find AI provider evidence")
 def find_ai_provider_evidence(trace, search, company):
     from .report_facts import _clean_plain_sentence
 

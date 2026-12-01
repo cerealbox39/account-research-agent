@@ -193,3 +193,44 @@ def test_grouped_extracts_reuse_pages_and_retry_missing_url(tmp_path, monkeypatc
     finally:
         EXECUTION.reset(token)
     assert calls == [[first, second, missing], [missing]]
+
+
+def test_profile_discovery_overlaps_company_research_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setenv("TAVILY_API_KEY", "test-key")
+    discovery_started, company_started = Event(), Event()
+    searches = []
+
+    def discover(account, search):
+        searches.append(account["domain"])
+        discovery_started.set()
+        assert company_started.wait(2)
+        return {"status": "ok", "results": [{"url": "https://imagine.ai/research/acme"}]}
+
+    def finish(trace, config, cap, drafts, execution):
+        company_started.set()
+        assert discovery_started.wait(2)
+        report.locate_profile(trace, sources.Snapshots(False, tmp_path))
+        return trace["run_id"], trace
+
+    monkeypatch.setattr(report, "discover_profile", discover)
+    monkeypatch.setattr(report, "prefetch_pages", lambda *_: None)
+    monkeypatch.setattr(sources.ResearchSearch, "contents", lambda *args, **kwargs: {"results": [], "status": "empty"})
+    monkeypatch.setattr(core, "_finish_run", finish)
+    core.start_run("Acme", domain="acme.example")
+    assert searches == ["acme.example"]
+
+
+def test_overview_call_timings_exclude_credentials_and_query(monkeypatch):
+    execution = ResearchExecution(lambda *_: None)
+    monkeypatch.setattr(sources, "request", lambda *args, **kwargs: (503, {}, b""))
+    token = EXECUTION.set(execution)
+    try:
+        with execution.stage("ai_overview"):
+            sources.json_request("https://api.tavily.com/search", headers={"Authorization": "secret"},
+                                 payload={"query": "private"})
+    finally:
+        EXECUTION.reset(token)
+    row, = execution.measurements()["ai_overview"]["call_timings"]
+    assert set(row) == {"start_ms", "elapsed_ms", "provider", "purpose"}
+    assert row["provider"] == "Tavily" and row["purpose"] == "search"

@@ -839,7 +839,7 @@ function renderAccounts() {
 }
 
 const stageNames = {
-  account_lookup: 'Company search and domain lookup', company: 'Company facts', contacts: 'Contacts', evidence: 'Evidence', route: 'Outreach plan',
+  overview_discovery: 'AI profile discovery', account_lookup: 'Company search and domain lookup', company: 'Company facts', contacts: 'Contacts', evidence: 'Evidence', route: 'Outreach plan',
   drafts: 'Drafts', detailed_report: 'Detailed Report', ai_overview: 'AI Overview',
   synthesis: 'Synthesis', product_sources: 'Devin product sources',
 };
@@ -853,11 +853,15 @@ function renderResearchTiming(metrics) {
     return `<tr><td>${escape(stageNames[stage] || label(stage))}</td><td>${duration(value.elapsed_ms)}</td>
       <td>${escape(calls || '—')}</td><td>${escape(retries || '—')}</td><td>${value.reused_pages || 0}</td></tr>`;
   });
+  const overviewCalls = ['overview_discovery', 'ai_overview'].flatMap(stage => metrics.stages?.[stage]?.call_timings || [])
+    .sort((a, b) => a.start_ms - b.start_ms)
+    .map(call => `<tr><td>${escape(call.provider)}</td><td>${escape(call.purpose)}</td><td>${duration(call.start_ms)}</td><td>${duration(call.elapsed_ms)}</td></tr>`);
   const timings = [`First findings ${duration(metrics.first_result_ms)}`,
     Number.isFinite(metrics.full_report_ms) ? `Full report ${duration(metrics.full_report_ms)}`
       : Number.isFinite(metrics.settled_ms) ? `Run finished ${duration(metrics.settled_ms)}` : ''].filter(Boolean);
   return `<details class="research-timing"><summary>${timings.join(' · ')}</summary>
     ${reportDetailTable('Stage timings', ['Stage', 'Time', 'Provider calls', 'Retries', 'Reused pages'], rows(metrics.stages), 'Timings are still being recorded.')}
+    ${overviewCalls.length ? reportDetailTable('AI Overview calls', ['Provider', 'Operation', 'Start after selection', 'Duration'], overviewCalls, '') : ''}
     ${(metrics.section_retries || []).map(attempt => `<p>Retry · ${escape(stageNames[attempt.section] || label(attempt.section))} · ${duration(attempt.elapsed_ms)} ·
       ${attempt.result === 'ready' ? 'Found evidence' : 'Still missing evidence'}</p>
       ${reportDetailTable('Retry timings', ['Stage', 'Time', 'Provider calls', 'Retries', 'Reused pages'], rows(attempt.stages), '')}`).join('')}

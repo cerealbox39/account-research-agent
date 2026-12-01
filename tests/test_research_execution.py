@@ -148,3 +148,22 @@ def test_fintech_research_and_outreach_use_same_verified_peers(tmp_path, monkeyp
     assert [row["name"] for row in research["lookalike_rows"]] == [row["name"] for row in outreach]
     assert research["lookalike"]["name"] == "EBANX"
     assert research["icp_strength"] == "strong"
+
+
+def test_unsuccessful_section_retry_preserves_the_synthesis_and_skips_other_lanes(monkeypatch):
+    def no_other_research(*args, **kwargs):
+        raise AssertionError("A retry with no new findings must leave the previous summary alone")
+
+    trace = {
+        "mode": "live", "input": {"name": "Acme", "domain": "acme.example"}, "sources": [],
+        "business_report": {"sections": {"financial": [], "company": [{"claim": "Acme builds software."}]}},
+        "ai_overview": {"sections": {"intro": [{"claim": "Acme uses AI."}]}},
+        "report_summary": {"why_now": [{"reason": "An existing supported reason."}]},
+    }
+    monkeypatch.setattr(report, "research_ai_overview", no_other_research)
+    monkeypatch.setattr(report, "current_devin_product", no_other_research)
+    monkeypatch.setattr(report, "report_model_key", no_other_research)
+    monkeypatch.setattr(report, "business_report", lambda *args, category, **kwargs: {"sections": {category: []}})
+    report.research_report_sections(trace, spend=sources.Spend(1), only="financial")
+    assert trace["report_summary"] == {"why_now": [{"reason": "An existing supported reason."}]}
+    assert trace["business_report"]["sections"]["company"] == [{"claim": "Acme builds software."}]

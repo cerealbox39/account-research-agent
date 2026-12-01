@@ -1000,8 +1000,7 @@ def research_report_sections(trace, *, spend, only=None):
     overview = not only or only == "ai_overview"
     stages = [stage for stage, enabled in (("detailed_report", detailed), ("ai_overview", overview)) if enabled]
     parts = () if only == "summary" else (only,) if only else (*BUSINESS_SECTIONS, "ai_overview")
-    summaries = (not only or only == "summary" or "report_summary" in trace
-                 or all(name in trace for name in ("business_report", "ai_overview")))
+    parallel_product = not only or only == "summary"
     updates = Queue()
     if execution:
         for part in parts:
@@ -1050,8 +1049,8 @@ def research_report_sections(trace, *, spend, only=None):
     # Give each lane its own reservation so simultaneous calls respect the run cap.
     allowance = remaining * (0.45 if len(stages) == 2 else 0.9)
     product = []
-    with ThreadPoolExecutor(max_workers=len(stages) + int(summaries)) as pool:
-        active_stages = stages + (["product_sources"] if summaries else [])
+    active_stages = stages + (["product_sources"] if parallel_product else [])
+    with ThreadPoolExecutor(max_workers=len(active_stages)) as pool:
         for stage in active_stages:
             branch = deepcopy(trace)
             if only:
@@ -1104,12 +1103,20 @@ def research_report_sections(trace, *, spend, only=None):
                     execution.parts[part] = section_state(trace, part)
                 execution.checkpoint(trace)
 
-    if summaries:
+    refresh_summary = (parallel_product or (section_state(trace, only) == "ready"
+                       and all(field in trace for field in ("business_report", "ai_overview"))))
+    if refresh_summary:
         if execution:
             execution.parts["summary"] = "running"
             execution.checkpoint(trace, "creating_summary")
+        key = None if not only and trace.get("research_model_unavailable") else report_model_key(keys, model)
+        if key and keys.get("OPENAI_API_KEY") and not parallel_product:
+            with execution.stage("product_sources") if execution else nullcontext():
+                try:
+                    product = current_devin_product(trace, ResearchSite(snapshots, Spend(0)))
+                except (ResearchError, OSError):
+                    product = []
         with execution.stage("synthesis") if execution else nullcontext():
-            key = None if not only and trace.get("research_model_unavailable") else report_model_key(keys, model)
             try:
                 if key and keys.get("OPENAI_API_KEY"):
                     if summary := summarize_account(trace, snapshots, keys["OPENAI_API_KEY"], spend, product):

@@ -400,44 +400,35 @@ def test_live_candidate_page_does_not_overwrite_research_snapshot(tmp_path, monk
     assert path.read_bytes() == original
 
 
-def test_live_company_candidates_use_sourced_names_or_keep_the_original(monkeypatch):
+def test_live_known_parent_and_subsidiary_use_distinct_accounts(monkeypatch):
     from agent import core
+    from agent.account_names import selected_identity
 
-    monkeypatch.setattr(core, "load_run_config", lambda: {"mode": "live", "max_spend": 5})
-    hits = [
-        {"title": "UOB", "url": "https://uob.com.sg/"},
-        {"title": "UOB Asset Management Ltd", "url": "https://uobam.com.sg/"},
-        {"title": "UOB Group", "url": "https://uobgroup.com/"},
-        {"title": "UOB", "url": "https://exa.ai/uob"},
-        {"title": "UOB Plaza", "url": "https://uobplaza.example.com/"},
-    ]
-    calls = []
+    monkeypatch.setattr(sources.ResearchSearch, "search", lambda *a, **kw: pytest.fail("Unexpected lookup"))
+    group, bank = core.search_accounts("dbs")
+    assert group["display_name"] == "DBS Group Holdings Ltd (DBS)"
+    assert bank["display_name"] == "DBS Bank Ltd"
+    assert group["domain"] == bank["domain"]
+    assert selected_identity(bank["name"], bank["domain"])["account_key"] == bank["account_key"]
+    assert core.search_accounts("DBS Bank Limited") == [bank]
+    assert core.search_accounts("https://www.dbs.com/") == [group]
+    assert core.search_accounts("uob")[0]["display_name"] == "United Overseas Bank Limited (UOB)"
 
-    def search(exa, query, **kwargs):
-        assert not exa.snapshots.offline and query == "UOB"
-        assert kwargs == {"category": "company", "count": 5}
-        return {"status": "ok", "results": hits}
 
-    def fetch(site, url, domain, *, operation):
-        assert operation == "company-search-http"
-        calls.append(domain)
-        if domain == "uob.com.sg":
-            return {"status": "ok", "text": "Copyright © 2026 United Overseas Bank Limited (UOB). All rights reserved."}
-        return {"status": "blocked", "reason": "robots.txt"}
+def test_search_reuses_locally_verified_company_name(tmp_path, monkeypatch):
+    from agent import core, run
+    from agent.account_names import remember_identity
 
-    monkeypatch.setattr(sources.ResearchSearch, "search", search)
-    monkeypatch.setattr(sources.ResearchSite, "fetch", fetch)
-    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Unexpected network request"))
-    candidates = core.search_accounts("UOB")
-    assert sorted(calls) == ["uob.com.sg", "uobgroup.com"]
-    assert candidates[0] == {
-        "name": "UOB", "domain": "uob.com.sg", "url": "https://uob.com.sg/",
-        "legal_name": "United Overseas Bank Limited", "abbreviation": "UOB",
-        "display_name": "United Overseas Bank Limited (UOB)", "legal_name_url": "https://uob.com.sg/",
-    }
-    assert candidates[1]["display_name"] == "UOB Asset Management Ltd"
-    assert candidates[2] == {"name": "UOB Group", "domain": "uobgroup.com", "url": "https://uobgroup.com/"}
-    assert core.search_accounts("uob.com.sg")[0]["display_name"] == candidates[0]["display_name"]
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    url = "https://example.com/about"
+    identity = {"legal_name": "Example Systems Limited", "display_name": "Example Systems Limited",
+                "legal_name_url": url}
+    remember_identity(tmp_path, "Example", "example.com", identity)
+    remember_identity(tmp_path, "Example", "other.test", identity)
+    for query in ("example", "Example Systems Limited", "example.com"):
+        [row] = core.search_accounts(query)
+        assert row["display_name"] == identity["display_name"]
+        assert row["domain"] == "example.com"
 
 
 @pytest.mark.parametrize(("path", "title"), [
@@ -652,9 +643,9 @@ def test_live_candidate_search_survives_a_non_ascii_page_url(tmp_path, monkeypat
 
 
 @pytest.mark.parametrize(("url", "text", "expected"), [
-    ("https://www.uob.com.sg/about", "UOB (United Overseas Bank Limited) serves Asia.", "United Overseas Bank Limited (UOB)"),
-    ("https://www.uob.com.sg/about", "UOB serves Asia. Its partner is Example Services LLC.", None),
-    ("https://publisher.example/uob", "United Overseas Bank Limited (UOB) serves Asia.", None),
+    ("https://www.ncb.example/about", "NCB (North Coast Bank Limited) serves Asia.", "North Coast Bank Limited (NCB)"),
+    ("https://www.ncb.example/about", "NCB serves Asia. Its partner is Example Services LLC.", None),
+    ("https://publisher.example/uob", "North Coast Bank Limited (NCB) serves Asia.", None),
 ])
 def test_live_company_research_saves_only_matching_first_party_names(monkeypatch, tmp_path, url, text, expected):
     monkeypatch.setattr(company, "_required_live_keys", lambda *_: None)
@@ -664,10 +655,10 @@ def test_live_company_research_saves_only_matching_first_party_names(monkeypatch
     monkeypatch.setattr(company, "extract_company_facts", lambda *a, **kw: [])
     monkeypatch.setattr(company, "collect_recent_news", lambda *_: ([], []))
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Unexpected network request"))
-    trace = {"mode": "live", "input": {"name": "UOB", "domain": "uob.com.sg"}, "versions": {}}
+    trace = {"mode": "live", "input": {"name": "NCB", "domain": "ncb.example"}, "versions": {}}
     company.research_company(trace, {"model": "gpt-4o-mini", "max_spend": 1}, root=tmp_path)
     assert trace.get("company_identity", {}).get("display_name") == expected
-    assert trace["input"]["name"] == "UOB"
+    assert trace["input"]["name"] == "NCB"
 
 
 def test_account_overview_requires_complete_sourced_components():
@@ -1039,3 +1030,18 @@ def test_company_site_pins_public_address_and_checks_redirect_destination(tmp_pa
     result = site.fetch("https://company.example/news", "company.example")
     assert result["status"] == "blocked" and result["url"] == "https://www.company.example/news"
     assert connected == [("8.8.8.8", 443), ("8.8.8.8", 443)]
+
+
+def test_parent_and_bank_history_and_tracking_stay_separate(tmp_path, monkeypatch):
+    from agent import run, tracked_accounts
+    from agent.account_names import selected_identity
+
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    for run_id, name in (("group", "DBS"), ("bank", "DBS Bank Ltd")):
+        run.save_trace({"run_id": run_id, "input": {"name": name, "domain": "dbs.com"},
+                        "company_identity": selected_identity(name, "dbs.com")})
+        tracked_accounts.set_tracked(run_id, True)
+    assert set(tracked_accounts.tracked_accounts()) == {"dbs.com", "dbs.com/dbs-bank"}
+    assert {row.get("account_key", row["domain"]): row["company"] for row in run.list_runs()} == {
+        "dbs.com": "DBS Group Holdings Ltd (DBS)", "dbs.com/dbs-bank": "DBS Bank Ltd",
+    }

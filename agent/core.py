@@ -9,6 +9,8 @@ from hashlib import sha256
 from typing import Any, Iterable, Literal, TypedDict
 from urllib.parse import urlencode
 
+from . import run
+from .account_names import known_candidates, learned_candidates, rerun_target, selected_identity
 from ._keys import _NAMES, _read_local_keys, _resolve_keys, _write_local_keys
 from .approval import (
     EMAIL, OPEN, append_outcomes, canonical_domain, check_plan, current_route, outcome, outcome_entry,
@@ -81,6 +83,10 @@ def search_accounts(query: str, *, offline: bool = False, max_spend: float | Non
         return []
     config = load_run_config()
     snapshots = Snapshots(offline or config["mode"] == "offline")
+    if not snapshots.offline:
+        lookup = normalize_domain(domain) if domain else name
+        if rows := known_candidates(lookup) or learned_candidates(run.ROOT, lookup):
+            return rows
     spend = Spend(config["max_spend"] if max_spend is None else max_spend)
     if domain:
         domain = normalize_domain(domain)
@@ -113,6 +119,8 @@ def start_run(
     if manual_sources and (offline or config["mode"] == "offline"):
         raise ValueError("Adding a source requires Live mode.")
     run_id, trace = start_trace(company, domain=domain, offline=offline, max_spend=max_spend, view=view)
+    if trace["mode"] == "live" and (identity := selected_identity(company, trace["input"].get("domain"))):
+        trace["company_identity"] = identity
     if manual_sources:
         trace["input"]["manual_sources"] = list(manual_sources)
     execution = None
@@ -321,7 +329,8 @@ def rerun_with_source(run_id: str, *, url: str, pdf: bytes | None = None,
         result = Snapshots(False).call("manual-source-pdf", (url, sha256(pdf).hexdigest()), extract, reuse=True)
         entry["snapshot"] = result["snapshot"]
     entries[url] = entry
-    return start_run(account["name"], domain=account["domain"], view=account.get("view", "ae"),
+    target = rerun_target(account)
+    return start_run(target["name"], domain=target["domain"], view=account.get("view", "ae"),
                      manual_sources=tuple(entries.values()), generate_drafts=generate_drafts)
 
 

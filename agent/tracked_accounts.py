@@ -24,7 +24,7 @@ def tracked_accounts():
 def set_tracked(run_id, tracked):
     trace = run.load_trace(run_id)
     info = trace["input"]
-    key = account_key(info.get("name"), info.get("domain"))
+    key = (trace.get("company_identity") or {}).get("account_key") or account_key(info.get("name"), info.get("domain"))
     if not key:
         raise ValueError("This run has no account to track.")
     accounts = tracked_accounts()

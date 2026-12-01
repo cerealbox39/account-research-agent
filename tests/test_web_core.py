@@ -322,3 +322,17 @@ def test_explicit_endpoint_and_model_edits_win_over_gemini_defaults(backend):
     assert backend.core.keys == {
         "GEMINI_API_KEY": "dummy-custom", "OPENAI_BASE_URL": "https://custom.example/v1", "OPENAI_MODEL": "custom-model",
     }
+
+
+@pytest.mark.parametrize(("name", "old_domain", "expected_domain"), [
+    ("UOB", "uobglobal.com", "uob.com.sg"),
+    ("United Overseas Bank Limited (UOB)", "uobglobal.com", "uob.com.sg"),
+    ("UOB Global Capital", "uobglobal.com", "uobglobal.com"),
+    ("DBS Bank Ltd", "dbs.com", "dbs.com"),
+])
+def test_rerun_pins_selected_entity_for_legacy_reports(backend, name, old_domain, expected_domain):
+    trace = dict(backend.trace("r_demo"), input={"name": name, "domain": old_domain})
+    target = backend.get("r_demo", trace=trace)["rerun_target"]
+    assert target["domain"] == expected_domain
+    if name in {"UOB Global Capital", "DBS Bank Ltd"}:
+        assert target["name"] == name

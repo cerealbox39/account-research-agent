@@ -124,9 +124,11 @@ def iter_run_records():
         if not isinstance(trace, dict) or trace.get("run_id") != path.parent.name or not isinstance(trace.get("input"), dict):
             continue
         account = trace["input"]
+        identity = trace.get("company_identity") or {}
         yield {
             "run_id": trace["run_id"],
-            "company": account.get("name") or account.get("raw") or account.get("domain"),
+            **({"account_key": identity["account_key"]} if identity.get("account_key") else {}),
+            "company": identity.get("display_name") or account.get("name") or account.get("raw") or account.get("domain"),
             "domain": account.get("domain"),
             "mode": trace.get("mode"),
             "view": account.get("view"),

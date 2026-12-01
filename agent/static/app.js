@@ -797,7 +797,7 @@ function groupedRuns(rows) {
   const groups = new Map();
   for (const row of rows) {
     const name = row.company || row.domain || 'Unnamed account';
-    const key = accountKey(name, row.domain);
+    const key = row.account_key || accountKey(name, row.domain);
     if (!groups.has(key)) groups.set(key, {key, name, domain:row.domain, runs:[]});
     groups.get(key).runs.push(row);
   }
@@ -1715,7 +1715,7 @@ function renderResearch() {
   researchClaims = new Map();
   try {
     return `${accountHeading({showRoute:true, showRerun:true, displayName:state.view?.company?.display_name,
-      action:trackButton(runID(), accountKey(trace().input?.name, trace().input?.domain))})}<div class="layout">${railHTML()}<section id="research-content">
+      action:trackButton(runID(), trace().company_identity?.account_key || accountKey(trace().input?.name, trace().input?.domain))})}<div class="layout">${railHTML()}<section id="research-content">
     ${draftFailureNotice()}
     ${trace().synthesis_status ? `<div class="research-part-status"><p class="muted">${escape(trace().synthesis_status)}</p>${researchPartStatus('summary', 'Summary')}</div>` : ''}
     ${renderSummarySection()}
@@ -3659,7 +3659,7 @@ document.addEventListener('click', async event => {
         break;
       }
       case 'rerun-research':
-        await startCandidateRun({name:trace().input?.name,domain:trace().input?.domain},trace().input?.view || 'ae');
+        await startCandidateRun(state.view.rerun_target || trace().input, trace().input?.view || 'ae');
         break;
       case 'focus-notes':
         if (innerWidth <= 760) {

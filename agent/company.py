@@ -6,6 +6,8 @@ from datetime import date
 from unicodedata import normalize
 from urllib.parse import urlsplit
 
+from . import run
+from .account_names import known_candidates, remember_identity, selected_identity
 from .crm import proprietary_context
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
 from .news import collect_report_news as collect_recent_news
@@ -411,7 +413,8 @@ def company_candidates_from_results(name, exa, search):
                 or scope(url, domain) and FIRST_PARTY.search(path)
             ):
                 continue
-        key = (name_key(row["name"]) != target, urlsplit(url).path not in {"", "/"}, name_key(title), url)
+        parent_match = name_key(brand_form(title)) == f"{target} group" or compact_name(domain.split(".")[0]) == compact_name(brand)
+        key = (not parent_match, name_key(row["name"]) != target, urlsplit(url).path not in {"", "/"}, name_key(title), url)
         if domain not in candidates or key < candidates[domain][0]:
             candidates[domain] = (key, row)
     if exa.snapshots.offline and target == "uob" and "uob.com.sg" in candidates:
@@ -420,7 +423,11 @@ def company_candidates_from_results(name, exa, search):
             for domain in UOB_OFFLINE_DOMAINS if domain in candidates
         ]
     ranked = sorted(candidates.values(), key=lambda candidate: candidate[0])
-    unresolved = [row for _, row in ranked if "legal_name" not in row]
+    # An exact brand and homepage already suffice for selection. Research reads the official pages.
+    unresolved = [row for _, row in ranked if "legal_name" not in row and not (
+        isinstance(exa, ResearchSearch) and name_key(row["name"]) == target
+        and compact_name(row["domain"].split(".")[0]) == compact_name(brand)
+    )]
     if not exa.snapshots.offline and unresolved:
         with ThreadPoolExecutor(max_workers=min(5, len(unresolved))) as pool:
             site = ResearchSite(exa.snapshots, exa.spend)
@@ -453,6 +460,12 @@ def account_domain(trace, exa):
     account = trace["input"]
     if account["domain"]:
         account["domain"] = normalize_domain(account["domain"])
+        return account["domain"], None
+    known = known_candidates(account["name"]) if not exa.snapshots.offline else []
+    if known:
+        account["domain"] = known[0]["domain"]
+        account["domain_source"] = "resolved"
+        account["candidates"] = known
         return account["domain"], None
     ranked, search = search_company_candidates(account["name"], exa)
     account["candidates"] = ranked
@@ -1097,8 +1110,11 @@ def research_company(trace, config, max_spend=None, *, root=None):
             for row in trace["input"].get("candidates", []) if row["domain"] == domain and row.get("legal_name")
         ), {})
         identity = preferred_company_identity(identity, candidate_identity)
-        if identity:
-            trace["company_identity"] = identity
+        curated = selected_identity(company_name, domain) if not snapshots.offline else {}
+        if curated or identity:
+            trace["company_identity"] = curated or identity
+            if not snapshots.offline and not curated:
+                remember_identity(root or run.ROOT, company_name, domain, identity)
         if (execution := EXECUTION.get()) and detail_facts:
             trace["facts"] = list(detail_facts)
             execution.checkpoint(trace)

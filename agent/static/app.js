@@ -839,7 +839,7 @@ function renderAccounts() {
 }
 
 const stageNames = {
-  overview_discovery: 'AI profile discovery', account_lookup: 'Company search and domain lookup', company: 'Company facts', contacts: 'Contacts', evidence: 'Evidence', route: 'Outreach plan',
+  company_news: 'Company news searches', overview_discovery: 'AI profile discovery', account_lookup: 'Company search and domain lookup', company: 'Company facts', contacts: 'Contacts', evidence: 'Evidence', route: 'Outreach plan',
   drafts: 'Drafts', detailed_report: 'Detailed Report', ai_overview: 'AI Overview',
   synthesis: 'Synthesis', product_sources: 'Devin product sources',
 };

@@ -198,6 +198,18 @@ def test_grouped_extracts_reuse_pages_and_retry_missing_url(tmp_path, monkeypatc
 def test_profile_discovery_overlaps_company_research_once(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setenv("TAVILY_API_KEY", "test-key")
+    from agent import company
+    monkeypatch.delenv("EXA_API_KEY", raising=False)
+    news_started = Event()
+    news_calls = []
+
+    def news(trace, domain, search):
+        news_started.set()
+        news_calls.append(domain)
+        assert company_started.wait(2)
+        return [], []
+
+    monkeypatch.setattr(company, "collect_recent_news", news)
     discovery_started, company_started = Event(), Event()
     searches = []
 
@@ -209,6 +221,8 @@ def test_profile_discovery_overlaps_company_research_once(tmp_path, monkeypatch)
 
     def finish(trace, config, cap, drafts, execution):
         company_started.set()
+        assert news_started.wait(2)
+        assert company.company_news_results(trace, "acme.example", None) == ([], [])
         assert discovery_started.wait(2)
         report.locate_profile(trace, sources.Snapshots(False, tmp_path))
         return trace["run_id"], trace
@@ -218,7 +232,7 @@ def test_profile_discovery_overlaps_company_research_once(tmp_path, monkeypatch)
     monkeypatch.setattr(sources.ResearchSearch, "contents", lambda *args, **kwargs: {"results": [], "status": "empty"})
     monkeypatch.setattr(core, "_finish_run", finish)
     core.start_run("Acme", domain="acme.example")
-    assert searches == ["acme.example"]
+    assert searches == news_calls == ["acme.example"]
 
 
 def test_overview_call_timings_exclude_credentials_and_query(monkeypatch):

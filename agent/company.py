@@ -1037,6 +1037,25 @@ def enrich_missing_company_fields(trace, pages, publication_dates, snapshots, ex
                 trace["facts"].append(row)
 
 
+def early_company_news(identity, execution):
+    domain = identity["input"]["domain"]
+    with execution.stage("company_news"):
+        search = ResearchSearch(Snapshots(False), Spend(0))
+        return domain, collect_recent_news(identity, domain, search)
+
+
+def company_news_results(trace, domain, search):
+    execution = EXECUTION.get()
+    if execution and execution.company_news:
+        try:
+            selected, result = execution.company_news.result()
+            if selected == domain:
+                return result
+        except (OSError, ResearchError):
+            pass
+    return collect_recent_news(trace, domain, search)
+
+
 def research_company(trace, config, max_spend=None, *, root=None):
     snapshots = Snapshots(trace["mode"] == "offline", **({"root": root} if root is not None else {}))
     spend = Spend(config["max_spend"] if max_spend is None else max_spend)
@@ -1081,7 +1100,7 @@ def research_company(trace, config, max_spend=None, *, root=None):
         except ModelUnavailable as exc:
             model_error = exc
         trace["facts"].extend(fact for fact in detail_facts if not any(row["id"] == fact["id"] for row in trace["facts"]))
-        news_sources, news_facts = collect_recent_news(trace, domain, exa)
+        news_sources, news_facts = company_news_results(trace, domain, exa)
         trace["sources"].extend(row for row in news_sources if not any(src["id"] == row["id"] for src in trace["sources"]))
         trace["facts"].extend(fact for fact in news_facts if not any(row["id"] == fact["id"] for row in trace["facts"]))
         reference = recorded_research_date(trace)

@@ -59,6 +59,7 @@ class ResearchExecution:
         self.prior_stages = prior_stages or {}
         self.calls = defaultdict(Counter)
         self.overview_discovery = None
+        self.company_news = None
         self.call_timings = defaultdict(list)
         self.retries = defaultdict(Counter)
         self.cache_hits = Counter()

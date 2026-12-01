@@ -13,7 +13,7 @@ from .approval import (
     EMAIL, OPEN, append_outcomes, canonical_domain, check_plan, current_route, outcome, outcome_entry,
     save_sequence, select_steps, warm_connectors, warm_intro_recipient_id, write_dry_run,
 )
-from .company import candidate_page_name, company_summary, normalize_domain, research_company, search_company_candidates
+from .company import early_company_news, candidate_page_name, company_summary, normalize_domain, research_company, search_company_candidates
 from .config import ROOT, load_run_config, load_yaml, positioning_version, rules_version
 from .contact_report import contact_summary
 from .contact_research import research_contacts
@@ -120,9 +120,13 @@ def start_run(
         elif on_ready:
             on_ready(run_id)
         if execution and trace["input"].get("domain") and _resolve_keys("TAVILY_API_KEY")["TAVILY_API_KEY"][0]:
-            with ThreadPoolExecutor(max_workers=1) as pool:
+            with ThreadPoolExecutor(max_workers=2) as pool:
                 execution.overview_discovery = pool.submit(copy_context().run, early_profile_discovery,
                                                            dict(trace["input"]), execution)
+                if not _resolve_keys("EXA_API_KEY")["EXA_API_KEY"][0]:
+                    # Tavily news needs only the selected identity and research date.
+                    identity = {"input": dict(trace["input"]), "sources": [], "research_date": trace["research_date"]}
+                    execution.company_news = pool.submit(copy_context().run, early_company_news, identity, execution)
                 return _finish_run(trace, config, max_spend, generate_drafts, execution)
         return _finish_run(trace, config, max_spend, generate_drafts, execution)
     except Exception:

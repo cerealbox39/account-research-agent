@@ -215,14 +215,21 @@ def test_contact_enrichment_rejects_changed_titles_and_employers_and_includes_cu
                 url=official, quote="Riley Security is Chief Information Security Officer.")
     official_only = dict(name="Morgan Official", title="Head of Platform Engineering", type="leader",
                          url=official, quote="Morgan Official is Head of Platform Engineering.")
+    departed = dict(name="Casey Example", title="Head of Engineering", type="leader",
+                    url=official, quote="Casey Example is Head of Engineering.")
     contradicted = dict(name="Sam Changed", title="CTO", type="leader", url=official, quote="Sam Changed is CTO.")
     monkeypatch.setattr(report_people, "web_search_request", lambda *a, **kw: ({}, ""))
     monkeypatch.setattr(report_people, "web_result", lambda *a: (
-        {"results": [ciso, official_only, contradicted], "profiles": profiles},
+        {"results": [ciso, official_only, departed, contradicted], "profiles": profiles},
         {official, *(profile["url"] for profile in profiles)}))
     monkeypatch.setattr(report_people, "find_open_jobs", lambda *a: [])
 
-    report_people.enrich_people_and_jobs(trace, SimpleNamespace(), {"OPENAI_API_KEY": "mock"}, None, company)
+    monkeypatch.setattr(report_people.ResearchSearch, "search", lambda self, query, **_: {"results": [{
+        "title": "Casey Example (@casey)", "url": "https://x.com/casey",
+        "text": "# Casey Example (@casey)\n\nex-Engineering @ Acme, now at Other Bank",
+    }]})
+    report_people.enrich_people_and_jobs(trace, SimpleNamespace(snapshots=None),
+                                         {"OPENAI_API_KEY": "mock", "TAVILY_API_KEY": "mock"}, None, company)
 
     sponsor, company_sourced, head, gatekeeper = trace["contacts"]
     assert [row["name"] for row in trace["contacts"]] == [
@@ -236,6 +243,8 @@ def test_contact_enrichment_rejects_changed_titles_and_employers_and_includes_cu
     assert trace["ai_overview"]["next_level_contact_ids"] == [head["id"]]
     assert gatekeeper["centre"] == "security_risk"
     assert "Security / risk lead" not in contact_summary(trace)["missing_roles"]
+    assert any(source["type"] == "former_contact_bio" and source["url"] == "https://x.com/casey"
+               for source in trace["sources"])
 
 
 def test_job_research_shows_only_live_individual_openings_with_engineering_work():

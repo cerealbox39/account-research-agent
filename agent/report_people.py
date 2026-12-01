@@ -1,4 +1,6 @@
 """Cited job openings and draftable leadership contacts for the AI Overview."""
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import date
 import re
 from urllib.parse import urlsplit, urlunsplit
@@ -9,7 +11,7 @@ from .evidence_sources import iso_day, job_listing_url, recorded_research_date, 
 from .model import ModelUnavailable, openai_json
 from .openai_research import clean_text, list_field, web_result, web_search_request
 from .report_synthesis import work_matches
-from .sources import ResearchError, host, profile_url, public_url, redact, scope
+from .sources import ResearchError, ResearchSearch, Spend, host, profile_url, public_url, redact, scope
 
 FIELDS = {name: {"type": "string"} for name in (
     "name", "title", "url", "quote", "since", "event_date", "use_case", "manager", "reporting_quote",
@@ -135,6 +137,52 @@ def matched_profile(row, profiles, employer_keys):
     if (employer_key(EMPLOYER_SUFFIX.sub("", match["employer"])) in employer_keys
             and title_key(match["title"]) == title_key(row["title"])):
         return match["url"]
+
+
+def check_reported_departures(trace, snapshots, company, names):
+    """Exclude people who explicitly identify the account as a former employer in their public bio."""
+    company = EMPLOYER_SUFFIX.sub("", company)
+    if not company or not names:
+        return set()
+    former = re.compile(
+        rf"\b(?:ex|former)[-–— ]+(?:[\w &/-]{{1,45}}?\s+(?:at|@)\s*)?"
+        rf"{re.escape(company)}(?=\s*(?:$|[,|.;]))", re.I,
+    )
+    domains = ["x.com", "twitter.com"]
+
+    def find_bio(name):
+        search = ResearchSearch(snapshots, Spend(0))
+        try:
+            result = search.search(
+                f'"{name}" "leaving {company}" former employer current bio',
+                count=4, text_chars=1000, include_domains=domains,
+            )
+        except (ResearchError, OSError):
+            return None
+        for hit in result.get("results", []):
+            url = public_url(hit.get("url"))
+            if not url or not any(scope(url, domain) for domain in domains):
+                continue
+            if not re.fullmatch(r"/[A-Za-z0-9_]{1,15}/?", urlsplit(url).path):
+                continue
+            profile_name = re.split(r"\s*\(@", hit.get("title") or "", maxsplit=1)[0]
+            if name_key(profile_name) != name_key(name):
+                continue
+            lines = [line.strip() for line in (hit.get("text") or "").splitlines() if line.strip()]
+            bio = next((line for line in lines[:3] if not line.startswith(("#", "-", "Image", "Joined"))), "")
+            if former.search(bio):
+                return name_key(name), url, result
+        return None
+
+    excluded = set()
+    with ThreadPoolExecutor(max_workers=min(4, len(names))) as pool:
+        tasks = [pool.submit(copy_context().run, find_bio, name) for name in names]
+        for task in tasks:
+            if match := task.result():
+                name, url, result = match
+                excluded.add(name)
+                add_source(trace, "former_contact_bio", url, result)
+    return excluded
 
 
 def since_month(value, quote, reference):
@@ -406,6 +454,13 @@ def enrich_people_and_jobs(trace, site, keys, spend, company):
             for name, matches in match_google_profiles(site, google_key, key, spend, company, unresolved).items():
                 profiles.setdefault(name, []).extend(matches)
     if domain:
+        excluded = set()
+        if keys.get("TAVILY_API_KEY"):
+            names = dict.fromkeys(
+                row["name"] for row in candidates
+                if (url := public_url(row.get("url"))) and scope(url, domain)
+            )
+            excluded = check_reported_departures(trace, site.snapshots, company, list(names)[:8])
         # A missing public profile snippet is inconclusive. Keep a current
         # first-party role, but reject an observed title or employer mismatch.
         for row in contacts:
@@ -422,12 +477,17 @@ def enrich_people_and_jobs(trace, site, keys, spend, company):
                 row["linkedin_check_inconclusive"] = True
         trace["contacts"] = [row for row in trace["contacts"] if (
             row["centre"] == "connector" or row["role_status"] == "rep-confirmed" or row.get("rep_added")
-            or row["reason"].startswith("Rep-added role") or matched_profile(row, profiles, employers)
-            or (name_key(row["name"]) not in profiles and
-                (row.get("linkedin_role_checked") or row.get("linkedin_check_inconclusive")))
+            or row["reason"].startswith("Rep-added role")
+            or (name_key(row["name"]) not in excluded and (
+                matched_profile(row, profiles, employers)
+                or (name_key(row["name"]) not in profiles
+                    and (row.get("linkedin_role_checked") or row.get("linkedin_check_inconclusive")))
+            ))
         )]
         accepted = []
         for row in candidates:
+            if name_key(row["name"]) in excluded:
+                continue
             if link := matched_profile(row, profiles, employers):
                 accepted.append({**row, "linkedin": link, "verified_linkedin": True})
             elif (name_key(row["name"]) not in profiles and row.get("quote") and row.get("url")

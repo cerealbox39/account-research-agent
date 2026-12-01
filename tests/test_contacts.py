@@ -6,20 +6,22 @@ from agent import contact_research, run, sources
 from agent.contacts import add_contact, contact_record, contact_summary, hierarchy, rank_contacts, set_included, verify_contact
 
 
-def test_live_ranking_puts_engineering_owners_before_sponsors_and_champions():
+def test_live_ranking_puts_sponsors_before_engineering_owners_and_other_contacts():
     rules = hierarchy(live=True)
     titles = [
         "Head of Platform Engineering", "Modernisation Programme Lead", "CTO",
         "Head, Group Strategy and Transformation", "Head of Enterprise Technologies",
         "Head of Applications Technology and Operations", "Group Chief Information Officer",
+        "Chief Regulatory and Compliance Officer",
     ]
     contacts = [contact_record(f"Person {index}", title, "confirmed", "Official leadership page", config=rules)
                 for index, title in enumerate(titles)]
     ranked = rank_contacts(contacts, rules, live=True, select_defaults=True)
-    assert ranked[0]["centre"] == "engineering_platform"
+    assert ranked[0]["centre"] == "executive_sponsor"
     ordered = [row["title"] for row in ranked]
-    assert ordered.index("Head of Enterprise Technologies") < ordered.index("Group Chief Information Officer")
-    assert ordered.index("Group Chief Information Officer") < ordered.index("Head, Group Strategy and Transformation")
+    assert ordered.index("Group Chief Information Officer") < ordered.index("Head of Enterprise Technologies")
+    assert ordered.index("Head of Enterprise Technologies") < ordered.index("Head, Group Strategy and Transformation")
+    assert ranked[-1]["centre"] == "security_risk"
 
 
 def test_live_gatekeepers_are_not_selected_and_reporting_requires_explicit_source():

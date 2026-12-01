@@ -95,6 +95,8 @@ const state = {
   report: 'summary',
   contact: null,
   contactGroup: 'all-contacts',
+  outreachPath: null,
+  introductionNames: {},
   touch: null,
   channel: null,
   checks: null,
@@ -200,6 +202,7 @@ function personSource(value, date) {
 }
 const trace = () => state.view?.trace || {};
 const runID = () => trace().run_id;
+const showsOutreachHistory = screen => ['outreach', 'outreach-history', 'drafts'].includes(screen);
 const contacts = () => {
   const annotated = new Map(Object.values(state.view?.contacts?.buying_centres || {}).flat().map(row => [row.id,row]));
   return (trace().contacts || []).map(row => ({...row,...annotated.get(row.id)}));
@@ -316,8 +319,11 @@ function resetHeaderSearch() {
   state.headerSearchError = '';
 }
 function resetRunState() {
+  state.outreachHistory = {entries: [], reply_tags: []};
   state.outreachHistoryRecipient = '';
   state.outreachHistoryVersion += 1;
+  state.outreachHistoryLoading = false;
+  state.outreachHistoryError = '';
   state.approval = {};
   const review = state.review;
   state.review = null;
@@ -328,6 +334,8 @@ function resetRunState() {
   state.commentsOpen = false;
   state.contact = null;
   state.contactGroup = 'all-contacts';
+  state.outreachPath = null;
+  state.introductionNames = {};
   state.touch = null;
   state.channel = null;
   state.selection = null;
@@ -420,6 +428,7 @@ async function setting(data) {
 
 function navigate(screen, contact = state.contact, {feedbackExcerpt = null} = {}) {
   if (!state.view && !['start', 'settings', 'history', 'feedback', 'gtm-engineer'].includes(screen)) screen = 'start';
+  if (screen !== 'sequence' || screen !== state.screen || contact !== state.contact) state.outreachPath = null;
   state.screen = screen;
   state.contact = contact;
   state.feedbackExcerpt = feedbackExcerpt;
@@ -434,7 +443,7 @@ function navigate(screen, contact = state.contact, {feedbackExcerpt = null} = {}
   if (screen === 'sequence' && contact) params.set('contact', contact);
   lastHash = `#${params}`;
   history.pushState(null, '', lastHash);
-  if (screen === 'outreach-history') void loadOutreachHistory();
+  if (showsOutreachHistory(screen)) void loadOutreachHistory();
   render();
   if (screen === 'history') void loadRunHistory();
   if (screen === 'gtm-engineer') void loadGtmEngineer();
@@ -450,7 +459,7 @@ function accountHeading({showRoute = false, displayName = '', action = ''} = {})
   const hq = state.view?.company?.account_details?.hq_location?.value;
   const route = state.view?.company?.route_display || {};
   const routeText = [route.label, route.detail].filter(Boolean).join(' · ') || 'Cold outreach';
-  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(displayName || state.view?.company?.display_name || account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(routeText)}</p><button class="primary" data-action="navigate" data-screen="outreach">Open drafts</button><button data-action="rerun-research">Re-run</button></div>` : action && `<div class="actions account-heading-actions">${action}</div>`}</div>`;
+  return `<div class="heading"><div><h1 data-commentable data-section="account">${escape(displayName || state.view?.company?.display_name || account.name || account.domain || 'Account')}${fictional ? '<span class="fictional">Fictional demo</span>' : ''}</h1><p class="subtitle">${escape(account.domain || 'Domain not resolved')}${showRoute && hq ? ` · ${escape(hq)}` : ''}${showRoute && trace().research_date ? ` · Last run ${escape(trace().research_date)}` : ''}</p></div><div class="spacer"></div>${showRoute ? `<div class="account-route"><p><strong>Route:</strong> ${escape(routeText)}</p><button class="primary" data-action="navigate" data-screen="drafts">Open drafts</button><button data-action="rerun-research">Re-run</button></div>` : action && `<div class="actions account-heading-actions">${action}</div>`}</div>`;
 }
 
 function accountDetailValue(key, fallback, prefix = '', suffix = '') {
@@ -625,7 +634,8 @@ async function retryResearchSection(section) {
 }
 
 function renderChrome() {
-  const active = ['sequence', 'approve', 'outreach-history'].includes(state.screen) ? 'outreach' : state.screen;
+  const active = ['sequence', 'approve', 'drafts'].includes(state.screen) ? 'contacts' :
+    state.screen === 'outreach-history' ? 'outreach' : state.screen;
   const showHeaderSearch = Boolean(!state.settings.offline && state.view && !['start', 'history', 'gtm-engineer'].includes(state.screen));
   const pages = state.view ? ['research', 'contacts', 'outreach', 'history'] : [];
   if (state.screen === 'start') pages.push('gtm-engineer');
@@ -648,7 +658,8 @@ function render() {
     'gtm-engineer': renderGtmEngineer,
     research: renderResearch,
     contacts: renderContacts,
-    outreach: renderOutreach,
+    outreach: renderOutreachHistory,
+    drafts: renderOutreachDrafts,
     'outreach-history': renderOutreachHistory,
     sequence: renderSequence,
     approve: renderApprove,
@@ -912,7 +923,7 @@ function railHTML() {
 }
 
 function renderEvidenceContext(rows, title, section) {
-  return `<details><summary>${title} (context only)</summary><div class="detail-body">${rows?.length ? rows.map(row => summaryClaimHTML(row, section)).join('') : '<p>No context supplied for this run.</p>'}</div></details>`;
+  return `<details><summary>${title} (context only)</summary><div class="detail-body">${rows?.length ? newestFirst(rows).map(row => summaryClaimHTML(row, section)).join('') : '<p>No context supplied for this run.</p>'}</div></details>`;
 }
 
 function relevanceBadge(rating) {
@@ -922,7 +933,7 @@ function relevanceBadge(rating) {
 }
 
 function renderEvidenceCard(card, heading) {
-  const facts = (card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean);
+  const facts = newestFirst((card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean));
   const names = (card.contacts || []).map(id => person(id)?.name || id).join(' · ');
   const ratings = trace().evidence_relevance;
   return `<article class="evidence-card">
@@ -942,10 +953,10 @@ function renderEvidence(embedded = false) {
   const heading = embedded ? 'h3' : 'h2';
   const summary = state.view.evidence || {};
   const cards = evidence().map(card => renderEvidenceCard(card, embedded ? 'h4' : 'h3')).join('');
-  const leads = !cards && embedded ? (summary.fallback_signals ?? trace().evidence_fallback ?? [
+  const leads = !cards && embedded ? newestFirst((summary.fallback_signals ?? trace().evidence_fallback ?? [
     ...(state.view.company?.sections?.['Current pressure'] || []),
     ...(whyNowRows() || []),
-  ]).filter(row => row.devin_relevance !== 'no' && row.recency === 'current' && row.claim && safeURL(row.url)).slice(0, 3) : [];
+  ]).filter(row => row.devin_relevance !== 'no' && row.recency === 'current' && row.claim && safeURL(row.url))).slice(0, 3) : [];
   const fallback = leads.length
     ? `<p class="small muted">Recent research signals · No ranked evidence cards yet</p><ul>${leads.map(row =>
         `<li><p>${researchProse(row.claim)}</p>${relevanceBadge(row.devin_relevance)}${source(row.url, row.event_date, row.recency)}</li>`).join('')}</ul>`
@@ -1028,7 +1039,7 @@ function renderReportingLines(includeMissing = true) {
       `<tr><td>${Number.isFinite(contactRank(row)) ? escape(contactRank(row)) : '—'}</td>
         <td><strong>${escape(row.name)}</strong><p class="small muted">${researchProse(row.title || 'Role not supplied')}</p>
           ${centreName(row) ? `<p class="small muted">${escape(centreName(row))}</p>` : ''}</td>
-        <td><div class="tags">${contactCardBadges(row)}${row.role_status === 'confirmed' ? tag('Confirmed','green') : ''}</div></td>
+        <td><div class="tags">${contactCardBadges(row)}</div></td>
         <td>${personSource(row.profile_url) || '<span class="small muted">Source not supplied.</span>'}</td></tr>`),
       'No named buying-centre contacts in this research.')}
     <div class="detail-inset"><h4>Minus-one contacts</h4>
@@ -1104,6 +1115,11 @@ function datedDay(value) {
   return !Number.isNaN(day.valueOf()) && day.toISOString().slice(0, 10) === value;
 }
 
+const reportDate = row => datedDay(row.event_date) ? row.event_date : '';
+function newestFirst(rows, date = reportDate) {
+  return [...rows].sort((a, b) => date(b).localeCompare(date(a)));
+}
+
 function annualRevenueRow() {
   const row = state.view?.company?.annual_revenue;
   return row && Number.isFinite(row.value) && row.value >= 0 && row.currency && row.period && safeURL(row.url) ? row : null;
@@ -1142,18 +1158,39 @@ function whyNowRows() {
 }
 
 function whyNowListHTML(rows, body) {
-  return rows.length ? `<ol class="plain-list numbered why-now-list">${rows.map((row, index) => `<li><span class="gap-index why-now-index" aria-hidden="true">${index + 1}</span><div class="why-now-body">${row.label || row.trigger ? `<span class="eyebrow">${escape(row.label || label(row.trigger))}</span>` : ''}${body({...row,claim:row.text || row.claim,...(row.text && row.claim && {quote:row.claim})})}</div></li>`).join('')}</ol>` : noWhyNow;
+  return rows.length ? `<ol class="plain-list numbered why-now-list">${newestFirst(rows).map((row, index) => `<li><span class="gap-index why-now-index" aria-hidden="true">${index + 1}</span><div class="why-now-body">${row.label || row.trigger ? `<span class="eyebrow">${escape(row.label || label(row.trigger))}</span>` : ''}${body({...row,claim:row.text || row.claim,...(row.text && row.claim && {quote:row.claim})})}</div></li>`).join('')}</ol>` : noWhyNow;
 }
 
 function renderWhyNow() {
-  return whyNowListHTML((whyNowRows() || state.view?.company?.sections?.['Current pressure'] || []).filter(row => row.devin_relevance !== 'no').slice(0, 3), row => summaryClaimHTML(row,'why-now',true));
+  const rows = whyNowRows() || state.view?.company?.sections?.['Current pressure'] || [];
+  return whyNowListHTML(newestFirst(rows.filter(row => row.devin_relevance !== 'no')).slice(0, 3), row => summaryClaimHTML(row,'why-now',true));
 }
 
-function renderDraftWhyNow(className = 'panel draft-why-now') {
+function renderDraftWhyNow() {
   const rated = state.view?.evidence?.fallback_signals ?? trace().evidence_fallback;
-  const rows = (rated ?? (whyNowRows() || state.view?.company?.sections?.['Current pressure'] || []))
-    .filter(row => row.devin_relevance !== 'no').slice(0, 3);
-  return `<aside class="${className}" aria-label="Top why now signals"><h2>Why now</h2><p class="small muted">Top signals to work into the draft.</p>${whyNowListHTML(rows, row => `${claimTextHTML(row.claim, 'why-now', true)}${relevanceBadge(row.devin_relevance)}${source(row.url, datedDay(row.event_date) ? row.event_date : null)}`)}</aside>`;
+  const rows = rated ?? whyNowRows() ?? state.view?.company?.sections?.['Current pressure'] ?? [];
+  const visible = newestFirst(rows.filter(row => row.devin_relevance !== 'no')).slice(0, 3);
+  return whyNowListHTML(visible, row => `${claimTextHTML(row.claim, 'why-now', true)}${relevanceBadge(row.devin_relevance)}${source(row.url, reportDate(row))}`);
+}
+
+function whyNowReport(fallback) {
+  const reasons = state.view?.report_summary?.why_now?.slice(0, 3) || [];
+  return reasons.length ? reportBullets(reasons.map(row => ({...row, claim: row.reason})), 'why-now') : fallback();
+}
+
+function renderUsefulInformation(contact) {
+  const curated = state.view?.report_summary?.pain_points || [];
+  const cards = evidence().filter(card => card.devin_relevance !== 'no' && card.why_it_matters);
+  const linked = cards.filter(card => card.contacts?.includes(contact.id));
+  const facts = new Map((trace().facts || []).map(fact => [fact.id, fact]));
+  const pains = curated.length ? curated : (linked.length ? linked : cards).map(card => {
+    const fact = newestFirst((card.facts || []).map(id => facts.get(id)).filter(Boolean))[0];
+    return {claim: card.why_it_matters, url: fact ? factURL(fact) : '', event_date: fact?.event_date};
+  });
+  return `<aside class="panel draft-why-now" aria-label="Useful Information"><h2>Useful Information</h2>
+    <section class="business-group"><h3>Why now</h3>${whyNowReport(renderDraftWhyNow)}</section>
+    <section class="business-group"><h3>Top pain points and signals</h3>
+      ${reportBullets(pains.filter(row => row.devin_relevance !== 'no'), 'outreach-pain-points', 'No sourced pain points found.')}</section></aside>`;
 }
 
 function renderEditDraft(draft) {
@@ -1277,8 +1314,8 @@ function quickAnswer(claim) {
   return [heading || 'What has the company reported about AI?', claim];
 }
 
-function reportBullets(rows, section, empty = '') {
-  const items = (rows || []).filter(row => row.claim).map(row => {
+function reportBullets(rows, section, empty = '', date = reportDate) {
+  const items = newestFirst((rows || []).filter(row => row.claim), date).map(row => {
     const profile = row.source_kind?.startsWith('Imagine.ai profile');
     const linked = safeURL(row.linked_url);
     const original = linked && !/(^|\.)imagine\.ai$/i.test(new URL(linked).hostname) ? linked : '';
@@ -1312,10 +1349,7 @@ function renderSummarySection() {
   const brief = reportBullets(intro, 'brief-description') || renderAccountOverview()
     || (sections['What they build'] || []).slice(0, 1).map(row => summaryClaimHTML(row, 'brief-description')).join('')
     || '<p class="muted">No sourced company description found.</p>';
-  const reasons = summary?.why_now?.slice(0, 3) || [];
-  const whyNow = reasons.length
-    ? reportBullets(reasons.map(row => ({...row, claim: row.reason})), 'why-now')
-    : renderWhyNow();
+  const whyNow = whyNowReport(renderWhyNow);
   const task = summary?.devin_use_case?.task ? summary.devin_use_case : null;
   const useCase = task ? `<section class="detail-card"><h3>Top Devin use case</h3>
     ${reportBullets([{...task, claim: plainPilotProposal(task.task)}], 'suggested-play')}
@@ -1565,11 +1599,9 @@ function groupedBusinessCard(id, title, rows) {
     else ungrouped.push(row);
   }
   const content = definitions.map(([heading, , limit], index) => {
-    let items = groups[index];
-    if (id !== 'company') {
-      const date = row => id === 'financial' && index !== 0 ? financialPeriod(row) : row.event_date || financialPeriod(row);
-      items = [...items].sort((a, b) => date(b).localeCompare(date(a)));
-    }
+    const date = row => id === 'financial' && index !== 0 ? financialPeriod(row) :
+      reportDate(row) || (id === 'financial' ? financialPeriod(row) : '');
+    let items = newestFirst(groups[index], date);
     if (id === 'financial' && index === 2) {
       const seen = new Set();
       items = items.filter(row => {
@@ -1579,7 +1611,7 @@ function groupedBusinessCard(id, title, rows) {
         return true;
       });
     }
-    return items.length ? `<section class="business-group"><h4>${heading}</h4>${reportBullets(items.slice(0, limit), `detailed-${id}`)}</section>` : '';
+    return items.length ? `<section class="business-group"><h4>${heading}</h4>${reportBullets(items.slice(0, limit), `detailed-${id}`, '', date)}</section>` : '';
   }).join('');
   return `<section class="detail-card"><h3>${title}</h3>
     ${content || reportBullets(ungrouped, `detailed-${id}`, 'No sourced findings for this section.')}
@@ -1654,7 +1686,9 @@ function renderProfileLeadership(overview, sections) {
   return `<section class="detail-card"><h3>Key contacts</h3>
     ${keys.length ? list(keys) : ''}
     ${reports.length ? `<h4>Minus-one contacts</h4>${list(reports)}` : ''}
-    ${!keys.length && !reports.length ? (people.length ? renderProfilePeople(people) :
+    ${!keys.length && !reports.length ? (overview?.linkedin_roles_checked ?
+      (supporting.length ? '' : '<p class="muted">No key contacts had a matching current title and employer on LinkedIn.</p>') :
+      people.length ? renderProfilePeople(people) :
       reportBullets(sections.leadership, 'ai-leadership', supporting.length ? '' : 'No sourced leadership findings.')) : ''}
     ${supporting.length ? `<h4>Supporting contacts in security, risk and compliance</h4>${list(supporting)}` : ''}</section>`;
 }
@@ -1695,7 +1729,7 @@ function renderAIOrgMap(overview, sections) {
 }
 
 function renderRecentJobPostings() {
-  const jobs = (state.view?.report_jobs || []).filter(row => safeURL(row.url) && row.title && row.title !== 'View careers page');
+  const jobs = newestFirst((state.view?.report_jobs || []).filter(row => safeURL(row.url) && row.title && row.title !== 'View careers page'));
   return `<section class="detail-card"><h3>Recent Job Postings</h3>
     ${jobs.length ? `<ul class="report-bullets">${jobs.map(row => `<li class="report-bullet">${link(row.url, row.title)}
       ${row.use_case ? `<p>${researchProse(row.use_case)}</p>` : ''}
@@ -1889,8 +1923,9 @@ function contactCardBadges(contact) {
   const verification = predicted ?
     `<select class="tag amber contact-verification" data-contact-verification="${escape(contact.id)}" aria-label="Role status for ${escape(contact.name)}">
       <option value="predicted">Predicted</option><option value="verified">Verified</option>
-    </select>` : contact.role_status === 'rep-confirmed' ? tag('Verified','green') : '';
-  return `${contact.centre === 'executive_sponsor' ? tag('Potential sponsor') : ''}${verification}`;
+    </select>` : ['rep-confirmed', 'confirmed'].includes(contact.role_status) ? tag('Verified','green') : '';
+  const sponsor = contact.potential_sponsor ?? (contact.centre === 'executive_sponsor');
+  return `${sponsor ? tag('Potential sponsor') : ''}${verification}`;
 }
 
 function renderDirectReports(contact) {
@@ -1898,7 +1933,8 @@ function renderDirectReports(contact) {
   const rows = (ids || []).map(person).filter(Boolean);
   const possible = (state.view?.contacts?.possible_reports?.[contact.id] || []).map(person).filter(Boolean);
   const named = row => `${escape(row.name)} — ${researchProse(row.title)}`;
-  return `<details class="contact-card-details contact-direct-reports"><summary>Direct reports${ids ? ` (${rows.length})` : ''}</summary>
+  const count = rows.length + possible.length;
+  return `<details class="contact-card-details contact-direct-reports"><summary>${possible.length ? 'Direct and possible reports' : 'Direct reports'}${ids || count ? ` (${count})` : ''}</summary>
     <div class="detail-body">${rows.length ? `<p>${state.view?.contacts?.possible_reports ? 'Source-backed reporting lines.' : 'Predicted from title hierarchy.'}</p>
       <ul class="plain-list">${rows.map(row => `<li>${named(row)} ${source(row.reporting_evidence?.url, row.reporting_evidence?.event_date)}</li>`).join('')}</ul>` :
       `<p>${!ids || ids.length ? 'Direct-report names are not available in this research.' : 'No named direct reports in this research.'}</p>`}
@@ -1914,12 +1950,14 @@ function renderContactCard(contact, {id: group, hidden} = {}) {
   const id = escape(contact.id);
   const deprioritised = Boolean(contact.deprioritised_reason);
   const rank = contactRank(contact);
+  const manager = person(contact.reports_to || contact.possible_reports_to);
   return `<article class="contact-card contact-row"${group ? ` data-contact-group="${escape(group)}"` : ''}${hidden ? ' hidden' : ''}>
     <header class="contact-card-head"><div>
     <div class="contact-name">${Number.isFinite(rank) ?
       `<button class="contact-rank" data-action="rank-contact" data-id="${id}" aria-label="Change reach-out rank for ${escape(contact.name)}, currently ${escape(rank)}">${escape(rank)}</button>` : ''}<h3>${escape(contact.name)}</h3></div>
     <p class="contact-title">${researchProse(contact.title)}</p></div><div class="tags">${contactCardBadges(contact)}</div></header>
     <p class="small contact-reason">${researchProse(contact.reason || 'No selection reason supplied.')}</p>
+    ${manager ? `<p class="small contact-reason">${contact.reports_to && contact.reporting_evidence?.url ? 'Reports to' : 'Possible report to'} <strong>${escape(manager.name)}</strong></p>` : ''}
     ${deprioritised ? `<p class="contact-deprioritised"><strong>Deprioritised:</strong> ${escape(contact.deprioritised_reason)}</p>` : ''}
     <div class="actions contact-actions">
       ${outreachButton(contact, 'primary')}
@@ -1960,7 +1998,8 @@ function renderContactDetails(contact) {
   const introUnavailable = contact.centre === 'connector' && !outreachTarget(contact);
   const relationship = contact.relationship !== undefined ? contact.relationship : crmRelationships(contact)[0]?.status;
   const relationshipLabel = contact.relationship_label || crmRelationships(contact)[0]?.label;
-  return `<h4>Why this person</h4><ul class="plain-list"><li>${researchProse(contact.reason || 'No reason supplied.')}${personSource(contact.profile_url) || '<p class="small muted">Public source not supplied.</p>'}</li>
+  const manager = person(contact.reports_to || contact.possible_reports_to);
+  return `<h4>Why this person</h4><ul class="plain-list"><li>${researchProse(contact.reason || 'No reason supplied.')}${personSource(contact.role_source || contact.profile_url || contact.linkedin_url) || '<p class="small muted">Public source not supplied.</p>'}</li>
     ${related.map(card => `<li><p>${escape(evidenceHeadline(card.signal))}</p>${card.why_it_matters ? `<p>${researchProse(card.why_it_matters)}</p>` : ''}${(card.facts || []).map(id => (trace().facts || []).find(fact => fact.id === id)).filter(Boolean).map(fact => sourceForFact(fact)).join('')}</li>`).join('')}</ul>
     <h4>What they likely care about</h4>${crmItems(contact.likely_cares,'No person-specific priorities supplied.')}
     <h4>Suggested opener</h4>${draft ? `<p class="draft-preview">${escape(draft.text)}</p>` : '<p>No saved opener supplied.</p>'}
@@ -1970,7 +2009,7 @@ function renderContactDetails(contact) {
     <p class="small muted">Channel: ${contact.channel ? `${escape(label(contact.channel))} (recommended)` : 'Not supplied'}</p>
     <p class="small muted">Last touch: ${contact.last_touch ? [contact.last_touch.date, contact.last_touch.type, contact.last_touch.label, contact.last_touch.owner].filter(Boolean).map(escape).join(' · ') : 'Not supplied by CRM'}</p>
     ${contact.last_touch ? `<p>${escape(contact.last_touch.what)}</p><p>Outcome: ${escape(contact.last_touch.outcome)}</p>` : ''}
-    <p class="small">Reporting line: ${person(contact.reports_to) ? `Reports to ${escape(person(contact.reports_to).name)} (predicted from title hierarchy).` : 'No named manager supplied.'}</p>
+    <p class="small">Reporting line: ${manager ? `${contact.reports_to && contact.reporting_evidence?.url ? 'Reports to' : 'Possible report to'} ${escape(manager.name)}.` : 'No named manager supplied.'}</p>
     <p class="small muted">Email: not enriched · Phone: not enriched</p>
     <div class="actions"><button data-action="open-contact" data-id="${escape(contact.id)}" ${introUnavailable ? 'disabled' : ''}>Open sequence</button></div>${introUnavailable ? '<p class="small muted">No open introduction is available for this connector.</p>' : ''}`;
 }
@@ -1997,7 +2036,7 @@ function renderContacts() {
   return `${accountHeading({showRoute:true})}<div class="contacts-layout">
     <aside class="rail"><section class="rail-section"><h3>Buying centres</h3><nav class="rail-nav" aria-label="Buying centres">
       ${navigation.map(([id,name,count]) => `<button data-action="scroll-group" data-group="${id}"${id === activeGroup ? ' class="selected" aria-current="location"' : ''}>${escape(name)} <span>${escape(count)}</span></button>`).join('')}
-    </nav><button data-action="add-contact">Add contact</button><button class="wide" data-action="contact-reporting-lines">View minus-one contacts</button></section>
+    </nav><button data-action="add-contact">Add contact</button></section>
     <section class="rail-section my-notes-panel"><h3>My notes</h3>${notepadHTML()}</section></aside>
     <section id="all-contacts">${renderMissingRoles()}<section id="contact-list">
     ${cards.map(({contact,group}) => renderContactCard(contact, {
@@ -2108,17 +2147,18 @@ function signalStrengthTag(draft) {
     strength === 'strong' ? 'green' : 'amber');
 }
 
-function renderOutreach() {
-  return `${accountHeading({action:outreachHistoryButton()})}${routeBanner()}${draftFailureNotice()}<section class="compact plan-list">${selected().length ? selected().map(contact => {
+function renderOutreachDrafts() {
+  const pending = state.outreachHistory.entries.filter(entry => entry.can_confirm);
+  return `${accountHeading({action:'<button type="button" data-action="navigate" data-screen="outreach">Sent &amp; replies</button>'})}
+    ${routeBanner()}${draftFailureNotice()}<section class="compact plan-list">
+    ${pending.length ? `<article class="panel"><h2>Gmail messages to confirm</h2>
+      ${pending.map(entry => `<div class="pending-approval"><h3>${escape(entry.recipient)}</h3>${renderOutreachHistoryEntry(entry)}</div>`).join('')}</article>` : ''}
+    ${selected().length ? selected().map(contact => {
     const step = nextStep(contact.id);
     const connector = contact.centre === 'connector';
     const drafts = connector ? draftsFor(outreachTarget(contact)?.id).filter(draft => draft.id === step?.id) : draftsFor(contact.id);
     return `<article class="panel"><div class="row"><span class="avatar">${escape(contact.name.split(' ').map(part=>part[0]).slice(0,2).join(''))}</span><div class="row-body"><h2>${escape(contact.name)}</h2><p>${researchProse(contact.title)}</p>${connector ? `<p class="small">${step ? `Introduction for ${escape(outreachTarget(contact)?.name || contact.linked_intro?.target_name || 'a contact')}.` : 'No open introduction is available for this connector.'}</p>` : ''}<div class="tags">${connector ? tag('Connector') : ''}${tag(label(drafts[0]?.route || trace().route?.name || 'Not routed'))}${tag(step?.status || (drafts.length ? 'Draft' : 'No draft'), step?.status === 'paused' ? 'amber' : '')}${signalStrengthTag(drafts.find(draft => draft.id === step?.id) || drafts[0] || step)}</div></div><div class="next-step">Next step<strong>${step ? `Day ${escape(step.day)} · ${escape(channelName(step.channel))}` : connector ? 'No linked intro ready' : drafts.length ? `${drafts.length} drafts ready` : 'Awaiting drafts'}</strong></div><button data-action="open-contact" data-id="${escape(contact.id)}" ${connector && !step ? 'disabled' : ''}>Open ↗</button></div></article>`;
   }).join('') : '<p class="empty">Select at least one contact to build a plan.</p>'}<div class="actions"><button data-action="navigate" data-screen="contacts">Change contacts</button><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div><details><summary>Sequence settings · Proof · Rules · Talk tracks · Focus signal</summary><div class="detail-body"><p>Choose a contact to edit its draft, focus signal and use of notes.</p>${renderLookalike()}<p>Active rules version: ${escape(state.view.rules?.version || trace().versions?.rules || 'Unknown')}</p><p>Talk tracks are grounded in each contact’s saved evidence.</p><pre>${escape(JSON.stringify(state.view.sequence || [],null,2))}</pre></div></details></section>`;
-}
-
-function outreachHistoryButton() {
-  return '<button type="button" data-action="navigate" data-screen="outreach-history">Sent &amp; replies</button>';
 }
 
 async function loadOutreachHistory() {
@@ -2133,7 +2173,7 @@ async function loadOutreachHistory() {
   } finally {
     if (version === state.outreachHistoryVersion) {
       state.outreachHistoryLoading = false;
-      if (state.screen === 'outreach-history') render();
+      if (showsOutreachHistory(state.screen)) render();
     }
   }
 }
@@ -2143,7 +2183,7 @@ async function updateOutreachHistory(run, id, data) {
     method: 'POST', data
   });
   if (run === runID() && data.operation === 'reply') await loadRun(run);
-  if (state.screen === 'outreach-history') await loadOutreachHistory();
+  if (showsOutreachHistory(state.screen)) await loadOutreachHistory();
 }
 
 function renderOutreachHistoryEntry(entry) {
@@ -2178,6 +2218,7 @@ function renderOutreachHistory() {
   const account = trace().input || {};
   const groups = new Map();
   for (const entry of state.outreachHistory.entries) {
+    if (!['sent', 'manual_sent'].includes(entry.status) && !entry.replies?.length) continue;
     if (!groups.has(entry.recipient)) groups.set(entry.recipient, []);
     groups.get(entry.recipient).push(entry);
   }
@@ -2189,17 +2230,16 @@ function renderOutreachHistory() {
       ${groups.get(name).map(renderOutreachHistoryEntry).join('')}
     </article>`).join('');
   return `<section class="compact outreach-history">
-    <button type="button" data-action="navigate" data-screen="outreach">‹ Outreach plan</button>
     <div class="heading"><div><div class="eyebrow">${escape(account.name || account.domain || 'Account')}</div>
       <h1>Sent &amp; replies</h1><p class="subtitle">Review outreach and replies for this account.</p></div></div>
-    <p class="note-hint">There’s no inbox sync. Confirm messages after sending in Gmail, and log replies here when they arrive.</p>
+    <p class="note-hint">Log replies here. If you sent from Gmail, mark the message sent in Drafts.</p>
     ${state.outreachHistoryLoading ? '<p class="empty" role="status">Loading outreach history…</p>' :
       state.outreachHistoryError ? `<p role="alert">${escape(state.outreachHistoryError)}</p><button data-action="refresh-outreach-history">Try again</button>` :
       recipients.length ? `${recipients.length > 1 ? `<label class="field history-filter">Recipient
         <select id="outreach-history-recipient"><option value="">All recipients</option>
         ${recipients.map(name => `<option value="${escape(name)}" ${name === recipient ? 'selected' : ''}>${escape(name)}</option>`).join('')}
         </select></label>` : ''}${list}` :
-      '<p class="empty">Nothing to review yet. Prepare an email from the Outreach plan to get started.</p>'}
+      '<p class="empty">No sent messages or replies for this account yet.</p>'}
   </section>`;
 }
 
@@ -2215,8 +2255,14 @@ function stopEditingDraftFor(contact) {
 
 const draftKey = draft => JSON.stringify([trace().run_id, contactId(draft), draft.channel, draft.touch, draft.subject, draft.text || draft.body]);
 
-function activeDraft() {
+function sequenceDrafts() {
   const drafts = draftsFor(state.contact);
+  return state.outreachPath === 'direct' ?
+    drafts.filter(row => row.kind !== 'intro_note' && (!row.route || row.route === 'direct')) : drafts;
+}
+
+function activeDraft() {
+  const drafts = sequenceDrafts();
   return drafts.find(draft => Number(draft.touch) === Number(state.touch) && (!state.channel || draft.channel === state
     .channel)) || drafts.find(draft => !draft.collapsed) || drafts[0];
 }
@@ -2232,16 +2278,17 @@ const whatsappEligibility = () => state.view?.whatsapp_eligibility?.[state.conta
 const channelName = channel => ({email:'Email', linkedin:'LinkedIn', whatsapp:'WhatsApp'}[channel] || label(channel));
 
 function channelDraft(channel) {
-  const drafts = draftsFor(state.contact).filter(draft => draft.channel === channel ||
+  const drafts = sequenceDrafts().filter(draft => draft.channel === channel ||
     channel === 'email' && draft.channel === 'forwardable');
   return drafts.find(draft => Number(draft.touch) === Number(state.touch)) ||
     drafts.find(draft => draft.id === state.view?.next_steps?.[state.contact]) || drafts[0];
 }
 
 function channelRowHTML(draft) {
-  const warm = whatsappEligibility()?.eligible === true;
+  const warm = state.outreachPath !== 'direct' && whatsappEligibility()?.eligible === true;
   const reason = warm ? 'WhatsApp drafts are copy-only. Nothing is delivered.' :
-    whatsappEligibility()?.reason || 'WhatsApp drafting is currently unavailable.';
+    state.outreachPath === 'direct' ? 'Choose an available direct outreach channel.' :
+      whatsappEligibility()?.reason || 'WhatsApp drafting is currently unavailable.';
   const active = draft?.channel === 'forwardable' ? 'email' : draft?.channel;
   return `<div class="sequence-channels"><div class="segmented" role="group" aria-label="Draft channel">${['email', 'linkedin', 'whatsapp'].map(channel =>
     `<button data-action="select-channel" data-channel="${channel}" class="${active === channel ? 'active' : ''}" aria-pressed="${active === channel}" ${channel === 'whatsapp' ? 'aria-describedby="channel-help"' : ''} ${(channel === 'whatsapp' ? !warm : !channelDraft(channel)) ? 'disabled' : ''}>${channelName(channel)}</button>`
@@ -2286,11 +2333,46 @@ function firstTouchContext(draft) {
   </div>`;
 }
 
+function outreachPaths(contact, path) {
+  if (contact.centre === 'connector') return '';
+  const profile = contactLinkedIn(contact);
+  return `<div class="sequence-paths"><div class="segmented" role="group" aria-label="Outreach path">
+    ${[['introduction', 'Introduction'], ['direct', 'Direct outreach']].map(([value, name]) =>
+      `<button type="button" data-action="select-outreach-path" data-path="${value}" aria-pressed="${path === value}" class="${path === value ? 'active' : ''}">${name}</button>`).join('')}
+    </div><p class="note-hint">Find existing warm connections to introduce us on LinkedIn.
+    ${profile ? link(profile, `${contact.name} on LinkedIn`, 'source') : 'No LinkedIn profile verified for this contact.'}</p></div>`;
+}
+
+function introductionMessage(contact, acquaintance = '') {
+  const company = state.view?.company?.display_name || trace().input?.name;
+  return `Hi ${acquaintance.trim() || '[first name]'},\n\nWould you be comfortable introducing me to ${contact.name}${company ? ` at ${company}` : ''}? I’d like to ask about recurring engineering work that Devin could take on, such as upgrades or integrations. If that sounds relevant, I can send a short note you can forward.\n\nThanks,`;
+}
+
+function renderIntroduction(contact) {
+  const routes = (trace().paths?.connectors || []).filter(row => row.target_id === contact.id && row.intro_gate);
+  const saved = routes.map(path => ({path, draft: sendDraft(contact.id, path.id)})).find(row => row.draft);
+  const name = state.introductionNames[contact.id] ?? saved?.path.name.split(/\s+/)[0] ?? '';
+  return `<article class="panel"><div class="panel-head"><h2>Ask for an introduction</h2></div>
+    <form id="introduction-form" data-id="${escape(contact.id)}">
+      <label class="field">Mutual acquaintance’s first name<input name="acquaintance" value="${escape(name)}" maxlength="100" required autocomplete="off"></label>
+      <p class="small muted">Send this message to the mutual acquaintance.</p>
+      <div class="draft" id="introduction-message">${escape(introductionMessage(contact, name))}</div>
+      <div class="actions"><button class="primary" type="submit">Copy introduction request</button>
+        ${saved ? `<button type="button" data-action="message-connector" data-id="${escape(contact.id)}" data-via="${escape(saved.path.id)}">Review saved introduction</button>` : ''}</div>
+    </form></article>`;
+}
+
 function renderSequence() {
   const contact = person(state.contact);
   if (!contact) return '<p class="empty">Select a contact from the outreach plan.</p>';
-  const steps = sequenceFor(contact.id);
+  const steps = sequenceFor(contact.id).filter(row => state.outreachPath !== 'direct' || !row.route || row.route === 'direct');
   const draft = activeDraft();
+  const path = state.outreachPath || (draft && ['warm_intro', 'partner'].includes(draft.route) ? 'introduction' : 'direct');
+  const heading = (tags = '') => `<div class="heading"><div><button data-action="navigate" data-screen="drafts">‹ Outreach plan</button><h1 style="margin-top:17px">${escape(contact.name)}</h1><p class="subtitle">${researchProse(contact.title)}</p>${tags}</div><div class="spacer"></div><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div>`;
+  if (state.outreachPath === 'introduction' && contact.centre !== 'connector') {
+    return heading() + outreachPaths(contact, path) +
+      `<section class="sequence-layout"><div class="sequence-main">${renderIntroduction(contact)}</div>${renderUsefulInformation(contact)}</section>`;
+  }
   const step = steps.find(item => Number(item.touch) === Number(draft?.touch) && item.channel === draft?.channel) ||
     nextStep(contact.id);
   const recipients = draft?.recipient ? contacts().filter(row => row.name === draft.recipient) : [contact];
@@ -2306,8 +2388,10 @@ function renderSequence() {
     item.send_mode === 'gmail_compose' && item.compose_url
   );
   const editing = Boolean(draft) && state.editingDraft === draftKey(draft);
-  const canRegenerate = draft || steps.some(item => item.status === 'blocked');
-  return `<div class="heading"><div><button data-action="navigate" data-screen="outreach">‹ Outreach plan</button><h1 style="margin-top:17px">${escape(contact.name)}</h1><p class="subtitle">${researchProse(contact.title)}</p><div class="tags">${tag(label(draft?.route || trace().route?.name || 'Not routed'))}${tag(label(contact.role_status))}${paused ? tag('Auto-paused','amber') : ''}</div></div><div class="spacer"></div><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div><section class="sequence-layout"><div class="sequence-main">${channelRowHTML(draft)}${renderTimeline(steps.filter(item => !item.collapsed), draft)}${steps.some(item => item.collapsed) ? `<details class="cold-backup"><summary>Cold backup · fallback only</summary>${renderTimeline(steps.filter(item => item.collapsed), draft)}</details>` : ''}<article class="panel"><div class="panel-head"><h2>${draft ? `Step ${escape(draft.touch)} · ${escape(channelName(draft.channel))}` : 'Next-step draft'}</h2>${draft && !editing ? `<button class="icon" data-action="edit-draft" aria-label="Edit draft" ${['sent','opened','replied','bounced'].includes(step?.status) ? 'disabled title="Delivered drafts are read-only"' : ''}>✎</button>` : ''}</div>${editing ? renderEditDraft(draft) : `${draft ? `<div class="tags">${signalStrengthTag(draft)}</div>${draft.subject ? `<div class="subject">Subject: ${escape(draft.subject)}</div>` : ''}<div class="draft">${escape(draft.text || draft.body || '')}</div>${firstTouchContext(draft)}` : `<p class="empty">${unavailable('load_sequence') ? 'Drafting and sequences are awaiting the shared core.' : 'No draft for this contact yet.'}</p>`}<div class="actions"><button class="primary" data-action="approve-contact" ${!draft || paused || ['sent','opened','copy_ready'].includes(step?.status) ? 'disabled' : ''}>${draft?.channel === 'whatsapp' ? 'Review WhatsApp draft' : `Review step ${escape(draft?.touch || 1)}`}</button>${gmailCompose ? link(gmailCompose.compose_url, 'Open in Gmail ↗', 'secondary-link') : ''}${canRegenerate ? '<button data-action="regenerate-contact">Regenerate</button>' : '<button data-action="navigate" data-screen="contacts">Go to Contacts</button>'}${canCopyDraft(draft) ? '<button data-action="copy-draft">Copy</button>' : ''}${draft?.channel === 'linkedin' ? (recipientProfile ? link(recipientProfile,'Open profile ↗','secondary-link') : '<span class="small muted">Recipient profile not supplied.</span>') : ''}</div>${gmailCompose ? `<p class="note-hint">Click Send in Gmail. The app can't confirm delivery.</p>` : ''}`}${paused ? '<p class="note-hint">Later steps stay paused after a reply. Nothing will be sent.</p>' : ''}<details><summary>Focus signal · My notes · Proof · Rules · Sequence details</summary>${canRegenerate ? `<form id="regenerate-form" class="detail-body"><label class="field">Focus signal<select name="focus_signal"><option value="">Use current focus</option>${evidence().map(card=>`<option value="${escape(card.id)}">${escape(label(card.signal))}</option>`).join('')}</select></label><label class="check-label" style="margin-top:15px"><input type="checkbox" name="use_notes">Use My notes when regenerating</label><div class="form-actions"><button type="submit">Regenerate with choices</button></div></form>` : ''}<div class="detail-body"><p>Rules version ${escape(state.view.rules?.version || trace().versions?.rules || 'Unknown')}</p><pre>${escape(JSON.stringify(draft?.facts_used || [],null,2))}</pre></div></details></article><article class="panel reply"><div class="panel-head"><h2>Latest reply</h2>${reply ? tag(label(reply.reply_tag || reply.status),'amber') : ''}</div>${reply ? `<p>${escape(reply.text || reply.reply || label(reply.reply_tag))}</p><p class="small muted" style="margin-top:13px">${escape(reply.next_action || 'Remaining steps are paused after a reply.')}</p>${reply.suggested_referral ? `<button style="margin-top:14px" data-action="open-contact" data-id="${escape(reply.suggested_referral)}">View ${escape(person(reply.suggested_referral)?.name || 'suggested referral')} ↗</button>` : ''}` : '<p class="empty">No reply recorded.</p>'}<details><summary>Record an outcome · Simulate a reply</summary><form id="outcome-form" class="detail-body"><div class="form-row"><label class="field">Outcome<select name="status"><option value="replied">Replied</option><option value="sent">Sent</option><option value="bounced">Bounced</option></select></label><label class="field">Reply tag<select name="reply_tag"><option value="Interested">Interested</option><option value="Not now">Not now</option><option value="Wrong person">Wrong person</option><option value="Unsubscribe">Unsubscribe</option></select></label></div><p class="note-hint">Manual entry for the demo. No inbox is connected.</p><div class="form-actions"><button type="submit" ${!draft ? 'disabled' : ''}>Save outcome</button></div></form></details></article></div>${renderDraftWhyNow()}</section>`;
+  const canRegenerate = draft || steps.some(item => item.status === 'blocked') ||
+    (state.outreachPath === 'direct' && trace().input?.view !== 'abm' && !contact.deprioritised_reason);
+  const tags = `<div class="tags">${tag(label(draft?.route || trace().route?.name || 'Not routed'))}${tag(label(contact.role_status))}${paused ? tag('Auto-paused', 'amber') : ''}</div>`;
+  return heading(tags) + outreachPaths(contact, path) + `<section class="sequence-layout"><div class="sequence-main">${channelRowHTML(draft)}${renderTimeline(steps.filter(item => !item.collapsed), draft)}${steps.some(item => item.collapsed) ? `<details class="cold-backup"><summary>Cold backup · fallback only</summary>${renderTimeline(steps.filter(item => item.collapsed), draft)}</details>` : ''}<article class="panel"><div class="panel-head"><h2>${draft ? `Step ${escape(draft.touch)} · ${escape(channelName(draft.channel))}` : 'Next-step draft'}</h2>${draft && !editing ? `<button class="icon" data-action="edit-draft" aria-label="Edit draft" ${['sent','opened','replied','bounced'].includes(step?.status) ? 'disabled title="Delivered drafts are read-only"' : ''}>✎</button>` : ''}</div>${editing ? renderEditDraft(draft) : `${draft ? `<div class="tags">${signalStrengthTag(draft)}</div>${draft.subject ? `<div class="subject">Subject: ${escape(draft.subject)}</div>` : ''}<div class="draft">${escape(draft.text || draft.body || '')}</div>${firstTouchContext(draft)}` : `<p class="empty">${unavailable('load_sequence') ? 'Drafting and sequences are awaiting the shared core.' : 'No draft for this contact yet.'}</p>`}<div class="actions"><button class="primary" data-action="approve-contact" ${!draft || paused || ['sent','opened','copy_ready'].includes(step?.status) ? 'disabled' : ''}>${draft?.channel === 'whatsapp' ? 'Review WhatsApp draft' : `Review step ${escape(draft?.touch || 1)}`}</button>${gmailCompose ? link(gmailCompose.compose_url, 'Open in Gmail ↗', 'secondary-link') : ''}${canRegenerate ? '<button data-action="regenerate-contact">Regenerate</button>' : '<button data-action="navigate" data-screen="contacts">Go to Contacts</button>'}${canCopyDraft(draft) ? '<button data-action="copy-draft">Copy</button>' : ''}${draft?.channel === 'linkedin' ? (recipientProfile ? link(recipientProfile,'Open profile ↗','secondary-link') : '<span class="small muted">Recipient profile not supplied.</span>') : ''}</div>${gmailCompose ? `<p class="note-hint">Click Send in Gmail. The app can't confirm delivery.</p>` : ''}`}${paused ? '<p class="note-hint">Later steps stay paused after a reply. Nothing will be sent.</p>' : ''}<details><summary>Focus signal · My notes · Proof · Rules · Sequence details</summary>${canRegenerate ? `<form id="regenerate-form" class="detail-body"><label class="field">Focus signal<select name="focus_signal"><option value="">Use current focus</option>${evidence().map(card=>`<option value="${escape(card.id)}">${escape(label(card.signal))}</option>`).join('')}</select></label><label class="check-label" style="margin-top:15px"><input type="checkbox" name="use_notes">Use My notes when regenerating</label><div class="form-actions"><button type="submit">Regenerate with choices</button></div></form>` : ''}<div class="detail-body"><p>Rules version ${escape(state.view.rules?.version || trace().versions?.rules || 'Unknown')}</p><pre>${escape(JSON.stringify(draft?.facts_used || [],null,2))}</pre></div></details></article><article class="panel reply"><div class="panel-head"><h2>Latest reply</h2>${reply ? tag(label(reply.reply_tag || reply.status),'amber') : ''}</div>${reply ? `<p>${escape(reply.text || reply.reply || label(reply.reply_tag))}</p><p class="small muted" style="margin-top:13px">${escape(reply.next_action || 'Remaining steps are paused after a reply.')}</p>${reply.suggested_referral ? `<button style="margin-top:14px" data-action="open-contact" data-id="${escape(reply.suggested_referral)}">View ${escape(person(reply.suggested_referral)?.name || 'suggested referral')} ↗</button>` : ''}` : '<p class="empty">No reply recorded.</p>'}<details><summary>Record an outcome · Simulate a reply</summary><form id="outcome-form" class="detail-body"><div class="form-row"><label class="field">Outcome<select name="status"><option value="replied">Replied</option><option value="sent">Sent</option><option value="bounced">Bounced</option></select></label><label class="field">Reply tag<select name="reply_tag"><option value="Interested">Interested</option><option value="Not now">Not now</option><option value="Wrong person">Wrong person</option><option value="Unsubscribe">Unsubscribe</option></select></label></div><p class="note-hint">Manual entry for the demo. No inbox is connected.</p><div class="form-actions"><button type="submit" ${!draft ? 'disabled' : ''}>Save outcome</button></div></form></details></article></div>${renderUsefulInformation(contact)}</section>`;
 }
 
 const checkNames = {
@@ -2567,7 +2651,7 @@ function renderApprove() {
       <div id="approval-blockers" role="status">${approvalBlockersHTML(state.checks || [], whatsappOnly)}</div>
       <p class="note-hint">${hint}</p>
     </article>
-    ${renderSendLog()}<div class="actions"><button data-action="navigate" data-screen="outreach">Back to plan</button><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div></section>`;
+    ${renderSendLog()}<div class="actions"><button data-action="navigate" data-screen="drafts">Back to plan</button><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div></section>`;
 }
 
 function composeRecipientFields(scope) {
@@ -3342,16 +3426,13 @@ document.addEventListener('click', async event => {
       case 'rank-contact':
         openContactRankDialog(control.dataset.id);
         break;
-      case 'contact-reporting-lines':
-        openDialog('Contact priority and reporting lines', renderReportingLines(false), true);
-        break;
       case 'add-contact':
         openDialog('Add a contact',
           `<form id="add-contact-form"><label class="field">Name<input name="name" required maxlength="200"></label><label class="field">Role / title<input name="title" required maxlength="300"></label><label class="field">Public profile URL (optional)<input name="url" type="url" placeholder="https://"></label><label class="check-label" style="margin-top:16px"><input type="checkbox" name="connector">A connector I know</label><p class="note-hint">Starts as predicted until you verify the role. No email or phone lookup.</p><div class="form-actions"><button class="primary" type="submit">Add contact</button></div></form>`
           );
         break;
       case 'build-plan':
-        navigate('outreach');
+        navigate('drafts');
         await action('reroute');
         render();
         break;
@@ -3376,6 +3457,12 @@ document.addEventListener('click', async event => {
         state.touch = Number(control.dataset.touch);
         state.channel = control.dataset.channel;
         render();
+        break;
+      case 'select-outreach-path':
+        state.outreachPath = control.dataset.path;
+        stopEditingDraft();
+        render();
+        document.querySelector(`[data-action="select-outreach-path"][aria-pressed="true"]`)?.focus();
         break;
       case 'select-channel':
         await selectChannel(control.dataset.channel);
@@ -3570,6 +3657,13 @@ document.addEventListener('submit', async event => {
   const name = form.dataset?.form || form.id;
   await work(name, async () => {
     switch (name) {
+      case 'introduction-form': {
+        const contact = person(form.dataset.id);
+        const acquaintance = String(data.get('acquaintance') || '').trim();
+        if (!acquaintance) throw new Error('Enter the first name of your mutual acquaintance.');
+        if (contact && state.outreachPath === 'introduction') await copyText(introductionMessage(contact, acquaintance));
+        break;
+      }
       case 'add-source-form': {
         const current = runID();
         const url = String(data.get('url') || '').trim();
@@ -3747,6 +3841,11 @@ document.addEventListener('input', event => {
   if (event.target.matches('#notes-form textarea, #mobile-notes-form textarea')) state.notesDraft = event.target.value;
   if (event.target.matches('#notes-form select, #mobile-notes-form select')) state.interestDraft = event.target.value;
   if (event.target.matches('#edit-draft-form [name]')) state.draftEdit[event.target.name] = event.target.value;
+  if (event.target.matches('#introduction-form [name="acquaintance"]')) {
+    const id = event.target.form.dataset.id;
+    state.introductionNames[id] = event.target.value;
+    $('#introduction-message').textContent = introductionMessage(person(id), event.target.value);
+  }
   if (state.review && event.target.matches('#review-draft [name]:not([readonly])')) {
     state.review[event.target.name] = event.target.value;
     state.approved = false;
@@ -3895,9 +3994,12 @@ async function readRoute() {
       throw error;
     }
   }
-  if (contact && person(contact)) state.contact = contact;
+  if (contact && person(contact) && contact !== state.contact) {
+    state.contact = contact;
+    state.outreachPath = null;
+  }
   if (!state.view && !['start', 'settings', 'history', 'feedback', 'gtm-engineer'].includes(state.screen)) state.screen = 'start';
-  if (state.screen === 'outreach-history') {
+  if (showsOutreachHistory(state.screen)) {
     const loading = loadOutreachHistory();
     render();
     await loading;

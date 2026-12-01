@@ -27,24 +27,25 @@ test('the landing screen offers UOB only in Demo and company search only in Live
   assert.doesNotMatch(live, /open-uob-demo/);
 });
 
-test('account outreach history groups recipients and distinguishes prepared and sent copy', () => {
+test('Outreach shows sent messages and replies while Drafts holds Gmail confirms', () => {
   const run = browser();
-  assert.match(run('renderOutreachHistory()'), /Nothing to review yet/);
+  assert.match(run('renderOutreachHistory()'), /No sent messages or replies/);
   run(`state.view={trace:{input:{name:'UOB'}}};
     state.outreachHistory.entries=[
       {id:'outbound-1',run_id:'current',recipient:'Alice <img>',to:'alice@example.test',channel:'email',touch:1,
         status:'compose_prepared',subject:'Intro & pilot',body:'Hello <script>',prepared_copy:true,replies:[],can_confirm:true},
       {id:'outbound-1',run_id:'previous',recipient:'Ben',channel:'email',touch:2,
-        status:'sent',subject:'Follow-up',body:'Hello!',replies:[{tag:'Not now',text:'<b>Next quarter</b>'}],can_reply:true}
+        status:'sent',subject:'Follow-up',body:'Hello!',replies:[{tag:'Not now',text:'<b>Next quarter</b>'}],can_reply:true},
+      {id:'dry',run_id:'current',recipient:'Test Only',channel:'email',touch:1,status:'dry_run',replies:[]}
     ];`);
   const html = run('renderOutreachHistory()');
   assert.match(html, /Sent &amp; replies/);
-  assert.match(html, /All recipients/);
-  assert.match(html, /Alice &lt;img&gt;/);
-  assert.match(html, /Intro &amp; pilot/);
-  assert.match(html, /Hello &lt;script&gt;/);
-  assert.match(html, /Gmail compose prepared/);
-  assert.match(html, /data-action="confirm-history-sent" data-history-run="current"/);
+  assert.doesNotMatch(html, /Test Only|Alice|Gmail compose prepared|confirm-history-sent/);
+  const drafts = run('renderOutreachDrafts()');
+  assert.match(drafts, /Alice &lt;img&gt;/);
+  assert.match(drafts, /Intro &amp; pilot/);
+  assert.match(drafts, /Hello &lt;script&gt;/);
+  assert.match(drafts, /data-action="confirm-history-sent" data-history-run="current"/);
   assert.match(html, /data-action="log-history-reply" data-history-run="previous"/);
   assert.match(html, /&lt;b&gt;Next quarter&lt;\/b&gt;/);
   assert.doesNotMatch(html, /<script>|<img>|<b>Next quarter/);
@@ -54,12 +55,12 @@ test('account outreach history groups recipients and distinguishes prepared and 
   assert.doesNotMatch(filtered, /<h2>Alice/);
 });
 
-test('the Outreach heading has Sent & replies without a bulk review button', () => {
+test('the Drafts heading links to Outreach without a bulk review button', () => {
   const run = browser();
   run(`state.view={trace:{input:{name:'UOB'},contacts:[]}};`);
-  const html = run('renderOutreach()');
-  assert.match(html, /class="heading">[\s\S]*class="spacer"><\/div><div class="actions account-heading-actions"><button [^>]*data-screen="outreach-history"/);
-  assert.equal((html.match(/data-screen="outreach-history"/g) || []).length, 1);
+  const html = run('renderOutreachDrafts()');
+  assert.match(html, /class="heading">[\s\S]*class="spacer"><\/div><div class="actions account-heading-actions"><button [^>]*data-screen="outreach"/);
+  assert.equal((html.match(/data-screen="outreach"/g) || []).length, 1);
   assert.doesNotMatch(html, /approve-all|Review &amp; approve/);
 });
 
@@ -67,7 +68,7 @@ test('filtering by recipient name includes addressless history without assuming 
   const run = browser();
   run(`const apiSend = {id:'one',run_id:'previous',recipient:'Avery',channel:'email',touch:1,status:'sent',
     subject:'API message',replies:[]};
-    const compose = {...apiSend,id:'two',to:'avery@example.test',status:'compose_prepared',subject:'Compose message'};
+    const compose = {...apiSend,id:'two',to:'avery@example.test',status:'sent',subject:'Compose message'};
     state.outreachHistory.entries=[apiSend,compose,{...compose,to:'another@example.test',subject:'Other mailbox'},
       {...apiSend,recipient:'Blair',subject:'Blair message'}];
     state.outreachHistoryRecipient='Avery';`);
@@ -220,7 +221,7 @@ test('The contact reporting view shows buying-centre contacts and predicted repo
   assert.match(html, /No named direct reports in this research/);
   assert.match(html, /Reach out first/);
   assert.match(html, /<span class="tag ">Confirmed<\/span>/);
-  assert.match(run('renderContacts()'), /View minus-one contacts/);
+  assert.doesNotMatch(run('renderContacts()'), /View minus-one contacts/);
   assert.doesNotMatch(run('renderDetailedReport()'), /Key contacts/);
 });
 
@@ -674,7 +675,7 @@ test('connector plan rows use the existing intro and keep connector IDs for Core
     navigate=()=>{};runChecks=async()=>calls.push(JSON.stringify(state.approval));`);
   assert.equal(run('outreachTarget(person("maya")).id'),'linh');
   assert.equal(run('nextStep("maya").id'),'intro');
-  assert.match(run('renderOutreach()'), /Introduction for Linh\.[\s\S]*Day 1 · Email[\s\S]*data-action="open-contact" data-id="maya" >Open/);
+  assert.match(run('renderOutreachDrafts()'), /Introduction for Linh\.[\s\S]*Day 1 · Email[\s\S]*data-action="open-contact" data-id="maya" >Open/);
   await run('enterApproval()');
   assert.deepEqual(JSON.parse(calls[0]),{contact_ids:['linh','maya']});
   run('state.view.trace.contacts[0].include_in_plan=false');
@@ -684,7 +685,7 @@ test('connector plan rows use the existing intro and keep connector IDs for Core
   assert.equal(run('nextStep("maya")'),null);
   assert.equal(run('JSON.stringify(approvalContactIDs())'),'["maya"]');
   run('state.view.contacts.buying_centres.Connectors[0].linked_intro=null;');
-  const html = run('renderOutreach()');
+  const html = run('renderOutreachDrafts()');
   assert.match(html, /No open introduction is available for this connector/);
   assert.match(html, /No linked intro ready[\s\S]*data-id="maya" disabled/);
   assert.equal(run('JSON.stringify(approvalContactIDs())'),'["maya"]');
@@ -856,14 +857,14 @@ test('Contacts includes centre counts, safe sourced cards, collapsed details and
   assert.doesNotMatch(html, /contact-detail|Include in outreach plan|data-contact-verification="a"/);
 });
 
-test('Contacts card tags show only Potential sponsor and Predicted when applicable', () => {
+test('Contacts show Predicted or Verified separately from Potential sponsor', () => {
   const run = browser();
   run(`state.view={trace:{contacts:[]}};`);
   const tags = contact => [...run(`renderContactCard(${JSON.stringify(contact)})`)
     .matchAll(/<span class="tag [^"]*">([^<]+)<\/span>/g)].map(match=>match[1]);
   const sponsor={id:'sponsor',name:'Sponsor',centre:'executive_sponsor',buyer_role:'economic_buyer',relationship:'current_user'};
   assert.deepEqual(tags({...sponsor,role_status:'predicted'}), ['Potential sponsor']);
-  assert.deepEqual(tags({...sponsor,role_status:'confirmed'}), ['Potential sponsor']);
+  assert.deepEqual(tags({...sponsor,role_status:'confirmed'}), ['Potential sponsor', 'Verified']);
   assert.deepEqual(tags({id:'lead',name:'Lead',centre:'engineering_platform',buyer_role:'champion',role_status:'predicted'}), []);
   assert.deepEqual(tags({id:'connector',name:'Connector',centre:'connector',buyer_role:'connector',role_status:'rep-confirmed'}), ['Verified']);
   assert.deepEqual(tags({...sponsor,deprioritised_reason:'Later'}), ['Potential sponsor']);
@@ -1063,7 +1064,7 @@ test('CRM relationships stay private, contact matches are exact and positioning 
   assert.doesNotMatch(matched, /Existing connection/);
   assert.match(matched, /Relationship: Past champion/);
   assert.doesNotMatch(run(`renderContactCard({id:'other',name:'Linh',title:'Lead'})`), /Existing connection|Past champion/);
-  assert.doesNotMatch(run('renderOutreach()'), /Account &lt;owner&gt;|Head &amp; Lead/);
+  assert.doesNotMatch(run('renderOutreachDrafts()'), /Account &lt;owner&gt;|Head &amp; Lead/);
   assert.doesNotMatch(html+matched, /<owner>|<test>|<Tran>/);
 });
 
@@ -1138,7 +1139,7 @@ test('rich CRM renders prior touches as internal data and never the per-contact 
   assert.match(html, /Includes demo fixture data — verify before use\./);
   assert.doesNotMatch(html, /Internal — from CRM|Local context only|Not included in outreach or exports/);
   assert.doesNotMatch(html, /<one>|<candidate>|<scope>|<tests>/);
-  assert.doesNotMatch(run('renderOutreach()'), /Reply pending\./);
+  assert.doesNotMatch(run('renderOutreachDrafts()'), /Reply pending\./);
   assert.equal(run('trace().crm'), undefined);
 });
 
@@ -1160,7 +1161,7 @@ test('contact annotations are consumed from the API view without mutating the sa
     '<h4>Connector &lt;one&gt; can connect us</h4>','Cleared by Core for an introduction.',
     'Private touch detail.','Follow-up sent.']) assert.ok(html.includes(text), text);
   assert.doesNotMatch(html, /Connector-only email\.|planning suggestions|From the current saved draft|<opener>|<milestones>|<one>/);
-  assert.doesNotMatch(run('renderOutreach()'), /Private touch detail\./);
+  assert.doesNotMatch(run('renderOutreachDrafts()'), /Private touch detail\./);
 });
 
 test('LinkedIn follow-ups open the actual recipient’s profile, never the underlying buyer’s', () => {
@@ -1171,7 +1172,7 @@ test('LinkedIn follow-ups open the actual recipient’s profile, never the under
     drafts:[{id:'followup',contact:'linh',touch:2,channel:'linkedin',recipient:'Maya',text:'A connector follow-up.'}]},
     sequence:[{id:'followup',contact:'linh',touch:2,channel:'linkedin',status:'scheduled',day:3}],rules:{}};`);
   assert.ok(run('renderSequence()').includes('href="https://www.linkedin.com/in/maya"'));
-  assert.ok(!run('renderSequence()').includes('href="https://www.linkedin.com/in/linh"'));
+  assert.match(run('renderSequence()'), /href="https:\/\/www.linkedin.com\/in\/linh"[^>]*>Linh on LinkedIn/);
   run('state.view.trace.contacts[1].profile_url="https://www.linkedin.com/company/example"');
   assert.ok(!run('renderSequence()').includes('Open profile'));
   assert.ok(!run('renderContactCard(person("maya"))').includes('href="https://www.linkedin.com/company/example"'));
@@ -1185,6 +1186,39 @@ test('LinkedIn follow-ups open the actual recipient’s profile, never the under
   assert.ok(!run('renderSequence()').includes('Open profile'));
   run('delete state.view.trace.drafts[0].recipient');
   assert.ok(run('renderSequence()').includes('href="https://www.linkedin.com/in/linh"'));
+});
+
+test('outreach separates a mutual acquaintance introduction from the contact’s direct message', () => {
+  const run = browser();
+  run(`state.contact='target'; state.touch=1; state.channel='email'; state.view={company:{display_name:'Acme'}, trace:{
+    contacts:[{id:'target',name:'Dana Test',title:'CTO',linkedin_url:'https://www.linkedin.com/in/dana-test'}],
+    drafts:[{id:'intro', contact:'target', route:'warm_intro', kind:'intro_note', touch:1,channel:'email',
+        recipient:'Morgan',text:'Existing warm message.'},
+      {id:'direct',contact:'target',route:'direct',kind:'first_email',touch:2,channel:'email',
+        recipient:'Dana Test',text:'Direct message to Dana.'}]}};`);
+  run("state.outreachPath='introduction'; state.introductionNames.target='Morgan'");
+  const intro = run('renderSequence()');
+  assert.match(intro, /Find existing warm connections to introduce us on LinkedIn/);
+  assert.match(intro, /href="https:\/\/www.linkedin.com\/in\/dana-test"[^>]*>Dana Test on LinkedIn/);
+  assert.match(intro, /Hi Morgan,[\s\S]*introducing me to Dana Test at Acme/);
+  assert.doesNotMatch(intro, /Direct message to Dana/);
+  run("state.outreachPath='direct'");
+  assert.match(run('renderSequence()'), /Direct message to Dana/);
+  assert.doesNotMatch(run('renderSequence()'), /Existing warm message|Mutual acquaintance/);
+});
+
+test('Useful Information and report bullets sort dated findings newest first', () => {
+  const run = browser();
+  run(`const old = {claim:'Older pain point', reason:'Older reason', event_date:'2026-08-01', url:'https://example.test/older'};
+    const recent = {claim:'Newest pain point', reason:'Newest reason', event_date:'2026-11-30', url:'https://example.test/recent'};
+    const undated = {claim:'Undated pain point', url:'https://example.test/undated'};
+    state.view = {report_summary:{why_now:[old,recent],pain_points:[old,undated,recent]}};
+  `);
+  const html = run("renderUsefulInformation({id:'exec'})");
+  assert.match(html, /Useful Information[\s\S]*Why now[\s\S]*Newest reason[\s\S]*Older reason/);
+  assert.match(html, /Top pain points and signals[\s\S]*Newest pain point[\s\S]*Older pain point[\s\S]*Undated pain point/);
+  assert.match(run("reportBullets([undated,old,recent],'detailed-news')"), /Newest pain point[\s\S]*Older pain point[\s\S]*Undated pain point/);
+  assert.equal(run("state.view.report_summary.pain_points[0].claim"), 'Older pain point');
 });
 
 test('warm connector follow-ups cannot be mistaken for an opener to the target', () => {
@@ -1337,7 +1371,7 @@ test('light-touch drafts remain available on brief-only routes without a focus s
       {id:'draft',contact:'contact',touch:1,channel:'email',text:'A light-touch introduction.',
         signal_strength:'none',signal_strength_label:'Light-touch opener',focus_signal:null,outreach_angle:'generic_opener'}
     ]},sequence:[]};`);
-  assert.match(run('renderOutreach()'), /Light-touch opener/);
+  assert.match(run('renderOutreachDrafts()'), /Light-touch opener/);
   assert.match(run('renderSequence()'), /Light-touch opener/);
   assert.match(run('renderSequence()'), /A light-touch introduction/);
   run("trace().drafts[0].signal_strength='strong';trace().drafts[0].signal_strength_label='Strong signal'");
@@ -1358,7 +1392,7 @@ test('research shows private CRM context separately from drafts and public facts
   assert.doesNotMatch(html, /<span class="tag amber">Mock fixture<\/span>/);
   assert.match(html, /Includes demo fixture data — verify before use\./);
   assert.doesNotMatch(html, /<note>/);
-  assert.doesNotMatch(run('renderOutreach()'), /Private &lt;note&gt;/);
+  assert.doesNotMatch(run('renderOutreachDrafts()'), /Private &lt;note&gt;/);
   for (const strength of ['strong','mid','weak']) {
     run(`state.view.evidence.icp_strength=${JSON.stringify(strength)}`);
     assert.match(run('renderResearchMetrics()'), new RegExp(`<strong>${strength[0].toUpperCase()+strength.slice(1)}</strong>`));
@@ -1373,7 +1407,7 @@ test('customer similarity is sourced and uses a compact heuristic label', () => 
   const run = browser();
   run(`state.view={evidence:{lookalike:{name:'OCBC <bank>',url:'https://cognition.com/blog/singapore',
     why:'Shared industry & region',label:'Verified Devin customer',strength:'strong'}}};`);
-  const html = run('renderOutreach()');
+  const html = run('renderOutreachDrafts()');
   assert.match(html, /<span class="tag amber">Similarity heuristic<\/span>/);
   assert.doesNotMatch(html, /Similarity heuristic only|not evidence of a relationship with this account/);
   assert.match(html, /href="https:\/\/cognition.com\/blog\/singapore"/);
@@ -2853,14 +2887,14 @@ test('Why now capitalizes bullet openings and preserves the rest of the sourced 
   const points = html => [...html.matchAll(/<span class="point">(.*?)<\/span>/g)].map(match => match[1]);
   for (const html of [run('renderWhyNow()'), run('renderDraftWhyNow()')]) {
     assert.deepEqual(points(html), [
+      'UOB is hiring a lead to modernise its JBoss platforms.',
       'Ms Gillian Chua, Head of Strategic Alliances, UOB and Mr David Nguyen, CEO of FPT Asia Pacific signed an MoU on 29 May 2026 to advance AI, technology transformation and financial innovation.',
-      'The MoU covers a joint lab;', 'Teams start in 2027.',
-      'UOB is hiring a lead to modernise its JBoss platforms.']);
+      'The MoU covers a joint lab;', 'Teams start in 2027.']);
     assert.equal(html.replace(/<[^>]+>/g, '').includes(text.replace('; teams', '; Teams')), true, 'Only the bullet opening changes');
   }
   run('researchClaims=new Map()');
   const research = run('renderWhyNow()');
-  assert.match(research, /<span id="research-claim-1" tabindex="-1"><span class="point">Ms Gillian Chua[^<]* to advance AI/);
+  assert.match(research, /<span id="research-claim-\d+" tabindex="-1"><span class="point">Ms Gillian Chua[^<]* to advance AI/);
   assert.match(run(`researchText(${JSON.stringify(text.split('. ')[0] + '.')}, 'detail')`), /See Why now ↗/);
   run('researchClaims=null');
 });
@@ -2926,7 +2960,7 @@ test('a saved draft outage tells the user how to retry without rerunning researc
   const run = browser();
   run(`state.view={trace:{pipeline_status:{drafts:'OpenAI extraction failed: HTTP 503'}},company:{},contacts:{}};`);
   assert.match(run('renderResearch()'), /Your account research is saved[\s\S]*Send outreach[\s\S]*on a contact card/);
-  assert.match(run('renderOutreach()'), /Outreach drafts are unavailable/);
+  assert.match(run('renderOutreachDrafts()'), /Outreach drafts are unavailable/);
   run("state.view.trace.pipeline_status.drafts='complete'");
   assert.doesNotMatch(run('renderResearch()'), /Outreach drafts are unavailable/);
 });

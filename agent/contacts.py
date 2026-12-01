@@ -14,6 +14,9 @@ CENTRES = {
 }
 ROLE_STATUS_ORDER = {"rep-confirmed": 0, "confirmed": 1, "predicted": 2}
 NEXT_LEVEL_ROLES = {"engineering_manager", "technology_deputy", "change_manager"}
+SCOPED_ENGINEERING = re.compile(
+    r"\bhead of engineering\s*(?:[,:(–—-]|\bfor\b)\s*(?:data|ai|growth|payments|platform|infrastructure)\b", re.I,
+)
 
 
 def hierarchy(*, live=False):
@@ -54,6 +57,26 @@ def contact_record(name, title, status, reason, url=None, *, connector=False, co
     }
 
 
+def next_level_contact(row, config):
+    role = title_role(row["title"], config) or {}
+    return (row.get("contact_level") == "report" or role.get("id") in NEXT_LEVEL_ROLES
+            or bool(SCOPED_ENGINEERING.search(row["title"])))
+
+
+def contact_priority(row, config):
+    role = title_role(row["title"], config) or {}
+    role_id = role.get("id")
+    if row["centre"] == "connector":
+        return (4, config["connector_priority"])
+    if row["centre"] == "security_risk":
+        return (3, 90)
+    if role_id in {"budget_owner", "technology_executive"} and not next_level_contact(row, config):
+        return (0, role["priority"])
+    if role_id in {"engineering_owner", "engineering_executive", "platform_lead", "developer_productivity"} and not next_level_contact(row, config):
+        return (1, role["priority"])
+    return (2, role.get("priority", 100))
+
+
 def rank_contacts(contacts, config, *, select_defaults=False, manual_order=False, live=False):
     if live and config.get("live_roles") and not config.get("group_policy"):
         config = {**config, "roles": [*config["live_roles"], *[role for role in config["roles"] if not role.get("live_only")]]}
@@ -65,11 +88,11 @@ def rank_contacts(contacts, config, *, select_defaults=False, manual_order=False
         return title_role(row["title"], config)
 
     def priority(row):
+        if live:
+            return contact_priority(row, config)
         if row["centre"] == "connector":
             return config["connector_priority"]
         role = role_for(row)
-        if live and row["centre"] == "security_risk":
-            return 90
         return role["priority"] if role else 100
 
     ranked = sorted(by_name.values(), key=lambda row: (
@@ -82,7 +105,7 @@ def rank_contacts(contacts, config, *, select_defaults=False, manual_order=False
     selected = 0
     for rank, row in enumerate(ranked, 1):
         if role := role_for(row):
-            by_role.setdefault(role["id"], []).append(row["id"])
+            by_role.setdefault(role["id"], []).append(row)
         row["rank"] = rank
         if select_defaults:
             row["include_in_plan"] = selected < config["default_selected"] and not (live and row["centre"] == "security_risk")
@@ -100,13 +123,14 @@ def rank_contacts(contacts, config, *, select_defaults=False, manual_order=False
                 row["reports_to"] = exact[0]
             elif not target:
                 for parent in role["reports_to"] if role else []:
-                    options = [candidate for candidate in by_role.get(parent, []) if candidate != row["id"]]
+                    options = [candidate["id"] for candidate in by_role.get(parent, []) if candidate is not row
+                               and not next_level_contact(candidate, config)]
                     if len(options) == 1:
                         row["possible_reports_to"] = options[0]
                         break
             continue
         for parent in role["reports_to"] if role else []:
-            options = [contact_id for contact_id in by_role.get(parent, []) if contact_id != row["id"]]
+            options = [candidate["id"] for candidate in by_role.get(parent, []) if candidate is not row]
             if options:
                 if len(options) == 1:
                     row["reports_to"] = options[0]
@@ -114,9 +138,29 @@ def rank_contacts(contacts, config, *, select_defaults=False, manual_order=False
     return ranked
 
 
+def ordered_contacts(trace, config, *, live):
+    rows = trace["contacts"]
+    if live:
+        rows = [dict(row) for row in rows]
+        for row in rows:
+            if row.get("centre") != "connector" and (role := title_role(row["title"], config)):
+                row["centre"] = role["centre"]
+            row["potential_sponsor"] = contact_priority(row, config)[0] == 0
+        # Recalculate the default order when opening older saved reports as well.
+        rows = rank_contacts(rows, config, manual_order=trace.get("manual_contact_ranking", False), live=True)
+        # The report's inferred org tree can identify a better fit than title hierarchy alone.
+        for row in rows:
+            if row.get("org_possible_reports_to") and not row.get("reports_to"):
+                row["possible_reports_to"] = row["org_possible_reports_to"]
+    else:
+        rows = sorted(rows, key=lambda row: (row["rank"], row["id"]))
+    return rows
+
+
 def contact_summary(trace):
-    config = hierarchy(live=trace.get("group_contact_priority", False))
-    rows = sorted(trace["contacts"], key=lambda row: (row["rank"], row["id"]))
+    live = trace.get("mode") == "live" or trace.get("group_contact_priority", False)
+    config = hierarchy(live=live)
+    rows = ordered_contacts(trace, config, live=live)
     groups = {label: [row for row in rows if row["centre"] == centre] for centre, label in CENTRES.items()}
     roles = {role["id"] for row in rows if row["centre"] != "connector" and (role := title_role(row["title"], config))}
     missing = [gap["title"] for gap in config["missing"].values() if roles.isdisjoint(gap["roles"])]
@@ -129,9 +173,9 @@ def contact_summary(trace):
                 row["id"] for row in rows if row["centre"] not in {"connector", "security_risk"} and (
                     row.get("reports_to") or row.get("possible_reports_to")
                     or row["id"] in trace.get("ai_overview", {}).get("next_level_contact_ids", ())
-                    or (title_role(row["title"], config) or {}).get("id") in NEXT_LEVEL_ROLES
+                    or next_level_contact(row, config)
                 )
-            ]} if trace.get("group_contact_priority") else {}),
+            ]} if live else {}),
         "partner_evidence": trace.get("partner_evidence", []),
     }
 
@@ -164,6 +208,9 @@ def rank_contact(trace, contact_id, rank):
     if type(rank) is not int or not 1 <= rank <= len(trace["contacts"]):
         raise ValueError("Choose an existing reach-out rank")
     row = find_contact(trace, contact_id)
+    if trace.get("mode") == "live" and not trace.get("manual_contact_ranking"):
+        for contact in ordered_contacts(trace, hierarchy(live=True), live=True):
+            find_contact(trace, contact["id"])["rank"] = contact["rank"]
     if row["rank"] == rank:
         return row
     rows = sorted((other for other in trace["contacts"] if other["id"] != contact_id),
@@ -203,6 +250,7 @@ def add_contact(trace, name, title, url=None, *, connector=False):
         raise ValueError("Provide a name, a buying-centre title, and only an optional public profile URL")
     if any(name_key(row["name"]) == name_key(other["name"]) for other in trace["contacts"]):
         raise ValueError("A contact with that name is already on this run")
+    row["rep_added"] = True
     trace["contacts"] = rank_contacts([*trace["contacts"], row], config,
                                       live=trace.get("group_contact_priority", False),
                                       manual_order=trace.get("manual_contact_ranking", False))

@@ -27,6 +27,7 @@ NEXT_LEVEL = (
 TECHNOLOGY_REMIT = re.compile(r"\b(?:oversees?|leads?|responsible for|remit includes)\b.{0,80}\b(?:engineering|technology|platforms?|AI)\b", re.I)
 COO_TITLE = re.compile(r"\b(?:chief operating officer|coo)\b", re.I)
 DIGITAL_STRATEGY_TITLE = re.compile(r"\bdigital strategy\b", re.I)
+INFORMATION_SECURITY_LEAD = re.compile(r"\b(?:CISO|chief information security officer|head of information security)\b", re.I)
 CAREERS = re.compile(r"career|(?:^|/)jobs?(?:/|$)|greenhouse|lever\.co|ashby", re.I)
 LEADERSHIP_PAGE = re.compile(r"leadership|management[-_/ ]committee|executive[-_/ ](?:team|committee)|our[-_/ ]leaders", re.I)
 EMPLOYER_SUFFIX = re.compile(r"(?:,?\s+(?:limited|ltd\.?|incorporated|inc\.?|plc|llc|corporation|corp\.?))+$", re.I)
@@ -183,6 +184,14 @@ def collect_sources(trace, snapshots, spend):
         else:
             add_source(trace, "exa_people_next_level", "https://api.exa.ai/search", next_level)
             hits.extend(next_level.get("results", []))
+        if not any(INFORMATION_SECURITY_LEAD.search(hit.get("title") or "") for hit in hits):
+            try:
+                security = exa.people(f"{domain} current Chief Information Security Officer CISO Head of Information Security")
+            except (ResearchError, OSError):
+                pass
+            else:
+                add_source(trace, "exa_people_security", "https://api.exa.ai/search", security)
+                hits.extend(security.get("results", []))
     return digest_pages(trace["sources"], snapshots, include_site_name=True), hits
 
 

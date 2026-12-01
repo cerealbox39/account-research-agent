@@ -1909,11 +1909,17 @@ button.contact-rank {
   margin-top: 24px
 }
 
+.sequence-paths {
+  margin-bottom: 20px
+}
+
+.sequence-paths .segmented,
 .sequence-channels .segmented {
   max-width: 100%;
   flex-wrap: wrap
 }
 
+.sequence-paths .note-hint,
 .sequence-channels .note-hint {
   margin-top: 8px
 }

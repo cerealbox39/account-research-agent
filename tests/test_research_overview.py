@@ -177,14 +177,57 @@ def test_decision_makers_and_minus_ones_share_the_contact_roster():
     ], date(2026, 12, 1))
     rows = {row["name"]: row for row in trace["contacts"]}
     keys = trace["ai_overview"]["key_contact_ids"]
-    assert {name for name, row in rows.items() if row["id"] in keys} == {"Dana Test", "Lee Example", "Alex Example"}
+    assert {name for name, row in rows.items() if row["id"] in keys} == {"Dana Test", "Lee Example"}
     assert rows["Dana Test"]["include_in_plan"]
     assert rows["Lee Example"]["linkedin_url"] == "https://www.linkedin.com/in/lee-example"
     robin = rows["Robin Example"]
-    assert trace["ai_overview"]["next_level_contact_ids"] == [robin["id"]]
+    assert set(trace["ai_overview"]["next_level_contact_ids"]) == {robin["id"], rows["Alex Example"]["id"]}
     assert robin["possible_reports_to"] == rows["Lee Example"]["id"]
     assert robin["reports_to"] is None
     assert robin["id"] in contact_summary(trace)["possible_reports"][rows["Lee Example"]["id"]]
+
+
+def test_contact_enrichment_rejects_changed_titles_and_employers_and_includes_current_ciso(monkeypatch):
+    from types import SimpleNamespace
+
+    from agent import report_people
+    from agent.contacts import contact_summary, contact_record, hierarchy
+
+    company, official = "Acme", "https://acme.example/leadership"
+    def row(name, title):
+        return contact_record(name, title, "predicted", "Older role clue.", official, config=hierarchy(live=True))
+
+    roster = [row("Sam Changed", "CTO"), row("Robin Former", "Engineering Director"),
+              row("Jamie Executive", "CTO"), row("Alex Scoped", "Head of Engineering, Data and AI")]
+    trace = {"input": {"name": company, "domain": "acme.example"}, "contacts": roster, "sources": [], "ai_overview": {
+        "leadership_people": [{"name": "Taylor Unchecked", "role": "Engineering Director", "url": official}],
+    }}
+    active = [
+        ("Sam Changed", "COO", company), ("Robin Former", "Engineering Director", "Other Bank"),
+        ("Jamie Executive", "Chief Technology Officer", company), ("Alex Scoped", "Head of Engineering, Data & AI", company),
+        ("Riley Security", "Chief Information Security Officer", company),
+    ]
+    profiles = []
+    for name, title, employer in active:
+        url = "https://www.linkedin.com/in/" + name.lower().replace(" ", "-")
+        profiles.append(dict(name=name, title=title, employer=employer, url=url, snippet=f"{title} at {employer}"))
+    ciso = dict(name="Riley Security", title="Chief Information Security Officer", type="leader",
+                url=official, quote="Riley Security is Chief Information Security Officer.")
+    monkeypatch.setattr(report_people, "web_search_request", lambda *a, **kw: ({}, ""))
+    monkeypatch.setattr(report_people, "web_result", lambda *a: (
+        {"results": [ciso], "profiles": profiles}, {official, *(profile["url"] for profile in profiles)}))
+    monkeypatch.setattr(report_people, "find_open_jobs", lambda *a: [])
+
+    report_people.enrich_people_and_jobs(trace, SimpleNamespace(), {"OPENAI_API_KEY": "mock"}, None, company)
+
+    sponsor, head, gatekeeper = trace["contacts"]
+    assert [row["name"] for row in trace["contacts"]] == ["Jamie Executive", "Alex Scoped", "Riley Security"]
+    assert all(row["role_status"] == "confirmed" and row["linkedin_role_checked"] for row in trace["contacts"])
+    assert head["reports_to"] is None and head["possible_reports_to"] == sponsor["id"]
+    assert trace["ai_overview"]["key_contact_ids"] == [sponsor["id"]]
+    assert trace["ai_overview"]["next_level_contact_ids"] == [head["id"]]
+    assert gatekeeper["centre"] == "security_risk"
+    assert "Security / risk lead" not in contact_summary(trace)["missing_roles"]
 
 
 def test_job_research_shows_only_live_individual_openings_with_engineering_work():

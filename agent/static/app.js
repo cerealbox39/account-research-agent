@@ -2031,8 +2031,8 @@ function renderOrgChart(rows) {
     const children = rows.filter(child => parents.get(child.id) === row.id)
       .map(child => branch(child, true)).join('');
     const inferred = hasParent && !(row.reports_to === parents.get(row.id) && row.reporting_evidence?.url);
-    return `<li${inferred ? ' class="inferred-line" title="Inferred reporting line"' : ''}><div class="reporting-node">
-      <strong>${link(contactLinkedIn(row), row.name)}</strong><p>${escape(normalizeResearchText(row.title))}${row.profileReported ? ' · Profile-reported' : ''}</p>
+    return `<li${inferred ? ' class="inferred-line" title="Inferred reporting line"' : ''}><div class="reporting-node"${row.profileReported ? ' title="Profile-reported role, awaiting verification"' : ''}>
+      <strong>${link(contactLinkedIn(row), row.name)}</strong><p>${escape(normalizeResearchText(row.title))}</p>
       </div>${children ? `<ul class="reporting-tree">${children}</ul>` : ''}</li>`;
   }
   const roots = rows.filter(row => !parents.get(row.id)).map(row => branch(row)).join('');
@@ -2049,9 +2049,16 @@ function reportChartRows(overview, verified) {
     const name = (node.person || node.name || '').replace(/,\s*(?:C[A-Z]{1,3}O|CEO|CIO|CTO|chief\b.*)$/i, '').trim();
     const key = name.toLowerCase();
     let person = rows.get(key);
-    if (name && !excluded.has(key)) {
+    // Profile exports can put entire paragraphs or workforce metrics in person fields.
+    const title = (node.role || node.detail || '').trim();
+    const personLabel = /^(?:[\p{L}\p{M}’'-]+\.?)(?:\s+[\p{L}\p{M}’'-]+\.?){0,7}$/u.test(name)
+      && !/\p{L}{2,}\.(?:\s|$)/u.test(name)
+      && !/\b(?:employees?|workforce|committee|staff|teams?|managers|workers|roles|identified|given)\b/i.test(name);
+    const roleLabel = title && title.length <= 120 && title.split(/\s+/).length <= 16
+      && !/(?:https?:|www\.|\]\(|[;%!?]|\.\s+[A-Z]|\b(?:reported|announced|rolled out|retired|had started)\b)/i.test(title);
+    if (!excluded.has(key) && (person || (personLabel && roleLabel))) {
       if (!person) {
-        person = {id:'profile:' + key, name, title:node.role || node.detail || '',
+        person = {id:'profile:' + key, name, title,
           linkedin_url:linkedinProfile(node.url), profileReported:true};
         rows.set(key, person);
       }

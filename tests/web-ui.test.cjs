@@ -3098,6 +3098,19 @@ test('report coverage lint reconciles the model snapshot and cited hierarchy bef
   assert.equal(run('trace().contacts.length'), 0);
 });
 
+test('saved reporting lines display only named people and compact roles', () => {
+  const run = browser();
+  const html = run(`state.view={trace:{contacts:[]}};
+    renderAIOrgMap({imagine_url:'https://imagine.ai/research/dbs', reporting_lines:[
+      {person:'DBS publishes its committee but no full reporting chart. Sameer Gupta',role:'Group Human Resources'},
+      {person:'Employees given the agentic credit memo tool', role:'Relationship and credit risk managers; 1,500',
+       children:[{person:'Soh Kian Tiong', role:'Risk Management',url:'https://www.linkedin.com/in/example'}]},
+      {person:'Some Person', detail:'Read https://example.com for more information.'}
+    ]},{})`);
+  assert.match(html, /href="https:\/\/www.linkedin.com\/in\/example"[^>]*>Soh Kian Tiong<\/a><\/strong><p>Risk Management<\/p>/);
+  assert.doesNotMatch(html, /DBS publishes|Employees given|Some Person|inferred-line| · Profile-reported/);
+});
+
 test('the case study opens from the customer name in the result sentence', () => {
   const run = browser();
   const html = run(`draftBody({text:'EBANX (https://devin.ai/customers/ebanx) reports 92%.',

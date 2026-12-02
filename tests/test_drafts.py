@@ -505,6 +505,7 @@ def test_offline_positioning_cli_replays_pending_proposal(
     path = tmp_path / relative
     path.parent.mkdir()
     active = (drafts.ROOT / relative).read_bytes()
+    next_version = drafts.document_version(active.decode()) + 1
     path.write_bytes(active)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline positioning used the network"))
     monkeypatch.setattr(core, "propose_positioning", partial(positioning.propose_positioning, root=tmp_path))
@@ -520,7 +521,7 @@ def test_offline_positioning_cli_replays_pending_proposal(
     assert yaml.safe_load(proposal.read_text())["status"] == "pending"
 
     assert cli.main(["refresh-positioning", "--approve", response["id"]]) == 0
-    assert capsys.readouterr().out == "Approved positioning v2\n"
+    assert capsys.readouterr().out == f"Approved positioning v{next_version}\n"
     assert "Public source updates for review" in path.read_text()
 
     (tmp_path / "rules").symlink_to(drafts.ROOT / "rules", target_is_directory=True)
@@ -528,7 +529,7 @@ def test_offline_positioning_cli_replays_pending_proposal(
     monkeypatch.setattr(drafts, "ROOT", tmp_path)
     run_id, trace = warm_sequence()
     repeat_id, repeat = warm_sequence()
-    assert trace["versions"]["positioning"] == 2
+    assert trace["versions"]["positioning"] == next_version
     assert trace["pipeline_status"]["drafts"] == "complete"
     assert {row["contact"] for row in trace["drafts"]} == {"c_linh", "c_james"}
     for field in ("contacts", "evidence", "route", "paths", "rules_hash", "drafts"):

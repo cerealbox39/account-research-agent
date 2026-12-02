@@ -217,7 +217,8 @@ def record(name, scene, *, prepare=None):
         sandbox.mkdir()
         for folder in ("agent", "config", "data", "knowledge", "rules"):
             shutil.copytree(ROOT / folder, sandbox / folder, ignore=shutil.ignore_patterns("__pycache__"))
-        (sandbox / "snapshots").symlink_to(ROOT / "snapshots", target_is_directory=True)
+        (sandbox / "tests/fixtures").mkdir(parents=True)
+        (sandbox / "tests/fixtures/offline-replay").symlink_to(ROOT / "tests/fixtures/offline-replay", target_is_directory=True)
         demo = Demo(sandbox)
         prepared = prepare(demo) if prepare else ()
         with sync_playwright() as playwright, demo.serve() as url:

@@ -13,7 +13,7 @@ from agent.config import ROOT
 def test_missing_source_or_model_snapshot_is_an_error(monkeypatch, tmp_path, capsys, operation):
     from agent import run
 
-    shutil.copytree(ROOT / "snapshots", tmp_path / "snapshots")
+    shutil.copytree(ROOT / "tests/fixtures/offline-replay", tmp_path / "snapshots")
     shutil.rmtree(tmp_path / "snapshots" / operation)
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(company, "Snapshots", lambda offline: sources.Snapshots(offline, tmp_path))

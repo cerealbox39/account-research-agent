@@ -13,7 +13,7 @@ from importlib import import_module
 import yaml
 
 from .approval import REPLY_TAGS
-from .company import ACCOUNT_DETAILS, search_company_candidates
+from .company import ACCOUNT_DETAILS
 from .config import ROOT, load_run_config
 from .core import (
     RunStepError, approve_positioning, approve_rule, company_summary, contact_summary, edit_rule, evidence_summary, export_run, get_settings,
@@ -22,7 +22,7 @@ from .core import (
 from .drafts import settings_for
 from .feedback import TAGS
 from .routing import BANNER
-from .sources import Exa, MissingSnapshot, ResearchError, Snapshots, Spend
+from .sources import MissingSnapshot, ResearchError
 from .trace import RULES_SECTIONS
 
 
@@ -506,17 +506,16 @@ def cmd_doctor(_args):
     print("Live research: required keys are set (not tested)." if live_ready
           else "Live research: set a Tavily key and an OpenAI or OpenRouter key.")
 
-    snapshots = Snapshots(offline=True, root=ROOT)
+    demo = ROOT / "data" / "demos" / "dbs"
     try:
-        candidates, _ = search_company_candidates("UOB", Exa(snapshots, Spend(0)))
-        found = any(row["domain"] == "uob.com.sg" for row in candidates)
-    except ResearchError:
+        trace = json.loads((demo / "trace.json").read_text(encoding="utf-8"))
+        sequence = yaml.safe_load((demo / "sequence.yml").read_text(encoding="utf-8"))
+        found = bool(trace["contacts"] and trace["run_id"] == sequence["run_id"]
+                     and all((demo / file).is_file() for file in ("linkedin.yml", "reviewed-outreach.yml")))
+    except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError):
         found = False
-    print(f"Offline fixture for UOB: {'found' if found else 'missing or unreadable'}")
+    print(f"Offline fixture for DBS: {'found' if found else 'missing or unreadable'}")
     offline_ready = python_ok and found
-    model_snapshots = any((ROOT / "snapshots" / "model").glob("*.json"))
-    print(f"Offline model snapshots: {'found' if model_snapshots else 'missing'}")
-    offline_ready = offline_ready and model_snapshots
     try:
         import_module(".web", __package__)
         import_module("uvicorn")

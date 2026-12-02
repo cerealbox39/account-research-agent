@@ -12,7 +12,7 @@ from urllib.parse import urlsplit, urlunsplit
 from ._keys import _KeyStoreError, _resolve_key_group
 from .openai_pricing import OPENAI_PRIMARY_MODEL, OPENAI_REASONING_EFFORT, OPENAI_TOKEN_RATES, terra_cost, terra_reserve
 from .research_execution import EXECUTION
-from .sources import ResearchError, Spend, _live_keys, _required_live_keys, json_request, redact, source_result, stable_key
+from .sources import ResearchError, Spend, _live_keys, _required_live_keys, json_request, redact, snapshot_read_path, source_result, stable_key
 
 DEFAULT_MODEL = "gpt-4o-mini"
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
@@ -309,7 +309,7 @@ def model_snapshot_identity(snapshots, model, prompt, inputs):
     if snapshots is not None and snapshots.offline:
         for candidate in dict.fromkeys((model, *RATES, "openrouter/free")):
             candidate_key = stable_key(candidate, prompt, inputs)
-            if (snapshots.root / "snapshots" / "model" / f"{candidate_key}.json").is_file():
+            if snapshot_read_path(snapshots.root, f"snapshots/model/{candidate_key}.json").is_file():
                 return candidate, candidate_key
     return model, key
 

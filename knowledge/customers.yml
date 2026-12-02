@@ -1,6 +1,6 @@
 # Hand-checked public Devin customers only. Never invent logos or metrics.
 # Fill and date-stamp each row from https://devin.ai/customers (or a customer's own verified announcement).
-# Recheck before the Loom. OCBC was NOT on devin.ai/customers as of 27 Nov 2026.
+# Account-specific customer evidence is recorded in data/reviewed_account_evidence.yml.
 customers:
   - name: Ramp
     source: https://devin.ai/customers
@@ -13,5 +13,4 @@ customers:
     work_type: bounded_migration
     notes: "Closer to a Q2 / sell-narrowly example than a default Q1 deep-dive analogue."
     published_metric: null
-# Add Itaú, Citi and others only when you have opened the official page and recorded the link.
-# For OCBC, use OCBC's own announcement (see 03-sources/factcheck.md a2), not the customers page.
+# Verified outreach examples and their source links are in data/devin_case_studies.yml.

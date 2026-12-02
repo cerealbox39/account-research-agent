@@ -98,6 +98,21 @@ def stable_key(*parts):
     return hashlib.sha256(blob.encode()).hexdigest()
 
 
+def snapshot_read_path(root, relative):
+    """Resolve a saved snapshot reference, preferring the local run's own recording."""
+    directory = root / "snapshots"
+    path = root / relative
+    if not path.resolve().is_relative_to(directory.resolve()):
+        raise ResearchError("Source snapshot is outside snapshots/")
+    if path.is_file():
+        return path
+    fixture_dir = root / "tests" / "fixtures" / "offline-replay"
+    fixture = fixture_dir / path.resolve().relative_to(directory.resolve())
+    if fixture.resolve().is_relative_to(fixture_dir.resolve()) and fixture.is_file():
+        return fixture
+    return path
+
+
 class Snapshots:
     def __init__(self, offline, root=ROOT):
         self.offline = offline
@@ -107,6 +122,8 @@ class Snapshots:
         path = self.root / "snapshots" / operation / f"{stable_key(*inputs)}.json"
         relative = path.relative_to(self.root).as_posix()
         cached = not self.offline and reuse and path.is_file()
+        if self.offline:
+            path = snapshot_read_path(self.root, relative)
         if self.offline or cached:
             try:
                 record = json.loads(path.read_text(encoding="utf-8"))
@@ -122,9 +139,7 @@ class Snapshots:
         return {**record, "snapshot": relative, "cached": cached}
 
     def read_source(self, relative):
-        path = self.root / relative
-        if not path.resolve().is_relative_to((self.root / "snapshots").resolve()):
-            raise ResearchError("Source snapshot is outside snapshots/")
+        path = snapshot_read_path(self.root, relative)
         try:
             return json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:

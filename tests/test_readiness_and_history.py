@@ -25,8 +25,8 @@ def test_doctor_status_only_and_optional_web(monkeypatch, capsys):
     output = capsys.readouterr().out
     assert "do-not-print-secret" not in output
     assert "GEMINI_API_KEY: environment" in output
-    assert "Config files: all 9 parse and load." in output
-    assert "Offline fixture for UOB: found" in output
+    assert "Config files: all 8 parse and load." in output
+    assert "Offline fixture for DBS: found" in output
     assert "optional dependencies missing" in output
     assert "Live research: set" in output
     assert "Offline replay: ready" in output
@@ -36,7 +36,7 @@ def test_doctor_missing_fixtures(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli, "ROOT", tmp_path)
     assert cli.main(["doctor"]) == 1
     output = capsys.readouterr().out
-    assert "Offline fixture for UOB: missing" in output
+    assert "Offline fixture for DBS: missing" in output
     assert "Offline replay: not ready" in output
 
 

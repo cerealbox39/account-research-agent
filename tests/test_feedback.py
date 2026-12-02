@@ -101,9 +101,10 @@ def test_too_long_after_positioning_approval(
 
     proposal = core.refresh_positioning(offline=True)
     assert proposal["status"] == "pending"
-    assert core.approve_positioning(proposal["id"])["version"] == 2
+    next_version = core.positioning_version() + 1
+    assert core.approve_positioning(proposal["id"])["version"] == next_version
     run_id, initial = warm_sequence()
-    assert initial["versions"]["positioning"] == 2
+    assert initial["versions"]["positioning"] == next_version
     original = next(row for row in initial["drafts"] if row["id"] == "d_c_james_01")
     if with_edit:
         core.edit_draft(run_id, "c_james", "email", 1, text=original["text"].rsplit("\n\n", 1)[0])

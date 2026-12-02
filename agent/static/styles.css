@@ -4095,10 +4095,4 @@ dialog .intro {
 .feedback-queue .feedback-log-link { color: var(--muted); padding-top: 4px }
 .feedback-log-link a { color: var(--link) }
 
-.tracked-account .demo-account-head { align-items: flex-start; flex-wrap: nowrap }
-.demo-account-head [popover] {
-  padding: var(--space-4);
-  border: var(--border);
-  border-radius: var(--radius-card);
-  max-width: min(24rem, 90vw);
-}
+.example-track-controls { display: grid; justify-items: end; gap: var(--space-3); align-self: flex-start }

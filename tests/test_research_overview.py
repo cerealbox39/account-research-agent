@@ -813,3 +813,17 @@ def test_legacy_departure_uses_only_the_matched_public_bio(monkeypatch):
     assert report_people.legacy_departure_names({"sources": [
         {"type": "former_contact_bio", "url": url, "snapshot": "example"},
     ]}) == {"lee example"}
+
+
+def test_official_ai_fallback_keeps_company_evidence_out_of_internal_use_cases():
+    from types import SimpleNamespace
+    from agent.research_overview import official_ai_findings
+    url = "https://help.figma.com/features"
+    claim = "Figma sends data from this AI feature to its model provider for processing."
+    search = SimpleNamespace(search=lambda *a, **kw: {"results": [
+        {"url": path, "text": claim} for path in (url, "https://figma.com/community/plugin", "https://other.com/page")
+    ]})
+    trace = {"input": {"domain": "figma.com"}, "sources": []}
+    rows = official_ai_findings(trace, search, "Figma")
+    assert [(r["url"], r["claim"]) for r in rows] == [(url, claim)]
+    assert trace["sources"][0]["url"] == url

@@ -540,7 +540,7 @@ def regenerate(
     history = {row["id"]: row for row in trace["drafts"] if row["id"] in delivered}
     notes = [{key: row[key] for key in ("section", "quote", "text")} for row in research_items(trace, "research_note")] if use_notes else ()
     drafts = research_drafts(trace, config, contact_id=contact_id, focus_signal=focus_signal, notes=notes,
-                            blocked_steps=blocked_steps, previous_steps=steps, include_linkedin=include_linkedin)
+                            blocked_steps=blocked_steps, previous_steps=steps, include_linkedin=include_linkedin, vary_demo=not only_if_missing)
     if history:
         restored = [{**LEGACY_DRAFT_DEFAULTS, **row} for row in history.values()]
         trace["drafts"] = [row for row in trace["drafts"] if row["id"] not in history] + restored

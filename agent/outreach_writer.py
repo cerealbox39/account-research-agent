@@ -123,11 +123,12 @@ def missing_signal(row, text, facts):
     return False
 
 
-def polish(trace, rows, facts, settings, rules, cap, earlier=()):
+def polish(trace, rows, facts, settings, rules, cap, earlier=(), vary_demo=False):
     if trace["mode"] != "live":
         if trace.get("demo_fixture") == "dbs" and trace.get("source_run_id") == "r_040128_e232":
             holds = disputed_research(trace)
             copies = load_yaml("data/demos/dbs/reviewed-outreach.yml")
+            previous = {r["id"]: r.get("text") for r in trace.get("drafts", [])} if vary_demo else {}
             for row in rows:
                 if row.get("channel") not in {"email", "linkedin"}:
                     continue
@@ -136,9 +137,16 @@ def polish(trace, rows, facts, settings, rules, cap, earlier=()):
                     row["guide"]["dbs_email_revision"] = DBS_EMAIL_REVISION
                 else:
                     row["guide"]["dbs_linkedin_revision"] = 1
+                if not copy and previous.get(row["id"]) == row["text"]:
+                    from .outreach_guide import render
+                    row["guide"]["demo_alternate_ask"] = True
+                    row["subject"], row["text"] = render(trace, row, facts)
+                if copy and previous.get(row["id"]) == copy["text"] and copy.get("alternate_text"):
+                    copy = {**copy, "text": copy["alternate_text"]}
                 if copy and not disputed(holds, None, copy["text"]):
                     row.update(subject=copy["subject"], text=copy["text"],
-                               writing_pass={**copy, "source_signature": signature(row, facts)})
+                               writing_pass={k: v for k, v in copy.items() if k != "alternate_text"})
+                    row["writing_pass"].update(source_signature=signature(row, facts))
         return
     for channel in ("email", "linkedin"):
         touches = [row for row in rows if row["channel"] == channel]

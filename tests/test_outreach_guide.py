@@ -540,3 +540,12 @@ def test_live_reviewer_cannot_approve_omitted_signal_or_unwanted_case(warm_seque
     assert len(attempts) == 2 and all(len(t["required_account_signals"]) == 2 for t in attempts)
     assert not first.get("writing_pass") and "EBANX" not in first["text"]
     assert "dispute reviews" in first["text"] and "payment testing" in first["text"]
+
+
+def test_product_expansion_is_not_a_geographic_market():
+    from agent.outreach_guide import NEWS, cadence_issue, event_for
+
+    assert event_for("Figma expanded into AI-assisted building tools.", "Marcel") == NEWS
+    for channel in ("email", "linkedin"):
+        row = {"guide": {"event": NEWS}, "channel": channel}
+        assert cadence_issue(row, "Hi Marcel, Congrats on expanding into AI-assisted!")

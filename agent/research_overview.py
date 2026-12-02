@@ -279,7 +279,7 @@ def locate_profile(trace, snapshots, *, search=None):
     if execution and execution.overview_discovery:
         try:
             selected_domain, early = execution.overview_discovery.result()
-            if selected_domain == account["domain"] and early.get("results"):
+            if selected_domain == account["domain"] and (early.get("results") or early.get("status") == "ok"):
                 discovery = early
         except (ResearchError, OSError):
             pass
@@ -993,6 +993,27 @@ def find_ai_provider_evidence(trace, search, company):
     return rows
 
 
+def official_ai_findings(trace, search, company):
+    """Use short first-party search excerpts when model research is unavailable."""
+    domain = trace["input"]["domain"]
+    result = search.search(f"{company} AI features models deployment how AI is used",
+                           include_domains=[domain], count=4)
+    rows = []
+    for hit in result.get("results", []):
+        url = public_url(hit.get("url"))
+        if not url or not scope(url, domain) or re.search(r"/(?:community|forum|marketplace)(?:/|$)", urlsplit(url).path):
+            continue
+        for claim in re.split(r"(?<=[.!?])\s+|\n+", hit.get("text") or ""):
+            claim = claim.strip()
+            if (35 <= len(claim) <= 320 and claim.endswith(".") and not claim.endswith("...")
+                    and not any(char in claim for char in "[]<>")
+                    and re.search(r"\b(AI|artificial intelligence|machine learning)\b", claim, re.I)):
+                rows.append({"claim": claim, "url": url, "source_kind": "Official company page"})
+                add_source(trace, "ai_company_source", url, {"status": "ok", "reason": "Official AI research excerpt"})
+                break
+    return rows
+
+
 def early_ai_research(trace, execution, key):
     """Run the domain-based fallback while facts and named contacts are gathered."""
     snapshots = Snapshots(False)
@@ -1014,10 +1035,22 @@ def research_ai_overview(trace, snapshots, keys, model, site, spend):
 
     fallback = fallback_overview(trace)
     key = None if trace.get("research_model_unavailable") else report_model_key(keys, model)
-    try:
-        profile = locate_profile(trace, snapshots, search=site.search)
-    except (ResearchError, OSError):
-        profile = None
+    domain = trace["input"]["domain"]
+    execution = EXECUTION.get()
+    early = None
+    if execution and execution.early_ai:
+        try:
+            early = execution.early_ai.result()
+        except (ResearchError, OSError):
+            pass
+    reuse_search = early is not None and early[0] == domain
+    # The early domain search already checked for an Imagine profile.
+    profile = None
+    if not reuse_search:
+        try:
+            profile = locate_profile(trace, snapshots, search=site.search)
+        except (ResearchError, OSError):
+            pass
     if profile:
         # Persist structured metrics and excerpts even if optional analysis fails.
         trace["ai_overview"] = {"sections": {**fallback, **profile_excerpts(profile)},
@@ -1028,15 +1061,7 @@ def research_ai_overview(trace, snapshots, keys, model, site, spend):
         if key:
             trace["ai_overview"].update(profile_details(profile, trace, snapshots, key, model))
     else:
-        domain = trace["input"]["domain"]
-        early = None
-        execution = EXECUTION.get()
-        if execution and execution.early_ai:
-            try:
-                early = execution.early_ai.result()
-            except (ResearchError, OSError):
-                pass
-        result, status = early[1] if early and early[0] == domain else search_overview(
+        result, status = early[1] if reuse_search else search_overview(
             keys.get("OPENAI_API_KEY"), name=account_display_name(trace), domain=domain,
             reference=recorded_research_date(trace) or date.today(), sections=AI_SECTIONS,
             snapshot_labels=SNAPSHOT_LABELS, spend=spend,
@@ -1054,7 +1079,17 @@ def research_ai_overview(trace, snapshots, keys, model, site, spend):
             trace["report_jobs"] = [*trace.get("report_jobs", []), *result["jobs"]]
     company = account_display_name(trace)
     if keys.get("TAVILY_API_KEY"):
-        trace["ai_overview"]["provider_evidence"] = find_ai_provider_evidence(trace, site.search, company)
+        evidence = find_ai_provider_evidence(trace, site.search, company)
+        overview = trace["ai_overview"]
+        overview["provider_evidence"] = evidence
+        if evidence and not overview["sections"].get("deploy"):
+            overview["sections"]["deploy"] = evidence
+        if overview.get("status") and not overview["sections"].get("deploy"):
+            rows = official_ai_findings(trace, site.search, company)
+            if rows:
+                overview["sections"]["deploy"] = rows
+        if overview["sections"].get("deploy") and overview.get("status"):
+            overview["status"] += " Showing sourced findings from the account research."
     enrich_people_and_jobs(trace, site, keys, spend, company)
 
 
@@ -1182,12 +1217,19 @@ def research_report_sections(trace, *, spend, only=None):
                     sections = {**trace.get("business_report", {}).get("sections", {}), **report["sections"]}
                     trace["business_report"] = {**report, "sections": sections}
             else:
-                if not only or section_state(branch, "ai_overview") == "ready" or not trace.get("ai_overview"):
+                if (not only or section_state(branch, "ai_overview") == "ready"
+                        or not overview_findings(trace.get("ai_overview") or {})):
                     if "departed_contacts" not in branch:
                         reconcile_contact_history(branch)
                     for field in ("account_roster_version", "departed_contacts", "ai_overview", "contacts", "group_contact_priority", "account_partners", "report_jobs"):
                         if field in branch:
                             trace[field] = branch[field]
+                elif only and branch["ai_overview"].get("status"):
+                    # A partial retry can fill empty sections without discarding earlier evidence.
+                    saved = trace["ai_overview"].setdefault("sections", {})
+                    for section, rows in branch["ai_overview"].get("sections", {}).items():
+                        if rows and not saved.get(section):
+                            saved[section] = rows
             if execution:
                 for part in ((only,) if only else BUSINESS_SECTIONS if stage == "detailed_report" else ("ai_overview",)):
                     execution.parts[part] = section_state(trace, part)

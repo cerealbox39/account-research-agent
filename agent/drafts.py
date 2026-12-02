@@ -872,7 +872,7 @@ def generated_drafts(trace, subject, slots, focus, facts, proof, positioning, ru
 
 
 def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_signal=None, notes=(), blocked_steps=None,
-                    previous_steps=(), include_linkedin=False, refresh_ids=()):
+                    previous_steps=(), include_linkedin=False, refresh_ids=(), vary_demo=False):
     positioning = (ROOT / "knowledge" / "positioning.md").read_text(encoding="utf-8")
     rules_text = (ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8")
     rules = active_rules(rules_text)
@@ -968,7 +968,7 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
                 row["facts_used"].remove(proof["fact_id"])
             row.update(subject=title, text=text)
         outreach_writer.polish(trace, pending, facts, prefs, rules,
-                               config.get("max_spend", 5) if max_spend is None else max_spend, earlier=new)
+                               config.get("max_spend", 5) if max_spend is None else max_spend, earlier=new, vary_demo=vary_demo)
         opening_subject = next((r["subject"] for r in [*pending, *trace.get("drafts", [])]
                                 if r.get("contact") == subject["id"] and r["kind"] == "first_email" and r.get("subject")), "")
         for row in pending:

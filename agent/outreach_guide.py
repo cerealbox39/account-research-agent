@@ -34,7 +34,11 @@ def bare_news_opener(row, text):
     language = guide.get("language", "en")
     if language in {"id", "vi"}:
         body = re.sub(rf"^(?:Halo|Chào) {re.escape(name)},\s*", "", text.strip(), flags=re.I)
-        return not re.match(r"Saya (?:melihat|membaca|memperhatikan)|Tôi (?:thấy|nhận thấy|đọc)", body, re.I) and not body.split("\n")[0].endswith("?")
+        first = re.split(r"(?<=[.!?])(?:\s|$)|\n", body, maxsplit=1)[0]
+        observation = (r"^(?:Saya (?:baru(?: saja)? |sempat |telah )?(?:melihat|membaca|memperhatikan|menyimak|mengikuti|mencermati|mengetahui|mendengar)|"
+                       r"Saya tertarik (?:melihat|membaca|dengan)|Dari yang saya (?:baca|lihat))\b|\bmenarik perhatian saya\b"
+                       if language == "id" else r"^Tôi (?:thấy|nhận thấy|đọc)\b")
+        return not re.search(observation, first, re.I) and not first.endswith("?")
     first = re.split(r"(?<=[.!?])(?:\s|$)|\n", body, maxsplit=1)[0]
     return not re.search(
         r"^(?:I(?:’ve|'ve)? (?:see|seen|saw|noticed|read|heard|was reading|came across)\b|"
@@ -309,7 +313,8 @@ def cadence_issue(row, text):
     if re.search(r"Congrats on expanding into [^!?.]*-(?:assisted|powered|based|enabled)[!?.]", text, re.I):
         return "Describe the complete product development in a conversational sentence."
     if bare_news_opener(row, text):
-        return "After the greeting, introduce the news as a personal observation, such as ‘I see that …’."
+        example = {"id": "Saya melihat bahwa …", "vi": "Tôi thấy …"}.get(spec.get("language"), "I see that …")
+        return f"After the greeting, introduce the news as a personal observation, such as ‘{example}’."
     if spec.get("revision", 0) >= 14 and row.get("kind") in {"first_email", "linkedin_note"} and _EVENT_DATE.search(text):
         return "Describe the event without its exact calendar date."
     if spec.get("revision", 0) >= 13 and row.get("kind") in {"first_email", "linkedin_note"}:

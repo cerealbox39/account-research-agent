@@ -2331,13 +2331,11 @@ dialog.wide-dialog {
 }
 
 dialog.gmail-handoff {
-  --handoff-frame: clamp(var(--space-2), 3vw, var(--space-5));
   width: min(640px, calc(100vw - 2 * var(--space-4)));
   padding: clamp(var(--space-4), 4vw, var(--space-8));
-  border: var(--handoff-frame) solid color-mix(in srgb, var(--muted) 42%, var(--canvas));
-  border-radius: calc(var(--radius-card) + var(--handoff-frame));
+  border: 0;
+  border-radius: var(--radius-card);
   background: var(--canvas);
-  background-clip: padding-box;
 }
 
 dialog.gmail-handoff > .panel-head {

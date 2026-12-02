@@ -1,7 +1,6 @@
-# Account Research Agent — Master Acceptance Checklist
+# Original take-home acceptance checklist
 
-Extracted verbatim from the official brief (`GTM Engineering Take Home.pdf`), expanded with the pack's hard rules.
-Every dispatched task must state which of these it satisfies. COS (this session) audits all of them before submission. Due: Thu 3 Dec 2026 SGT.
+This checklist records the original assignment and its offline replay expectations. For the current app, use the [setup guide](../README.md), [UI design requirements](../DESIGN.md), and [outreach guide](../config/devin-outreach.md).
 
 ## A. Agent capabilities
 

@@ -2495,6 +2495,19 @@ dialog.gmail-handoff > .panel-head {
   gap: var(--space-3)
 }
 
+.email-review { gap: var(--space-4) }
+.email-review-role { margin: -8px 0 0; color: var(--muted) }
+#email-check-badges { display: flex; flex-wrap: wrap; gap: var(--space-2) }
+#email-check-badges details { margin: 0; padding: 0; border: 0 }
+#email-check-badges summary::before { display: none }
+#email-check-badges .green { color: var(--green) }
+.email-sheet { border: var(--border); border-radius: var(--radius-card); padding: 0 var(--space-4); min-width: 0 }
+.email-envelope-row { display: grid; grid-template-columns: 4rem minmax(0,1fr); align-items: center; border-bottom: var(--border); padding: var(--space-3) 0; overflow-wrap: anywhere }
+.email-envelope-row > span, .email-review-actions > span { color: var(--muted) }
+.email-envelope-row input { border: 0; padding: 4px 0; min-width: 0; width: 100%; min-height: 32px; background: transparent }
+.email-sheet .draft { line-height: 1.65; margin: var(--space-5) 0 }
+.email-review-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); border-top: var(--border); padding: var(--space-4) 0 0; margin: 0; width: 100% }
+.email-review-actions > span { flex: 1 1 15rem; font-size: var(--type-caption) }
 .review-draft textarea {
   resize: vertical
 }

@@ -3007,7 +3007,7 @@ function canSend(ignorePending = false) {
   const whatsappOnly = isWhatsAppApproval(scope);
   const recipients = approvalRecipientFields(scope);
   const review = state.review;
-  return scope.length > 0 && state.approved && (ignorePending || !state.busy.has('send')) &&
+  return scope.length > 0 && (state.approved || review?.draft.channel === 'email') && (ignorePending || !state.busy.has('send')) &&
     (!review || (!review.result && state.checks &&
       (review.draft.channel !== 'email' || recipients.length === 1))) &&
     (!whatsappOnly || Boolean(state.checks)) &&
@@ -3019,6 +3019,8 @@ function updateSendGate() {
   const button = $('#send-button');
   if (!button) return;
   button.disabled = !canSend();
+  const edit = $('#edit-in-gmail');
+  if (edit) edit.disabled = button.disabled;
   const hint = $('#review-send-hint');
   if (!hint || !state.review) return;
   let message = '';
@@ -3027,7 +3029,7 @@ function updateSendGate() {
     if (state.review.draft.channel === 'email' && recipients.length !== 1) message = 'Check the recipient on this draft.';
     else if (recipients.some(({id}) => !validRecipientEmail(state.recipients[id]) && (state.recipients[id] || !canAddressInGmail()))) message = 'Enter a valid recipient email address.';
     else if (state.review.error) message = state.review.error;
-    else if (!$('#human-approval')?.checked) message = 'Select “I’ve reviewed the draft”.';
+    else if (state.review.draft.channel !== 'email' && !$('#human-approval')?.checked) message = 'Select “I’ve reviewed the draft”.';
     else if (state.checks?.some(check => checkBlocksSend(check, isWhatsAppApproval(approvalScope())))) message = 'Resolve the flagged pre-send checks below.';
     else if (!state.busy.has('send')) message = 'Checking the reviewed draft…';
   }
@@ -3036,6 +3038,8 @@ function updateSendGate() {
 }
 
 function updateApprovalChecks(unavailable = false) {
+  const badges = $('#email-check-badges');
+  if (badges) badges.innerHTML = emailCheckBadges(unavailable);
   const panel = $('#approval-checks');
   if (panel) {
     const groups = groupApprovalChecks(state.checks || []);
@@ -3044,6 +3048,7 @@ function updateApprovalChecks(unavailable = false) {
     $('#approval-check-summary').textContent = approvalCheckSummary(groups, whatsappOnly, unavailable);
     $('#approval-blockers').innerHTML = approvalBlockersHTML(state.checks || [], whatsappOnly);
   }
+  if (badges) $('#approval-blockers').innerHTML = approvalBlockersHTML(state.checks || [], false);
   updateSendGate();
 }
 
@@ -3065,7 +3070,8 @@ async function runChecks(version = ++checksVersion, afterSend = false) {
   } catch {
     if (current()) {
       state.checks = null;
-      if (state.review) state.review.error = 'Pre-send checks could not finish. Select the review checkbox again to retry.';
+      if (state.review) state.review.error = state.review.draft.channel === 'email'
+        ? 'Pre-send checks could not finish. Retry the checks.' : 'Pre-send checks could not finish. Select the review checkbox again to retry.';
       updateApprovalChecks(true);
     }
   } finally {
@@ -3107,17 +3113,49 @@ function approvalPayload() {
     ...approvalRecipientPayload()};
 }
 
+function emailCheckBadges(unavailable = false) {
+  const groups = groupApprovalChecks(state.checks || []);
+  if (!groups.length) return unavailable ? '<button data-action="retry-email-checks">Retry checks</button>' :
+    '<span class="small muted">Checking draft…</span>';
+  return groups.map(group => {
+    const passed = group.result === 'pass';
+    const blocked = group.details.some(check => checkBlocksSend(check, false));
+    const name = group.name.replace(' & ', ' and ');
+    return `<details><summary>${tag((passed ? '✓ ' : blocked ? 'Blocked · ' : 'Review · ') + name, passed ? 'green' : blocked ? 'red' : 'amber')}</summary>
+      <div class="small">${group.details.map(check => `<p>${escape(checkName(check))}: ${escape(checkDetail(check))}</p>`).join('') || 'Passed'}</div></details>`;
+  }).join('');
+}
+
+function emailReviewHTML(draft, recipients) {
+  const contact = recipients[0];
+  const company = state.view?.company?.display_name || trace().input?.name;
+  const subtitle = [contact?.title, company].filter(Boolean).join(' · ');
+  return `<div id="review-draft" class="review-draft email-review">
+    ${subtitle ? `<p class="email-review-role">${escape(subtitle)}</p>` : ''}
+    <div id="email-check-badges" aria-label="Pre-send checks" aria-live="polite">${emailCheckBadges()}</div>
+    <section class="email-sheet" aria-label="Email draft">
+      ${recipients.map(row => `<label class="email-envelope-row"><span>To</span><input type="email" aria-label="Recipient email · ${escape(row.name)}" data-recipient="${escape(row.id)}" value="${escape(state.recipients[row.id] || '')}" placeholder="${canAddressInGmail() ? 'Add in Gmail (optional)' : 'Enter email address'}"${canAddressInGmail() ? '' : ' required'}></label>`).join('')}
+      <div class="email-envelope-row"><span>Subject</span><strong>${escape(draft.subject)}</strong></div>
+      <div class="draft">${draftBody(draft)}</div>
+    </section>
+    <div id="approval-blockers" role="status">${approvalBlockersHTML(state.checks || [], false)}</div>
+    <p class="small muted" id="review-send-hint" role="status" hidden></p>
+    <div class="email-review-actions"><span>Sending confirms you reviewed the draft.</span>
+      <button id="edit-in-gmail" data-action="edit-in-gmail" disabled>Edit in Gmail</button>
+      <button id="send-button" class="primary" data-action="send" aria-describedby="review-send-hint" disabled>Send email</button></div></div>`;
+}
+
 function reviewDialogHTML(review) {
   const {draft} = review;
   const scope = approvalScope();
   const whatsappOnly = isWhatsAppApproval(scope);
   const recipients = approvalRecipientFields(scope, whatsappOnly);
+  if (draft.channel === 'email') return emailReviewHTML(draft, recipients);
   const groups = groupApprovalChecks(state.checks || []);
   const fields = recipients.map(contact => `<label class="field">Recipient email · ${escape(contact.name)}<input type="email" data-recipient="${escape(contact.id)}" value="${escape(state.recipients[contact.id] || '')}" autocomplete="off" placeholder="${canAddressInGmail() ? 'Optional — add in Gmail' : 'Enter email address'}"${canAddressInGmail() ? '' : ' required'}></label>`).join('');
   const action = whatsappOnly ? 'Prepare WhatsApp copy' : draft.channel === 'linkedin' ? 'Prepare LinkedIn copy' : 'Send via email';
   return `<div id="review-draft" class="review-draft">
-    ${fields || (draft.channel === 'email' ? '<p class="note-hint">This draft has no available recipient. Check its route before preparing it.</p>' : '')}
-    ${draft.channel === 'email' ? `<div class="field"><div>Subject</div><strong>${escape(draft.subject)}</strong></div>` : ''}
+    ${fields}
     <div class="field"><span>Draft</span><div class="draft">${draftBody(draft)}</div></div>
     <label class="check-label"><input id="human-approval" type="checkbox" data-action="human-approval">I've reviewed the draft</label>
     <details open><summary>Pre-send checks · <span id="approval-check-summary" aria-live="polite">${escape(approvalCheckSummary(groups, whatsappOnly))}</span></summary><div id="approval-checks" class="detail-body">${approvalChecksHTML(groups, whatsappOnly)}</div></details>
@@ -3150,7 +3188,7 @@ async function openReviewDialog(id, touch, {via} = {}) {
     const email = (person(via)?.email || connectorPath(id, via)?.email || '').trim();
     if (recipient && email) state.recipients[recipient.id] = email;
   }
-  openDialog(`Review Step ${draft.touch} · ${contact.name}`, reviewDialogHTML(review), true);
+  openDialog(`${draft.channel === 'email' ? 'Step' : 'Review Step'} ${draft.touch} · ${draft.recipient || contact.name}`, reviewDialogHTML(review), true);
   if (pending) {
     showReviewResult(review, {compose: [{id:draft.id, to:pending.to, url:pending.compose_url}], outcomes: [pending]});
     return;
@@ -4171,6 +4209,18 @@ document.addEventListener('click', async event => {
       case 'copy-review':
         if (state.review?.result) await copyDraft(state.review.draft);
         break;
+      case 'retry-email-checks':
+        await runChecks();
+        break;
+      case 'edit-in-gmail': {
+        if (state.review?.draft.channel !== 'email' || !canSend()) break;
+        const draft = state.review.draft;
+        const [recipient] = approvalRecipientFields(approvalScope());
+        const query = new URLSearchParams({view:'cm', fs:'1', to:state.recipients[recipient.id] || '',
+          su:draft.subject || '', body:draft.text || draft.body || ''});
+        window.open('https://mail.google.com/mail/?' + query, '_blank', 'noopener');
+        break;
+      }
       case 'send': {
         if (!canSend(true)) return;
         const approval = state.approval;
@@ -4180,7 +4230,7 @@ document.addEventListener('click', async event => {
           ...approvalPayload(),
           send_mode: whatsappOnly ? 'dry_run' : 'gmail_compose',
           ...(canAddressInGmail() && !Object.keys(approvalRecipientPayload()).length ? {address_in_gmail:true} : {}),
-          approved: state.approved,
+          approved: review?.draft.channel === 'email' || state.approved,
           ...(whatsappOnly ? {acknowledged_warnings: state.checks.filter(check => check.result === 'warn').map(check => check.id)} : {})
         };
         // Reserve the tab during the click so the browser allows it after the checks and request.
@@ -4216,7 +4266,7 @@ document.addEventListener('click', async event => {
         render();
         if (review) {
           if (!showReviewResult(review, result)) {
-            $('#human-approval').checked = false;
+            if ($('#human-approval')) $('#human-approval').checked = false;
             updateApprovalChecks();
             notice('Preparation blocked. See the reasons by the send button.', 'error', true);
           }
@@ -4556,6 +4606,10 @@ document.addEventListener('input', event => {
     if ((state.recipients[id] || '') === value) return;
     if (value) state.recipients[id] = value;
     else delete state.recipients[id];
+    if (state.review?.draft.channel === 'email') {
+      state.checks = null;
+      updateApprovalChecks();
+    }
     const version = ++checksVersion;
     clearTimeout(checksTimer);
     checksTimer = setTimeout(() => runChecks(version), 350);

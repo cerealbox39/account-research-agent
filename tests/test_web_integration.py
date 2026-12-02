@@ -702,6 +702,11 @@ def test_live_regeneration_validates_saved_language_and_length(tmp_path, monkeyp
     monkeypatch.setattr(outreach_writer, "_live_keys", lambda *_: {"OPENAI_API_KEY": "test"})
     responses = []
     def provider(snapshots, spend, key, prompt, payload):
+        if prompt == outreach_writer.SHORTEN:
+            assert payload["language"] == "Indonesian" and payload["maximum_words"] == 60
+            assert len(payload["body"].split()) == 64
+            return {"concise": payload["body"], "compact": payload["body"].replace(
+                "Saya ingin memahami prioritas tim operasi Anda saat ini. ", "")}
         assert payload["preferences"]["language"] == "id"
         if "proposals" in payload:
             return {ident: True for ident in payload["proposals"]}
@@ -715,8 +720,8 @@ def test_live_regeneration_validates_saved_language_and_length(tmp_path, monkeyp
             elif touch["channel"] == "linkedin":
                 text = "Halo Derrick, saya melihat DBS dan Stripe menjajaki AI untuk nasabah. Di mana Devin bisa membantu tim Anda?"
             elif payload["preferences"]["length"] == "short":
-                text = text.replace("Di mana", "Jika perubahan pada satu layanan memerlukan pengujian ulang di beberapa tim, Devin bisa membantu menyiapkan pengujian yang dapat dipakai bersama. Dengan begitu, para insinyur bisa memeriksa perubahan sebelum peluncuran dan tetap punya waktu untuk pekerjaan lain. Saya ingin memahami prioritas tim operasi. Di mana")
-                assert len(text.split()) == 61
+                text = text.replace("Di mana", "Jika perubahan pada satu layanan memerlukan pengujian ulang di beberapa tim, Devin bisa membantu menyiapkan pengujian yang dapat dipakai bersama. Dengan begitu, para insinyur bisa memeriksa perubahan sebelum peluncuran dan tetap punya waktu untuk pekerjaan lain. Saya ingin memahami prioritas tim operasi Anda saat ini. Di mana")
+                assert len(text.split()) == 64
             elif payload["preferences"]["length"] == "standard" and "revision_notes" in payload:
                 assert "opening email has" in payload["revision_notes"][ident]["fix"]
                 assert "Add about" in payload["revision_notes"][ident]["fix"]
@@ -737,7 +742,7 @@ def test_live_regeneration_validates_saved_language_and_length(tmp_path, monkeyp
             assert response.is_success
             rows = post(client, view, "regenerate", contact_id=cid)
             assert all(r.get("writing_pass") and r["text"].startswith("Halo Derrick,") for r in rows)
-            assert rows[0]["word_count"] == 61 if length == "short" else rows[0]["word_count"] > 61
+            assert rows[0]["word_count"] == 55 if length == "short" else rows[0]["word_count"] > 61
         assert any("revision_notes" in p for p in responses)
         saved_copy = core.load_trace(trace["run_id"])["drafts"]
         monkeypatch.setattr(outreach_writer, "openai_json", lambda *args: {})

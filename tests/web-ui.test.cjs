@@ -1912,7 +1912,7 @@ for (const mode of ['offline', 'live']) test('Review step prepares and confirms 
   assert.equal(run('state.screen'), 'sequence');
   assert.equal(calls[0].title, 'Review Step 1 · Mei Tan');
   const html = calls[0].html;
-  assert.match(html, /data-recipient="mei"[\s\S]*Subject[\s\S]*Original[\s\S]*Draft copy[\s\S]*I've reviewed the draft[\s\S]*Pre-send checks[\s\S]*Send via email/);
+  assert.match(html, /data-recipient="mei"[\s\S]*Email subject[\s\S]*Original[\s\S]*Email body[\s\S]*Draft copy[\s\S]*I've reviewed the draft[\s\S]*Pre-send checks[\s\S]*Send via email/);
   assert.doesNotMatch(html, /Wei Lim|id="later"/);
   assert.equal(run('canSend()'), false);
   elements['#human-approval'].checked = true;

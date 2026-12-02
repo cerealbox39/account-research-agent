@@ -3117,8 +3117,8 @@ function reviewDialogHTML(review) {
   const action = whatsappOnly ? 'Prepare WhatsApp copy' : draft.channel === 'linkedin' ? 'Prepare LinkedIn copy' : 'Send via email';
   return `<div id="review-draft" class="review-draft">
     ${fields || (draft.channel === 'email' ? '<p class="note-hint">This draft has no available recipient. Check its route before preparing it.</p>' : '')}
-    ${draft.channel === 'email' ? `<div class="field"><div>Subject</div><strong>${escape(draft.subject)}</strong></div>` : ''}
-    <div class="field"><span>Draft</span><div class="draft">${draftBody(draft)}</div></div>
+    ${draft.channel === 'email' ? `<div class="field"><div>Email subject</div><strong class="review-email-text">${escape(draft.subject)}</strong></div>` : ''}
+    <div class="field"><span>${draft.channel === 'email' ? 'Email body' : 'Draft'}</span><div class="draft${draft.channel === 'email' ? ' review-email-text' : ''}">${draftBody(draft)}</div></div>
     <label class="check-label"><input id="human-approval" type="checkbox" data-action="human-approval">I've reviewed the draft</label>
     <details open><summary>Pre-send checks · <span id="approval-check-summary" aria-live="polite">${escape(approvalCheckSummary(groups, whatsappOnly))}</span></summary><div id="approval-checks" class="detail-body">${approvalChecksHTML(groups, whatsappOnly)}</div></details>
     <p class="small muted" id="review-send-hint" role="status">Select “I’ve reviewed the draft”.</p>

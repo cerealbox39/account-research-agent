@@ -2973,6 +2973,7 @@ function approvalBlockersHTML(checks, whatsappOnly) {
 }
 
 function approvalCheckSummary(groups, whatsappOnly, unavailable = false) {
+  if (!groups.length && state.review && reviewHasEdits(state.review)) return 'Confirm your edits to run checks';
   if (!groups.length) return unavailable ? 'Pre-send checks unavailable' : 'Checking selected drafts…';
   const passed = groups.filter(group => group.result === 'pass').length;
   const blocked = groups.filter(group => group.details.some(check => checkBlocksSend(check, whatsappOnly))).length;
@@ -2982,6 +2983,7 @@ function approvalCheckSummary(groups, whatsappOnly, unavailable = false) {
 
 function approvalChecksHTML(groups, whatsappOnly, unavailable = false) {
   if (!groups.length) {
+    if (state.review && reviewHasEdits(state.review)) return '<p>Select “I’ve reviewed the draft” to save your edits and run checks.</p>';
     return `<p>Recipient-specific message: ${unavailable ? 'Unavailable' : 'Checking…'}</p>`;
   }
   return groups.map(group => {

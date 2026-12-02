@@ -388,13 +388,18 @@ def test_edit_preserves_rich_body_and_plain_links_for_delivery(warm_sequence):
     run_id, trace = warm_sequence()
     row = next(r for r in trace["drafts"] if r["kind"] == "first_email")
     greeting, rest = row["text"].split("\n", 1)
-    runs = [{"text": greeting, "bold": True, "italic": True, "underline": True,
+    runs = [{"text": greeting[:2]}, {"text": greeting[2:], "bold": True, "italic": True, "underline": True,
              "href": "https://example.org/story"}, {"text": "\n" + rest}]
     plain, html = draft_bodies(runs)
     args = (run_id, row["contact"], row["channel"], row["touch"])
+    def checks_for(snapshot):
+        return check_plan(snapshot, core.load_sequence(run_id), [row["contact"]], row["touch"], {}, [])[1]
+
+    original_checks = checks_for(trace)
     core.edit_draft(*args, text=plain, formatting=runs)
     saved = next(r for r in core.load_trace(run_id)["drafts"] if r["id"] == row["id"])
     assert saved["formatting"] == runs and saved["text"] == plain
+    assert checks_for(core.load_trace(run_id)) == original_checks
     message = message_from_bytes(base64.urlsafe_b64decode(gmail._mime("rep@example.org", "Test", plain, html)["raw"]))
     assert [part.get_content_type() for part in message.get_payload()] == ["text/plain", "text/html"]
     assert '<a href="https://example.org/story"><u><em><strong>' in html

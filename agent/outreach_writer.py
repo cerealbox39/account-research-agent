@@ -178,7 +178,8 @@ def _polish_channel(trace, touches, facts, settings, rules, cap, channel, earlie
     pending = touches
     limit = hard_limits(rules)[0]
     short_limit = min(60, max(1, 2 * limit // 3))
-    target = (1, short_limit) if settings["length"] == "short" else (min(short_limit + 1, limit), limit)
+    # Short is a style preference. Allow a one-word overrun within the rep’s hard cap.
+    target = (1, min(limit, short_limit + 1)) if settings["length"] == "short" else (min(short_limit + 1, limit), limit)
     explicit_style = regenerating and (settings["tone"] != "conversational" or any(
         settings["instructions"].get(str(row["touch"])) for row in touches))
     requires_review = settings["language"] != "en" or settings["length"] == "standard" or explicit_style

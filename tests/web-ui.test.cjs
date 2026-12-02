@@ -1912,7 +1912,7 @@ for (const mode of ['offline', 'live']) test('Review step prepares and confirms 
   assert.equal(run('state.screen'), 'sequence');
   assert.equal(calls[0].title, 'Review Step 1 · Mei Tan');
   const html = calls[0].html;
-  assert.match(html, /data-recipient="mei"[\s\S]*name="subject"[\s\S]*id="review-rich-body"[\s\S]*I've reviewed the draft[\s\S]*Pre-send checks[\s\S]*Send via email/);
+  assert.match(html, /data-recipient="mei"[\s\S]*Subject[\s\S]*Original[\s\S]*Draft copy[\s\S]*I've reviewed the draft[\s\S]*Pre-send checks[\s\S]*Send via email/);
   assert.doesNotMatch(html, /Wei Lim|id="later"/);
   assert.equal(run('canSend()'), false);
   elements['#human-approval'].checked = true;
@@ -1922,13 +1922,7 @@ for (const mode of ['offline', 'live']) test('Review step prepares and confirms 
   assert.equal(run('canSend()'), false);
   run("state.recipients.mei='mei@uob.example'");
   assert.equal(run('canSend()'), true);
-  handlers.input({target:{matches:s=>s.startsWith('#review-draft'),dataset:{},name:'subject',value:'Edited'}});
-  handlers.input({target:{matches:s=>s.startsWith('#review-draft'),dataset:{},name:'text',value:'Edited message'}});
-  assert.equal(elements['#human-approval'].checked, false);
-  assert.equal(run('canSend()'), false);
-  elements['#human-approval'].checked = true;
-  await click('human-approval', elements['#human-approval']);
-  assert.equal(run('canSend()'), true);
+  assert.doesNotMatch(html, /name="subject"|contenteditable|format-draft/);
   await click('send');
   assert.equal(elements['#dialog'].className, 'gmail-handoff');
   assert.equal(elements['#dialog-title'].textContent, 'Step 1 · Mei Tan');
@@ -1942,13 +1936,12 @@ for (const mode of ['offline', 'live']) test('Review step prepares and confirms 
   assert.deepEqual(calls.at(-3), {name:'open-tab',url:'about:blank',target:'_blank'});
   assert.equal(calls.at(-1).url, 'https://mail.google.com/mail/?view=cm&fs=1&to=mei%40uob.example&su=Edited');
   assert.equal(run('canSend()'), false);
-  assert.deepEqual(calls.slice(1).map(call=>call.name), ['checks','checks','edit-draft','checks','open-tab','send','navigate-gmail']);
+  assert.deepEqual(calls.slice(1).map(call=>call.name), ['checks','checks','open-tab','send','navigate-gmail']);
   for (const {data} of calls.filter(call=>['checks','send'].includes(call.name))) {
     assert.deepEqual(Array.from(data.contact_ids), ['mei']);
     assert.equal(data.touch, 1);
     assert.equal(data.prefer_email, true);
   }
-  assert.deepEqual({...calls[3].data}, {contact_id:'mei',channel:'email',touch:1,text:'Edited message',subject:'Edited'});
 
   const submit = source.indexOf("document.addEventListener('submit'");
   run(source.slice(submit, source.indexOf("\ndocument.addEventListener(", submit + 1)));
@@ -3163,12 +3156,11 @@ test('the case study opens from the customer name in the result sentence', () =>
   assert.match(html, /href="https:\/\/devin\.ai\/customers\/ebanx"[^>]*>EBANX<\/a> reports 92%\./);
 });
 
-test('review accepts saved formatting with reordered properties and still detects changed links', () => {
+test('draft editor offers to restore a saved original when available', () => {
   const run = browser();
-  run(`const saved = {text:'Example', formatting:[{text:'Example',bold:true,href:'https://example.org/'}]};
-    const review = {draft:saved, text:saved.text, subject:'', formatting:[{href:'https://example.org/',bold:true,text:'Example'}]};`);
-  assert.equal(run('reviewHasEdits(review)'), false);
-  assert.equal(run("review.formatting[0].href='https://other.example/'; reviewHasEdits(review)"), true);
+  run("const draft={channel:'email',text:'Edited',original:{text:'Original',subject:'Initial'}}");
+  assert.match(run('renderEditDraft(draft)'), /data-action="revert-edit-draft">Revert to original/);
+  assert.doesNotMatch(run('delete draft.original; renderEditDraft(draft)'), /revert-edit-draft/);
 });
 
 test('formatting part of a link keeps one destination in rich and plain copies', () => {

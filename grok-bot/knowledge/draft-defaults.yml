@@ -1,0 +1,11 @@
+# Committed draft defaults from config/drafts.yml on landing-design-pilot.
+# These are the source of truth for a fresh install. The app also merges
+# email_signals: 1 and include_case_studies: true in code when they are absent.
+# No config/drafts.local.yml was present in this checkout, so there is no
+# local override to export. See local-preference-overrides.yml.
+days: [0, 0, 3, 7]
+tone: conversational
+length: short
+language: en
+subject_mode: ai
+instructions: {}

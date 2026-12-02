@@ -1,0 +1,126 @@
+signals:
+- id: sig_careers
+  claim: Gain exposure to modern engineering practices that enhance delivery quality,
+    speed, resiliency, and developer productivity.
+  quote: Gain exposure to modern engineering practices that enhance delivery quality,
+    speed, resiliency, and developer productivity.
+  url: https://www.dbs.com/iwov-resources/images/careers/2027-map-list-technology.xlsx
+  event_date: '2026-11-19'
+  effective_start: null
+  date_checked: '2026-12-02'
+  kind: job_posting
+  title: null
+  person_name: null
+  likely_owner_id: null
+  workflow: null
+  independent_urls: []
+  status: rejected
+  reject_reason: Job posting has no named role, or the description has none of the
+    Devin-relevant phrases. The hiring clause is blank.
+  can_lead: false
+  rank_boost: false
+  copy_clause: null
+  buying_intent: null
+  age_days: 13
+- id: sig_index
+  claim: DBS and Kinexys by J.P. Morgan launch industry-first 24/7 interoperability
+    solution for cross border tokenised deposit transfers
+  quote: DBS and Kinexys by J.P. Morgan launch industry-first 24/7 interoperability
+    solution for cross border tokenised deposit transfers
+  url: https://dbs.com/newsroom
+  event_date: '2026-11-16'
+  effective_start: null
+  date_checked: '2026-12-02'
+  kind: initiative
+  title: null
+  person_name: null
+  likely_owner_id: null
+  workflow: tokenised deposit transfers
+  independent_urls: []
+  status: rejected
+  reject_reason: Source URL is a section index, not the document that states the claim.
+  can_lead: false
+  rank_boost: false
+  copy_clause: null
+  buying_intent: null
+- id: sig_memo
+  claim: DBS rolled out an agentic credit memo tool to about 1,500 employees, targeting
+    at least a 30% reduction in time spent.
+  quote: Aug 19, 2026 DBS rolled out an agentic AI tool that handles more than 70
+    tasks to draft corporate credit memos to about 1,500 employees, aiming to cut
+    the time spent on them by at least 30%.
+  url: https://www.dbs.com/newsroom/DBS_scales_agentic_AI_to_transform_way_of_working_for_corporate_bankers_freeing_up_time_for_more_strategic_client_engagements
+  event_date: '2026-08-19'
+  effective_start: null
+  date_checked: '2026-12-02'
+  kind: initiative
+  title: null
+  person_name: null
+  likely_owner_id: p_derrick
+  workflow: drafting corporate credit memos
+  independent_urls: []
+  age_days: 105
+  expires_on: '2027-08-19'
+  recheck_date: '2027-01-01'
+  status: accepted
+  reject_reason: null
+  signal_type: initiative
+  can_lead: true
+  rank_boost: false
+  copy_clause: null
+  buying_intent: null
+  tier: mid
+  independent_sources: 1
+- id: sig_stripe
+  claim: DBS and Stripe signed an MOU to explore jointly developing agentic AI capabilities
+    for DBS customers.
+  quote: Aug 27, 2026 DBS and Stripe signed a memorandum of understanding on cross-border
+    payments and agentic commerce, under which they will explore jointly developing
+    agentic AI capabilities for DBS customers.
+  url: https://www.dbs.com/newsroom/DBS_and_Stripe_partner_to_accelerate_the_digital_and_AI_powered_economy_in_Asia
+  event_date: '2026-08-27'
+  effective_start: null
+  date_checked: '2026-12-02'
+  kind: initiative
+  title: null
+  person_name: null
+  likely_owner_id: p_eugene
+  workflow: agentic payment capabilities
+  independent_urls: []
+  age_days: 97
+  expires_on: '2027-08-27'
+  recheck_date: '2027-01-01'
+  status: accepted
+  reject_reason: null
+  signal_type: initiative
+  can_lead: true
+  rank_boost: false
+  copy_clause: null
+  buying_intent: null
+  tier: mid
+  independent_sources: 1
+- id: sig_eugene_start
+  claim: DBS appointed Eugene Huang CIO in May 2024 and said the CIO reports to the
+    CEO.
+  quote: DBS appointed Eugene Huang CIO in May 2024 and said the CIO reports to the
+    CEO.
+  url: https://imagine.ai/research/dbs
+  event_date: '2024-05-01'
+  effective_start: '2024-05-01'
+  date_checked: '2026-12-02'
+  kind: timing_trigger
+  title: Chief Information Officer
+  person_name: Eugene Huang
+  likely_owner_id: p_eugene
+  workflow: null
+  independent_urls: []
+  status: rejected
+  reject_reason: Stale timing trigger. 945 days from the effective start, past the
+    180-day window. Do not infer budget or buying intent.
+  can_lead: false
+  rank_boost: false
+  copy_clause: null
+  buying_intent: null
+  age_days: 945
+  age_basis: effective_start
+  signal_type: timing_trigger

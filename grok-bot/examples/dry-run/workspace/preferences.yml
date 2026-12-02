@@ -1,0 +1,15 @@
+revision: 3
+tone: conversational
+length: short
+language: en
+subject_mode: ai
+days:
+- 0
+- 0
+- 3
+- 7
+instructions: {}
+email_signals: 1
+include_case_studies: true
+depth: tldr
+lead_signal: newest_eligible

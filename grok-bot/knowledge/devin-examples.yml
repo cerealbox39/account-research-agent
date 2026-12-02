@@ -1,0 +1,58 @@
+# Cited Devin examples used for outreach proof.
+# Copied from data/devin_case_studies.yml on landing-design-pilot.
+# Checked in this repo on 2026-12-02. The dry run did not re-fetch devin.ai.
+# Quote the result with its published scope. Label it "example — verify before use"
+# only when the figure is not this catalog result. Do not apply a figure to the prospect.
+checked: 2026-12-02
+live_refresh: not_run
+examples:
+  - name: EBANX
+    industry: finance
+    use_cases: [integration, software delivery]
+    cues: [payment, payments, payment provider]
+    result: "92% Share of merged PRs authored by Devin"
+    prose: "EBANX reports that Devin authored 92% of its merged PRs."
+    scope: "Share of merged pull requests at EBANX. Not a result for any other company."
+    url: https://devin.ai/customers/ebanx
+  - name: Itaú
+    industry: finance
+    subsector: banking
+    use_cases: [migration]
+    cues: [.NET, Java, core banking, legacy]
+    result: "6x faster .NET -> Java migration of 59 services"
+    prose: "Itaú reports a 6x faster .NET to Java migration of 59 services with Devin."
+    scope: "59 Itaú services migrated from .NET to Java. Not a result for any other bank."
+    url: https://devin.ai/customers/itau
+  - name: Nubank
+    industry: finance
+    subsector: banking
+    use_cases: [data engineering, migration]
+    cues: [ETL, data pipeline, data platform]
+    result: "8x engineering time efficiency gain"
+    prose: "Nubank reports an 8x engineering time efficiency gain with Devin on ETL work."
+    scope: "Nubank's published efficiency figure for decomposing ETL jobs. Not a result for any other company."
+    url: https://devin.ai/customers/nubank
+  - name: Ripple Treasury
+    industry: finance
+    use_cases: [bug triage, regression testing]
+    cues: [bug, Windows]
+    result: "75% Reduction in untriaged bug backlog"
+    prose: "Ripple Treasury reports a 75% reduction in its untriaged bug backlog with Devin."
+    scope: "Ripple Treasury's untriaged bug backlog. Not a result for any other company."
+    url: https://devin.ai/customers/ripple
+  - name: FE fundinfo
+    industry: finance
+    use_cases: [regression testing, technical debt]
+    cues: [test, QA]
+    result: "3 days of manual QA work saved every two weeks through automated testing tools"
+    prose: "FE fundinfo reports that automated testing tools saved 3 days of manual QA work every two weeks."
+    scope: "FE fundinfo QA time. Not a result for any other company."
+    url: https://devin.ai/customers/fefundinfo
+  - name: AngelList
+    industry: finance
+    use_cases: [migration]
+    cues: [Redshift, Snowflake, data warehouse]
+    result: "5.2x faster Redshift → Snowflake migration"
+    prose: "AngelList reports a 5.2x faster Redshift to Snowflake migration with Devin."
+    scope: "AngelList's Redshift to Snowflake migration. Not a result for any other company."
+    url: https://devin.ai/customers/angellist

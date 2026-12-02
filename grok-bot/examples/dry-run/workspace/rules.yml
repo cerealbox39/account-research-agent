@@ -1,0 +1,39 @@
+rules:
+- id: r_sourced
+  text: Every claim in a draft must map to a sourced fact id.
+  kind: hard
+  enabled: true
+  origin: starter
+- id: r_numbers
+  text: Do not include unverified numbers.
+  kind: hard
+  enabled: true
+  origin: starter
+- id: r_words
+  text: 'Maximum first-email word count: 90'
+  kind: hard
+  enabled: true
+  origin: starter
+- id: r_security
+  text: Do not lead with security or regulation.
+  kind: soft
+  enabled: true
+  origin: starter
+- id: r_workflow
+  text: For engineering owners and transformation champions, propose a concrete workflow
+    or pilot when appropriate for the touch.
+  kind: soft
+  enabled: true
+  origin: starter
+- id: r_sponsor
+  text: For executive sponsors at every fit level, follow the event starter with a
+    business outcome and ask about priorities.
+  kind: soft
+  enabled: true
+  origin: starter
+- id: fb_words
+  text: first emails under 80 words
+  kind: hard
+  enabled: true
+  origin: rep
+  source_text: Keep my emails under 80 words.

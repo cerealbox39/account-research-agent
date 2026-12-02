@@ -1,0 +1,16 @@
+asked: true
+industry: financial services
+product_category: AI software engineering
+signal_definition: 'A public, dated engineering workflow Devin could take: migration,
+  test, review, or integration work. A job change alone is not buying intent.'
+roles:
+- CIO
+- COO
+- transformation
+- platform engineering
+competitors:
+- OCBC
+- UOB
+list_source: sample
+list_gap: No live connection to the app's tracked-account file. The scan uses the
+  labelled sample list.

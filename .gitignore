@@ -28,3 +28,4 @@ token.json
 /.company-research-agent/
 
 /config/drafts.local.yml
+/knowledge/research-feedback.yml

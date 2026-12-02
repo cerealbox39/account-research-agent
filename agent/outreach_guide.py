@@ -387,7 +387,7 @@ def render(trace, row, facts):
     subject = fill(guide[event]["Day 0 · Email 1" if current else "Day 1 · Email 1"].splitlines()[0].removeprefix("**Subject — ").removesuffix("**"))
     if priority := spec.get("role_priority"):
         if block == DAY7:
-            return spec.get("thread_subject") or subject, f"Hi {name},\n\nIs {priority} a priority this year, or is someone else closer to it?\n\nBest,"
+            return spec.get("thread_subject") or subject, f"Hi {name},\n\nWould you put {priority} on your priority list, or is someone else closer to it?\n\nBest,"
         if block == DAY3 and not case:
             return spec.get("thread_subject") or subject, (
                 f"Hi {name},\n\nIf {work} is competing with roadmap work, Devin could help free up capacity.\n\n"

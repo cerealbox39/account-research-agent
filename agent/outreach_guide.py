@@ -31,6 +31,10 @@ def bare_news_opener(row, text):
         return False
     name = greeting_name(row["recipient"], row.get("given_name"))
     body = re.sub(rf"^Hi {re.escape(name)},\s*", "", text.strip(), flags=re.I)
+    language = guide.get("language", "en")
+    if language in {"id", "vi"}:
+        body = re.sub(rf"^(?:Halo|Chào) {re.escape(name)},\s*", "", text.strip(), flags=re.I)
+        return not re.match(r"Saya (?:melihat|membaca|memperhatikan)|Tôi (?:thấy|nhận thấy|đọc)", body, re.I) and not body.split("\n")[0].endswith("?")
     first = re.split(r"(?<=[.!?])(?:\s|$)|\n", body, maxsplit=1)[0]
     return not re.search(
         r"^(?:I(?:’ve|'ve)? (?:see|seen|saw|noticed|read|heard|was reading|came across)\b|"
@@ -43,6 +47,8 @@ def preference_stamp(prefs):
     defaults = {"email_signals": 1, "include_case_studies": True, "tone": "conversational",
                 "length": "short", "language": "en", "subject_mode": "ai", "instructions": {}}
     overrides = {k: prefs[k] for k, v in defaults.items() if prefs.get(k, v) != v}
+    if "language" in overrides or "length" in overrides:
+        overrides["copy_revision"] = 2
     return stable_key(overrides) if overrides else None
 
 
@@ -291,7 +297,7 @@ def outreach_news(claim):
 def numeric_claim_text(row, text):
     guide = row.get("guide") or {}
     if guide.get("block") == DAY3 and guide.get("revision", 0) >= 12:
-        return re.sub(r"\b15 min(?:ute)?s? this week\b", "time this week", text, flags=re.I)
+        return re.sub(r"\b(?:15 min(?:ute)?s? this week|15 menit minggu ini|Tuần này.{0,30}15 phút)\b", "time this week", text, flags=re.I)
     return text
 
 
@@ -310,7 +316,7 @@ def cadence_issue(row, text):
         name = greeting_name(row["recipient"], row.get("given_name"))
         opening = re.sub(rf"^Hi {re.escape(name)},\s*", "", text.strip(), flags=re.I)
         starter = spec.get("starter")
-        if starter and not re.match(re.escape(starter.rstrip("!")) + r"[!.](?:\s|$)", opening, re.I):
+        if starter and spec.get("language", "en") == "en" and not re.match(re.escape(starter.rstrip("!")) + r"[!.](?:\s|$)", opening, re.I):
             return f"Start with the selected event: {starter}"
         if not starter and re.match(r"congrat(?:s|ulations)\b", opening, re.I):
             return "Open with the sourced news, or a work question when no news is available."
@@ -318,18 +324,19 @@ def cadence_issue(row, text):
         return ""
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     name = greeting_name(row["recipient"], row.get("given_name"))
-    if len(lines) < 3 or lines[0] != f"Hi {name}," or "Best," not in lines[-2:]:
-        return "Use the recipient’s greeting and close with Best, followed by your optional signature."
-    body = lines[1:lines.index("Best,")]
+    hello, closing = {"id": ("Halo", "Salam,"), "vi": ("Chào", "Trân trọng,")}.get(spec.get("language"), ("Hi", "Best,"))
+    if len(lines) < 3 or lines[0] != f"{hello} {name}," or closing not in lines[-2:]:
+        return f"Start with {hello} {name}, and close with {closing} followed by your optional signature."
+    body = lines[1:lines.index(closing)]
     if not body:
         return "Include the email body."
     if spec["block"] == DAY3:
-        if not (2 <= len(body) <= 3 and re.search(r"\b15 min(?:ute)?s? this week\b", body[-1], re.I)
+        if not (2 <= len(body) <= 3 and re.search(r"\b(?:15 min(?:ute)?s? this week|15 menit minggu ini|Tuần này.{0,30}15 phút)\b", body[-1], re.I)
                 and body[-1].endswith("?") and sum(line.count("?") for line in body) == 1):
             return "Day 3 needs two or three body lines ending with one ask for 15 minutes this week."
     elif spec["block"] == DAY7:
         if (len(body) != 1 or body[0].count("?") != 1 or not body[0].endswith("?")
-                or len(body[0].split()) > 25 or not re.search(r"priority|priorities|right person|better person|question for|more of a|someone else|leave it|on your .{0,20}list", body[0], re.I)
+                or len(body[0].split()) > 25 or not re.search(r"prioritas|ưu tiên|priority|priorities|right person|better person|question for|more of a|someone else|leave it|on your .{0,20}list", body[0], re.I)
                 or re.search(r"https?://|minutes?|meeting|book a call", body[0], re.I)):
             return "Day 7 needs one short priority or referral question."
     return ""

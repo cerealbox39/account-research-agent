@@ -646,6 +646,24 @@ def test_feedback_preferences_and_disputed_facts_reach_next_dbs_draft(tmp_path, 
         cid = next(c["id"] for c in view["trace"]["contacts"] if c["name"] == "Derrick Goh")
         rows = post(client, view, "regenerate", contact_id=cid)
         assert rows[0]["proof"]
+        for lang, greeting in (("id", "Halo"), ("vi", "Chào"), ("en", "Hi")):
+            lengths = []
+            for length in ("short", "standard"):
+                saved = client.post("/api/settings", json={"data": {"section": "drafts", "changes": {
+                    "language": lang, "length": length}}})
+                assert saved.is_success
+                generated = post(client, view, "regenerate", contact_id=cid)
+                assert len(generated) == 4
+                assert all(r["text"].startswith(greeting + " Derrick,") for r in generated)
+                lengths.append(generated[0]["word_count"])
+            assert lengths[1] > lengths[0]
+            for contact in view["trace"]["contacts"]:
+                if contact["id"] == cid or contact["name"] not in {"Eugene Huang", "Soh Kian Tiong", "Nimish Panchmatia"}:
+                    continue
+                seq = post(client, view, "regenerate", contact_id=contact["id"])
+                assert len(seq) == 4, (contact["name"], lang, [r["kind"] for r in seq])
+
+
         assert client.post("/api/settings", json={"data": updates}).is_success
     with TestClient(create_app(offline=True), base_url="http://localhost") as client:
         settings = client.get("/api/settings").json()["drafts"]
@@ -669,3 +687,55 @@ def test_feedback_preferences_and_disputed_facts_reach_next_dbs_draft(tmp_path, 
         fresh = post(client, second, "regenerate", contact_id=cid)
         assert all(key not in r["facts_used"] and "Stripe" not in r["text"] for r in fresh)
         assert not outreach_feedback.disputed_research({"input": {"domain": "other.test"}})[0]
+
+
+def test_live_regeneration_validates_saved_language_and_length(tmp_path, monkeypatch):
+    from agent import drafts, outreach_writer
+
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    (tmp_path / "config").mkdir()
+    monkeypatch.setattr(core, "ROOT", tmp_path)
+    for name in ("knowledge/positioning.md", "rules/rep-rules.md"):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        shutil.copy(drafts.ROOT / name, tmp_path / name)
+    monkeypatch.setattr(drafts, "ROOT", tmp_path)
+    monkeypatch.setattr(outreach_writer, "_live_keys", lambda *_: {"OPENAI_API_KEY": "test"})
+    responses = []
+    def provider(snapshots, spend, key, prompt, payload):
+        assert payload["preferences"]["language"] == "id"
+        if "proposals" in payload:
+            return {ident: True for ident in payload["proposals"]}
+        result = {}
+        for ident, touch in payload["touches"].items():
+            text = "Halo Derrick,\n\nSaya melihat DBS dan Stripe menjajaki AI untuk nasabah. Di mana Devin bisa membantu tim Anda?\n\nSalam,"
+            if touch["day"] == 3:
+                text = "Halo Derrick,\n\nDevin bisa membantu tim menguji perubahan.\nApakah Anda punya 15 menit minggu ini untuk membahasnya?\n\nSalam,"
+            elif touch["day"] == 7:
+                text = "Halo Derrick,\n\nApakah modernisasi platform menjadi prioritas tim Anda?\n\nSalam,"
+            elif touch["channel"] == "linkedin":
+                text = "Halo Derrick, saya melihat DBS dan Stripe menjajaki AI untuk nasabah. Di mana Devin bisa membantu tim Anda?"
+            elif payload["preferences"]["length"] == "standard" and "revision_notes" in payload:
+                text = text.replace("Di mana", "Jika perubahan pada satu layanan memerlukan pengujian ulang di beberapa tim, Devin bisa membantu menyiapkan pengujian yang dapat dipakai bersama. Dengan begitu, para insinyur bisa memeriksa perubahan sebelum peluncuran dan tetap punya waktu untuk pekerjaan lain. Saya ingin memahami apakah pendekatan ini akan berguna bagi tim operasi Anda. Di mana")
+            result[ident] = {"subject": "Kapasitas tim", "text": text}
+        responses.append(payload)
+        return result
+    monkeypatch.setattr(outreach_writer, "openai_json", provider)
+    with TestClient(create_app(offline=True), base_url="http://localhost") as client:
+        view = client.post("/api/runs", json={"company": "DBS", "domain": "dbs.com"}).json()
+        trace = view["trace"]
+        trace["mode"] = "live"
+        core.save_trace(trace)
+        cid = next(c["id"] for c in trace["contacts"] if c["name"] == "Derrick Goh")
+        for length in ("short", "standard"):
+            response = client.post("/api/settings", json={"data": {"section": "drafts", "changes": {
+                "length": length, "language": "id", "include_case_studies": False}}})
+            assert response.is_success
+            rows = post(client, view, "regenerate", contact_id=cid)
+            assert all(r.get("writing_pass") and r["text"].startswith("Halo Derrick,") for r in rows)
+            assert (rows[0]["word_count"] <= 60) == (length == "short")
+        assert any("revision_notes" in p for p in responses)
+        saved_copy = core.load_trace(trace["run_id"])["drafts"]
+        monkeypatch.setattr(outreach_writer, "openai_json", lambda *args: {})
+        failed = client.post(f"/api/runs/{trace['run_id']}/regenerate", json={"data": {"contact_id": cid}})
+        assert failed.is_error and "Indonesian" in failed.text
+        assert core.load_trace(trace["run_id"])["drafts"] == saved_copy

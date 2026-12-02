@@ -6,7 +6,7 @@ import re
 from urllib.parse import urlsplit, urlunsplit
 
 from .contact_research import (
-    EMPLOYER_SUFFIX, LEADERSHIP_PAGE, add_source, contact_employer_keys, document_contacts, employer_key,
+    EMPLOYER_SUFFIX, LEADERSHIP_PAGE, add_source, contact_employer_keys, document_contacts, employer_key, linkedin_headline,
 )
 from .contacts import contact_record, hierarchy, name_key, next_level_contact, rank_contacts, title_role
 from .evidence_sources import iso_day, job_listing_url, recorded_research_date, report_job_links, signal_recency
@@ -194,7 +194,7 @@ def indexed_current_roles(snapshots, company, names):
             url = linkedin_profile(hit.get("url"))
             if not url or f" {name_key(name)} " not in f" {name_key(hit.get('title', ''))} ":
                 continue
-            headline = re.sub(r"\s*\|\s*LinkedIn\s*$", "", hit.get("title", ""), flags=re.I)
+            headline = linkedin_headline(hit.get("title", ""))
             parts = re.split(r"\s+[-–—]\s+", headline, maxsplit=1)
             if len(parts) == 2 and name_key(re.sub(r"[,]?\s+OAM$", "", parts[0])) == name_key(re.sub(r"[,]?\s+OAM$", "", name)):
                 role = re.fullmatch(r"([^|;]+?)\s+(?:at|@)\s+([^|;]+)", parts[1], re.I)

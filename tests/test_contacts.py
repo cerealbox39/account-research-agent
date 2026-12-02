@@ -238,3 +238,16 @@ def test_indexed_people_retains_public_profile_excerpts_without_requesting_pages
         "title": "Lee Example", "url": "https://www.linkedin.com/in/lee-example",
         "text": "Chief of Staff - Technology at Acme (2022 to present)",
     }]
+
+
+@pytest.mark.parametrize("suffix", [" | LinkedIn", " - LinkedIn", " – LinkedIn", " — LinkedIn"])
+def test_indexed_profile_publisher_suffix_preserves_employer(monkeypatch, suffix):
+    from agent import report_people
+
+    hit = {"title": "Dayle Stevens OAM - AI Executive, Telstra" + suffix,
+           "url": "https://au.linkedin.com/in/daylestevens"}
+    monkeypatch.setattr(sources.ResearchSearch, "indexed_people", lambda *args: {"results": [hit]})
+    roles = report_people.indexed_current_roles(None, "Telstra", ["Dayle Stevens"])
+    assert roles["dayle stevens"][0]["employer"] == "Telstra"
+    assert "dayle stevens" not in report_people.indexed_current_roles(None, "Different Company", ["Dayle Stevens"])
+    assert contact_research.metadata_contact(hit, {"telstra"}, {}, hierarchy(live=True))["name"] == "Dayle Stevens"

@@ -284,9 +284,12 @@ def reporting_clues(pages, config, domain, account_name):
             for role, clues in by_role.items()}
 
 
+def linkedin_headline(title):
+    return re.sub(r"(?:\s*\|\s*|\s+[-–—]\s+)LinkedIn\s*$", "", title, flags=re.I)
+
+
 def metadata_contact(hit, account_keys, clues, config):
-    headline = clean_text(hit.get("title"))
-    headline = re.sub(r"\s*\|\s*LinkedIn\s*$", "", headline, flags=re.I)
+    headline = linkedin_headline(clean_text(hit.get("title")))
     matched = re.match(r"^(.+?)\s+[-–—]\s+(.+?)(?:\s+at\s+|\s+\|\s+)(.+)$", headline, re.I)
     if not matched:
         matched = re.match(r"^(.+?)\s+[-–—]\s+(.+),\s*([^,|]+)$", headline)

@@ -2509,6 +2509,19 @@ test('Feedback places pending suggestions beside feedback and groups active rule
   assert.doesNotMatch(html, /<h2>Candidate rules|Disabled rule|Rejected rule/);
 });
 
+test('Live and Demo render the same collapsed active rules editor, including on a partial run', () => {
+  const run = browser();
+  run(`state.settings.active_rules = {version:3,rules:[{text:'Use recent sources',enabled:true}]};
+    state.view = {trace:{mode:'offline'},rules:state.settings.active_rules}`);
+  const section = () => run('renderFeedback()').match(/<details class="panel active-rules">[\s\S]*?<\/details>/)[0];
+  const demo = section();
+  run("state.view.trace.mode='live'");
+  assert.equal(section(), demo);
+  run('state.view.rules={rules:[], candidates:[]}');
+  assert.equal(section(), demo);
+  assert.match(section(), /data-version="3"[\s\S]*One rule per line[\s\S]*Use recent sources[\s\S]*Save rules/);
+});
+
 test('delivered steps do not offer editing in the sequence view', () => {
   const run = browser();
   run(`state.contact='james';state.view={rules:{},sequence:[

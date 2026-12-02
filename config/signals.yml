@@ -1,4 +1,4 @@
-# Prior weights from 01-spec/signal-engine-prior/design.md. Judgement, not fitted to conversion data.
+# Initial signal weights reflect rep judgement.
 version: 0.1-priors
 note: "Priors, not learned. Say this in the write-up."
 builtwith: false

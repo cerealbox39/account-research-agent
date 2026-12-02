@@ -1,5 +1,4 @@
-# Rep-supplied connectors. Needed even after 20 Dec 2026, when LinkedIn Connections.csv
-# drops Company and Position (see 01-spec/warm-intros.md section G).
+# Rep-supplied connections. Rows marked fixture_only are for offline replay.
 weights:  # Judgement, not fitted.
   customer: 35
   investor: 30

@@ -607,6 +607,7 @@ def send(
     run_id: str, *, contact_ids: Iterable[str] | None = None, touch: int | None = None,
     send_mode: str = "dry_run", acknowledged_warnings: Iterable[str] = (), approved: bool = False,
     recipient_emails: dict[str, str] | None = None, gmail_service=None, prefer_email: bool = False,
+    address_in_gmail: bool = False,
 ) -> Record:
     gmail_api = send_mode in {"gmail_draft", "gmail_send"}
     gmail_compose = send_mode == "gmail_compose"
@@ -646,6 +647,9 @@ def send(
                                   connector_id=connector_id)
             if email and (EMAIL.fullmatch(email) if gmail_compose else "@" in email):
                 recipients[draft["id"]] = email
+            elif (address_in_gmail is True and gmail_compose and not recipient_emails and len(drafts) == 1
+                  and draft["kind"] != "intro_note"):
+                recipients[draft["id"]] = ""
             else:
                 missing.append(draft["id"])
         if missing:

@@ -1917,7 +1917,7 @@ for (const mode of ['offline', 'live']) test('Review step prepares and confirms 
   assert.equal(run('canSend()'), false);
   elements['#human-approval'].checked = true;
   await click('human-approval', elements['#human-approval']);
-  assert.equal(run('canSend()'), false);
+  assert.equal(run('canSend()'), true);
   run("state.recipients.mei='not-an-email'");
   assert.equal(run('canSend()'), false);
   run("state.recipients.mei='mei@uob.example'");

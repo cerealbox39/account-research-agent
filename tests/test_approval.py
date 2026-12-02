@@ -1302,3 +1302,19 @@ def test_recipient_resolution_intro_note_goes_to_connector():
     assert core.recipient_for(intro, contacts, emails) == "conn@example.test"
     assert core.recipient_for(plain, contacts, emails) == "target@example.test"
     assert core.recipient_for(plain, contacts, {}) is None
+
+
+def test_manual_compose_can_be_addressed_in_gmail_after_formatting(compose_run, without_gmail_api):
+    trace = core.load_trace(compose_run)
+    draft = next(row for row in trace["drafts"]
+                 if row["contact"] == "c_mei" and row["touch"] == 1 and row["channel"] == "email")
+    draft["formatting"] = [{"text": draft["text"], "bold": True}]
+    core.save_trace(trace)
+    result = CoreBackend(offline=True).action(compose_run, "send", dict(
+        contact_ids=["c_mei"], touch=1, prefer_email=True, send_mode="gmail_compose",
+        approved=True, address_in_gmail=True))
+    compose, = result["compose"]
+    query = parse_qs(urlsplit(compose["url"]).query, keep_blank_values=True)
+    assert query["to"] == [""]
+    assert query["body"] == [draft["text"]]
+    assert "delivery" not in result

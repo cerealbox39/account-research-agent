@@ -98,7 +98,7 @@ def contact_priority(row, config):
         return (4, config["connector_priority"])
     if row["centre"] == "security_risk":
         return (3, 90)
-    if role_id in {"budget_owner", "technology_executive"} and not next_level_contact(row, config):
+    if role_id in {"budget_owner", "technology_executive", "risk_sponsor", "group_technology_owner"} and not next_level_contact(row, config):
         return (0, role["priority"])
     if role_id in {"engineering_owner", "engineering_executive", "platform_lead", "developer_productivity"} and not next_level_contact(row, config):
         return (1, role["priority"])

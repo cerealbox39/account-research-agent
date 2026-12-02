@@ -1,5 +1,11 @@
 default_selected: 2
 live_roles:
+  - id: risk_sponsor
+    exclude_pattern: '\b(?:deputy|assistant to|chief of staff)\b'
+    pattern: '\bchief risk officer\b'
+    centre: executive_sponsor
+    priority: 22
+    reports_to: []
   - id: gatekeeper
     pattern: '\b(?:ciso|chief information security officer|chief\b.*\b(?:risk|compliance|regulatory)\b.*\bofficer|technology risk|head of architecture|enterprise architect|technology procurement|vendor management|procurement|general counsel)\b|\b(?:vp|vice president|head|director)\b.*\b(?:information security|infosec)\b'
     centre: security_risk

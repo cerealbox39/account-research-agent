@@ -546,6 +546,7 @@ def test_dbs_demo_replays_the_same_account_in_two_clean_workspaces(tmp_path, mon
             assert history == []
             roster = {row["name"]: row for row in view["trace"]["contacts"]}
             assert set(roster) == {"Soh Kian Tiong", "Derrick Goh", "Nimish Panchmatia"}
+            assert any("Sameer Gupta, formerly DBS" in row["claim"] for row in view["trace"]["ai_overview"]["sections"]["org"])
             assert roster["Nimish Panchmatia"]["linkedin_url"].endswith("/in/nimish-panchmatia-998919")
             if laptop == "second":
                 # Exercises opening an existing contact card saved before title normalization.

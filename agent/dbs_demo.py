@@ -17,6 +17,12 @@ def open_demo(trace):
     snapshot["source_run_id"] = snapshot["run_id"]
     snapshot.update(run_id=run_id, mode="offline", demo_fixture="dbs")
     snapshot["input"]["view"] = trace["input"]["view"]
+    snapshot["ai_overview"]["sections"]["org"].append({
+        "claim": "Sameer Gupta, formerly DBS Group Chief Analytics Officer, moved to Lloyds Banking Group as Chief Data and AI Officer in 2026.",
+        "url": "https://www.lloydsbankinggroup.com/media/press-releases/2026/lloyds-banking-group/sameer-gupta-chief-data-ai-officer.html",
+        "source_kind": "Lloyds Banking Group appointment announcement",
+        "citations": ["https://www.linkedin.com/in/sameer-gupta-8782b7a/"],
+    })
     include_reported_contacts(snapshot)
     profiles = load_yaml("data/demos/dbs/linkedin.yml")
     for contact in snapshot["contacts"]:

@@ -42,6 +42,14 @@ def test_live_gatekeepers_are_not_selected_and_reporting_requires_explicit_sourc
     assert independent["reports_to"] is None
 
 
+def test_risk_chief_is_a_potential_sponsor_and_revenue_chief_is_not():
+    rules = hierarchy(live=True)
+    role = contact_record("Avery Risk", "Group Chief Risk Officer", "confirmed", "Official biography", config=rules)
+    summary = contact_summary({"contacts": [role], "group_contact_priority": True})
+    assert summary["buying_centres"]["Executive sponsor"][0]["potential_sponsor"]
+    assert contact_research.title_role("Chief Revenue Officer", rules) is None
+
+
 def test_event_date_accepts_iso_timestamp():
     assert contact_research.event_date("Appointed 2026-03-01T09:00") == "2026-03-01"
     assert contact_research.event_date("Appointed 2026-03-01T09:00, began 2026-04-01T08:30Z") is None
@@ -55,7 +63,7 @@ def test_targeted_contact_searches_and_verified_employer_aliases(fixture_page_tr
     queries = []
 
     def search(_, query, **options):
-        domains = [] if query == '"DBS" Key AI & Digital Leaders' else ["dbs.com"]
+        domains = [] if query in {'"DBS" Key AI & Digital Leaders', '"DBS" AI officer'} else ["dbs.com"]
         assert options == {"count": 4, "include_domains": domains}
         queries.append(query)
         return {"status": "ok", "results": [{"url": roster}]}
@@ -73,6 +81,9 @@ def test_targeted_contact_searches_and_verified_employer_aliases(fixture_page_tr
     monkeypatch.setattr(sources, "request", request)
     pages, _ = contact_research.collect_sources(trace, sources.Snapshots(False, tmp_path), sources.Spend(1))
     assert queries.pop(0) == '"DBS" Key AI & Digital Leaders'
+    assert queries.pop(0) == '"DBS" AI officer'
+    assert "Chief Risk Officer" in queries.pop(0)
+    assert contact_research.title_role("Group Chief Risk Officer", hierarchy(live=True))["centre"] == "executive_sponsor"
     assert len(queries) == 3
     assert "developer productivity" in queries[0]
     assert "Chief Information Officer" in queries[1] and "Group Strategy and Transformation" in queries[1]

@@ -18,7 +18,7 @@ PROMPT = (
     "name, title, and the exact source_url. Never return emails or phones, infer reporting lines, or guess names."
 )
 ENGINEERING_ROLES = (
-    "CTO, CIO, Group Head of Technology and Operations, Head of Applications Technology and Operations, "
+    "CTO, CIO, Chief Risk Officer (enterprise risk sponsor), Group Head of Technology and Operations, Head of Applications Technology and Operations, "
     "Head of Enterprise Technologies, Group Strategy and Transformation, "
     "Head of Engineering, Engineering Director, Platform Engineering, Developer Experience, "
     "Chief of Staff for Technology or Engineering, Software and Application Development, Data and AI, SRE, Cloud, Core Banking and Modernisation"
@@ -27,10 +27,12 @@ LIVE_PROMPT = (
     PROMPT + " Focus on named engineering sponsors and leads in these roles: " + ENGINEERING_ROLES + ". "
     "Look in engineering blog author bios, technology case studies, official leadership profiles and appointments. "
     "Skip finance, sales, commercial and general corporate leaders without explicit ownership of engineering, "
-    "technology or transformation. Keep CISO and technology risk contacts as support."
+    "technology or transformation, except for the named Chief Risk Officer. Keep CISO and technology risk contacts as support."
 )
 CONTACT_SEARCHES = (
     ("ai_leadership", "Key AI & Digital Leaders"),
+    ("ai_officer", "AI officer"),
+    ("risk_sponsor", "current Chief Risk Officer enterprise group leadership"),
     ("developer_productivity", "internal AI coding agents software development engineering director developer productivity engineering team interview"),
     ("sponsors", "current Chief Information Officer (CIO) Chief Technology Officer (CTO) "
      "Group Head Technology and Operations Enterprise Technologies Applications Group Strategy and Transformation "
@@ -58,7 +60,7 @@ CAREERS = re.compile(r"career|(?:^|/)jobs?(?:/|$)|greenhouse|lever\.co|ashby", r
 LEADERSHIP_PAGE = re.compile(r"leadership|management[-_/ ]committee|executive[-_/ ](?:team|committee)|our[-_/ ]leaders", re.I)
 EMPLOYER_SUFFIX = re.compile(r"(?:,?\s+(?:limited|ltd\.?|incorporated|inc\.?|plc|llc|corporation|corp\.?))+$", re.I)
 ROLE_TEXT = re.compile(
-    r"\b(?:chief information officer|chief technology officer|chief digital officer|chief information security officer"
+    r"\b(?:chief information officer|chief technology officer|chief digital officer|chief risk officer|chief information security officer"
     r"|(?:data (?:and |& )?)?AI (?:officer|executive)|executive,? (?:data and )?AI|engineering director|chief of staff|CIO|CTO|CISO|reports? to|head of|director of|vice president|leadership|moderni[sz]ation lead)\b", re.I,
 )
 REPORTS = re.compile(r"\b(?:reports?|reporting) to\s+(?:the\s+)?([^.;,]{2,100}?)(?=\s+(?:and|who)\b|[.;,]|$)", re.I)
@@ -137,7 +139,7 @@ def contact_page_searches(trace, search, *, targeted):
         trace["group_contact_priority"] = True
         name = trace["input"]["name"]
         return [(f"exa_contact_{kind}_search", search.search(f'"{name}" {terms}',
-                 count=4, include_domains=[] if kind == "ai_leadership" else [domain])) for kind, terms in CONTACT_SEARCHES]
+                 count=4, include_domains=[] if kind in {"ai_leadership", "ai_officer"} else [domain])) for kind, terms in CONTACT_SEARCHES]
     try:
         result = search.search(
             f"Who currently leads engineering and technology at {trace['input']['name']} ({domain})? "
@@ -170,7 +172,7 @@ def collect_sources(trace, snapshots, spend):
     for kind, result in contact_page_searches(trace, exa, targeted=targeted):
         add_source(trace, kind, "https://api.exa.ai/search", result)
         urls.extend(url for hit in result.get("results", [])
-                    if (url := public_url(hit.get("url"))) and (not targeted or scope(url, domain) or kind == "exa_contact_ai_leadership_search"))
+                    if (url := public_url(hit.get("url"))) and (not targeted or scope(url, domain) or kind in {"exa_contact_ai_leadership_search", "exa_contact_ai_officer_search"}))
     prefetch_pages(exa, (url for url in urls if url not in existing
                          and (not scope(url, "sec.gov") or "/archives/" in urlsplit(url).path.lower())))
     for url in urls:

@@ -24,7 +24,7 @@ from .model import (
 from .evidence_sources import company_careers_url, iso_day, recorded_research_date, recency_cutoff, report_job_links, signal_recency
 from .openai_research import search_overview
 from .report_people import enrich_people_and_jobs, report_contact_groups
-from .research_execution import EXECUTION, call_purpose, overview_findings
+from .research_execution import EXECUTION, STAGE, call_purpose, overview_findings
 from .report_synthesis import PUBLISHER_PROMPT, current_devin_product, publisher_hosts, publisher_names, summarize_account
 from .sources import PageParser, ResearchError, ResearchSearch, ResearchSite, Snapshots, Spend, _live_keys, json_request, prefetch_pages, public_url, redact, scope
 
@@ -493,6 +493,8 @@ def run_tavily(trace, keys, model, *, category=None):
                            "hq_location": (details.get("hq_location") or {}).get("value") or "Unknown"}}
     execution = EXECUTION.get()
     if execution:
+        # The parent composes and validates each section from the extracted documents.
+        payload["summarize_in_parent"] = STAGE.get() == "detailed_retrieval"
         payload["cached_pages"] = execution.extracted_pages()
     if category:
         payload["category"] = category
@@ -990,6 +992,7 @@ def early_ai_research(trace, execution, key):
             return None
         from .company import account_display_name
         domain = trace["input"]["domain"]
+        execution.domain_overview_search = True
         return domain, search_overview(
             key, name=account_display_name(trace), domain=domain, reference=recorded_research_date(trace),
             sections=AI_SECTIONS, snapshot_labels=SNAPSHOT_LABELS, spend=execution.early_ai_spend,

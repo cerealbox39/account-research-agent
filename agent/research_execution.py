@@ -58,6 +58,9 @@ class ResearchExecution:
         self.stages = {}
         self.prior_stages = prior_stages or {}
         self.calls = defaultdict(Counter)
+        self.domain_overview_search = False
+        self.early_people = None
+        self.early_people_spend = None
         self.early_ai = None
         self.early_ai_spend = None
         self.early_detailed = None
@@ -65,6 +68,7 @@ class ResearchExecution:
         self.prefetch_pool = None
         self.overview_discovery = None
         self.company_news = None
+        self.evidence_search = None
         self.call_timings = defaultdict(list)
         self.retries = defaultdict(Counter)
         self.cache_hits = Counter()

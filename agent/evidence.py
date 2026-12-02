@@ -21,6 +21,7 @@ from .report_facts import (
     merge_account_partner_mentions, why_now,
     tech_stack as detected_tech_stack,
 )
+from .research_execution import EXECUTION
 from .run import normalize_company
 from .sources import ResearchSearch, ResearchSite, MissingSnapshot, ResearchError, Snapshots, Spend, host, prefetch_pages, public_url, redact, scope, stable_key
 
@@ -186,6 +187,24 @@ def evidence_searches(name, domain, reference):
     )
 
 
+def prefetch_evidence_searches(name, domain, reference):
+    with EXECUTION.get().stage("evidence_search"):
+        return fetch_evidence_searches(ResearchSearch(Snapshots(False), Spend(0)), name, domain, reference)
+
+
+def fetch_evidence_searches(exa, name, domain, reference):
+    searches = []
+    for topic, query, options in evidence_searches(name, domain, reference):
+        try:
+            search = exa.search(query, count=4, **options)
+        except MissingSnapshot:
+            if not exa.snapshots.offline:
+                raise
+            continue
+        searches.append((topic, search))
+    return searches
+
+
 def collect_documents(trace, snapshots, spend):
     domain = trace["input"]["domain"]
     name = trace["input"]["name"]
@@ -195,17 +214,18 @@ def collect_documents(trace, snapshots, spend):
         result = site.fetch(careers, domain)
         add_source(trace, "careers_site", result.get("url", careers), result)
     exa = ResearchSearch(snapshots, spend)
-    searches = []
     reference = recorded_research_date(trace) or date.today()
-    for topic, query, options in evidence_searches(name, domain, reference):
-        try:
-            search = exa.search(query, count=4, **options)
-        except MissingSnapshot:
-            if not snapshots.offline:
-                raise
-            continue
-        add_source(trace, f"exa_{topic}_search", "https://api.exa.ai/search", search)
-        searches.append((search, 4))
+    execution = EXECUTION.get()
+    prefetched = execution.evidence_search if execution else None
+    identity = (name, domain, reference)
+    if prefetched and prefetched[0] == identity:
+        rows = prefetched[1].result()
+    else:
+        rows = fetch_evidence_searches(exa, name, domain, reference)
+    searches = []
+    for topic, result in rows:
+        add_source(trace, f"exa_{topic}_search", "https://api.exa.ai/search", result)
+        searches.append((result, 4))
     if snapshots.offline and not searches:
         query = f"{name} {domain} careers engineering jobs legacy stack annual earnings migration engineering conference talk"
         search = exa.search(query)

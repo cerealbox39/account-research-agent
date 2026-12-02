@@ -313,7 +313,7 @@ async def collect(payload):
         },
         "failed": [category for category, result in zip(analysts, results) if result is None],
     }
-    if not payload.get("retrieval_only"):
+    if not payload.get("retrieval_only") and not payload.get("summarize_in_parent"):
         try:
             report.update(await compose(state, analysts, config, payload["account"]["company_url"].removeprefix("https://"),
                                         payload.get("research_date")))

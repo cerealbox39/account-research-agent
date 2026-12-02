@@ -16,7 +16,7 @@ from .approval import (
     EMAIL, OPEN, append_outcomes, canonical_domain, check_plan, current_route, outcome, outcome_entry,
     save_sequence, select_steps, warm_connectors, warm_intro_recipient_id, write_dry_run,
 )
-from .company import early_company_news, candidate_page_name, company_summary, normalize_domain, research_company, search_company_candidates
+from .company import company_account_details, early_company_news, candidate_page_name, company_summary, normalize_domain, research_company, search_company_candidates
 from .config import ROOT, load_run_config, load_yaml, positioning_version, rules_version
 from .contact_report import contact_summary
 from .contact_research import research_contacts
@@ -26,7 +26,8 @@ from .drafts import (
     DELIVERED_STATES, LEGACY_DRAFT_DEFAULTS, copy_contents, edit_saved_draft, read_sequence, research_drafts,
     settings_for, use_whatsapp_copy, write_draft_settings, write_sequence,
 )
-from .evidence import evidence_summary, research_evidence
+from .evidence import evidence_summary, prefetch_evidence_searches, research_evidence
+from .evidence_sources import recorded_research_date
 from .exports import render_export
 from .feedback import PANEL_ORDER, approve_research, comment, engineer_dashboard, outcome_metrics, propose_rules, queue_research, research_items, write_panel_order
 from .model import (
@@ -42,6 +43,7 @@ from .research_overview import (
     early_ai_research, early_profile_discovery, report_sections_view, research_report_sections,
     retrieve_detailed_report, section_state,
 )
+from .report_people import early_people_search
 from .routing import research_route, write_connectors
 from .run import iter_run_records, list_runs, load_trace, normalize_company, offline_company_name, save_trace, start_trace, trace_path
 from .sources import (
@@ -142,7 +144,7 @@ def start_run(
         elif on_ready:
             on_ready(run_id)
         if execution and trace["input"].get("domain") and _resolve_keys("TAVILY_API_KEY")["TAVILY_API_KEY"][0]:
-            with ThreadPoolExecutor(max_workers=4) as pool:
+            with ThreadPoolExecutor(max_workers=6) as pool:
                 execution.prefetch_pool = pool
                 execution.overview_discovery = pool.submit(copy_context().run, early_profile_discovery,
                                                            dict(trace["input"]), execution)
@@ -156,12 +158,38 @@ def start_run(
                                                      {**identity, "sources": []}, execution, key)
                 if not _resolve_keys("EXA_API_KEY")["EXA_API_KEY"][0]:
                     # Tavily news needs only the selected identity and research date.
+                    if not generate_drafts:
+                        inputs = (trace["input"]["name"], trace["input"]["domain"], recorded_research_date(trace))
+                        execution.evidence_search = (inputs, pool.submit(
+                            copy_context().run, prefetch_evidence_searches, *inputs,
+                        ))
                     execution.company_news = pool.submit(copy_context().run, early_company_news, identity, execution)
+                if not generate_drafts and key and execution.early_ai and not manual_sources:
+                    for summary, prior in iter_run_records():
+                        if (summary["domain"] != trace["input"]["domain"] or summary["mode"] != "live"
+                                or prior.get("research_execution", {}).get("state") != "complete"):
+                            continue
+                        # Reuse identity hints for query planning. All findings are retrieved afresh.
+                        hints = company_account_details(prior)
+                        planning = deepcopy(trace)
+                        planning["company_brief"] = {"details": {field: hints[field] for field in
+                            ("industry", "hq_location") if hints.get(field)}}
+                        allowance = (cap - reservation) * 0.25
+                        if allowance >= reservation:
+                            execution.early_detailed_spend = Spend(allowance)
+                            execution.early_detailed = pool.submit(copy_context().run, retrieve_detailed_report,
+                                planning, execution.early_detailed_spend)
+                        people_budget = search_reservation(6)
+                        if not prior.get("ai_overview", {}).get("imagine_url") and people_budget <= cap * 0.1:
+                            execution.early_people_spend = Spend(people_budget)
+                            execution.early_people = pool.submit(copy_context().run, early_people_search,
+                                deepcopy(trace), key, execution.early_people_spend)
+                        break
                 return _finish_run(trace, config, max_spend, generate_drafts, execution)
         return _finish_run(trace, config, max_spend, generate_drafts, execution)
     except Exception:
         if execution and execution.state == "running":
-            if execution.early_ai_spend or execution.early_detailed_spend:
+            if execution.early_ai_spend or execution.early_detailed_spend or execution.early_people_spend:
                 failure_spend = Spend(config["max_spend"] if max_spend is None else max_spend)
                 failure_spend.add(trace["totals"])
                 charge_early_research(execution, failure_spend)
@@ -184,6 +212,10 @@ def _finish_run(trace, config, max_spend, generate_drafts, execution):
     alias = offline_company_name(name) if trace["mode"] == "offline" else name
     cap = config["max_spend"] if max_spend is None else max_spend
     available = cap - execution.early_ai_spend.maximum if execution and execution.early_ai_spend else cap
+    if execution:
+        for reserved in (execution.early_detailed_spend, execution.early_people_spend):
+            if reserved:
+                available -= reserved.maximum
     for attempt in dict.fromkeys((name, alias)):
         if attempt != name:
             trace = load_trace(run_id)
@@ -215,7 +247,7 @@ def _finish_run(trace, config, max_spend, generate_drafts, execution):
                 raise RunStepError(run_id, step, exc) from exc
             trace["pipeline_status"][step] = "complete"
             if execution:
-                if step == "company" and execution.prefetch_pool and not generate_drafts:
+                if step == "company" and execution.prefetch_pool and not generate_drafts and not execution.early_detailed:
                     allowance = (available - trace["totals"]["cost_usd"]) * 0.25
                     keys = _resolve_keys("OPENAI_API_KEY", "OPENROUTER_API_KEY")
                     if allowance >= search_reservation() and any(value[0] for value in keys.values()):
@@ -225,6 +257,15 @@ def _finish_run(trace, config, max_spend, generate_drafts, execution):
                             execution.early_detailed_spend, openrouter_unavailable=FALLBACK.get().openrouter_unavailable,
                         )
                         available -= allowance
+                if step == "contacts" and execution.prefetch_pool and not generate_drafts and execution.domain_overview_search and not execution.early_people:
+                    key = _resolve_keys("OPENAI_API_KEY")["OPENAI_API_KEY"][0]
+                    reservation = search_reservation(6)
+                    if key and reservation <= (available - trace["totals"]["cost_usd"]) * 0.25:
+                        execution.early_people_spend = Spend(reservation)
+                        execution.early_people = execution.prefetch_pool.submit(
+                            copy_context().run, early_people_search, deepcopy(trace), key, execution.early_people_spend,
+                        )
+                        available -= reservation
                 next_step = next((name for name, _ in stages if trace["pipeline_status"][name] == "pending"), None)
                 execution.checkpoint(trace, RESEARCH_PHASES.get(next_step, "building_reports"))
         else:
@@ -252,7 +293,7 @@ def _finish_run(trace, config, max_spend, generate_drafts, execution):
 
 
 def charge_early_research(execution, spend):
-    for field in ("early_ai", "early_detailed"):
+    for field in ("early_ai", "early_detailed", "early_people"):
         spend_field = field + "_spend"
         if usage := getattr(execution, spend_field):
             wait([getattr(execution, field)])

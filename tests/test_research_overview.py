@@ -447,7 +447,8 @@ DBS builds its platforms in-house.
     metrics = report.snapshot_metrics(profile)
     assert len(metrics) == 8
     assert metrics[0]["value"] == "39,892 FTE"
-    assert metrics[2]["badge"] == "est."
+    assert metrics[2]["value"] == "Not disclosed"
+    assert metrics[2]["badge"] == ""
     assert metrics[-1]["value"] == "430+"
     assert report.profile_excerpts(profile)["deploy"][0]["claim"] == "DBS builds its platforms in-house."
     assert calls == ["https://api.tavily.com/search", "https://api.tavily.com/extract"]

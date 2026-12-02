@@ -2997,6 +2997,8 @@ function approvalChecksHTML(groups, whatsappOnly, unavailable = false) {
   }).join('');
 }
 
+const validRecipientEmail = value => /^[^\s@]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i.test(value || '');
+
 function canSend(ignorePending = false) {
   const scope = approvalScope();
   const whatsappOnly = isWhatsAppApproval(scope);
@@ -3007,12 +3009,27 @@ function canSend(ignorePending = false) {
       (review.draft.channel !== 'email' || recipients.length === 1))) &&
     (!whatsappOnly || Boolean(state.checks)) &&
     !state.checks?.some(check => checkBlocksSend(check, whatsappOnly)) &&
-    recipients.every(({id}) => /^[^\s@]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i.test(state.recipients[id] || ''));
+    recipients.every(({id}) => validRecipientEmail(state.recipients[id]));
 }
 
 function updateSendGate() {
   const button = $('#send-button');
-  if (button) button.disabled = !canSend();
+  if (!button) return;
+  button.disabled = !canSend();
+  const hint = $('#review-send-hint');
+  if (!hint || !state.review) return;
+  let message = '';
+  if (button.disabled) {
+    const recipients = approvalRecipientFields(approvalScope());
+    if (state.review.draft.channel === 'email' && recipients.length !== 1) message = 'Check the recipient on this draft.';
+    else if (recipients.some(({id}) => !validRecipientEmail(state.recipients[id]))) message = 'Enter a valid recipient email address.';
+    else if (state.review.error) message = state.review.error;
+    else if (!$('#human-approval')?.checked) message = 'Select “I’ve reviewed the draft” after your last edit.';
+    else if (state.checks?.some(check => checkBlocksSend(check, isWhatsAppApproval(approvalScope())))) message = 'Resolve the flagged pre-send checks below.';
+    else if (!state.busy.has('send')) message = 'Checking the reviewed draft…';
+  }
+  hint.textContent = message;
+  hint.hidden = !message;
 }
 
 function updateApprovalChecks(unavailable = false) {
@@ -3040,9 +3057,14 @@ async function runChecks(version = ++checksVersion, afterSend = false) {
     const result = await request;
     if (!current()) return;
     state.checks = Array.isArray(result) ? result : result.checks;
+    if (state.review) state.review.error = '';
     updateApprovalChecks();
   } catch {
-    if (current()) updateApprovalChecks(true);
+    if (current()) {
+      state.checks = null;
+      if (state.review) state.review.error = 'Pre-send checks could not finish. Select the review checkbox again to retry.';
+      updateApprovalChecks(true);
+    }
   } finally {
     if (checksRequest === request) checksRequest = null;
   }
@@ -3084,7 +3106,7 @@ function approvalPayload() {
 
 function reviewHasEdits({draft, subject, text, formatting}) {
   return subject !== (draft.subject || '') || text !== (draft.text || draft.body || '') ||
-    (formatting !== undefined && JSON.stringify(formatting) !== JSON.stringify(draft.formatting || []));
+    (formatting !== undefined && formattedBody(formatting, true) !== formattedBody(draft.formatting || [], true));
 }
 
 function reviewDialogHTML(review) {
@@ -3101,7 +3123,8 @@ function reviewDialogHTML(review) {
     ${richEditor(draft, text, review.formatting, 'review-rich-body')}
     <label class="check-label"><input id="human-approval" type="checkbox" data-action="human-approval">I've reviewed the draft</label>
     <details open><summary>Pre-send checks · <span id="approval-check-summary" aria-live="polite">${escape(approvalCheckSummary(groups, whatsappOnly))}</span></summary><div id="approval-checks" class="detail-body">${approvalChecksHTML(groups, whatsappOnly)}</div></details>
-    <div class="sendbar"><button id="send-button" class="primary" data-action="send" disabled>${action}</button></div>
+    <p class="small muted" id="review-send-hint" role="status">Select “I’ve reviewed the draft” after your last edit.</p>
+    <div class="sendbar"><button id="send-button" aria-describedby="review-send-hint" class="primary" data-action="send" disabled>${action}</button></div>
     <div id="approval-blockers" role="status">${approvalBlockersHTML(state.checks || [], whatsappOnly)}</div>
   </div>`;
 }
@@ -4126,7 +4149,20 @@ document.addEventListener('click', async event => {
         if (state.review) {
           state.approved = false;
           updateSendGate();
-          if (control.checked) await approveReviewDraft(state.review);
+          if (control.checked) {
+            const review = state.review;
+            review.error = '';
+            try {
+              await approveReviewDraft(review);
+            } catch (error) {
+              if (state.review === review) {
+                review.error = error.message;
+                control.checked = false;
+              }
+              throw error;
+            }
+            if (state.review === review && review.error) control.checked = false;
+          }
           break;
         }
         state.approved = control.checked;
@@ -4505,6 +4541,7 @@ document.addEventListener('input', event => {
       state.review.text = formattedBody(runs, false);
       state.review.formatting = runs.some(r => Object.keys(r).length > 1) ? runs : [];
     } else state.review[event.target.name] = event.target.value;
+    state.review.error = '';
     state.approved = false;
     state.checks = null;
     ++checksVersion;

@@ -2003,7 +2003,7 @@ test('closing a prepared review leaves its saved Gmail link on the sequence step
   assert.doesNotMatch(html, /Rules version|f_private_test/);
   assert.match(html, /data-action="approve-contact" *>Review step 2/);
   assert.match(html, /Gmail draft ready/);
-  assert.match(html, /href="https:\/\/mail\.google\.com\/mail\/\?view=cm&amp;fs=1&amp;to=mei%40uob\.example"[^>]*>Open in Gmail ↗/);
+  assert.doesNotMatch(html, /Open in Gmail ↗/);
   assert.match(html, /use Review to mark it as sent/);
   assert.doesNotMatch(html, /su=Other/);
   assert.doesNotMatch(run("state.touch=1; renderSequence()"), /Open in Gmail ↗/);

@@ -1912,11 +1912,10 @@ for (const mode of ['offline', 'live']) test('Review step prepares and confirms 
   assert.equal(run('state.screen'), 'sequence');
   assert.equal(calls[0].title, 'Step 1 · Mei Tan');
   const html = calls[0].html;
-  assert.match(html, /data-recipient="mei"[\s\S]*Subject[\s\S]*Original[\s\S]*Draft copy[\s\S]*Edit in Gmail[\s\S]*Send email/);
+  assert.match(html, /data-recipient="mei"[\s\S]*Subject[\s\S]*Original[\s\S]*Draft copy[\s\S]*Send email/);
   assert.doesNotMatch(html, /Wei Lim|id="later"/);
   assert.doesNotMatch(html, /id="human-approval"/);
-  await click('edit-in-gmail');
-  assert.match(calls.pop().url,/mail.google.com.*body=Draft/);
+  assert.doesNotMatch(html, /Edit in Gmail/);
   assert.equal(run('canSend()'), true);
   run("state.recipients.mei='not-an-email'");
   assert.equal(run('canSend()'), false);

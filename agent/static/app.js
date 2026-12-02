@@ -3019,8 +3019,6 @@ function updateSendGate() {
   const button = $('#send-button');
   if (!button) return;
   button.disabled = !canSend();
-  const edit = $('#edit-in-gmail');
-  if (edit) edit.disabled = button.disabled;
   const hint = $('#review-send-hint');
   if (!hint || !state.review) return;
   let message = '';
@@ -3141,7 +3139,6 @@ function emailReviewHTML(draft, recipients) {
     <div id="approval-blockers" role="status">${approvalBlockersHTML(state.checks || [], false)}</div>
     <p class="small muted" id="review-send-hint" role="status" hidden></p>
     <div class="email-review-actions"><span>Sending confirms you reviewed the draft.</span>
-      <button id="edit-in-gmail" data-action="edit-in-gmail" disabled>Edit in Gmail</button>
       <button id="send-button" class="primary" data-action="send" aria-describedby="review-send-hint" disabled>Send email</button></div></div>`;
 }
 
@@ -4212,15 +4209,6 @@ document.addEventListener('click', async event => {
       case 'retry-email-checks':
         await runChecks();
         break;
-      case 'edit-in-gmail': {
-        if (state.review?.draft.channel !== 'email' || !canSend()) break;
-        const draft = state.review.draft;
-        const [recipient] = approvalRecipientFields(approvalScope());
-        const query = new URLSearchParams({view:'cm', fs:'1', to:state.recipients[recipient.id] || '',
-          su:draft.subject || '', body:draft.text || draft.body || ''});
-        window.open('https://mail.google.com/mail/?' + query, '_blank', 'noopener');
-        break;
-      }
       case 'send': {
         if (!canSend(true)) return;
         const approval = state.approval;

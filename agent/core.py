@@ -156,15 +156,14 @@ def start_run(
                     execution.early_ai_spend = Spend(reservation)
                     execution.early_ai = pool.submit(copy_context().run, early_ai_research,
                                                      {**identity, "sources": []}, execution, key)
-                if not _resolve_keys("EXA_API_KEY")["EXA_API_KEY"][0]:
-                    # Tavily news needs only the selected identity and research date.
-                    if not generate_drafts:
-                        execution.contact_sources = pool.submit(copy_context().run, prefetch_contact_sources, identity, execution)
-                        inputs = (trace["input"]["name"], trace["input"]["domain"], recorded_research_date(trace))
-                        execution.evidence_search = (inputs, pool.submit(
-                            copy_context().run, prefetch_evidence_searches, *inputs,
-                        ))
-                    execution.company_news = pool.submit(copy_context().run, early_company_news, identity, execution)
+                # Tavily news needs only the selected identity and research date.
+                if not generate_drafts:
+                    execution.contact_sources = pool.submit(copy_context().run, prefetch_contact_sources, identity, execution)
+                    inputs = (trace["input"]["name"], trace["input"]["domain"], recorded_research_date(trace))
+                    execution.evidence_search = (inputs, pool.submit(
+                        copy_context().run, prefetch_evidence_searches, *inputs,
+                    ))
+                execution.company_news = pool.submit(copy_context().run, early_company_news, identity, execution)
                 if not generate_drafts and key and execution.early_ai and not manual_sources:
                     planning = deepcopy(trace)
                     known_profile = None

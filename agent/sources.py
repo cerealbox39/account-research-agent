@@ -702,7 +702,7 @@ def research_source(kind, url, result):
 
 
 class ResearchSearch(Exa):
-    """Tavily for live acquisition, with indexed Exa backup and historical offline replay."""
+    """Tavily for live acquisition, with historical offline replay."""
 
     def __init__(self, snapshots, spend):
         super().__init__(snapshots, spend, allow_serpapi=False)
@@ -754,15 +754,6 @@ class ResearchSearch(Exa):
 
         return self.snapshots.call(f"tavily-{endpoint}", (payload, text_chars, people, preserve_markdown), live)
 
-    def _backup(self, primary, acquire):
-        if primary.get("results") or not _live_keys("EXA_API_KEY")["EXA_API_KEY"]:
-            return primary
-        try:
-            backup = acquire()
-        except ResearchError:
-            return primary
-        return backup if backup.get("results") else primary
-
     def search(self, query, *, category=None, count=8, start_published_date=None, text_chars=None,
                include_domains=None, prefer_serpapi=False):
         kwargs = {"category": category, "count": count, "start_published_date": start_published_date,
@@ -781,11 +772,7 @@ class ResearchSearch(Exa):
         result = self._tavily("search", payload, text_chars=text_chars)
         if include_domains:
             result["results"] = [row for row in result["results"] if any(scope(row["url"], domain) for domain in include_domains)]
-        return self._backup(result, lambda: super(ResearchSearch, self).search(query, **kwargs))
-
-    def backup_company_search(self, query, *, count):
-        return self._backup(source_result("empty", "No usable Tavily company matches", results=[]),
-                            lambda: super(ResearchSearch, self).search(query, category="company", count=count))
+        return result
 
     def indexed_people(self, query):
         return self._tavily("search", {"query": query, "max_results": 3, "include_domains": ["linkedin.com"],
@@ -795,7 +782,7 @@ class ResearchSearch(Exa):
         if self.snapshots.offline:
             return super().people(query)
         result = self._tavily("search", {"query": query, "max_results": 6, "include_domains": ["linkedin.com"]}, people=True)
-        return self._backup(result, lambda: super(ResearchSearch, self).people(query))
+        return result
 
     def contents(self, url, *, text_chars=24000, preserve_markdown=False):
         if self.snapshots.offline or not public_url(url):
@@ -804,7 +791,7 @@ class ResearchSearch(Exa):
         if len(result["results"]) == 1:
             page = result["results"][0]
             result.update({key: page[key] for key in ("snapshot", "fetched_at") if key in page})
-        return self._backup(result, lambda: super(ResearchSearch, self).contents(url))
+        return result
 
     def extract_pages(self, urls, *, text_chars=24000, preserve_markdown=False):
         def load(targets, limit, markdown):

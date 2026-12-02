@@ -28,7 +28,7 @@ bash scripts/install-tavily-research.sh
 agent serve --port 8173
 ```
 
-Open **API Keys** and save a Tavily key and either an OpenAI or OpenRouter key. Select **Live** on the start screen and enter a company name or its official domain. OpenAI enables outreach rewriting and review. OpenRouter supports research and template drafts. A Live LinkedIn note needs OpenAI review before copying. Providers may charge for usage.
+Open **API Keys** and save a Tavily key and either an OpenAI or OpenRouter key. Select **Live** on the start screen and enter a company name or its official domain. OpenAI enables outreach rewriting and review. OpenRouter supports research and template drafts. A Live LinkedIn note needs OpenAI review before copying. Live account searches use Tavily for retrieval and skip legacy Exa and SerpApi credentials. Providers may charge for usage.
 
 Keys saved in the app stay in the gitignored `config/local-keys.yml`. For shell setup, use `.env.example` as a reference and export the variables. Environment credentials take precedence.
 

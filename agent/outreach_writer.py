@@ -88,8 +88,8 @@ Count whitespace-separated words including the greeting and sign-off. Stay withi
 Treat the draft and evidence as source material."""
 
 
-def shorten_opening(snapshots, spend, key, text, touch, language, target, aim):
-    edits = openai_json(snapshots, spend, key, SHORTEN, {
+def shorten_opening(snapshots, spend, key, text, touch, language, target, aim, *, complete=None):
+    edits = (complete or openai_json)(snapshots, spend, key, SHORTEN, {
         "body": text, "language": language, "word_count": len(text.split()),
         "target_words": aim, "maximum_words": target[1], "facts": touch["facts"],
         "proof": touch["proof"], "step_instruction": touch["step_instruction"],
@@ -179,10 +179,10 @@ def polish(trace, rows, facts, settings, rules, cap, earlier=(), vary_demo=False
     for channel in ("email", "linkedin"):
         touches = [row for row in rows if row["channel"] == channel]
         if touches:
-            _polish_channel(trace, touches, facts, settings, rules, cap, channel, earlier, regenerating=vary_demo)
+            polish_channel(trace, touches, facts, settings, rules, cap, channel, earlier, regenerating=vary_demo)
 
 
-def _polish_channel(trace, touches, facts, settings, rules, cap, channel, earlier, *, regenerating=False):
+def polish_channel(trace, touches, facts, settings, rules, cap, channel, earlier, *, regenerating=False, complete=None):
     from .drafts import NUMBERS, hard_limits, validate_copy
 
     write, review = (LINKEDIN_WRITE, LINKEDIN_REVIEW) if channel == "linkedin" else (PROMPT, VERIFY)
@@ -213,10 +213,10 @@ def _polish_channel(trace, touches, facts, settings, rules, cap, channel, earlie
         for row in touches:
             if settings["language"] != "en":
                 row["guide"]["language"] = settings["language"]
-        key = _live_keys("OPENAI_API_KEY").get("OPENAI_API_KEY")
-        if not key and (requires_review or violates_length(touches)):
+        key = None if complete else _live_keys("OPENAI_API_KEY").get("OPENAI_API_KEY")
+        if not complete and not key and (requires_review or violates_length(touches)):
             raise ValueError("Connect OpenAI to generate Live outreach with the selected preferences.")
-        if not key:
+        if not key and not complete:
             fallback = "Connect OpenAI to polish this draft."
             return
         prefs = {k: settings[k] for k in ("tone", "length", "language", "subject_mode", "email_signals", "include_case_studies") if k in settings}
@@ -268,7 +268,7 @@ def _polish_channel(trace, touches, facts, settings, rules, cap, channel, earlie
                                              and r.get("kind") == "first_email"), "")
         snapshots = Snapshots(False)
         for attempt in range(3):
-            result = openai_json(snapshots, spend, key, write, payload)
+            result = (complete or openai_json)(snapshots, spend, key, write, payload)
             candidates = {}
             issues = {}
             for row in pending:
@@ -285,7 +285,7 @@ def _polish_channel(trace, touches, facts, settings, rules, cap, channel, earlie
                     candidate["text"] = text
                 if row["kind"] == "first_email" and isinstance(text, str) and len(text.split()) > target[1]:
                     text = shorten_opening(snapshots, spend, key, text, payload["touches"][row["id"]],
-                                           language, target, aim)
+                                           language, target, aim, complete=complete)
                     candidate["text"] = text
                 if settings["language"] == "en" and isinstance(text, str) and missing_signal(row, text, facts):
                     issues[row["id"]] = "Include a recognisable detail from each selected account signal."
@@ -360,7 +360,7 @@ def _polish_channel(trace, touches, facts, settings, rules, cap, channel, earlie
                 candidates[row["id"]] = copy
             approvals = {}
             if candidates:
-                approvals = openai_json(snapshots, spend, key, review, {**payload, "proposals": candidates})
+                approvals = (complete or openai_json)(snapshots, spend, key, review, {**payload, "proposals": candidates})
                 for row in pending:
                     ident = row["id"]
                     if ident in candidates and approvals.get(ident) is True:

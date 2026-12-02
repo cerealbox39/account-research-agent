@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from . import grok_profile
 from .sources import MAX_SOURCE_PDF_BYTES
 from .web_core import CoreRequestError
 
@@ -250,6 +251,18 @@ def create_app(backend=None, *, offline=False):
             media_type="text/csv" if format == "csv" else "text/markdown",
             headers={"Content-Disposition": f'attachment; filename="{run_id}.{format}"'},
         )
+
+    @app.get("/grok/setup")
+    def grok_setup():
+        return FileResponse(STATIC / "grok-setup.html", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/api/grok/profile")
+    def grok_preferences():
+        return grok_profile.read_profile()
+
+    @app.post("/api/grok/profile")
+    def save_grok_preferences(body: grok_profile.Update):
+        return grok_profile.save_profile(body)
 
     if STATIC.is_dir():
         app.mount("/static", StaticFiles(directory=STATIC), name="static")

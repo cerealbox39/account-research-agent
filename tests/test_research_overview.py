@@ -827,3 +827,18 @@ def test_official_ai_fallback_keeps_company_evidence_out_of_internal_use_cases()
     rows = official_ai_findings(trace, search, "Figma")
     assert [(r["url"], r["claim"]) for r in rows] == [(url, claim)]
     assert trace["sources"][0]["url"] == url
+
+
+def test_ai_retry_recovers_without_rebuilding_contacts_or_summary(monkeypatch):
+    from agent import research_overview as report
+
+    row = {"url": "https://figma.com/ai", "claim": "Figma documents its AI features."}
+    saved = {"sections": {"deploy": [row], "org": [{"claim": "Saved organisation detail."}]}, "status": "Timed out"}
+    trace = {"mode": "live", "input": {"name": "Figma", "domain": "figma.com"}, "ai_overview": saved}
+    monkeypatch.setattr(report, "_live_keys", lambda *names: {"TAVILY_API_KEY": "test"})
+    monkeypatch.setattr(report, "live_model", lambda keys: "test")
+    monkeypatch.setattr(report, "official_ai_findings", lambda *args: [row])
+    report.research_report_sections(trace, spend=report.Spend(1), only="ai_overview")
+    assert report.section_state(trace, "ai_overview") == "ready"
+    assert saved["sections"]["deploy"] == [row]
+    assert saved["sections"]["org"] == [{"claim": "Saved organisation detail."}]

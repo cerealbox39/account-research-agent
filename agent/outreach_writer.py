@@ -182,6 +182,7 @@ def _polish_channel(trace, touches, facts, settings, rules, cap, channel, earlie
     explicit_style = regenerating and (settings["tone"] != "conversational" or any(
         settings["instructions"].get(str(row["touch"])) for row in touches))
     requires_review = settings["language"] != "en" or settings["length"] == "standard" or explicit_style
+
     def violates_length(rows):
         return regenerating and any(row["kind"] == "first_email" and not target[0] <= len(row["text"].split()) <= target[1]
                                     for row in rows)
@@ -337,7 +338,11 @@ def _polish_channel(trace, touches, facts, settings, rules, cap, channel, earlie
                     reason = approvals.get(ident) or issues.get(ident)
                     if isinstance(reason, str):
                         row["writing_notice"] = "Revision needed: " + reason[:240]
-            if attempt == 1 and channel == "email":
+            if pending:
+                last_reason = approvals.get(pending[0]["id"]) or issues.get(pending[0]["id"])
+                if isinstance(last_reason, str):
+                    fallback = last_reason[:240]
+            if attempt == 1 and channel == "email" and not requires_review:
                 break
             if not pending or attempt == 2:
                 break

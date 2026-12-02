@@ -92,7 +92,7 @@ Best,
 
 ## 5. Recent Why Now news
 
-In the opening email, follow the greeting with a personal observation about the sourced news (“I see that …”, “I noticed …”, or “[specific development] caught my eye”). Attribute company activity to the company unless the source identifies the recipient’s own role. Keep the congratulations starter for matching milestones.
+In the opening email and LinkedIn connection note, follow the greeting with a personal observation about the sourced news (“I see that …”, “I noticed …”, or “[specific development] caught my eye”). Attribute company activity to the company unless the source identifies the recipient’s own role. Keep the congratulations starter for matching milestones.
 
 ### Day 0 · LinkedIn connection note
 

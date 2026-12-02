@@ -27,7 +27,7 @@ def test_event_drives_all_four_touches_and_pre_send_checks(warm_sequence, event,
         outreach_guide.NEWS: claim,
     }[event]
     for opener in rows[:2]:
-        lead = f"I see that {claim}" if event == outreach_guide.NEWS and opener["channel"] == "email" else expected
+        lead = f"I see that {claim}" if event == outreach_guide.NEWS else expected
         assert opener["text"].removeprefix("Hi James,").lstrip().startswith(lead)
     assert all("[" not in r["text"] for r in rows)
     steps = [dict(row, status="scheduled") for row in rows]
@@ -486,8 +486,9 @@ def test_news_dateline_is_for_ranking_only(warm_sequence, dateline):
     assert trace["report_summary"]["why_now"][0]["event_date"] == "2026-11-12"
 
 
-def test_opening_email_lints_the_first_sentence_after_the_greeting():
-    row = {"recipient": "Jacob Dai", "kind": "first_email", "channel": "email",
+@pytest.mark.parametrize("kind,channel", [("first_email", "email"), ("linkedin_note", "linkedin")])
+def test_opening_touch_lints_the_first_sentence_after_the_greeting(kind, channel):
+    row = {"recipient": "Jacob Dai", "kind": kind, "channel": channel,
            "guide": {"revision": 14, "trigger": "news", "block": "Day 0 · Email 1"}}
     def issue(opening):
         return outreach_guide.cadence_issue(row, f"Hi Jacob,\n\n{opening}\n\nBest,")

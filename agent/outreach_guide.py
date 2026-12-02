@@ -26,7 +26,7 @@ NEWS = "5. Recent Why Now news"
 
 def bare_news_opener(row, text):
     guide = row.get("guide") or {}
-    if row.get("kind") != "first_email" or not guide.get("trigger") or guide.get("starter"):
+    if row.get("kind") not in {"first_email", "linkedin_note"} or not guide.get("trigger") or guide.get("starter"):
         return False
     name = greeting_name(row["recipient"], row.get("given_name"))
     body = re.sub(rf"^Hi {re.escape(name)},\s*", "", text.strip(), flags=re.I)
@@ -320,6 +320,10 @@ def render(trace, row, facts):
     funding = re.search(r"\bSeries [A-Z](?:[0-9]+)?\b", news)
     market = re.search(r"\b(?:into|entered) (?:the )?([A-Z][\w-]*(?: [A-Z][\w-]*){0,2})", news)
     product = re.search(r"\b(?:launched|released|unveiled) ([A-Z][\w-]*(?: [A-Z][\w-]*){0,2})", news)
+    if event == NEWS and row["kind"] in {"first_email", "linkedin_note"} and news:
+        # Preserve company names and acronyms when embedding the sourced statement.
+        clause = re.sub(r"^(The|A|An|Its|It|They|In|During|At)\b", lambda m: m[0].lower(), news)
+        news = f"I see that {clause}"
     values = {
         "role-specific question": spec.get("role_question", ""), "Name":name, "Company":company, "Role": next((c.get("title") for c in trace["contacts"] if c["id"] == row["contact"]), None) or "a new role",
         "round": funding[0] if funding else "funding round", "Market":market[1] if market else "new market",
@@ -328,10 +332,6 @@ def render(trace, row, facts):
         "proof":proof, "news":news,
         "customer result and case study": case_example,
     }
-    if event == NEWS and row["kind"] == "first_email" and news:
-        # Preserve company names and acronyms when embedding the sourced statement.
-        clause = re.sub(r"^(The|A|An|Its|It|They|In|During|At)\b", lambda m: m[0].lower(), news)
-        values["news"] = f"I see that {clause}"
     values["Series B"] = values["round"]
     def fill(paragraph):
         def value(match):

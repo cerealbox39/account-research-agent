@@ -288,10 +288,8 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
         approved = None
         guide_ask = None
         if guide:
-            expected_subject, expected = outreach_guide.render(trace, row, facts)
             approved = outreach_writer.reviewed_copy(row, facts)
-            if approved:
-                expected_subject, expected = approved
+            expected_subject, expected = approved or outreach_guide.render(trace, row, facts)
             allowed = set(expected.splitlines())
             fixed_subjects = {expected_subject}
             guide_ask = next((line for line in expected.splitlines() if line.startswith("Open to 15 minutes")), None)

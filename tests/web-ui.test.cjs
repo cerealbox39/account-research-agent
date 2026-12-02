@@ -1980,21 +1980,23 @@ test('closing a prepared review leaves its saved Gmail link on the sequence step
   }});
   run(source.match(/^\$\('#dialog'\)\.addEventListener\('close',[\s\S]*?^\}\);/m)[0]);
   run(`render=()=>{}; navigate=(screen,contact)=>{state.screen=screen;state.contact=contact;};
-    const draft={id:'email',contact:'mei',touch:2,channel:'email',kind:'first_email'};
+    const draft={id:'email',contact:'mei',touch:2,channel:'email',kind:'first_email',facts_used:['f_private_test']};
     const step={...draft,day:4,status:'draft'};
     const url='https://mail.google.com/mail/?view=cm&fs=1&to=mei%40uob.example';
     state.screen='contacts';
     state.view={trace:{run_id:'uob',contacts:[{id:'mei',name:'Mei Tan'}],
       drafts:[{id:'earlier',contact:'mei',touch:1,channel:'email',kind:'first_email'},draft],outcomes:[]},
       sequence:[{id:'earlier',contact:'mei',touch:1,channel:'email',day:1,status:'sent'},step]};
-    action=async ()=>[];`);
+    let requests=0;
+    action=async ()=>{requests++; return [];};`);
   await run("openContactOutreach('mei')");
   await run("openReviewDialog('mei',2)");
   run('closeDialog()');
   assert.equal(run('state.screen'), 'sequence');
   await run("openReviewDialog('mei',2)");
   run(`step.status='sent';
-    trace().outcomes.push({contact:'mei',touch:2,channel:'email',status:'sent',send_mode:'gmail_compose',compose_url:url},
+    state.view.pending_gmail_compose_ids=['prepared'];
+    trace().outcomes.push({id:'prepared',contact:'mei',touch:2,channel:'email',status:'sent',send_mode:'gmail_compose',compose_url:url,to:'mei@uob.example'},
       {contact:'other',touch:2,channel:'email',status:'sent',send_mode:'gmail_compose',compose_url:url+'&su=Other'});
     showReviewResult(state.review,{compose:[{id:'email',to:'mei@uob.example',url}]});
     closeDialog();`);
@@ -2002,13 +2004,27 @@ test('closing a prepared review leaves its saved Gmail link on the sequence step
   assert.equal(run('state.contact'), 'mei');
   assert.equal(run('state.review'), null);
   const html = run('renderSequence()');
+  assert.match(html, /<summary>Customise Draft<\/summary>[\s\S]*Regenerate with choices/);
+  assert.doesNotMatch(html, /Rules version|f_private_test/);
+  assert.match(html, /data-action="approve-contact" *>Review step 2/);
+  assert.match(html, /Gmail draft ready/);
   assert.match(html, /href="https:\/\/mail\.google\.com\/mail\/\?view=cm&amp;fs=1&amp;to=mei%40uob\.example"[^>]*>Open in Gmail ↗/);
-  assert.match(html, /can't confirm delivery/);
+  assert.match(html, /use Review to mark it as sent/);
   assert.doesNotMatch(html, /su=Other/);
   assert.doesNotMatch(run("state.touch=1; renderSequence()"), /Open in Gmail ↗/);
+  run('state.touch=2; requests=0;');
+  await run("openReviewDialog('mei',2)");
+  assert.match(elements['#review-draft'].innerHTML, /Mark as sent/);
+  assert.equal(run('state.review.composeOutcome'), 'prepared');
+  assert.equal(run('requests'), 0);
+  run('closeDialog(); state.view.pending_gmail_compose_ids=[];');
+  const confirmed = run('renderSequence()');
+  assert.match(confirmed, /data-action="approve-contact" disabled>Review step 2/);
+  assert.doesNotMatch(confirmed, /Open in Gmail ↗|Gmail draft ready/);
+  run("state.view.pending_gmail_compose_ids=['prepared'];");
   for (const status of ['replied', 'bounced', 'opened']) {
     const closed = run(`state.touch=2; step.status=${JSON.stringify(status)}; renderSequence()`);
-    assert.doesNotMatch(closed, /Open in Gmail ↗|Click Send in Gmail/, status);
+    assert.doesNotMatch(closed, /Open in Gmail ↗|use Review to mark it as sent/, status);
   }
 });
 

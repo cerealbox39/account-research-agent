@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 from agent import core, run
 from agent.approval import save_sequence
 from agent.gmail import compose_url
+from agent.outreach_history import pending_gmail_compose_ids
 from agent.web import create_app
 
 
@@ -45,11 +46,13 @@ def test_account_history_confirm_and_log_reply_on_previous_run(tmp_path, monkeyp
     assert (prepared["recipient"], prepared["to"]) == ("Connector B", "contact@example.test")
     assert (prepared["subject"], prepared["body"]) == ("Intro & pilot", "Hello,\n\nOriginal copy.")
     assert prepared["can_confirm"] and not prepared["can_reply"]
+    assert pending_gmail_compose_ids(run.load_trace("previous")) == ["outbound-1"]
 
     reply = {"operation": "reply", "reply_tag": "Not now", "text": "Try again next quarter.\nThanks!"}
     assert client.post(previous_message_url, json=reply).status_code == 400
     assert client.post(f"{history_url}/outbound-1", json={"operation": "confirm"}).status_code == 400
     assert client.post(previous_message_url, json={"operation": "confirm"}).status_code == 200
+    assert pending_gmail_compose_ids(run.load_trace("previous")) == []
     assert client.post(previous_message_url, json={"operation": "confirm"}).status_code == 200
     assert client.post(previous_message_url, json={**reply, "text": "  "}).status_code == 400
     assert client.post(previous_message_url, json=reply).status_code == 200

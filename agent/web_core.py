@@ -257,6 +257,8 @@ class CoreBackend:
             update_history(run_id, outcome_id, **data)
 
     def get(self, run_id, *, trace=None):
+        from .outreach_history import pending_gmail_compose_ids
+
         with self._lock:
             trace = trace if trace is not None else self.trace(run_id)
             unavailable = []
@@ -274,6 +276,7 @@ class CoreBackend:
             facts = evidence_facts(trace) if notes and trace.get("mode") == "live" else {}
             return {
                 "pending_linkedin_review": [r["id"] for r in notes if needs_linkedin_review(trace, r, facts)],
+                "pending_gmail_compose_ids": pending_gmail_compose_ids(trace),
                 "trace": trace,
                 "rerun_target": rerun_target(trace.get("input", {})),
                 "company": self.core.company_summary(trace),

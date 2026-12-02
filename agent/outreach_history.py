@@ -97,6 +97,13 @@ def _entries(trace, notes):
         }
 
 
+def pending_gmail_compose_ids(trace):
+    outcomes = trace.get("outcomes", [])
+    if not any(row.get("send_mode") == "gmail_compose" for row in outcomes):
+        return []
+    return [entry["id"] for entry in _entries(trace, _read_notes(trace["run_id"])) if entry["can_confirm"]]
+
+
 def _domain(account):
     return canonical_domain(account.get("domain") or "")
 

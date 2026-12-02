@@ -60,6 +60,11 @@ INFORMATION_SECURITY_LEAD = re.compile(r"\b(?:CISO|chief information security of
 CAREERS = re.compile(r"career|(?:^|/)jobs?(?:/|$)|greenhouse|lever\.co|ashby", re.I)
 LEADERSHIP_PAGE = re.compile(r"leadership|management[-_/ ]committee|executive[-_/ ](?:team|committee)|our[-_/ ]leaders|/bod/gmc-", re.I)
 EMPLOYER_SUFFIX = re.compile(r"(?:,?\s+(?:limited|ltd\.?|incorporated|inc\.?|plc|llc|corporation|corp\.?))+$", re.I)
+# Excerpts are part of the model snapshot key. Keep the vocabulary used to record UOB.
+RECORDED_ROLE_TEXT = re.compile(
+    r"\b(?:chief information officer|chief technology officer|chief digital officer|chief information security officer"
+    r"|CIO|CTO|CISO|reports? to|head of|director of|vice president|leadership|moderni[sz]ation lead)\b", re.I,
+)
 ROLE_TEXT = re.compile(
     r"\b(?:chief information officer|chief technology officer|chief digital officer|chief risk officer|chief information security officer"
     r"|(?:data (?:and |& )?)?AI (?:officer|executive)|executive,? (?:data and )?AI|engineering director|chief of staff|CIO|CTO|CISO|reports? to|head of|director of|vice president|leadership|moderni[sz]ation lead)\b", re.I,
@@ -250,9 +255,9 @@ def prefetch_contact_sources(identity, execution):
         return branch, hits
 
 
-def contact_excerpt(text):
+def contact_excerpt(text, roles=ROLE_TEXT):
     windows = [(0, min(900, len(text)))]
-    for match in ROLE_TEXT.finditer(text):
+    for match in roles.finditer(text):
         left, right = max(0, match.start() - 160), min(len(text), match.end() + 210)
         if left <= windows[-1][1]:
             windows[-1] = (windows[-1][0], max(windows[-1][1], right))
@@ -324,7 +329,13 @@ def document_contacts(pages, domain, account_keys, snapshots, spend, model, conf
     if not candidates:
         return []
     prompt = LIVE_PROMPT if reference else PROMPT
-    extracted = model_json(snapshots, spend, model, prompt, {"account": domain, "pages": candidates}).get("contacts")
+    try:
+        extracted = model_json(snapshots, spend, model, prompt, {"account": domain, "pages": candidates}).get("contacts")
+    except MissingSnapshot:
+        if not snapshots.offline or domain not in {"uob.com.sg", "uobgroup.com"}:
+            raise
+        recorded = [{"url": url, "text": contact_excerpt(text, RECORDED_ROLE_TEXT)} for url, (_, text) in sorted(pages.items())]
+        extracted = model_json(snapshots, spend, model, prompt, {"account": domain, "pages": recorded}).get("contacts")
     if not isinstance(extracted, list):
         raise ResearchError("Contact extraction must return a contacts array")
     rows = []

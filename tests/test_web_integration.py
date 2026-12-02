@@ -545,7 +545,13 @@ def test_dbs_demo_replays_the_same_account_in_two_clean_workspaces(tmp_path, mon
             history = client.get(f"/api/runs/{rid}/outreach-history").json()["entries"]
             assert history == []
             roster = {row["name"]: row for row in view["trace"]["contacts"]}
-            assert set(roster) == {"Soh Kian Tiong", "Derrick Goh", "Nimish Panchmatia"}
+            assert set(roster) == {"Soh Kian Tiong", "Derrick Goh", "Nimish Panchmatia", "Eugene Huang"}
+            eugene = roster["Eugene Huang"]
+            assert eugene["title"] == "Chief Information Officer"
+            assert eugene["role_status"] == "confirmed"
+            assert eugene["id"] in view["ai_overview"]["key_contact_ids"]
+            assert "eugene huang" not in view["ai_overview"]["excluded_profile_names"]
+            assert any(row["person"] == "Eugene Huang, CIO" for row in view["ai_overview"]["reporting_lines"])
             assert any("Sameer Gupta, formerly DBS" in row["claim"] for row in view["trace"]["ai_overview"]["sections"]["org"])
             assert roster["Nimish Panchmatia"]["linkedin_url"].endswith("/in/nimish-panchmatia-998919")
             if laptop == "second":
@@ -553,7 +559,12 @@ def test_dbs_demo_replays_the_same_account_in_two_clean_workspaces(tmp_path, mon
                 saved = run.load_trace(rid)
                 old = next(row for row in saved["contacts"] if row["name"] == "Soh Kian Tiong")
                 old.update(name="Soh Kian Tiong, CRO", title="Risk Management", id="legacy-soh")
+                # Simulate an earlier pilot that stored the incorrect CIO exclusion.
+                saved["contacts"] = [row for row in saved["contacts"] if row["id"] != eugene["id"]]
+                saved["ai_overview"]["key_contact_ids"].remove(eugene["id"])
+                saved["ai_overview"]["excluded_profile_names"].append("eugene huang")
                 run.save_trace(saved)
+                assert eugene in client.get(f"/api/runs/{rid}").json()["trace"]["contacts"]
             contact_id = "legacy-soh" if laptop == "second" else roster["Soh Kian Tiong"]["id"]
             generated = post(client, view, "regenerate", contact_id=contact_id, only_if_missing=True)
             assert len(generated) == 4

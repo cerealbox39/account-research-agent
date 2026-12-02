@@ -85,3 +85,32 @@ b8825c0943f6fe9811d5df7e5702232ed59f052d5c9366116f5d3f352ae38fc7:
     Is exception handling for AI-assisted changes a risk priority, or should I ask a technology controls lead?
 
     Best,
+aa53e9fc8698d41d7b4629dbb36723c8e70400d3986a3ad1155932675b10a0b4:
+  subject: Engineering capacity across DBS
+  text: |-
+    Hi Eugene,
+
+    DBS’s work with Stripe on agentic AI caught my eye. As your teams build out those integrations, every API change could mean another round of regression testing across platforms.
+
+    At EBANX, Devin authored 92% of merged PRs. Where would giving DBS engineering teams more capacity for roadmap work have the biggest impact?
+
+    Best,
+  intro_topic: engineering capacity across DBS technology platforms
+599f1b82ac75d18e8c3a7a615eaa619a634133bbb54de9e138e92b0aa9c8c8ec:
+  subject: Capacity for platform modernisation
+  text: |-
+    Hi Eugene,
+
+    AngelList (https://devin.ai/customers/angellist) moved from Redshift to Snowflake 5.2x faster with Devin. If platform modernisation is competing with roadmap work at DBS, Devin could take on repeatable migration changes across teams.
+
+    Free for 15 minutes this week to compare approaches?
+
+    Best,
+aad229b5319b27fde047f688e24a47c75e029d1f79a70157c5e335f647d60127:
+  subject: Technology priorities
+  text: |-
+    Hi Eugene,
+
+    Is freeing up engineering capacity for platform modernisation on your agenda, or is it a lower priority right now?
+
+    Best,

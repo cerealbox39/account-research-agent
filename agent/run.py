@@ -96,6 +96,9 @@ def trace_path(run_id):
 
 def load_trace(run_id):
     trace = read_trace(trace_path(run_id))
+    if trace.get("demo_fixture") == "dbs":
+        from .dbs_demo import restore_verified_cio
+        restore_verified_cio(trace)
     from .report_people import apply_verified_title
     apply_verified_title(trace)
     if (trace.get("ai_overview") or {}).get("imagine_url") and (trace.get("research_execution") or {}).get("state") != "running":

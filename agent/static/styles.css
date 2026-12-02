@@ -3176,11 +3176,6 @@ dialog .intro {
   font-size: var(--type-caption)
 }
 
-/* Keep the mobile notes button above the UI editor toggle. */
-body:has(#pin-root) .mobile-notes-button:not([hidden]) {
-  bottom: max(76px, calc(env(safe-area-inset-bottom) + 56px));
-}
-
 .key-instructions {
   margin: 4px 0 12px;
   padding: 12px 16px;

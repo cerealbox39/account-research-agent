@@ -1837,6 +1837,7 @@ function renderResearch() {
   try {
     return `${accountHeading({showRoute:true, showRerun:true, displayName:state.view?.company?.display_name,
       action:trackButton(runID(), trace().company_identity?.account_key || accountKey(trace().input?.name, trace().input?.domain))})}<div class="layout">${railHTML()}<section id="research-content">
+    ${trace().client_evidence_url ? `<p><strong>Existing Cognition client</strong> · ${link(trace().client_evidence_url, 'Source')}</p>` : ''}
     ${draftFailureNotice()}
     ${trace().synthesis_status ? `<div class="research-part-status"><p class="muted">${escape(trace().synthesis_status)}</p>${researchPartStatus('summary', 'Summary')}</div>` : ''}
     ${renderSummarySection()}

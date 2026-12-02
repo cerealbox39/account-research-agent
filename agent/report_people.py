@@ -8,6 +8,7 @@ from urllib.parse import urlsplit, urlunsplit
 from .contact_research import (
     EMPLOYER_SUFFIX, LEADERSHIP_PAGE, add_source, contact_employer_keys, document_contacts, employer_key, linkedin_headline,
 )
+from .config import load_yaml
 from .contacts import contact_record, hierarchy, name_key, next_level_contact, rank_contacts, title_role
 from .evidence_sources import iso_day, job_listing_url, recorded_research_date, report_job_links, signal_recency
 from .imagine_leadership import lint_reporting_person
@@ -604,6 +605,21 @@ def reconcile_contact_history(trace, profiles=None, employers=(), departures=(),
                        role_source=match["url"], linkedin_role_checked=True, role_status="confirmed",
                        reason="Current role matched against the public LinkedIn profile.")
             row.pop("last_seen_role_date", None)
+    domain = trace["input"]["domain"]
+    reviewed = load_yaml("data/reviewed_account_evidence.yml").get(domain, {})
+    reference = recorded_research_date(trace) if reviewed else None
+    if reference and signal_recency(iso_day(reviewed.get("reviewed")), reference) == "current":
+        for leader in reviewed.get("leaders", []):
+            person = name_key(leader["name"])
+            if person in current or person in removed or (profiles or {}).get(person):
+                continue
+            official = scope(leader["url"], domain)
+            row = contact_record(leader["name"], leader["title"], "confirmed" if official else "predicted",
+                                 "Listed on the company’s management team page." if official else
+                                 "Role reported in a public speaker biography. Current employment awaits verification.",
+                                 leader["url"], config=config, fallback_centre=leader["centre"])
+            row["role_source"] = leader["url"]
+            current[person] = row
     trace["account_roster_version"] = 1
     trace["departed_contacts"] = sorted(removed)
     connectors = [row for row in trace.get("contacts", ()) if row["centre"] == "connector"]

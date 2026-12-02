@@ -180,6 +180,7 @@ def evidence_searches(name, domain, reference):
     account = f"{name} {domain}"
     recent_news = {"category": "news", "start_published_date": recency_cutoff(reference).isoformat()}
     return (
+        ("devin_client", f"Devin {name}", {"include_domains": ["cognition.com", "devin.ai", domain]}),
         ("modernisation_news", f"What technology modernisation or core systems migration programmes has {account} announced?", recent_news),
         ("migration_jobs", f"Which open engineering roles at {account} mention legacy migration or cloud replatforming in the job description?", {}),
         ("ai_announcements", f"What AI investments, deployments or rollouts has {account} announced in a press release?", recent_news),
@@ -191,7 +192,7 @@ def prefetch_evidence_searches(name, domain, reference):
     with EXECUTION.get().stage("evidence_search"):
         search = ResearchSearch(Snapshots(False), Spend(0))
         results = fetch_evidence_searches(search, name, domain, reference)
-        prefetch_pages(search, (url for _, result in results for hit in result.get("results", [])[:4]
+        prefetch_pages(search, (url for topic, result in results if topic != "devin_client" for hit in result.get("results", [])[:4]
                                 if (url := public_url(hit.get("url")))))
         return results
 
@@ -229,6 +230,22 @@ def collect_documents(trace, snapshots, spend):
     searches = []
     for topic, result in rows:
         add_source(trace, f"exa_{topic}_search", "https://api.exa.ai/search", result)
+        if topic == "devin_client":
+            reviewed = load_yaml("data/reviewed_account_evidence.yml").get(domain, {})
+            if reviewed.get("client_url") and signal_recency(iso_day(reviewed["reviewed"]), reference) == "current":
+                trace["client_evidence_url"] = reviewed["client_url"]
+            else:
+                aliases = {name, domain.split(".")[0]}
+                account_pattern = "(?:" + "|".join(re.escape(a) for a in aliases if a) + ")"
+                adoption = re.compile(r"(?:^|[.!?]\s+|^How\s+)" + account_pattern +
+                                      r"(?:'s|’s)?(?: engineering team| engineers| developers)?\s+"
+                                      r"(?:uses?|adopted|deployed|rolled out|is using|are using) Devin\b", re.I)
+                for hit in result.get("results", []):
+                    url = public_url(hit.get("url"))
+                    if url and any(scope(url, d) for d in (domain, "cognition.com", "devin.ai")) and any(adoption.search(hit.get(field) or "") for field in ("title", "text")):
+                        trace["client_evidence_url"] = url
+                        break
+            continue
         searches.append((result, 4))
     if snapshots.offline and not searches:
         query = f"{name} {domain} careers engineering jobs legacy stack annual earnings migration engineering conference talk"

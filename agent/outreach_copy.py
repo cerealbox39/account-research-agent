@@ -3,6 +3,7 @@ import re
 from unicodedata import category
 
 from .evidence_sources import iso_day
+from .contacts import greeting_name
 from .sources import profile_url, public_url
 
 BOILERPLATE = {
@@ -176,6 +177,20 @@ JOB_MODERNISATION_CUE = re.compile(
     r"\b(?:moderni[sz](?:e|ation|ing)|migrat(?:e|ion|ing)|rewrit(?:e|ing)|decommission(?:ing)?|sunset(?:ting)?|roadmap|upgrad(?:e|ing)|replac(?:e|ing)|transform(?:ation|ing)|re-?platform(?:ing)?)\b",
     re.I,
 )
+PUBLIC_MODERNISATION_DUTY = re.compile(
+    r"^(?:drive|lead|support|oversee)\s+(?:the\s+)?moderni[sz]ation of "
+    r"((?:(?:consumer|retail|commercial|digital|core|business)\s+)?(?:banking|payments?|application|software|data) "
+    r"(?:platforms?|systems?|applications?))\b",
+    re.I,
+)
+
+
+def public_modernisation_topic(fact):
+    if not fact or not public_url(fact.get("url")) or not iso_day(fact.get("event_date")):
+        return None
+    claim = DATE_PREFIX.sub("", fact.get("claim", "")).strip()
+    match = PUBLIC_MODERNISATION_DUTY.match(claim)
+    return f"modernising {match[1].lower()}" if match else None
 
 
 PHOTO_POSITION_NOTE = re.compile(
@@ -186,11 +201,34 @@ PHOTO_POSITION_NOTE = re.compile(
 )
 
 
+WEBPAGE_ARTIFACT = re.compile(
+    r"data:image/|\]\\?\(|(?:^|\s)#{1,6}\s"
+    r"|</?[a-z][\w:-]*(?:\s+[^<>]*|/?)>"
+    r"|(?:[a-z0-9]+-){5,}[a-z0-9]+[/)]"
+    r"|\b(?:skip to (?:main )?content|view all (?:jobs|open roles)|featured jobs\s+(?:find|explore))\b",
+    re.I,
+)
+
+
+def has_webpage_artifacts(text):
+    return bool(WEBPAGE_ARTIFACT.search(text))
+
+
+def draftable_fact(claim):
+    """Use short prose as evidence for copy. Whole page extracts stay in research."""
+    claim = DATE_PREFIX.sub("", claim).strip()
+    return (bool(re.search(r"[^\W\d_]", claim)) and len(claim) <= 320 and len(claim.split()) <= 40
+            and not claim.endswith(("...", "…")) and not re.search(r"https?://|www\.", claim, re.I)
+            and not has_webpage_artifacts(claim))
+
+
 def plain_fact_opener(fact, company_name=""):
     raw = DATE_PREFIX.sub("", (fact or {}).get("claim", "")).strip()
     claim = PHOTO_POSITION_NOTE.sub("", re.sub(r"^[-•*]\s*", "", raw).replace("**", "")).strip()
-    if not claim:
+    if not claim or has_webpage_artifacts(claim):
         return ""
+    if topic := public_modernisation_topic({**fact, "claim": claim}):
+        return f"I saw a public reference to {topic} at {company_name}." if company_name else f"I saw a public reference to {topic}."
     if JOB_HEADING_DUTY.match(claim) and JOB_MODERNISATION_CUE.search(claim) and company_name:
         systems = [label for label, pat in OPENER_LEGACY_SYSTEMS if pat.search(claim)]
         if systems:
@@ -268,6 +306,7 @@ def _modernisation_email_lines(trace, draft, target, grounded):
     if not company or "\n" in company or "\r" in company:
         return {}
     facts = evidence_facts(trace)
+    duty_topic = None
     for key in draft["facts_used"]:
         if key.startswith("f_proof_"):
             continue
@@ -277,6 +316,10 @@ def _modernisation_email_lines(trace, draft, target, grounded):
         claim = fact["claim"]
         if re.search(r"\b(?:no|not|never|denied|cancelled|canceled)\b", claim, re.I):
             continue
+        if duty_topic := public_modernisation_topic(fact):
+            roadmap = topic = duty_topic
+            plans = f"work on {duty_topic}"
+            break
         _, _, duty = claim.partition(": ")
         if JOB_HEADING_DUTY.match(claim) and any(
             cue[0].casefold() not in {"roadmap", "transformation"} for cue in JOB_MODERNISATION_CUE.finditer(duty)
@@ -322,18 +365,21 @@ def _modernisation_email_lines(trace, draft, target, grounded):
             "cold_signature": FIRST_EMAIL_SIGNATURE,
         }
 
-    account_opener = f"I thought Devin might be relevant to {company}’s {plans}."
+    account_opener = (f"I saw a public reference to {duty_topic} at {company} and thought Devin could help."
+                      if duty_topic else f"I thought Devin might be relevant to {company}’s {plans}.")
     opener = account_opener
     title = " ".join((target.get("title") or "").split())
     if title and target.get("role_status") in {"confirmed", "rep-confirmed"}:
         head = re.fullmatch(r"Head(?:,\s*| of )(.+)", title)
         role = f"leading {head[1]}" if head else f"as {title}"
-        opener = f"Given your role {role} at {company}, I thought Devin might be relevant to your {plans}."
+        opener = (f"Given your role {role} at {company}, I thought Devin could help with {duty_topic}."
+                  if duty_topic else f"Given your role {role} at {company}, I thought Devin might be relevant to your {plans}.")
     return {
         "cold_opener": opener,
         "cold_account_opener": account_opener,
         "cold_subject": f"{topic[0].upper()}{topic[1:]} at {company}",
-        "cold_offer": MODERNISATION_VALUE,
+        "cold_offer": ("Devin could take on one scoped application change, update the code and tests, "
+                       "and open a pull request for your engineers to review." if duty_topic else MODERNISATION_VALUE),
         "cold_cta": f"If {roadmap} is on your roadmap, would you be open to a 15-minute intro?",
         "cold_signature": FIRST_EMAIL_SIGNATURE,
     }
@@ -415,9 +461,18 @@ def _fact_mentions_person(trace, fact_ids, name):
     return any(fact["id"] in wanted and pattern.search(fact.get("claim", "")) for fact in trace.get("facts", ()))
 
 
+def named_engineering_platform(claim):
+    if not re.search(r"\b(?:internal (?:AI|coding|developer|software)|production code|coding agents?)\b", claim, re.I):
+        return None
+    match = re.search(r"\b([A-Z][a-z]+(?:[A-Z][A-Za-z]*)+)\s+(?:is|had|has|lets|helps|enables|ships|supports)\b", claim)
+    return match[1] if match else None
+
+
 def outreach_lines(trace, draft, *, language="en", grounded=None):
-    from .crm import social_proof_line
+    from .crm import outreach_case_examples, social_proof_line
     angle = draft.get("outreach_angle") or "pilot"
+    peer_examples = (trace.get("mode") == "live" and language == "en" and draft.get("channel") == "email"
+                     and draft.get("route") == "direct" and draft.get("kind") == "first_email")
     templates = {**BOILERPLATE, **LOCALIZED_LINES.get(language, {})}
     if angle in ANGLE_BOILERPLATE:
         templates.update(ANGLE_BOILERPLATE[angle])
@@ -445,7 +500,7 @@ def outreach_lines(trace, draft, *, language="en", grounded=None):
                 templates["subject"] = concrete_subject
             else:
                 templates["offer"] = f"Could we scope a pilot for {PILOT_TASKS[focus_card['signal']]}?"
-    if language == "en" and draft.get("kind") == "first_email":
+    if language == "en" and draft.get("kind") == "first_email" and not peer_examples:
         cards = [card for card in trace.get("evidence", ()) if card["id"] == draft.get("focus_signal")]
         if social := social_proof_line(trace, cards):
             templates["social_proof"] = social
@@ -489,7 +544,36 @@ def outreach_lines(trace, draft, *, language="en", grounded=None):
             if target_sourced and _fact_mentions_person(trace, role_cited, target_name):
                 lines["congrats"] = templates["congrats"]
     if recipient_sourced and person_name(recipient):
-        lines["greeting"] = BOILERPLATE["greeting"].format(first_name=recipient.split()[0])
+        lines["greeting"] = BOILERPLATE["greeting"].format(first_name=greeting_name(recipient, draft.get("given_name")))
+    if peer_examples:
+        cited = set(draft.get("facts_used", ()))
+        fact = next((row for row in trace["facts"] if row["id"] in cited and not row["id"].startswith("f_proof_")
+                     and not has_webpage_artifacts(row["claim"])), None)
+        claim = fact["claim"] if fact else ""
+        if examples := outreach_case_examples(trace, claim):
+            lead, *rest = examples
+            proof = f"{lead['name']} uses Devin to {lead['outreach_work']}"
+            if rest:
+                second = rest[0]
+                proof += f", and {second['name']} uses it to {second['outreach_work']}"
+            lines["social_proof"] = proof + "."
+        if fact and draft.get("personalized_email"):
+            technical = target.get("centre") in {"engineering_platform", "modernisation_programme", "executive_sponsor"}
+            tool = named_engineering_platform(claim) if technical and fact["id"].startswith("f_outreach_report_") else None
+            funding = re.search(r"\bseries ([A-Z])\b", claim, re.I) if re.search(
+                r"\b(?:announced|raised|closed|secured|completed)\b", claim, re.I,
+            ) and re.search(r"\b(?:funding|round|raised|financing)\b", claim, re.I) else None
+            if tool:
+                lines.update(personalized_opener=f"Which team runs {tool} day to day?",
+                             subject=f"Who runs {tool} day to day?",
+                             personalized_offer=f"We'd love to see where Devin could help alongside {tool}.")
+            elif funding:
+                round_name = f"Series {funding[1].upper()}"
+                lines.update(personalized_opener=f"Congrats on the {round_name}.",
+                             subject=f"Congrats on the {round_name}",
+                             personalized_offer="Would it be useful to compare notes on recurring engineering work Devin could take on?")
+            if grounded is not None and "personalized_opener" in lines:
+                grounded["personalized_opener"] = fact["id"]
     if is_intro and not direct and recipient_sourced and target_sourced:
         lines["intro_ask"] = templates["intro_ask"].format(intro_person=target_name)
         lines["intro_ask_short"] = templates["intro_ask_short"].format(intro_person=target_name)
@@ -500,7 +584,7 @@ def outreach_lines(trace, draft, *, language="en", grounded=None):
             and language == "en" and direct and recipient_sourced and draft.get("channel") == "email" and angle == "pilot"):
         lines.update(_modernisation_email_lines(trace, draft, target, grounded))
     elif cold in {"first_email", "follow_up"} and language == "en" and recipient.split():
-        first = recipient.split()[0]
+        first = greeting_name(recipient, draft.get("given_name"))
         fact_rows = {row["id"]: row for row in trace.get("facts", ())}
         fact_id, objective = _account_objective(fact_rows, draft.get("facts_used", ()))
         title = (target.get("title") or "").strip()

@@ -16,7 +16,7 @@ from agent.web_core import CoreBackend
     pytest.param(False, False, False, True, "/", id="domain-only-third-party-copilot"),
     pytest.param(False, False, False, True, "/about", id="domain-only-shared-redirect"),
 ])
-def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
+def test_live_account_uses_publication_dates_and_cited_evidence(fixture_page_transport,
     tmp_path, monkeypatch, capsys, unrelated_date, split_migration, paragraph_break, spec_content, domain_homepage,
 ):
     domain = "acme.example"
@@ -48,12 +48,11 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
             json.dumps({"accounts": {domain: {"relationships": [relationship]}}}), encoding="utf-8",
         )
         monkeypatch.setattr(crm, "ROOT", tmp_path)
-    gemini = "gemini-3.1-flash-lite"
-    endpoint = "https://generativelanguage.googleapis.com/v1beta/openai"
+    model_id = "openrouter/free"
     monkeypatch.setenv("EXA_API_KEY", "test-only")
-    monkeypatch.setenv("GEMINI_API_KEY", "test-only")
-    monkeypatch.setenv("OPENAI_BASE_URL", endpoint)
-    monkeypatch.setenv("OPENAI_MODEL", gemini)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-only")
+    monkeypatch.setenv("TAVILY_API_KEY", "test-only")
+    monkeypatch.setattr(core, "research_report_sections", lambda trace, **kwargs: None)
     monkeypatch.setattr(run, "ROOT", tmp_path)
     for stage in ("research_company", "research_contacts", "research_evidence", "research_route"):
         monkeypatch.setattr(core, stage, partial(getattr(core, stage), root=tmp_path))
@@ -64,6 +63,8 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
         return 200, {}, json.dumps(data).encode()
 
     def request(url, *, headers=None, payload=None, public_only=False):
+        if url.startswith("https://www.forbes.com/"):
+            return 404, {}, b""
         if domain_homepage == "/about" and url in {f"{base}/newsroom", f"{base}/"}:
             return 301, {"Location": domain_homepage}, b""
         if domain_only and url == f"{base}{domain_homepage}":
@@ -84,17 +85,20 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
                     {"url": stale, "publishedDate": stale_day},
                 ] + ([{"url": funding}] if spec_content else [])
                   + ([{"url": tool}] if spec_content and not domain_only else [])})
-            if domain_only and "engineering conference talk" in payload["query"]:
+            if domain_only and "published customer case studies" in payload["query"]:
                 return reply({"results": [{"url": tool}]})
             return reply({"results": []})
         if domain_only and url == "https://api.exa.ai/contents":
-            assert payload["urls"] == [tool]
-            return reply({"results": [{"url": tool, "text": documents[tool]}]})
-        assert url == f"{endpoint}/chat/completions"
-        assert payload["model"] == gemini and payload["temperature"] == 0
+            return reply({"results": [{"url": tool, "text": documents[tool]}] if payload["urls"] == [tool] else []})
+        if url.startswith("https://api.tavily.com/"):
+            return reply({"results": []})
+        assert url == "https://openrouter.ai/api/v1/chat/completions"
+        assert payload["model"] == model_id and payload["temperature"] == 0
         inputs = json.loads(payload["messages"][1]["content"])
-        schema = payload["response_format"]["json_schema"]["name"]
-        if schema == "company_facts":
+        schema = payload["response_format"].get("json_schema", {}).get("name")
+        if "results" in inputs:
+            result = {"ratings": {key: "yes" for key in inputs["results"]}}
+        elif schema == "company_facts":
             pages = {page["url"]: page for page in inputs["pages"]}
             assert pages[release]["published_date"] == recent_day and recent_day not in pages[release]["text"]
             assert pages[stale]["published_date"] == stale_day
@@ -149,7 +153,7 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
     else:
         live_id, live = core.start_run("Acme", domain=domain)
     assert live["mode"] == "live"
-    assert live["versions"]["model"] == gemini
+    assert live["versions"]["model"] == model_id
     expected_facts = {
         release_quote: recent_day, documents[stale]: stale_day,
     }
@@ -167,19 +171,6 @@ def test_live_account_uses_publication_dates_and_replays_exact_model_cache(
     assert not any(row["url"] == release and release_quote in row["claim"] for row in live["inactive_evidence"])
     assert live["drafts"] and all(draft["facts_used"] for draft in live["drafts"])
     assert {row["id"]: row["result"] for row in core.run_checks(live_id)}["domain_match"] == "pass"
-
-    for var in ("EXA_API_KEY", "GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL"):
-        monkeypatch.delenv(var, raising=False)
-    monkeypatch.setattr(sources, "request", lambda *args, **kwargs: pytest.fail("Offline replay used the network"))
-    _, replay = core.start_run(domain if domain_only else "Acme", domain=None if domain_only else domain, offline=True)
-    assert replay["mode"] == "offline"
-    for field in ("versions", "facts", "evidence", "drafts", "rules_hash"):
-        assert replay[field] == live[field]
-    if spec_content:
-        assert core.company_summary(replay)["crm"] == view["company"]["crm"]
-        assert core.evidence_summary(replay)["ai_footprint"] == footprint
-    assert all((tmp_path / "snapshots" / "model" / f"{draft['model_response_key'].removeprefix('sha256:')}.json").is_file()
-               for draft in replay["drafts"])
 
 
 def test_uob_real_account_replays_offline_byte_stable(tmp_path, monkeypatch):

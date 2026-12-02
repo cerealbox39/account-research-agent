@@ -7,6 +7,7 @@ sections only, so `agent diff-runs` can separate RULES vs AI differences.
 import hashlib
 import json
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 TRACE_VERSION = "2026-11-28"
 
@@ -73,8 +74,19 @@ def write_trace(trace, path):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(final, indent=2, ensure_ascii=False, default=str) + "\n"
-    path.write_text(text)
+    atomic_text(path, text)
     return text
+
+
+def atomic_text(path, text):
+    output = NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
+    temporary = Path(output.name)
+    try:
+        with output:
+            output.write(text)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def read_trace(path):

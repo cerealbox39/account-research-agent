@@ -1,8 +1,10 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from agent import core, run
 from agent.approval import save_sequence
 from agent.gmail import compose_url
+from agent.outreach_history import pending_gmail_compose_ids
 from agent.web import create_app
 
 
@@ -44,11 +46,13 @@ def test_account_history_confirm_and_log_reply_on_previous_run(tmp_path, monkeyp
     assert (prepared["recipient"], prepared["to"]) == ("Connector B", "contact@example.test")
     assert (prepared["subject"], prepared["body"]) == ("Intro & pilot", "Hello,\n\nOriginal copy.")
     assert prepared["can_confirm"] and not prepared["can_reply"]
+    assert pending_gmail_compose_ids(run.load_trace("previous")) == ["outbound-1"]
 
     reply = {"operation": "reply", "reply_tag": "Not now", "text": "Try again next quarter.\nThanks!"}
     assert client.post(previous_message_url, json=reply).status_code == 400
     assert client.post(f"{history_url}/outbound-1", json={"operation": "confirm"}).status_code == 400
     assert client.post(previous_message_url, json={"operation": "confirm"}).status_code == 200
+    assert pending_gmail_compose_ids(run.load_trace("previous")) == []
     assert client.post(previous_message_url, json={"operation": "confirm"}).status_code == 200
     assert client.post(previous_message_url, json={**reply, "text": "  "}).status_code == 400
     assert client.post(previous_message_url, json=reply).status_code == 200
@@ -91,3 +95,96 @@ def test_manually_sent_whatsapp_can_receive_a_reply(tmp_path, monkeypatch):
         "operation": "reply", "reply_tag": "Not now", "text": "Can you check back later?",
     })
     assert result.status_code == 200
+
+
+@pytest.mark.parametrize("self_reply", [False, True])
+def test_gmail_refresh_imports_only_replies_to_matched_sent_outreach(tmp_path, monkeypatch, self_reply):
+    import base64
+
+    from agent import gmail, outreach_history
+
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    save_outreach("current", "uob.com.sg", "Contact A")
+    save_outreach("other", "other.example", "Other contact")
+    trace = run.load_trace("current")
+    trace["research_date"] = "2026-12-01"
+    run.save_trace(trace)
+
+    def message(ident, sender, text, *, sent=False, day=0):
+        headers = {"From": sender, "To": "contact@example.test", "Subject": "Intro & pilot"}
+        return {"id": ident, "threadId": "tracked", "internalDate": str(1796083200000 + day),
+                "labelIds": ["SENT"] if sent else ["INBOX"], "payload": {
+                    "headers": [{"name": name, "value": value} for name, value in headers.items()],
+                    "mimeType": "text/plain", "body": {"data": base64.urlsafe_b64encode(text.encode()).decode()},
+                }}
+
+    sent = message("sent", "rep@example.test", "Hello,\r\n\r\nOriginal copy.", sent=True)
+    similar = message("similar", "rep@example.test", "Different outreach.", sent=True)
+    reply = message("reply", "Contact A <contact@example.test>", "Let's talk.", day=6000)
+    unrelated = message("unrelated", "someone@example.test", "Unrelated body.", day=7000)
+    earlier = message("earlier", "contact@example.test", "Before outreach.", day=-6000)
+    mailbox_address = "contact@example.test" if self_reply else "rep@example.test"
+    if self_reply:
+        sent["payload"]["headers"][0]["value"] = mailbox_address
+        sent["payload"]["headers"].append({"name": "Message-ID", "value": "<original@example.test>"})
+        reply["labelIds"] = ["SENT", "INBOX"]
+        reply["payload"]["headers"].append({"name": "In-Reply-To", "value": "<original@example.test>"})
+        unrelated = message("unrelated", mailbox_address, "Separate outgoing message", sent=True, day=8000)
+    detailed_lookups, queries = [], []
+
+    class Request:
+        def __init__(self, result):
+            self.result = result
+
+        def execute(self):
+            return self.result
+
+    class Mailbox:
+        def users(self):
+            return self
+
+        def getProfile(self, **_):
+            return Request({"emailAddress": mailbox_address})
+
+        def messages(self):
+            return self
+
+        def threads(self):
+            return self
+
+        def list(self, **options):
+            queries.append(options)
+            return Request({"messages": [{"id": "sent"}, {"id": "similar"}]})
+
+        def get(self, id, **_):
+            detailed_lookups.append(id)
+            return Request({"sent": sent, "similar": similar, "tracked": {"messages": [sent, reply, unrelated, earlier]}}[id])
+
+    monkeypatch.setattr(gmail, "reply_status", lambda: {"connected": True})
+    monkeypatch.setattr(gmail, "reply_service", Mailbox)
+    before = outreach_history.load_history("current")
+    assert before["entries"][0]["status"] == "compose_prepared" and not queries
+    report = outreach_history.sync_gmail("current")
+    assert report["gmail_sync"] == {"checked": 1, "imported": 1, "unmatched": 0}
+    assert queries[0]["labelIds"] == ["SENT"]
+    assert detailed_lookups == ["sent", "similar", "tracked"]
+    entry, = report["entries"]
+    assert entry["status"] == "sent" and entry["gmail_sent_at"] and not entry["can_confirm"]
+    assert [(row["text"], row["source"]) for row in entry["replies"]] == [("Let's talk.", "gmail")]
+    assert [row["status"] for row in core.load_sequence("current")] == ["replied", "paused"]
+    again = outreach_history.sync_gmail("current")
+    assert again["gmail_sync"]["imported"] == 0 and len(queries) == 1
+    assert len(core.load_trace("current")["outcomes"]) == 2
+    assert not outreach_history.load_history("other")["entries"][0]["replies"]
+
+
+def test_sync_distinguishes_disabled_api_from_missing_consent():
+    from types import SimpleNamespace
+    from agent.outreach_history import _sync_error
+
+    error = Exception()
+    error.resp = SimpleNamespace(status=403)
+    error.content = b'{"error":{"details":[{"reason":"SERVICE_DISABLED"}]}}'
+    assert "disabled" in _sync_error(error, "reading Gmail")
+    error.content = b'{"error":{"errors":[{"reason":"insufficientPermissions"}]}}'
+    assert "read permission" in _sync_error(error, "reading Gmail")

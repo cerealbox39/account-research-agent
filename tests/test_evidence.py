@@ -84,26 +84,59 @@ def test_long_fact_excerpt_preserves_late_keyword():
     assert len(fact["claim"]) <= 700
 
 
+@pytest.mark.parametrize(("name", "domain", "sentence", "expected"), [
+    ("Airwallex", "airwallex.com",
+     "Airwallex is also using Gemini on Vertex AI and NotebookLM to boost engineering productivity.",
+     {"Gemini", "Vertex AI", "NotebookLM"}),
+    ("Acme", "acme.test", "Acme engineers use GitHub Copilot to generate tests.", {"GitHub Copilot"}),
+    ("Acme", "acme.test", "Acme customers use Cursor to generate tests.", set()),
+    ("Acme", "acme.test", "Acme will use Claude Code for software development.", set()),
+    ("Acme", "acme.test", "Acme says Beta uses Cursor to generate tests.", set()),
+    ("Acme", "acme.test", "Acme uses an SDK compatible with Gemini to generate tests.", set()),
+])
+def test_tech_stack_requires_explicit_account_engineering_use(name, domain, sentence, expected):
+    trace = {"input": {"name": name, "domain": domain}, "sources": [], "facts": []}
+    url = "https://cloud.google.com/customers/airwallex-ai"
+    rows = evidence.detected_tech_stack(trace, [(url, "article", None, sentence, {})])
+    assert {row["name"] for row in rows} == expected
+    assert all(row["event_date"] is None and row["url"] == url
+               and row["usage_status"] == "confirmed_engineering_use" for row in rows)
+
+
 def test_signals_on_one_page_use_their_nearby_dates(monkeypatch):
     url = "https://acme.test/careers"
     source = {"id": "s1", "type": "careers_site", "status": "ok", "url": url}
     text = "2026-11-10 — Hiring COBOL engineers. 2026-11-08 — Hiring a Staff Platform Engineer."
     monkeypatch.setattr(evidence, "digest_pages", lambda *a, **kw: {url: (source, text)})
-    monkeypatch.setattr(evidence.Exa, "search", lambda *a: {"status": "empty"})
-    trace = {"input": {"domain": "acme.test", "name": "Acme"}, "sources": [source], "facts": []}
+    calls = []
+
+    def search(_, query, **options):
+        calls.append((query, options))
+        return {"status": "empty"}
+
+    monkeypatch.setattr(evidence.ResearchSearch, "search", search)
+    trace = {"input": {"domain": "acme.test", "name": "Acme"}, "research_date": "2026-11-30",
+             "sources": [source], "facts": []}
     documents, _ = evidence.collect_documents(trace, sources.Snapshots(False), None)
     dated = {snippet: day.isoformat() for _, _, day, snippet, _ in documents}
     assert dated == {"2026-11-10 — Hiring COBOL engineers.": "2026-11-10",
                      "2026-11-08 — Hiring a Staff Platform Engineer.": "2026-11-08"}
+    assert len(calls) == 4
+    assert "modernisation" in calls[0][0] and "jobs" not in calls[0][0]
+    assert "job description" in calls[1][0]
+    assert "AI investments, deployments or rollouts" in calls[2][0]
+    assert calls[0][1] == calls[2][1] == {
+        "count": 4, "category": "news", "start_published_date": "2025-11-30",
+    }
 
 
 def tool_footprint(monkeypatch, text, *, url="https://acme.test/engineering"):
     monkeypatch.setattr(evidence, "digest_pages", lambda rows, *a, **kw: {
         url: (source, text) for source in rows if source["url"] == url and source["status"] == "ok"
     })
-    monkeypatch.setattr(evidence.Exa, "search", lambda *a: {"status": "ok", "results": [{"url": url}]})
-    monkeypatch.setattr(evidence.Exa, "contents", lambda *a: {"status": "ok"})
-    monkeypatch.setattr(evidence.CompanySite, "fetch", lambda _, page, domain: {
+    monkeypatch.setattr(evidence.ResearchSearch, "search", lambda *a, **kw: {"status": "ok", "results": [{"url": url}]})
+    monkeypatch.setattr(evidence.ResearchSearch, "contents", lambda *a: {"status": "ok"})
+    monkeypatch.setattr(evidence.ResearchSite, "fetch", lambda _, page, domain: {
         "status": "ok" if page == url else "empty",
     })
     trace = {
@@ -158,6 +191,57 @@ def test_expired_evidence_does_not_corroborate_current_signal():
                                 "legacy_enterprise", load_signals_config())
     assert cards[0]["tier"] == "mid" and cards[0]["independent_sources"] == 1
     assert [fact["source"] for fact in trace["facts"]] == ["current"]
+
+
+def test_live_relevance_filters_only_no_before_card_wording_and_draft_fallback(monkeypatch):
+    _, trace = run.start_trace("Acme", domain="acme.test")
+    reference = date(2026, 11, 28)
+    trace.update(mode="live", research_date=reference.isoformat())
+    trace["versions"]["model"] = "test-model"
+    rows = {
+        "yes": ("https://acme.test/migration", "filing", "Acme is adding regression tests for its core ledger migration."),
+        "weak": ("https://example.test/hiring", "jobs", "Acme is hiring COBOL engineers."),
+        "no": ("https://example.org/office", "news", "Acme opened a retail office in Singapore."),
+    }
+    observations = {}
+    for rating, (url, kind, claim) in rows.items():
+        source = {"id": rating, "url": url, "type": kind}
+        trace["sources"].append(source)
+        observations[rating] = (url, kind, reference, claim, source)
+    evidence.register_fact(trace, trace["sources"][-1], reference, rows["no"][2], "pressure")
+    industry = {"value": "Banking", "claim": "Acme is a bank.", "url": "https://acme.test/about"}
+    trace["company_brief"] = {"details": {"industry": industry}}
+    monkeypatch.setattr(evidence, "collect_documents", lambda *args: ([], []))
+    monkeypatch.setattr(evidence, "classify", lambda *args: ({
+        "named_migration": [observations["yes"], observations["no"]],
+        "legacy_stack_hiring": [observations["weak"]],
+    }, {}))
+    monkeypatch.setattr(evidence, "append_context", lambda *args: None)
+    monkeypatch.setattr(evidence, "digest_pages", lambda *args, **kwargs: {})
+
+    def model(_snapshots, _spend, _model, prompt, inputs):
+        assert inputs["account_industry"] == industry
+        if prompt == evidence.RELEVANCE_PROMPT:
+            assert {row["claim"] for row in inputs["results"].values()} == {row[2] for row in rows.values()}
+            by_claim = {row[2]: rating for rating, row in rows.items()}
+            return {"ratings": {key: by_claim[row["claim"]] for key, row in inputs["results"].items()}}
+        assert [card["devin_relevance"] for card in inputs["cards"]] == ["yes", "weak"]
+        assert all(rows["no"][2] != fact["claim"] for card in inputs["cards"] for fact in card["facts"])
+        return {"cards": {card["signal"]: {"why_it_matters": "Review the sourced claim.",
+                                          "suggested_pilot": "Confirm whether a pilot makes sense."}
+                          for card in inputs["cards"]}}
+
+    monkeypatch.setattr(evidence, "model_json", model)
+    evidence.research_evidence(trace, {"max_spend": 1})
+
+    summary = evidence.evidence_summary(trace, preserve_batch_job=False)
+    strong, weak = summary["cards"]
+    assert strong["independent_sources"] == 1
+    assert [card["sources"][0]["devin_relevance"] for card in (strong, weak)] == ["yes", "weak"]
+    assert any("rated No" in row["reason"] for row in summary["dropped"])
+    assert all(row["claim"] != rows["no"][2] for row in summary["fallback_signals"])
+    assert all(claim != rows["no"][2] for _, claim in drafts.company_news_facts(trace))
+    assert drafts.draft_signal_metadata(summary, weak, has_facts=True)[0] == "weak"
 
 
 def test_calendar_cutoff_precedes_evidence_scoring_and_corroboration():

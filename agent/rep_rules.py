@@ -128,3 +128,35 @@ def update_rule(rule_id, *, text=None, enabled=None, delete=False, root=ROOT):
         lines[source["line"]] = render_rule(row)
     save_rulebook(root, previous, lines, version + 1, "Delete" if delete else "Edit")
     return {**row, "status": status, "version": version + 1}
+
+
+def replace_active_rules(text, version, *, root=ROOT):
+    before, current, rows = read_rulebook(root)
+    if version != current:
+        raise ValueError("The rules changed. Reload Feedback before saving.")
+    if not isinstance(text, str):
+        raise ValueError("Enter one rule per line.")
+    wanted = list(dict.fromkeys(clean_rule_text(line) for line in text.splitlines() if line.strip()))
+    if wanted == [row["text"] for row in rows if row["enabled"]]:
+        return {"version": current}
+    existing = {row["text"]: row for row in rows}
+    updated = []
+    for body in wanted:
+        if body in existing:
+            updated.append({**existing[body], "enabled": True})
+        else:
+            kind = "hard" if enforceable(body) else "soft"
+            updated.append({"text": body, "kind": kind, "enabled": True, "origin": "typed",
+                            "id": "r_" + stable_key(kind, body)[:16]})
+    updated.extend({**row, "enabled": False} for row in rows if row["text"] not in wanted)
+    rule_lines = {row["line"] for row in rows}
+    lines = []
+    for index, line in enumerate(before.splitlines()):
+        if index in rule_lines:
+            continue
+        lines.append(line)
+        for kind in ("hard", "soft"):
+            if line.strip().lower() == f"## {kind}":
+                lines.extend(render_rule(row) for row in updated if row["kind"] == kind)
+    save_rulebook(root, before, lines, current + 1, "Update active")
+    return {"version": current + 1}

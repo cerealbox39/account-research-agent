@@ -5,6 +5,7 @@ import pytest
 import yaml
 
 from agent import cli, core, drafts, positioning, run, sources
+from agent.crm import outreach_case_examples
 from agent.outreach_copy import outreach_lines, split_intro
 
 
@@ -21,6 +22,18 @@ def model_with_valid_placeholders(_snapshots, _spend, _model, _prompt, inputs):
         return {"text": "\n\n".join(parts), "subject": ""}
 
     return {"drafts": {row["id"]: layout(row) for row in inputs["slots"]}}
+
+
+@pytest.mark.parametrize("facts", [[], [("f_source", "Example announced an API migration.")]])
+def test_single_contact_can_draft_email_and_linkedin_with_sparse_evidence(facts):
+    contact = {"id": "c_test", "name": "Example Lead", "centre": "engineering_platform", "include_in_plan": False}
+    trace = {"route": {"name": "direct"}, "contacts": [contact], "paths": {"connectors": [], "partners": []}}
+    rows = list(drafts.slot_plan(trace, contact, [0, 3, 7], facts, allow_generic=not facts,
+                                template_sequence=True, include_linkedin=True))
+    assert [(row["channel"], row["day"], row["fact"]) for row in rows] == [
+        (channel, 0, facts[0] if facts else None) for channel in ("email", "linkedin")
+    ]
+    assert len({row["id"] for row in rows}) == 2
 
 
 def test_draft_correction_keeps_valid_slots_and_records_their_own_response_keys(monkeypatch):
@@ -151,6 +164,93 @@ def test_employee_count_is_not_used_as_company_news():
     assert drafts.company_news_facts(trace) == [("f_evidence_news", "Acme announced a ledger migration.")]
 
 
+@pytest.mark.parametrize(("industry", "include_work", "expected_customer", "expected_result"), [
+    ("Financial technology", True, "EBANX", "92% Share of merged PRs authored by Devin"),
+    ("Technology", True, "Airbyte", "700+ Integrations whose docs are kept up-to-date by Devin"),
+    ("Healthcare", False, None, None),
+])
+def test_first_email_uses_one_trigger_and_one_exact_matching_customer_result(
+        monkeypatch, warm_sequence, industry, include_work, expected_customer, expected_result):
+    from agent.approval import check_plan
+
+    _, trace = warm_sequence()
+    trace.update(mode="live", evidence=[], drafts=[], research_date="2026-12-01")
+    trace["route"]["name"] = "direct"
+    domain = trace["input"]["domain"]
+    trace["sources"].append({"id": "s_test_about", "url": f"https://{domain}/about"})
+    trace["facts"].append({"id": "f_industry_test", "source": "s_test_about", "event_date": "2026-11-28",
+                          "claim": f"Our industry is {industry}.", "value": industry})
+    trace["report_summary"] = {"why_now": [{
+        "url": f"https://{domain}/funding", "event_date": "2026-08-10",
+        "claim": "The company raised Series H funding.",
+    }]}
+    trace["ai_overview"] = {"sections": {"deploy": [{
+        "url": f"https://{domain}/engineering", "event_date": "2026-07-15",
+        "claim": "BuildFlow is an internal software platform for coding agents that maintains partner integrations.",
+    }] if include_work else []}}
+    monkeypatch.setattr(drafts, "model_json", model_with_valid_placeholders)
+    rows = drafts.research_drafts(trace, {"max_spend": 5}, contact_id="c_james")
+    first = next(row for row in rows if row["kind"] == "first_email" and row["route"] == "direct")
+    text = first["text"]
+    assert 60 <= len(text.split()) <= 90
+    assert len(first["subject"].split()) < 6
+    assert "The company raised Series H funding. That may" in text
+    assert "I'd guess" in text
+    assert text.count("?") == 1
+    assert "!" not in text and "Congrats" not in text
+    assert first["first_touch"]["angle"] == "Engineering owner"
+    assert first["facts_used"][0].startswith("f_outreach_report_")
+    if expected_customer:
+        assert first["proof"]["name"] == expected_customer
+        assert first["proof"]["published_metric"] == expected_result
+        assert expected_result in text
+        assert len(first["facts_used"]) == 2
+        assert text.count("case study") == 1
+    else:
+        assert first["proof"] is None
+        assert len(first["facts_used"]) == 1
+        assert "case study" not in text
+
+    steps = [{**row, "status": "draft"} for row in rows]
+    def checks():
+        _, results = check_plan(trace, steps, ["c_james"], first["touch"], {}, {}, prefer_email=True)
+        return {row["id"]: row["result"] for row in results}
+
+    assert checks()["sourced_claims"] == "pass"
+    assert checks()["verified_numbers"] == "pass"
+    if expected_result:
+        first["text"] = text.replace(expected_result, expected_result.replace("92%", "91%").replace("700+", "701+"))
+        assert checks()["sourced_claims"] == "fail"
+        assert checks()["verified_numbers"] == "fail"
+
+
+def test_gatekeeper_is_skipped_in_bulk_and_gets_a_review_focused_email_when_requested(monkeypatch, warm_sequence):
+    _, trace = warm_sequence()
+    trace.update(mode="live", evidence=[], drafts=[], research_date="2026-12-01")
+    trace["route"]["name"] = "direct"
+    person = next(row for row in trace["contacts"] if row["id"] == "c_james")
+    person["title"] = "Head of Enterprise Architecture"
+    person["include_in_plan"] = True
+    monkeypatch.setattr(drafts, "model_json", model_with_valid_placeholders)
+    bulk = drafts.research_drafts(trace, {"max_spend": 5})
+    assert all(row["contact"] != "c_james" for row in bulk)
+
+    requested = drafts.research_drafts(trace, {"max_spend": 5}, contact_id="c_james", include_linkedin=True)
+    (email,) = requested
+    assert email["first_touch"]["angle"] == "Gatekeeper"
+    assert email["text"].split("\n\n")[1].startswith("I’m reaching out about how your team could review work from Devin.")
+    assert email["proof"] is None and email["facts_used"] == []
+    assert 60 <= len(email["text"].split()) <= 90
+
+
+def test_peer_matching_without_industry_requires_relevant_work_and_excludes_account():
+    trace = {"input": {"name": "Airbyte, Inc.", "domain": "airbyte.com"}, "facts": [], "sources": []}
+    assert outreach_case_examples(trace, "The company raised a funding round.") == []
+    examples = outreach_case_examples(trace, "The team is maintaining API connectors.")
+    assert examples and all("integration" in row["use_cases"] for row in examples)
+    assert not {"Airbyte", "Crossmint", "Exa"}.intersection(row["name"] for row in examples)
+
+
 def test_warm_and_direct_drafts_track_sequence(tmp_path, monkeypatch, warm_sequence):
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline drafts used the network"))
@@ -199,6 +299,37 @@ def test_inline_edit_diff_and_focus_regeneration_are_contact_scoped(tmp_path, mo
     assert all(row["focus_signal"] == "e_missing_role" and row["icp_branch"] == "signal_and_pilot"
                for row in changed if row["contact"] == "c_linh")
     assert next(row for row in changed if row["id"] == first["id"]) == edited
+
+
+def test_overlong_first_email_compacts_or_blocks_only_its_touch(monkeypatch, warm_sequence):
+    monkeypatch.setattr(drafts, "account_objective", lambda *_: None)
+    run_id, original = warm_sequence()
+    first = next(row for row in original["drafts"] if row["contact"] == "c_james" and row["kind"] == "first_email")
+    rules = drafts.active_rules((drafts.ROOT / "rules" / "rep-rules.md").read_text())
+    supported_body = first["text"].split("\n\n")[:3]
+    limit = len(" ".join(supported_body).split())
+
+    def limited_rules(_):
+        return {**rules, "hard": [*rules["hard"], f"Maximum first-email word count: {limit}"]}
+
+    monkeypatch.setattr(drafts, "active_rules", limited_rules)
+    compact = next(row for row in core.regenerate(run_id, contact_id="c_james") if row["id"] == first["id"])
+    assert compact["text"] == "\n\n".join(supported_body)
+    assert compact["facts_used"] == first["facts_used"]
+    assert compact["word_count"] == limit
+
+    limit = 1
+    regenerated = core.regenerate(run_id, contact_id="c_james")
+    assert regenerated and all(row["kind"] != "first_email" for row in regenerated)
+    step = next(row for row in core.load_sequence(run_id) if row["id"] == first["id"])
+    assert step["status"] == "blocked"
+    assert "maximum 1" in step["reason"]
+    assert any(row["contact"] == "c_linh" for row in core.load_trace(run_id)["drafts"])
+
+    blocked_run, trace = warm_sequence()
+    assert trace["pipeline_status"]["drafts"] == "complete"
+    assert trace["drafts"]
+    assert any(row["status"] == "blocked" for row in core.load_sequence(blocked_run))
 
 
 def test_offline_missing_new_settings_snapshot_does_not_overwrite_text(tmp_path, monkeypatch):
@@ -374,6 +505,7 @@ def test_offline_positioning_cli_replays_pending_proposal(
     path = tmp_path / relative
     path.parent.mkdir()
     active = (drafts.ROOT / relative).read_bytes()
+    next_version = drafts.document_version(active.decode()) + 1
     path.write_bytes(active)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline positioning used the network"))
     monkeypatch.setattr(core, "propose_positioning", partial(positioning.propose_positioning, root=tmp_path))
@@ -389,7 +521,7 @@ def test_offline_positioning_cli_replays_pending_proposal(
     assert yaml.safe_load(proposal.read_text())["status"] == "pending"
 
     assert cli.main(["refresh-positioning", "--approve", response["id"]]) == 0
-    assert capsys.readouterr().out == "Approved positioning v2\n"
+    assert capsys.readouterr().out == f"Approved positioning v{next_version}\n"
     assert "Public source updates for review" in path.read_text()
 
     (tmp_path / "rules").symlink_to(drafts.ROOT / "rules", target_is_directory=True)
@@ -397,7 +529,7 @@ def test_offline_positioning_cli_replays_pending_proposal(
     monkeypatch.setattr(drafts, "ROOT", tmp_path)
     run_id, trace = warm_sequence()
     repeat_id, repeat = warm_sequence()
-    assert trace["versions"]["positioning"] == 2
+    assert trace["versions"]["positioning"] == next_version
     assert trace["pipeline_status"]["drafts"] == "complete"
     assert {row["contact"] for row in trace["drafts"]} == {"c_linh", "c_james"}
     for field in ("contacts", "evidence", "route", "paths", "rules_hash", "drafts"):
@@ -648,3 +780,64 @@ def test_new_role_congrats_not_sent_to_colleague_and_blocked_if_added(tmp_path, 
     core.save_trace(t)
     checks = {c["id"]: c["result"] for c in core.run_checks(run_id, contact_ids=["c_james"], touch=1)}
     assert checks["sourced_claims"] == "fail"
+
+
+@pytest.mark.parametrize("has_clean_report", [True, False])
+def test_drafts_skip_mixed_careers_page_text_in_saved_evidence(monkeypatch, warm_sequence, has_clean_report):
+    from agent.approval import check_plan
+
+    _, trace = warm_sequence()
+    trace.update(mode="live", drafts=[], research_date="2026-12-01")
+    trace["route"]["name"] = "direct"
+    next(row for row in trace["contacts"] if row["id"] == "c_james")["name"] = "Xijing Dai"
+    junk = (
+        "ch-airwallex-secures-320-million-new-funding-round-11-billion-valuation-2026-06-26/) "
+        "### Featured jobs Find the challenge that’s yours to own. "
+        "[View all jobs](https://careers.airwallex.com/jobs/) ## Role ## Team ## Location "
+        "Senior Software Engineer ![SG](data:image/svg+xml,<svg>)."
+    )
+    fact = {**trace["facts"][0], "id": "f_evidence_careers_page", "claim": junk, "quote": junk}
+    trace["facts"] = [fact]
+    trace["evidence"] = [{**trace["evidence"][0], "id": "e_eng_hiring", "signal": "eng_hiring", "facts": [fact["id"]]}]
+    if has_clean_report:
+        trace["report_summary"] = {"why_now": [{
+            "url": "https://example.test/newsroom/financing", "event_date": "2026-11-24",
+            "claim": "The company raised Series H funding.",
+        }]}
+
+    def model(snapshots, spend, selected, prompt, inputs):
+        assert all((row["fact"] or {}).get("id") != fact["id"] for row in inputs["slots"])
+        return model_with_valid_placeholders(snapshots, spend, selected, prompt, inputs)
+
+    monkeypatch.setattr(drafts, "model_json", model)
+    rows = drafts.research_drafts(trace, {"max_spend": 5}, contact_id="c_james",
+                                  focus_signal="e_eng_hiring", include_linkedin=True)
+    assert {row["channel"] for row in rows} == {"email", "linkedin"}
+    email = next(row for row in rows if row["channel"] == "email")
+    assert email["text"].startswith("Hi Xijing,\n\n")
+    assert "Featured jobs" not in email["text"] and "https" not in email["text"]
+    assert fact in trace["facts"]
+    if has_clean_report:
+        assert "The company raised Series H funding." in email["text"]
+        assert email["facts_used"][0].startswith("f_outreach_report_")
+    else:
+        assert email["outreach_angle"] == "generic_opener"
+        assert "Is there a recurring ticket you'd want to see Devin take on first?" in email["text"]
+        assert not email["facts_used"]
+
+    steps = [{**row, "status": "draft"} for row in rows]
+    _, checks = check_plan(trace, steps, ["c_james"], email["touch"], {}, {}, prefer_email=True)
+    assert next(row for row in checks if row["id"] == "sourced_claims")["result"] == "pass"
+
+    # The next review also catches bad copy generated before the fix.
+    email.update(text=f"Hi Xijing,\n\n{junk}\n\nBest,", facts_used=[fact["id"]])
+    _, checks = check_plan(trace, steps, ["c_james"], email["touch"], {}, {}, prefer_email=True)
+    assert next(row for row in checks if row["id"] == "sourced_claims")["result"] == "fail"
+
+
+def test_report_matches_published_bank_clients_using_cited_company_description():
+    from agent.crm import matching_customer_cases
+    trace = {"input": {"name": "DBS", "domain": "dbs.com"}, "facts": [], "sources": [],
+             "business_report": {"sections": {"company": [{"claim": "DBS is a Singapore-based bank.",
+                                                            "url": "https://dbs.com/about"}]}}}
+    assert {case["name"] for case, _, _ in matching_customer_cases(trace, "")} == {"Itaú", "Nubank"}

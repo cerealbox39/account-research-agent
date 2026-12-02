@@ -7,6 +7,7 @@ from .config import ROOT
 from .model import model_json
 from .outreach_copy import PHOTO_POSITION_NOTE
 from .rep_rules import clean_rule_text, enforceable
+from .research_execution import useful_research
 from .sources import CompanySite, ResearchError, Snapshots, Spend, public_url, redact, scope, stable_key
 
 TAGS = {"too long", "wrong person", "weak evidence", "wrong angle", "don't lead with security"}
@@ -15,7 +16,7 @@ PROMPT = """Turn rep feedback and draft edit diffs into reusable plain-language 
 PANEL_ORDER = ("section_nav", "my_notes", "source_health")
 
 
-def propose_rules(trace, config, *, contact_id, tags, text):
+def propose_rules(trace, config, *, contact_id, tags, text, on_queued=None):
     known = {row["id"] for row in trace["contacts"]}
     if contact_id is not None and contact_id not in known:
         raise ValueError("Unknown feedback contact")
@@ -30,8 +31,16 @@ def propose_rules(trace, config, *, contact_id, tags, text):
     if not origins:
         raise ValueError("Supply feedback tags, text, or a saved edit")
     entry = {"id": "fb_" + stable_key(trace["run_id"], data)[:16], "type": "draft_feedback", **data}
-    if any(row["id"] == entry["id"] for row in trace["feedback"]):
-        return [row for row in trace["rule_candidates"] if row["feedback_id"] == entry["id"]]
+    previous = next((row for row in trace["feedback"] if row["id"] == entry["id"]), None)
+    if previous is not None:
+        if previous.get("rule_analysis") != "pending":
+            return [row for row in trace["rule_candidates"] if row["feedback_id"] == entry["id"]]
+        entry = previous
+    else:
+        entry.update(timestamp=datetime.now(timezone.utc).isoformat(), destination="gtm_engineer", rule_analysis="pending")
+        if on_queued:
+            trace["feedback"].append(entry)
+            on_queued(trace)
     spend = Spend(config["max_spend"])
     spend.add(trace["totals"])
     try:
@@ -53,7 +62,9 @@ def propose_rules(trace, config, *, contact_id, tags, text):
         key = "rc_" + stable_key(entry["id"], wording, kind)[:16]
         rows[key] = {"id": key, "text": wording, "origin": row["origin"], "kind": kind,
                      "status": "pending", "feedback_id": entry["id"]}
-    trace["feedback"].append(entry)
+    entry["rule_analysis"] = "complete"
+    if previous is None and on_queued is None:
+        trace["feedback"].append(entry)
     trace["rule_candidates"].extend(rows.values())
     return list(rows.values())
 
@@ -116,7 +127,61 @@ def queue_research(trace, *, kind, section, quote, fact_id, text, source_url):
     fields = highlight(trace, section, quote, fact_id)
     return save_research_item(trace, "research_review", {
         **fields, "kind": kind, "status": "pending", "text": redact(text.strip()), "source_url": public_url(source_url),
+        "destination": "gtm_engineer",
     })
+
+
+def research_run_status(trace):
+    pipeline = trace.get("pipeline_status") or {}
+    stages = {step: pipeline.get(step) for step in ("company", "contacts", "evidence", "route")}
+    execution = trace.get("research_execution") or {}
+    if execution.get("state") == "running":
+        return "unfinished", None
+    model_failure = trace.get("research_model_unavailable") or {}
+    for step, status in stages.items():
+        if status not in (None, "pending", "complete", "deferred") and step != model_failure.get("step"):
+            return "failed", f"{step.capitalize()}: {redact(str(status))}"
+    if execution.get("state") == "failed":
+        return "failed", "Research stopped before it could finish."
+    if model_failure or "deferred" in stages.values():
+        return ("partial", "Some research steps could not finish.") if useful_research(trace) else (
+            "failed", "The model was unavailable and no supported findings were saved.")
+    if not all(status == "complete" for status in stages.values()):
+        return "unfinished", None
+    for report in ("business_report", "ai_overview"):
+        if status := (trace.get(report) or {}).get("status"):
+            return ("partial" if useful_research(trace) else "failed"), redact(str(status))
+    if trace.get("synthesis_status"):
+        return ("partial" if useful_research(trace) else "failed"), redact(trace["synthesis_status"])
+    if any(status == "gap" for status in (execution.get("sections") or {}).values()):
+        return ("partial" if useful_research(trace) else "failed"), "Some report sections have no supported findings."
+    return "success", None
+
+
+def engineer_dashboard(records):
+    runs, requests = [], []
+    for row, trace in records:
+        account = (row["domain"] or "").casefold().removeprefix("www.").rstrip(".")
+        if not account:
+            account = "name:" + " ".join((row["company"] or "Unnamed account").casefold().split())
+        status, detail = research_run_status(trace)
+        runs.append({**row, "account": account, "status": status, "status_detail": detail,
+                     **({"timing": metrics} if (metrics := trace.get("research_execution")) else {})})
+        for item in trace.get("feedback") or ():
+            kind = item.get("type")
+            if kind not in {"draft_feedback", "research_review"}:
+                continue
+            category = "draft" if kind == "draft_feedback" else "bug" if item.get("section") == "Application bug" else "research"
+            contact = next((person.get("name") for person in trace.get("contacts", [])
+                            if item.get("contact_id") and person.get("id") == item["contact_id"]), None)
+            requests.append({
+                **{field: item.get(field) for field in ("id", "text", "quote", "section", "kind", "source_url",
+                                                        "timestamp", "tags")},
+                "run_id": row["run_id"], "account": account, "company": row["company"], "domain": row["domain"],
+                "category": category, "contact": contact, "status": item.get("status") or "pending",
+            })
+    requests.sort(key=lambda item: item["timestamp"] or "", reverse=True)
+    return {"runs": runs, "requests": requests}
 
 
 def approve_research(trace, item_id, *, refresh_source, root=ROOT):

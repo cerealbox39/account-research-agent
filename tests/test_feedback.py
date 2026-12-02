@@ -101,9 +101,10 @@ def test_too_long_after_positioning_approval(
 
     proposal = core.refresh_positioning(offline=True)
     assert proposal["status"] == "pending"
-    assert core.approve_positioning(proposal["id"])["version"] == 2
+    next_version = core.positioning_version() + 1
+    assert core.approve_positioning(proposal["id"])["version"] == next_version
     run_id, initial = warm_sequence()
-    assert initial["versions"]["positioning"] == 2
+    assert initial["versions"]["positioning"] == next_version
     original = next(row for row in initial["drafts"] if row["id"] == "d_c_james_01")
     if with_edit:
         core.edit_draft(run_id, "c_james", "email", 1, text=original["text"].rsplit("\n\n", 1)[0])
@@ -178,6 +179,45 @@ def test_outcome_metrics_report_example_without_changing_scoring(warm_sequence):
     assert core.load_trace(run_id)["evidence"] == before["evidence"]
 
 
+def test_gtm_inbox_keeps_requests_when_draft_analysis_fails_and_shows_run_outcomes(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from agent.web import create_app
+
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    ids = iter(("r_gtm_success", "r_gtm_failure"))
+    monkeypatch.setattr(run, "new_run_id", lambda: next(ids))
+    run_id, trace = run.start_trace("Acme", domain="acme.test")
+    trace["mode"] = "live"
+    trace["pipeline_status"] = dict.fromkeys(("company", "contacts", "evidence", "route"), "complete")
+    trace["pipeline_status"]["drafts"] = "pending"
+    core.save_trace(trace)
+    failed_id, failed = run.start_trace("Acme", domain="acme.test")
+    failed["mode"] = "live"
+    failed["pipeline_status"] = {"company": "Provider failed"}
+    core.save_trace(failed)
+
+    def unavailable(*args, **kwargs):
+        saved = core.load_trace(run_id)
+        assert any(item["type"] == "draft_feedback" for item in saved["feedback"])
+        raise sources.ResearchError("Analysis unavailable")
+
+    monkeypatch.setattr(feedback, "model_json", unavailable)
+    with TestClient(create_app(), base_url="http://localhost") as client:
+        for action, data in [
+            ("research-feedback", {"kind": "wrong", "section": "Recommended next step", "text": "Use plain language."}),
+            ("bug-feedback", {"text": "The card flickers."}),
+            ("feedback", {"text": "Make the draft shorter."}),
+            ("feedback", {"text": "Make the draft shorter."}),
+        ]:
+            response = client.post(f"/api/runs/{run_id}/{action}", json={"data": data})
+            assert response.status_code == 200, response.text
+        inbox = client.get("/api/gtm-engineer").json()
+    assert {row["run_id"]: row["status"] for row in inbox["runs"]} == {run_id: "success", failed_id: "failed"}
+    assert len(inbox["requests"]) == 3
+    assert {item["category"] for item in inbox["requests"]} == {"draft", "research", "bug"}
+    assert {item["account"] for item in inbox["requests"]} == {"acme.test"}
+
+
 def test_research_comment_accepts_why_now_excerpt_without_photo_notes():
     claim = "Ms Gillian Chua, UOB (seated right) and Mr David Nguyen, FPT (seated left) signed an MoU on 29 May 2026."
     trace = {"run_id": "r_uob", "feedback": [], "facts": [{"id": "f_mou", "claim": claim, "quote": claim}]}
@@ -187,3 +227,19 @@ def test_research_comment_accepts_why_now_excerpt_without_photo_notes():
     with pytest.raises(ValueError, match="known fact and excerpt"):
         feedback.comment(trace, quote="UOB and Mr Someone Else", section="why-now",
                          author="Rep", text="Not in the fact", fact_id="f_mou")
+
+
+def test_bulk_active_rules_reach_writer_and_guard_stale_edits(tmp_path, monkeypatch):
+    from agent.drafts import active_rules
+    from agent.rep_rules import RULES_PATH
+    path = tmp_path / RULES_PATH
+    path.parent.mkdir()
+    path.write_text("# Rep rules (version 1)\n\n## Hard\n- Do not include unverified numbers.\n\n## Soft\n- Old style.\n")
+    monkeypatch.setattr(core, "ROOT", tmp_path)
+    changes = {"text": "Do not include unverified numbers.\nMaximum first-email word count: 65\nUse short paragraphs.", "version": 1}
+    core.update_settings("active_rules", changes)
+    assert active_rules(path.read_text()) == {"hard": changes["text"].splitlines()[:2],
+                                             "soft": ["Use short paragraphs."]}
+    assert core.get_settings("active_rules")["version"] == 2
+    with pytest.raises(ValueError, match="rules changed"):
+        core.update_settings("active_rules", changes)

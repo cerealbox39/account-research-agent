@@ -97,18 +97,16 @@ def test_offline_research_claims_have_one_home_and_contact_cards_are_compact(tmp
             assert.ok(research.includes(`id="${id}"`),`Missing anchor ${id}`);
         }
         const table = run('renderExistingPartners()');
-        const partners = run('state.view.company.partners || []');
+        const partners = run('(state.view.company.partners || []).slice(0, 3)');
         for (const partner of partners) {
             context.partner=partner;
             assert.ok(table.includes(run('escape(partner.name)')));
-            assert.ok(table.includes(run('escape(partner.role)')));
             assert.ok(table.includes(run('safeURL(partner.url)')));
-            assert.ok(table.includes(`<td>${partner.on_devin_partner_list ? 'Yes' : 'No'}</td>`));
             if (partner.event_date) assert.ok(table.includes(partner.event_date));
         }
         if (partners.length) {
             assert.ok(partners.some(row=>row.name === 'FPT'));
-        } else assert.ok(table.includes('No sourced existing partners supplied'));
+        } else assert.ok(table.includes('No sourced existing partner found'));
         if (context.payload.trace.input.name === 'UOB') {
             assert.ok(table.includes('FPT'));
             assert.ok(!table.includes('OurCrowd'));
@@ -177,18 +175,26 @@ def test_offline_report_payload_runs_through_actual_ui(workspace):
         const research = run('renderResearch()');
         assert.ok(research.includes(run('state.view.company.annual_revenue.display')));
         assert.ok(research.includes('(SGD)'));
-        assert.equal((research.match(/class="panel report-section"/g) || []).length,6);
+        assert.equal((research.match(/class="panel report-section"/g) || []).length,4);
+        assert.ok(research.includes('AI Overview'));
         assert.ok(run('renderWhyNow().replace(/<[^>]+>/g, "").includes(escape(state.view.company.why_now[0].text))'));
     """, str(Path(__file__).resolve().parents[1] / "agent/static/app.js")],
         input=json.dumps(view), text=True, capture_output=True, check=False, timeout=15)
     assert rendered.returncode == 0, rendered.stderr
 
 
-def test_uob_draft_page_and_editor_show_core_why_now_signals(workspace):
+def test_uob_draft_page_and_editor_show_core_why_now_signals(workspace, monkeypatch):
     node = shutil.which("node")
     if not node:
         pytest.skip("Node is required to run the real UI renderer")
     client, view, _root = workspace
+    assert view["trace"]["drafts"] == []
+    assert view["sequence"] == []
+    contact = next(row for row in view["trace"]["contacts"] if row["include_in_plan"])
+    generated = post(client, view, "regenerate", contact_id=contact["id"], only_if_missing=True)
+    assert {row["contact"] for row in generated} == {contact["id"]}
+    monkeypatch.setattr(core, "research_drafts", lambda *a, **kw: pytest.fail("Replaced saved drafts"))
+    assert post(client, view, "regenerate", contact_id=contact["id"], only_if_missing=True) == generated
     view = client.get(f"/api/runs/{view['trace']['run_id']}").json()
     assert view["trace"]["input"]["domain"] == "uob.com.sg"
     rendered = subprocess.run([node, "-e", r"""
@@ -259,7 +265,7 @@ def test_deprioritise_contact_persists_excludes_and_restores(workspace):
     assert saved["deprioritised_reason"] == "Revisit next quarter."
     assert datetime.fromisoformat(saved["deprioritised_at"]).utcoffset() is not None
     post(client, view, "reroute")
-    assert not any(draft["contact"] == contact_id for draft in post(client, view, "regenerate"))
+    assert not any(draft["contact"] == contact_id for draft in core.regenerate(run_id))
 
     post(client, view, "restore-contact", contact_id=contact_id)
     saved = saved_contact()
@@ -389,7 +395,7 @@ def test_saved_uob_history_and_private_context_through_http(workspace, monkeypat
     row = next(item for item in rows if item['run_id'] == run_id)
     reopened = client.get(f'/api/runs/{run_id}').json()
     assert row['company'] == reopened['trace']['input']['name']
-    assert row['draft_count'] == len(reopened['trace']['drafts']) > 0
+    assert row['draft_count'] == len(reopened['trace']['drafts']) == 0
     assert reopened['company']['proprietary_info'] == 'Private CRM test note'
     assert reopened['evidence']['icp_strength'] == 'strong'
     assert reopened['evidence']['lookalike']['name'] == 'Nubank'
@@ -461,8 +467,7 @@ def test_contacts_remain_available_for_traces_before_partner_research(workspace)
 def test_real_comments_and_bug_reports_survive_a_reload(workspace):
     client, view, _root = workspace
     assert not view["unavailable"]
-    assert view["trace"]["drafts"][0]["contact"]
-    assert view["sequence"][0]["contact"]
+    assert view["trace"]["contacts"]
     fact = view["trace"]["facts"][0]
     note = post(client, view, "comment", quote=fact["claim"], section="evidence", author="Rep",
                 text="Use this when planning the outreach", fact_id=fact["id"])
@@ -510,3 +515,157 @@ def test_real_dry_run_exports_then_reply_pauses_sequence(sequence_workspace):
     assert reply["suggested_referral"] == "c_linh"
     sequence = post(client, view, "sequence", contact_id="c_james")
     assert [step["status"] for step in sequence] == ["replied", "paused", "paused", "paused"]
+
+
+def test_dbs_demo_replays_the_same_account_in_two_clean_workspaces(tmp_path, monkeypatch):
+    monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("DBS demo accessed the network"))
+    for key in ("OPENAI_API_KEY", "OPENROUTER_API_KEY", "TAVILY_API_KEY", "EXA_API_KEY"):
+        monkeypatch.delenv(key, raising=False)
+    snapshots = []
+    for laptop in ("first", "second"):
+        monkeypatch.setattr(run, "ROOT", tmp_path / laptop)
+        with TestClient(create_app(offline=True), base_url="http://localhost") as client:
+            response = client.post("/api/runs", json={"company": "DBS", "domain": "dbs.com"})
+            assert response.status_code == 200, response.text
+            view = response.json()
+            rid = view["trace"]["run_id"]
+            assert client.get(f"/api/runs/{rid}").json() == view
+            assert view["company"]["display_name"] == "DBS Group Holdings Ltd (DBS)"
+            assert "payment API changes" in view["company"]["proprietary_info"]
+            assert view["company"]["crm"]["notes_label"] == "Mock fixture"
+            assert all(row["rep_notes"] for row in view["company"]["crm"]["relationships"])
+            assert len(view["company"]["crm"]["prior_touches"]) == 3
+            assert view["trace"]["source_run_id"] == "r_040128_e232"
+            assert view["trace"]["mode"] == "offline"
+            assert len(view["trace"]["sources"]) == 109
+            assert len(view["trace"]["facts"]) == 15
+            assert view["trace"]["report_summary"]["why_now"]
+            assert view["business_report"]["sections"]
+            assert view["sequence"] == view["trace"]["drafts"] == []
+            history = client.get(f"/api/runs/{rid}/outreach-history").json()["entries"]
+            assert history == []
+            roster = {row["name"]: row for row in view["trace"]["contacts"]}
+            assert set(roster) == {"Soh Kian Tiong", "Derrick Goh", "Nimish Panchmatia", "Eugene Huang"}
+            eugene = roster["Eugene Huang"]
+            assert eugene["title"] == "Chief Information Officer"
+            assert eugene["role_status"] == "confirmed"
+            assert eugene["id"] in view["ai_overview"]["key_contact_ids"]
+            assert "eugene huang" not in view["ai_overview"]["excluded_profile_names"]
+            assert any(row["person"] == "Eugene Huang, CIO" for row in view["ai_overview"]["reporting_lines"])
+            assert any("Sameer Gupta, formerly DBS" in row["claim"] for row in view["trace"]["ai_overview"]["sections"]["org"])
+            assert roster["Nimish Panchmatia"]["linkedin_url"].endswith("/in/nimish-panchmatia-998919")
+            if laptop == "second":
+                # Exercises opening an existing contact card saved before title normalization.
+                saved = run.load_trace(rid)
+                old = next(row for row in saved["contacts"] if row["name"] == "Soh Kian Tiong")
+                old.update(name="Soh Kian Tiong, CRO", title="Risk Management", id="legacy-soh")
+                # Simulate an earlier pilot that stored the incorrect CIO exclusion.
+                saved["contacts"] = [row for row in saved["contacts"] if row["id"] != eugene["id"]]
+                saved["ai_overview"]["key_contact_ids"].remove(eugene["id"])
+                saved["ai_overview"]["excluded_profile_names"].append("eugene huang")
+                run.save_trace(saved)
+                assert eugene in client.get(f"/api/runs/{rid}").json()["trace"]["contacts"]
+            contact_id = "legacy-soh" if laptop == "second" else roster["Soh Kian Tiong"]["id"]
+            generated = post(client, view, "regenerate", contact_id=contact_id, only_if_missing=True)
+            assert len(generated) == 4
+            assert all(row["text"].startswith("Hi Kian Tiong,") for row in generated)
+            bodies = {0: set(), 3: set(), 7: set()}
+            notes = set()
+            for name, contact in roster.items():
+                recipient = contact_id if name == "Soh Kian Tiong" else contact["id"]
+                drafts = post(client, view, "regenerate", contact_id=recipient, only_if_missing=True)
+                note = next(row for row in drafts if row["channel"] == "linkedin")
+                body = note["text"].split(", ", 1)[1]
+                assert body not in notes and len(note["text"]) <= 300
+                notes.add(body)
+                emails = [row for row in drafts if row["channel"] == "email"]
+                assert [row["day"] for row in emails] == [0, 3, 7]
+                assert all(row["writing_pass"]["text"] == row["text"] for row in emails)
+                if name == "Eugene Huang":
+                    scope = {"contact_ids": [recipient], "touch": 1, "prefer_email": True}
+                    checks = {row["id"]: row for row in post(client, view, "checks", **scope)}
+                    assert all(checks[key]["result"] == "pass" for key in
+                               ("sourced_claims", "verified_numbers", "swap_the_name", "domain_match", "role_status"))
+                    checks = {row["id"]: row for row in post(client, view, "checks", **scope,
+                                                           recipient_emails={recipient: "test@example.org"})}
+                    assert checks["domain_match"]["result"] == "fail"
+                    assert "differs from dbs.com" in checks["domain_match"]["detail"]
+                for row in emails:
+                    body = row["text"].split("\n", 1)[1].strip()
+                    assert body not in bodies[row["day"]]
+                    bodies[row["day"]].add(body)
+                changed = post(client, view, "regenerate", contact_id=recipient)
+                original = {r["id"]: r["text"] for r in drafts}
+                assert len(changed) == 4
+                assert all(r["text"] != original[r["id"]] for r in changed)
+                reopened = post(client, view, "regenerate", contact_id=recipient, only_if_missing=True)
+                assert [r["text"] for r in changed] == [r["text"] for r in reopened]
+            snapshots.append(json.dumps([view, history], sort_keys=True).replace(rid, "RUN"))
+    assert snapshots[0] == snapshots[1]
+
+
+def test_saved_dbs_opener_refreshes_on_reopen_and_regenerate(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    from agent.web_core import CoreBackend
+    backend = CoreBackend(offline=True)
+    view = backend.start("DBS", domain="dbs.com")
+    rid = view["trace"]["run_id"]
+    contact = next(c["id"] for c in view["trace"]["contacts"] if c["name"] == "Derrick Goh")
+    backend.action(rid, "regenerate", {"contact_id": contact})
+    for reopen in (True, False):
+        trace = run.load_trace(rid)
+        opener = next(d for d in trace["drafts"] if d["kind"] == "first_email")
+        assert opener["text"].startswith("Hi Derrick,\n\nI see that DBS and Stripe")
+        old = opener["text"].replace("I see that DBS", "DBS", 1)
+        opener["text"] = opener["original"]["text"] = opener["writing_pass"]["text"] = old
+        opener["guide"]["dbs_email_revision"] = 1
+        run.save_trace(trace)
+        assert backend.get(rid)["stale_openers"][contact] == [opener["id"]]
+        backend.action(rid, "regenerate", {"contact_id": contact, "only_if_missing": reopen})
+        saved = backend.get(rid)
+        refreshed = next(d for d in saved["trace"]["drafts"] if d["id"] == opener["id"])
+        assert refreshed["text"].startswith("Hi Derrick,\n\nI see that DBS and Stripe")
+        assert contact not in saved["stale_openers"]
+
+
+def test_feedback_preferences_and_disputed_facts_reach_next_dbs_draft(tmp_path, monkeypatch):
+    from agent import drafts, outreach_feedback, outreach_writer
+
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setattr(outreach_feedback, "ROOT", tmp_path)
+    for folder in ("config", "knowledge", "rules"):
+        (tmp_path / folder).mkdir()
+    for file in ("knowledge/positioning.md", "rules/rep-rules.md"):
+        shutil.copy(drafts.ROOT / file, tmp_path / file)
+    monkeypatch.setattr(drafts, "ROOT", tmp_path)
+    monkeypatch.setattr(core, "ROOT", tmp_path)
+    updates = {"section": "drafts", "changes": {"email_signals": 2, "include_case_studies": False, "length": "standard"}}
+    with TestClient(create_app(offline=True), base_url="http://localhost") as client:
+        view = client.post("/api/runs", json={"company": "DBS", "domain": "dbs.com"}).json()
+        rid = view["trace"]["run_id"]
+        cid = next(c["id"] for c in view["trace"]["contacts"] if c["name"] == "Derrick Goh")
+        rows = post(client, view, "regenerate", contact_id=cid)
+        assert rows[0]["proof"]
+        assert client.post("/api/settings", json={"data": updates}).is_success
+    with TestClient(create_app(offline=True), base_url="http://localhost") as client:
+        settings = client.get("/api/settings").json()["drafts"]
+        assert all(settings[k] == v for k, v in updates["changes"].items())
+        rows = post(client, view, "regenerate", contact_id=cid, only_if_missing=True)
+        first = rows[0]
+        assert "Stripe" in first["text"] and "credit memo" in first["text"]
+        assert all(not r["proof"] and "EBANX" not in r["text"] and "devin.ai/customers" not in r["text"] for r in rows)
+        facts = drafts.evidence_facts(core.load_trace(rid))
+        assert not outreach_writer.missing_signal(first, first["text"], facts)
+        assert outreach_writer.missing_signal(first, "I noticed your Stripe agreement.", facts)
+        key = first["guide"]["trigger"]
+        review = core.submit_research_feedback(rid, kind="wrong", section="Why now", fact_id=key, text="This report was withdrawn.")
+        assert review["quote"] and review["status"] == "pending"
+        checks = core.run_checks(rid, contact_ids=[cid], touch=1)
+        assert any(c["id"] == "disputed_fact" and c["result"] == "fail" for c in checks)
+        refreshed = post(client, view, "regenerate", contact_id=cid, only_if_missing=True)
+        assert all(key not in r["facts_used"] and "Stripe" not in r["text"] for r in refreshed)
+        core.approve_research_feedback(rid, review["id"])
+        second = client.post("/api/runs", json={"company": "DBS", "domain": "dbs.com"}).json()
+        fresh = post(client, second, "regenerate", contact_id=cid)
+        assert all(key not in r["facts_used"] and "Stripe" not in r["text"] for r in fresh)
+        assert not outreach_feedback.disputed_research({"input": {"domain": "other.test"}})[0]

@@ -37,7 +37,7 @@ def positioning_replay_pages(tmp_path):
             )
             path.write_text(json.dumps(page), encoding="utf-8")
         else:
-            path.write_bytes((positioning.ROOT / "snapshots" / "company-http" / filename).read_bytes())
+            path.write_bytes((positioning.ROOT / "tests/fixtures/offline-replay" / "company-http" / filename).read_bytes())
 
 
 @pytest.fixture
@@ -196,7 +196,7 @@ if os.environ.get("RECORD_MODEL_SNAPSHOTS") == "1":
         if self.offline and operation == "model":
             key = sources.stable_key(*inputs)
             path = self.root / "snapshots" / operation / f"{key}.json"
-            if not path.is_file():
+            if not sources.snapshot_read_path(self.root, path.relative_to(self.root)).is_file():
                 log = os.environ.get("RECORD_MODEL_SNAPSHOTS_LOG")
                 if log:
                     with open(log, "a", encoding="utf-8") as stream:
@@ -212,3 +212,11 @@ if os.environ.get("RECORD_MODEL_SNAPSHOTS") == "1":
         return _orig_call(self, operation, inputs, live, reuse=reuse)
 
     sources.Snapshots.call = _recording_call
+
+
+@pytest.fixture
+def fixture_page_transport(monkeypatch):
+    """Exercise existing HTML fixtures with the same logical pages under the new pipeline."""
+    from agent import sources
+
+    monkeypatch.setattr(sources.ResearchSite, "fetch", sources.CompanySite.fetch)

@@ -11,8 +11,10 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .sources import MAX_SOURCE_PDF_BYTES
 from .web_core import CoreRequestError
 
 STATIC = Path(__file__).with_name("static")
@@ -40,6 +42,18 @@ class OutreachHistoryUpdate(BaseModel):
     text: str | None = Field(default=None, max_length=10000)
 
 
+class ClearHistory(BaseModel):
+    run_ids: list[str]
+
+
+class TrackAccount(BaseModel):
+    tracked: bool
+
+
+class GmailConnectionChange(BaseModel):
+    operation: Literal["connect", "disconnect"]
+
+
 def create_app(backend=None, *, offline=False):
     if backend is None:
         from .web_core import CoreBackend
@@ -58,7 +72,8 @@ def create_app(backend=None, *, offline=False):
             if origin and origin.rstrip("/") != str(request.base_url).rstrip("/"):
                 return JSONResponse({"detail": "Cross-origin request denied"}, status_code=403)
             length = request.headers.get("content-length", "0")
-            if not length.isdigit() or int(length) > 1_000_000:
+            limit = MAX_SOURCE_PDF_BYTES if request.url.path.endswith("/research-source") else 1_000_000
+            if not length.isdigit() or int(length) > limit:
                 return JSONResponse({"detail": "Request is too large"}, status_code=413)
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -94,11 +109,45 @@ def create_app(backend=None, *, offline=False):
     def runs(limit: int | None = Query(default=None, ge=0)):
         return backend.runs(limit=limit)
 
+    @app.post("/api/history/clear")
+    def clear_history(body: ClearHistory):
+        backend.clear_history(body.run_ids)
+        return {"ok": True}
+
+    @app.get("/api/tracked-accounts")
+    def tracked_accounts():
+        return backend.tracked_accounts()
+
+    @app.post("/api/runs/{run_id}/track-account")
+    def track_account(run_id: str, body: TrackAccount):
+        validate_run_id(run_id)
+        return backend.track_account(run_id, body.tracked)
+
+    @app.get("/api/gtm-engineer")
+    def gtm_engineer():
+        return backend.gtm_engineer()
+
     @app.post("/api/runs")
     def start(body: StartRun):
         if not body.company.strip():
             raise HTTPException(400, "Enter a company name or domain")
         return backend.start(body.company.strip(), domain=body.domain, view=body.view)
+
+    @app.post("/api/research-jobs", status_code=202)
+    def start_job(body: StartRun):
+        if not body.company.strip():
+            raise HTTPException(400, "Enter a company name or domain")
+        return backend.start_job(body.company.strip(), domain=body.domain, view=body.view)
+
+    @app.get("/api/research-jobs/{job_id}")
+    def research_job(job_id: str, after: int | None = Query(default=None, ge=0), final_only: bool = False):
+        validate_run_id(job_id)
+        return backend.job(job_id, after=after, final_only=final_only)
+
+    @app.post("/api/runs/{run_id}/retry-section/{section}", status_code=202)
+    def retry_section(run_id: str, section: str):
+        validate_run_id(run_id)
+        return backend.retry_section(run_id, section)
 
     def validate_run_id(run_id):
         import re
@@ -123,6 +172,51 @@ def create_app(backend=None, *, offline=False):
     def outreach_history(run_id: str):
         validate_run_id(run_id)
         return backend.outreach_history(run_id)
+
+    @app.get("/api/connections/gmail")
+    def gmail_connection():
+        from .gmail import reply_status
+
+        return reply_status()
+
+    @app.post("/api/connections/gmail/client")
+    async def install_gmail_client(request: Request):
+        from .gmail import install_desktop_client
+        import json
+
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > 65536:
+                raise HTTPException(413, "Choose the small JSON file downloaded from Google Cloud.")
+            raw.extend(chunk)
+        try:
+            document = json.loads(raw)
+        except (ValueError, UnicodeError):
+            raise HTTPException(400, "Choose a valid Google Desktop OAuth JSON file.") from None
+        return install_desktop_client(document)
+
+    @app.post("/api/connections/gmail")
+    def change_gmail_connection(body: GmailConnectionChange):
+        from .gmail import connect_replies, disconnect_replies
+
+        return connect_replies() if body.operation == "connect" else disconnect_replies()
+
+    @app.post("/api/runs/{run_id}/gmail-replies")
+    def sync_gmail_replies(run_id: str, body: Action):
+        validate_run_id(run_id)
+        return backend.sync_gmail_replies(run_id)
+
+    @app.post("/api/runs/{run_id}/research-source")
+    async def add_research_source(run_id: str, request: Request, url: str = Query(min_length=1, max_length=2048)):
+        validate_run_id(run_id)
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > MAX_SOURCE_PDF_BYTES:
+                raise HTTPException(413, "Choose a PDF file up to 20 MB.")
+            body.extend(chunk)
+        if body and request.headers.get("content-type") != "application/pdf":
+            raise HTTPException(415, "Choose a PDF file.")
+        return await run_in_threadpool(backend.rerun_with_source, run_id, url=url, pdf=bytes(body) if body else None)
 
     @app.post("/api/runs/{run_id}/outreach-history/{outcome_id}")
     def update_outreach_history(run_id: str, outcome_id: str, body: OutreachHistoryUpdate):

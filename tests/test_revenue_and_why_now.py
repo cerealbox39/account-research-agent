@@ -179,11 +179,7 @@ def test_annual_revenue_older_trace_fallback_and_missing_returns_none():
         }],
     }
     rev = annual_revenue(legacy_trace)
-    assert rev is not None
-    assert rev["value"] == 85_000_000
-    assert rev["currency"] == "USD"
-    assert rev["period"] == "2024"
-    assert rev["recency"] == "stale"
+    assert rev is None
 
 
 def test_extract_why_now_covers_all_five_trigger_types_and_excludes_undated_or_negated():
@@ -332,16 +328,13 @@ def test_live_company_research_extracts_annual_revenue_and_why_now_with_mocked_p
     news_url = f"{base}/newsroom"
     ir_url = f"{base}/investor-relations"
 
-    monkeypatch.setenv("EXA_API_KEY", "test-only")
-    monkeypatch.setenv("GEMINI_API_KEY", "test-only")
-    monkeypatch.setenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
-    monkeypatch.setenv("OPENAI_MODEL", "gpt-4o-mini")
+    monkeypatch.delenv("EXA_API_KEY", raising=False)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-only")
+    monkeypatch.setenv("TAVILY_API_KEY", "test-only")
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources.time, "sleep", lambda _: None)
 
-    def request(url, *, headers=None, payload=None, public_only=False):
-        if url == f"{base}/robots.txt":
-            return 200, {}, b"User-agent: *\nAllow: /\n"
+    def article(url):
         if url == ir_url:
             body = f"{recent_day} — NovaPay reported annual revenue of $310 million for FY2025."
             return 200, {"Content-Type": "text/plain"}, body.encode()
@@ -353,14 +346,22 @@ def test_live_company_research_extracts_annual_revenue_and_why_now_with_mocked_p
             return 200, {"Content-Type": "text/plain"}, body.encode()
         if url == f"{base}/":
             return 200, {"Content-Type": "text/plain"}, b"NovaPay builds payment infrastructure."
-        if url == "https://api.exa.ai/search":
-            return 200, {}, json.dumps({"results": [], "costDollars": {"total": 0.005}}).encode()
-        if url == "https://api.openai.com/v1/chat/completions":
+        return None
+
+    def request(url, *, headers=None, payload=None, public_only=False):
+        if url == "https://api.tavily.com/search":
+            return 200, {}, b'{"results": []}'
+        if url == "https://api.tavily.com/extract":
+            target = payload["urls"][0]
+            page = article(target)
+            rows = [{"url": target, "raw_content": page[2].decode()}] if page else []
+            return 200, {}, json.dumps({"results": rows}).encode()
+        if url == "https://openrouter.ai/api/v1/chat/completions":
             return 200, {}, json.dumps({
                 "choices": [{"message": {"content": json.dumps({"facts": []})}}],
                 "usage": {"prompt_tokens": 100, "completion_tokens": 20},
             }).encode()
-        return 404, {}, b""
+        pytest.fail(f"Unexpected research provider: {url}")
 
     monkeypatch.setattr(sources, "request", request)
     _, trace = run.start_trace("NovaPay", domain=domain, offline=False)
@@ -388,8 +389,8 @@ def test_connectors_can_be_selected_as_outreach_targets(tmp_path, monkeypatch, w
     monkeypatch.setattr(run, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "request", lambda *a, **kw: pytest.fail("Offline replay accessed the network"))
     client = TestClient(web.create_app(CoreBackend(offline=True)), base_url="http://localhost")
-    created = client.post("/api/runs", json={"company": "Sequence test"}).json()
-    run_id = created["trace"]["run_id"]
+    run_id, _ = warm_sequence()
+    created = client.get(f"/api/runs/{run_id}").json()
     connector = next(row for row in created["contacts"]["buying_centres"]["Connectors"] if row["centre"] == "connector")
     assert connector["linked_intro"] is not None
     assert connector["linked_intro"]["target_contact_id"] == "c_linh"
@@ -418,3 +419,14 @@ def test_connectors_can_be_selected_as_outreach_targets(tmp_path, monkeypatch, w
     assert [d["id"] for d in drafts] == [connector["linked_intro"]["draft_id"]]
     bulk_checks = core.run_checks(run_id, contact_ids=[connector["id"], "c_linh"])
     assert next(c["result"] for c in bulk_checks if c["id"] == "sequence") == "pass"
+
+
+def test_completed_financial_section_repairs_empty_bank_revenue():
+    url = "https://www.dbs.com/results"
+    row = {"url": url, "claim": "DBS reported total income of S$22.3 billion and net profit of S$11.4 billion for fiscal year 2024."}
+    trace = {"annual_revenue": None, "facts": [], "sources": [], "input": {"name": "DBS", "domain": "dbs.com"},
+             "business_report": {"sections": {"financial": [row]}}}
+    revenue = annual_revenue(trace)
+    assert (revenue["value"], revenue["currency"], revenue["period"]) == (22_300_000_000, "SGD", "FY2024")
+    row["claim"] = "DBS reported total income of S$2.3 billion for the first quarter of fiscal year 2024."
+    assert annual_revenue(trace) is None

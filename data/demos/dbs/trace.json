@@ -1,0 +1,2232 @@
+{
+  "run_id": "r_040128_e232",
+  "input": {
+    "candidates": [],
+    "domain": "dbs.com",
+    "domain_source": "given",
+    "name": "DBS",
+    "raw": "DBS",
+    "view": "ae"
+  },
+  "mode": "live",
+  "research_date": "2026-12-02",
+  "versions": {
+    "model": "gpt-6.1-terra",
+    "positioning": 1,
+    "prompts": "2026-11-28",
+    "routing_config": "0.1-placeholder",
+    "rules": 1,
+    "signals_config": "0.1-priors"
+  },
+  "sources": [
+    {
+      "fetched_at": "2026-12-01T20:03:23+00:00",
+      "id": "s_04f2e280844d",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/a29acd183e201008d6d9e5006d704b6a8ee3e0aa6dc496e9a8adb8aa73b4ff6b.json",
+      "status": "ok",
+      "type": "leadership",
+      "url": "https://www.dbs.com/den/videos-webinar.html"
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:13+00:00",
+      "id": "s_0551871a3e63",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/87c10faad79c6506f6151a7d6e075f2cc797faf46c3c3e7cb9dbcbde1a73c861.json",
+      "status": "ok",
+      "type": "leadership",
+      "url": "https://dbs.com/leadership"
+    },
+    {
+      "fetched_at": "2026-12-01T20:01:30+00:00",
+      "id": "s_08812a5b4645",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/d0a862149f364714ac9011cf95df7720381236a8053de30c9c501b68354fa01c.json",
+      "status": "ok",
+      "type": "company_site",
+      "url": "https://dbs.com/"
+    },
+    {
+      "fetched_at": "2026-12-01T20:04:08+00:00",
+      "id": "s_0e6baf134f3b",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/fc6501df6bf808ca9fe5e942123ae8a320d68562bb2302db1f98fd1470918644.json",
+      "status": "ok",
+      "type": "tavily_contents",
+      "url": "https://www.visa.com.sg/about-visa/newsroom/press-releases/dbs-is-first-bank-in-asia-pacific-to-pilot-visa-intelligent-commerce-for-everyday-payments.html"
+    },
+    {
+      "fetched_at": "2026-12-01T20:02:49+00:00",
+      "id": "s_0e9f5d2b99f7",
+      "reason": "Dated result from news search",
+      "snapshot": "snapshots/tavily-search/02d223fcdd430e8b62d8c1b2b9b88737bbdf5ceca72cd6bcb16e24e65bd6fe32.json",
+      "status": "ok",
+      "type": "tavily_news",
+      "url": "https://www.businesstimes.com.sg/singapore/bt50/business-times-50-chronicler-convener-and-partner-singapores-economic-transformation"
+    },
+    {
+      "fetched_at": "2026-12-01T20:04:08+00:00",
+      "id": "s_124b675d32e9",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/fc6501df6bf808ca9fe5e942123ae8a320d68562bb2302db1f98fd1470918644.json",
+      "status": "ok",
+      "type": "tavily_contents",
+      "url": "https://www.facebook.com/groups/353150583011085/posts/1701078011551662"
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:45+00:00",
+      "id": "s_188c86c61bfe",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/31afbf0572a7e235384c23120585103f48183006f9d1b45942d8de59446f2238.json",
+      "status": "ok",
+      "type": "careers_site",
+      "url": "https://dbs.com/careers"
+    },
+    {
+      "fetched_at": "2026-12-01T20:01:45+00:00",
+      "id": "s_195b564fd0c1",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/3f977b01368bf7f01092dbfcf3acce6ea8295653720f6185559686eeb6660b23.json",
+      "status": "ok",
+      "type": "company_site",
+      "url": "https://www.dbs.com/newsroom/First_quarter_net_profit_rises_to_SGD_2_93_billion_as_total_income_reaches_a_new_high_led_by_record_wealth_management_performance_ROE_at_17_0pct"
+    },
+    {
+      "id": "s_195cc30e86f8",
+      "reason": "Official financial search excerpt",
+      "status": "ok",
+      "type": "financial_search_excerpt",
+      "url": "https://www.dbs.com/iwov-resources/images/investors/quarterly-financials/2025/4Q25_performance_summary.pdf"
+    },
+    {
+      "id": "s_1b128e1f8416",
+      "reason": "Tavily search result",
+      "status": "ok",
+      "type": "company_research",
+      "url": "https://www.dbs.com/newsroom/DBS_names_Gautam_Banerjee_to_Board_of_Directors"
+    },
+    {
+      "fetched_at": "2026-12-01T20:02:06+00:00",
+      "id": "s_1e9149a8e7fc",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/3dd649d8a843b9f75fae200349ec124bec353467f6432765c1ba7179d6b13ddf.json",
+      "status": "ok",
+      "type": "tavily_contents",
+      "url": "https://www.fidelityinternational.com/legal/documents/FF/en/ar.ff.en.xx.pdf"
+    },
+    {
+      "fetched_at": "2026-12-01T20:01:32+00:00",
+      "id": "s_1ebe0fbba861",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/00c30529ba04377ad3f6eed8ee6febf8756c7428e16935637e4b6016c18eac88.json",
+      "status": "ok",
+      "type": "company_site",
+      "url": "https://www.dbs.com/about-us/default.page?pid=sg-group-pweb-footer-about-us"
+    },
+    {
+      "id": "s_20837abc97e5",
+      "reason": "Tavily search excerpt",
+      "status": "ok",
+      "type": "company_research",
+      "url": "https://app.statzon.com/pdfs/Xjo9x"
+    },
+    {
+      "fetched_at": "2026-12-01T20:02:23+00:00",
+      "id": "s_2282dc633f65",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-search/0858b714490f99b2b5e6b1d94d9d9ef37499a65180b6b4d31499fadbb9121eac.json",
+      "status": "ok",
+      "type": "tavily_news_search",
+      "url": "https://api.tavily.com/search"
+    },
+    {
+      "id": "s_247baea18e96",
+      "reason": "Tavily extracted source",
+      "status": "ok",
+      "type": "company_research",
+      "url": "https://umbrex.com/resources/company-profiles/dbs-group-holdings-ltd"
+    },
+    {
+      "id": "s_24e1973b5781",
+      "reason": "Tavily extracted source",
+      "status": "ok",
+      "type": "company_research",
+      "url": "https://www.dbs.com/content/article/pdf/US_clover/Amazon.pdf"
+    },
+    {
+      "fetched_at": "2026-12-01T20:04:24+00:00",
+      "id": "s_28395a61a990",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/ff83df2ec82a9bfd309ad69d03d0565269754a0456072d80a5b53eecba95f7b2.json",
+      "status": "ok",
+      "type": "devin_product",
+      "url": "https://docs.devin.ai/cli/models"
+    },
+    {
+      "cost_usd": 0.007,
+      "fetched_at": "2026-12-01T20:03:29+00:00",
+      "id": "s_2ca5b747d01c",
+      "reason": "Results returned",
+      "snapshot": "snapshots/exa-search/c68847aad8e0a80259baec6b37bbf84bc3dddfbf50e609b68ae8090018223db6.json",
+      "status": "ok",
+      "type": "exa_people",
+      "url": "https://api.exa.ai/search"
+    },
+    {
+      "fetched_at": "2026-12-01T20:02:49+00:00",
+      "id": "s_2f8867c0c627",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-search/02d223fcdd430e8b62d8c1b2b9b88737bbdf5ceca72cd6bcb16e24e65bd6fe32.json",
+      "status": "ok",
+      "type": "tavily_news_search",
+      "url": "https://api.tavily.com/search"
+    },
+    {
+      "fetched_at": "2026-12-01T20:02:28+00:00",
+      "id": "s_2fb1c3fb6921",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-search/667bbb921c67dfb3e4e8e821aca385008f049d1ad2c0c3a993f5482ccd9354d0.json",
+      "status": "ok",
+      "type": "tavily_news_search",
+      "url": "https://api.tavily.com/search"
+    },
+    {
+      "id": "s_30285a56c289",
+      "reason": "Tavily extracted source",
+      "status": "ok",
+      "type": "company_research",
+      "url": "https://finance.yahoo.com/quote/D05.SI"
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:23+00:00",
+      "id": "s_3063ad559cc8",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/a29acd183e201008d6d9e5006d704b6a8ee3e0aa6dc496e9a8adb8aa73b4ff6b.json",
+      "status": "ok",
+      "type": "leadership",
+      "url": "https://go.dbs.com/4p5hbQ1"
+    },
+    {
+      "fetched_at": "2026-12-01T20:04:08+00:00",
+      "id": "s_33ea06cc1681",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/fc6501df6bf808ca9fe5e942123ae8a320d68562bb2302db1f98fd1470918644.json",
+      "status": "ok",
+      "type": "tavily_contents",
+      "url": "https://wise-engineering.com/services/legacy-modernization-and-replatforming"
+    },
+    {
+      "id": "s_392c0b7c2859",
+      "reason": "Tavily extracted source",
+      "status": "ok",
+      "type": "company_research",
+      "url": "https://www.dbs.com/investors/default.page"
+    },
+    {
+      "fetched_at": "2026-12-01T20:04:08+00:00",
+      "id": "s_3ae2ed974417",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/fc6501df6bf808ca9fe5e942123ae8a320d68562bb2302db1f98fd1470918644.json",
+      "status": "ok",
+      "type": "tavily_contents",
+      "url": "https://medium.com/@reliabledataengineering/databricks-just-dropped-22-game-changing-features-in-january-2026-heres-what-you-re-missing-d5bee7f7f115"
+    },
+    {
+      "id": "s_3b127303cc69",
+      "reason": "Tavily extracted source",
+      "status": "ok",
+      "type": "company_research",
+      "url": "https://bankingnewsai.com/banks/dbs/competitors"
+    },
+    {
+      "fetched_at": "2026-12-01T20:01:39+00:00",
+      "id": "s_3b873a89815a",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-search/ab2eb0ccc8511e8644ad95952cbdbe95951a82ac087d13646e77e752062e5fb7.json",
+      "status": "ok",
+      "type": "tavily_search",
+      "url": "https://api.tavily.com/search"
+    },
+    {
+      "fetched_at": "2026-12-01T20:01:32+00:00",
+      "id": "s_403924926b5e",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/00c30529ba04377ad3f6eed8ee6febf8756c7428e16935637e4b6016c18eac88.json",
+      "status": "ok",
+      "type": "company_site",
+      "url": "https://www.dbs.com/about-us/ibor.page?pid=sg-group-pweb-footer-ibor-transition"
+    },
+    {
+      "fetched_at": "2026-12-01T20:04:08+00:00",
+      "id": "s_46a4674810f6",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/fc6501df6bf808ca9fe5e942123ae8a320d68562bb2302db1f98fd1470918644.json",
+      "status": "ok",
+      "type": "tavily_contents",
+      "url": "https://suntechnologies.com/blogs/pick-the-right-application-replatforming-objectives-for-mainframe-modernization"
+    },
+    {
+      "fetched_at": "2026-12-01T20:01:54+00:00",
+      "id": "s_4e5bcca0e4c7",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/144b2d036dba3bb078ed7ad2caf4a210612a762586f182d0a3f2503665d6101c.json",
+      "status": "ok",
+      "type": "annual_report",
+      "url": "https://www.dbs.com/annualreports/2025/index.html"
+    },
+    {
+      "cost_usd": 0.007,
+      "fetched_at": "2026-12-01T20:03:37+00:00",
+      "id": "s_4f726f9ac5b3",
+      "reason": "Results returned",
+      "snapshot": "snapshots/exa-search/54b053811bc97758f1ad57227e0c8df686aecc075f61912954800055cff91b13.json",
+      "status": "ok",
+      "type": "exa_people_next_level",
+      "url": "https://api.exa.ai/search"
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:16+00:00",
+      "id": "s_53711e8e670a",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-search/bf24f84f4c6b07ab8455bad9c784f6fdaf62970c4c117599a147d50891a0d45e.json",
+      "status": "ok",
+      "type": "tavily_contact_developer_productivity_search",
+      "url": "https://api.tavily.com/search"
+    },
+    {
+      "fetched_at": "2026-12-01T20:04:08+00:00",
+      "id": "s_54262733216e",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/fc6501df6bf808ca9fe5e942123ae8a320d68562bb2302db1f98fd1470918644.json",
+      "status": "ok",
+      "type": "tavily_contents",
+      "url": "https://www.ispirer.com/blog/rehosting-vs-replatforming-choosing-the-best-cloud-migration-strategy"
+    },
+    {
+      "fetched_at": "2026-12-01T20:04:08+00:00",
+      "id": "s_547d5ca4cf29",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/fc6501df6bf808ca9fe5e942123ae8a320d68562bb2302db1f98fd1470918644.json",
+      "status": "ok",
+      "type": "tavily_contents",
+      "url": "https://ffnews.com/news/dbs-deploys-agentic-ai-to-automate-credit-assessments-for-1500-corporate-bankers"
+    },
+    {
+      "fetched_at": "2026-12-01T20:04:22+00:00",
+      "id": "s_54e1c32ec766",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/25153f4b3c6c21dd3dd7a103b7f8acc3d35ed9fe6930a0858ed695515f7ae5c8.json",
+      "status": "ok",
+      "type": "imagine_original",
+      "url": "https://www.dbs.com/newsroom/DBS_Gen_AI_enabled_virtual_assistants_reach_10_million_customers_and_go_agentic"
+    },
+    {
+      "fetched_at": "2026-12-01T20:04:22+00:00",
+      "id": "s_55e93f6227a9",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/25153f4b3c6c21dd3dd7a103b7f8acc3d35ed9fe6930a0858ed695515f7ae5c8.json",
+      "status": "ok",
+      "type": "imagine_original",
+      "url": "https://www.dbs.com/annualreports/2025/cio-statement.html"
+    },
+    {
+      "id": "s_56aefe5ea4c7",
+      "reason": "No EDGAR archive filings surfaced during discovery",
+      "status": "skipped",
+      "type": "edgar"
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:52+00:00",
+      "id": "s_575c6c3aff92",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-search/70838205795412a7967844c5bf5fbea5af05a9417553031370770d5341cc917c.json",
+      "status": "ok",
+      "type": "tavily_migration_jobs_search",
+      "url": "https://api.tavily.com/search"
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:23+00:00",
+      "id": "s_57c7ffe34d09",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/a29acd183e201008d6d9e5006d704b6a8ee3e0aa6dc496e9a8adb8aa73b4ff6b.json",
+      "status": "ok",
+      "type": "leadership",
+      "url": "https://www.dbs.com/annualreports/2024/i/pdf/dbs-annual-report-2024-gmc-information.pdf"
+    },
+    {
+      "id": "s_5a70f77322ec",
+      "reason": "Tavily extracted source",
+      "status": "ok",
+      "type": "company_research",
+      "url": "https://www.dbs.com/annualreports/2025/cfo-statement.html"
+    },
+    {
+      "fetched_at": "2026-12-01T20:04:22+00:00",
+      "id": "s_5aefff8f4a3d",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/25153f4b3c6c21dd3dd7a103b7f8acc3d35ed9fe6930a0858ed695515f7ae5c8.json",
+      "status": "ok",
+      "type": "imagine_original",
+      "url": "https://www.dbs.com/newsroom/DBS_named_Worlds_Best_Digital_Bank_2026"
+    },
+    {
+      "fetched_at": "2026-12-01T20:02:56+00:00",
+      "id": "s_5d520045cdac",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-search/045cd24fe1abb76fe2ab77641c172aee7b1845b533b27d3f3ecdc582f4e70cf4.json",
+      "status": "ok",
+      "type": "tavily_profile_employees_search",
+      "url": "https://api.tavily.com/search"
+    },
+    {
+      "id": "s_5d6062d18365",
+      "reason": "Tavily search result",
+      "status": "ok",
+      "type": "company_research",
+      "url": "https://www.dbs.com/iwov-resources/images/investors/quarterly-financials/2026/2Q26_performance_summary.pdf"
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:22+00:00",
+      "id": "s_5d7465d800c3",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-search/782ef7f60c6761a397f3fd9de5badc7e325515de70db15d7e1ff8756e65c9d03.json",
+      "status": "ok",
+      "type": "tavily_contact_engineering_leads_search",
+      "url": "https://api.tavily.com/search"
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:04+00:00",
+      "id": "s_5e6698b87235",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/4f4fe188dad4173f468da6dff850bd30de84cdbf2902a08bcea8e0f22e475431.json",
+      "status": "ok",
+      "type": "company_profile_field",
+      "url": "https://www.globaldata.com/company-profile/dbs-group-holdings-ltd"
+    },
+    {
+      "fetched_at": "2026-12-01T20:04:08+00:00",
+      "id": "s_611661040064",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/fc6501df6bf808ca9fe5e942123ae8a320d68562bb2302db1f98fd1470918644.json",
+      "status": "ok",
+      "type": "tavily_contents",
+      "url": "https://www.bankingnewsai.com/fintech/ramp/ai-strategy"
+    },
+    {
+      "id": "s_624dbc12b036",
+      "reason": "Tavily extracted source",
+      "status": "ok",
+      "type": "company_research",
+      "url": "https://www.dbs.com/iwov-resources/images/investors/quarterly-financials/2025/4Q25_performance_summary.pdf"
+    },
+    {
+      "id": "s_6326dbeaf1cf",
+      "reason": "Tavily extracted source",
+      "status": "ok",
+      "type": "company_research",
+      "url": "https://www.dbs.com/iwov-resources/images/investors/annual-report/dbs-annual-report-2025.pdf"
+    },
+    {
+      "id": "s_634a788ef61e",
+      "reason": "Curated in-force regulation; support only",
+      "status": "ok",
+      "type": "regulation",
+      "url": "https://www.mas.gov.sg/-/media/mas-media-library/regulation/notices/trpd/notice-fsm-n05/mas-notice-fsm-n05.pdf"
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:04+00:00",
+      "id": "s_64dece24375b",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/4f4fe188dad4173f468da6dff850bd30de84cdbf2902a08bcea8e0f22e475431.json",
+      "status": "ok",
+      "type": "company_profile_field",
+      "url": "https://www.reveliolabs.com/companies/dbs-bank/employees"
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:23+00:00",
+      "id": "s_67c4a6f92614",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/a29acd183e201008d6d9e5006d704b6a8ee3e0aa6dc496e9a8adb8aa73b4ff6b.json",
+      "status": "ok",
+      "type": "careers_site",
+      "url": "https://www.dbs.com/den/career.html"
+    },
+    {
+      "fetched_at": "2026-12-01T20:02:33+00:00",
+      "id": "s_6b3d4e8bb0be",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-search/5e7af752a60a52d5a8cc40978253e899ec4b6fe1bc70f734c90dbd59308bc3dd.json",
+      "status": "ok",
+      "type": "tavily_news_search",
+      "url": "https://api.tavily.com/search"
+    },
+    {
+      "id": "s_6cbeeda1fe6d",
+      "reason": "Official financial search excerpt",
+      "status": "ok",
+      "type": "financial_search_excerpt",
+      "url": "https://www.dbs.com/newsroom/Full_year_profit_before_tax_at_record_SGD_13_1_billion_net_profit_at_SGD_11_0_billion_with_ROE_at_16_2pct"
+    },
+    {
+      "fetched_at": "2026-12-01T20:01:30+00:00",
+      "id": "s_6fd6f32a38c0",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/d0a862149f364714ac9011cf95df7720381236a8053de30c9c501b68354fa01c.json",
+      "status": "ok",
+      "type": "newsroom",
+      "url": "https://dbs.com/newsroom"
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:23+00:00",
+      "id": "s_710ebfa778b9",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/a29acd183e201008d6d9e5006d704b6a8ee3e0aa6dc496e9a8adb8aa73b4ff6b.json",
+      "status": "ok",
+      "type": "leadership",
+      "url": "https://www.dbs.com/annualreports/2019/files/media/DBS-Annual-Report-2019-04-03-2020a-p196-198.pdf"
+    },
+    {
+      "fetched_at": "2026-12-01T20:02:06+00:00",
+      "id": "s_71196a1f11ed",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/3dd649d8a843b9f75fae200349ec124bec353467f6432765c1ba7179d6b13ddf.json",
+      "status": "ok",
+      "type": "tavily_contents",
+      "url": "https://tavily.com/knowledge/company/qSKdvsYan0lM"
+    },
+    {
+      "fetched_at": "2026-12-01T20:01:53+00:00",
+      "id": "s_72492a6019ed",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/babf6b0b60e95782d5d426d25cc4c96a7f2c9f5938b252f81fc4b6f9d30f8e8f.json",
+      "status": "ok",
+      "type": "annual_report",
+      "url": "https://www.dbs.com/iwov-resources/images/investors/annual-report/dbs-annual-report-2025.pdf"
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:49+00:00",
+      "id": "s_7a4be686569b",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-search/c12e08ea678beba8e3152f0dfb24007771a4f1516e474429ded3d1c054c4b3c5.json",
+      "status": "ok",
+      "type": "tavily_modernisation_news_search",
+      "url": "https://api.tavily.com/search"
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:23+00:00",
+      "id": "s_7a7618610486",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/a29acd183e201008d6d9e5006d704b6a8ee3e0aa6dc496e9a8adb8aa73b4ff6b.json",
+      "status": "ok",
+      "type": "careers_site",
+      "url": "https://www.dbs.com/iwov-resources/images/careers/2027-map-list-technology.xlsx"
+    },
+    {
+      "fetched_at": "2026-12-01T20:02:06+00:00",
+      "id": "s_7dc177cafa7d",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/3dd649d8a843b9f75fae200349ec124bec353467f6432765c1ba7179d6b13ddf.json",
+      "status": "ok",
+      "type": "tavily_contents",
+      "url": "https://www.dbsa.org/sites/default/files/media/documents/2024-08/DBSA%20Integrated%20Annual%20Report%202024_0.pdf"
+    },
+    {
+      "fetched_at": "2026-12-02",
+      "id": "s_7fbd8ecf7c93",
+      "reason": "Evidence scoring reference date",
+      "status": "ok",
+      "type": "evidence_clock",
+      "url": null
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:23+00:00",
+      "id": "s_8121bf43086a",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/a29acd183e201008d6d9e5006d704b6a8ee3e0aa6dc496e9a8adb8aa73b4ff6b.json",
+      "status": "ok",
+      "type": "leadership",
+      "url": "https://www.dbs.com/Bod/gmc-jimmy-ng"
+    },
+    {
+      "id": "s_8506c503ff48",
+      "reason": "AI provider source",
+      "status": "ok",
+      "type": "ai_provider_evidence",
+      "url": "https://www.dbs.com/insightsdirect/api/s3/dbs-buffer/article_attachment/20250919/20250919%20Company%20Information%20-%20AEM%20Holdings%20Ltd%20%28AEM.SI%29.pdf"
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:23+00:00",
+      "id": "s_8699741f1aab",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/a29acd183e201008d6d9e5006d704b6a8ee3e0aa6dc496e9a8adb8aa73b4ff6b.json",
+      "status": "ok",
+      "type": "leadership",
+      "url": "https://www.dbs.com/den/pshift2_post.html"
+    },
+    {
+      "fetched_at": "2026-12-01T20:01:44+00:00",
+      "id": "s_8978f3e6fdcc",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/5ffbb16735851b4597d4b7ea9c44b6896753ad9a33346109f8309ca7bc27c517.json",
+      "status": "ok",
+      "type": "company_site",
+      "url": "https://www.dbs.com/iwov-resources/images/investors/quarterly-financials/2026/2Q26_performance_summary.pdf"
+    },
+    {
+      "fetched_at": "2026-12-01T20:04:24+00:00",
+      "id": "s_8b5855c333e9",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/ff83df2ec82a9bfd309ad69d03d0565269754a0456072d80a5b53eecba95f7b2.json",
+      "status": "ok",
+      "type": "devin_product",
+      "url": "https://devin.ai/"
+    },
+    {
+      "fetched_at": "2026-12-01T20:04:08+00:00",
+      "id": "s_8c70c5278f3d",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/fc6501df6bf808ca9fe5e942123ae8a320d68562bb2302db1f98fd1470918644.json",
+      "status": "ok",
+      "type": "tavily_contents",
+      "url": "https://ispirer.com/blog/rehosting-vs-replatforming-choosing-the-best-cloud-migration-strategy"
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:04+00:00",
+      "id": "s_919cce3b9028",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/4f4fe188dad4173f468da6dff850bd30de84cdbf2902a08bcea8e0f22e475431.json",
+      "status": "ok",
+      "type": "company_profile_field",
+      "url": "https://en.wikipedia.org/wiki/DBS_Bank"
+    },
+    {
+      "id": "s_944d631c3a65",
+      "reason": "Tavily extracted source",
+      "status": "ok",
+      "type": "company_research",
+      "url": "https://eulerpool.com/en/stock/DBS-Group-Holdings-Stock-SG1L01001701"
+    },
+    {
+      "fetched_at": "2026-12-01T20:04:08+00:00",
+      "id": "s_94dea4c5e290",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/fc6501df6bf808ca9fe5e942123ae8a320d68562bb2302db1f98fd1470918644.json",
+      "status": "ok",
+      "type": "evidence_page",
+      "url": "https://www.dbs.com/investors/default.page"
+    },
+    {
+      "fetched_at": "2026-12-01T20:02:54+00:00",
+      "id": "s_96e09c7c7bc7",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-search/b2e26d08f460881714f094f8ecb9b058b0553634bc8c8543ce49e841c3673c83.json",
+      "status": "ok",
+      "type": "tavily_news_search",
+      "url": "https://api.tavily.com/search"
+    },
+    {
+      "fetched_at": "2026-12-01T20:01:31+00:00",
+      "id": "s_9a8c4fe4e125",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/fa57a355b3346507bfe5bec0e5ab5842db28347aa8f94070c636384ee3837094.json",
+      "status": "ok",
+      "type": "company_feed",
+      "url": "https://www.dbs.com/media/NewsFeed.page"
+    },
+    {
+      "fetched_at": "2026-12-01T20:02:42+00:00",
+      "id": "s_9c3701c76190",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-search/48df702d423085716b11293d59f74da92b054d7aa3ce74578271e6335c9667ca.json",
+      "status": "ok",
+      "type": "tavily_news_search",
+      "url": "https://api.tavily.com/search"
+    },
+    {
+      "id": "s_9dd8de670a2b",
+      "reason": "Tavily extracted source",
+      "status": "ok",
+      "type": "company_research",
+      "url": "https://www.dbs.com/annualreports/2025/i/pdf/dbs-ar-2025.pdf"
+    },
+    {
+      "fetched_at": "2026-12-01T20:01:32+00:00",
+      "id": "s_a4beec227fa8",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/6a3f5064e6fea3e1575e8f4d8e7066481f9fec9edbb11dbf203c66158f0c83a2.json",
+      "status": "ok",
+      "type": "imagine_profile",
+      "url": "https://imagine.ai/research/dbs"
+    },
+    {
+      "id": "s_a86f0ae57f55",
+      "reason": "Tavily extracted source",
+      "status": "ok",
+      "type": "company_research",
+      "url": "https://tracxn.com/d/legal-entities/singapore/dbs-group-holdings-ltd/__i1AcT_WOOdUJB1OfM4MfdiHTVNrC3TKKSxhHgAMMYCo"
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:04+00:00",
+      "id": "s_a8dca92954ac",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/4f4fe188dad4173f468da6dff850bd30de84cdbf2902a08bcea8e0f22e475431.json",
+      "status": "ok",
+      "type": "company_profile_field",
+      "url": "https://www.dbs.com/iwov-resources/images/investors/quarterly-financials/2025/4Q25_performance_summary.pdf"
+    },
+    {
+      "fetched_at": "2026-12-01T20:04:22+00:00",
+      "id": "s_aa05bb8cc930",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/25153f4b3c6c21dd3dd7a103b7f8acc3d35ed9fe6930a0858ed695515f7ae5c8.json",
+      "status": "ok",
+      "type": "imagine_original",
+      "url": "https://www.dbs.com/artificial-intelligence-machine-learning/artificial-intelligence/artificial-intelligence-balancing-innovation-with-ethics.html"
+    },
+    {
+      "fetched_at": "2026-12-01T20:01:31+00:00",
+      "id": "s_abdf9425b592",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-search/68a4ebef38c253fdcca7f2ce2e57260cbb61c0c175e6c236d9812d9bc3dad1ba.json",
+      "status": "ok",
+      "type": "tavily_imagine_search",
+      "url": "https://api.tavily.com/search"
+    },
+    {
+      "fetched_at": "2026-12-01T20:01:32+00:00",
+      "id": "s_acba3cd43a49",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/00c30529ba04377ad3f6eed8ee6febf8756c7428e16935637e4b6016c18eac88.json",
+      "status": "ok",
+      "type": "company_site",
+      "url": "https://www.dbs.com/about-us/default.page?pid=sg-group-pweb-homepage-cardtile-about-us"
+    },
+    {
+      "fetched_at": "2026-12-01T20:04:01+00:00",
+      "id": "s_ad8b53a84071",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-search/0df1fdfccb59030a2dbea41fe27ba4c260eb87240a16d739038c99864c6f3984.json",
+      "status": "ok",
+      "type": "tavily_ai_case_study_search",
+      "url": "https://api.tavily.com/search"
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:00+00:00",
+      "id": "s_add7bfb1ef87",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-search/39b97497166fef36909acb649224c8a2cfe1ce27652fa5fa94e8c8ef8b25e7f8.json",
+      "status": "ok",
+      "type": "tavily_profile_hq_search",
+      "url": "https://api.tavily.com/search"
+    },
+    {
+      "fetched_at": "2026-12-01T20:01:43+00:00",
+      "id": "s_adf4aac861c9",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-search/1616fa0641856dc94da3685aea3a73ffaa84267ed6a8397c65f75fde90017d9c.json",
+      "status": "ok",
+      "type": "tavily_company_profile_search",
+      "url": "https://api.tavily.com/search"
+    },
+    {
+      "fetched_at": "2026-12-01T20:04:08+00:00",
+      "id": "s_b25064cb8495",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/fc6501df6bf808ca9fe5e942123ae8a320d68562bb2302db1f98fd1470918644.json",
+      "status": "ok",
+      "type": "tavily_contents",
+      "url": "https://cloud.google.com/transform/101-real-world-generative-ai-use-cases-from-industry-leaders"
+    },
+    {
+      "id": "s_b6c2aa0a0d31",
+      "reason": "Tavily extracted source",
+      "status": "ok",
+      "type": "company_research",
+      "url": "https://akta.pro/company-profiles/00002t9/dbs-bank"
+    },
+    {
+      "fetched_at": "2026-12-01T20:01:47+00:00",
+      "id": "s_b9441a9a805d",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/772235a0908a573b0f5e4797650ddbbc6592dc00dbb9bafd2f2d88ab13b8d788.json",
+      "status": "ok",
+      "type": "company_site",
+      "url": "https://www.dbs.com/newsroom/DBS_is_first_bank_in_Southeast_Asia_to_be_named_Worlds_Best_Corporate_Bank_by_Global_Finance_2026"
+    },
+    {
+      "id": "s_b96baf268313",
+      "reason": "Tavily search result",
+      "status": "ok",
+      "type": "company_research",
+      "url": "https://www.dbs.com/about-us/our-leadership/default.page"
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:23+00:00",
+      "id": "s_ba0534d77fec",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/a29acd183e201008d6d9e5006d704b6a8ee3e0aa6dc496e9a8adb8aa73b4ff6b.json",
+      "status": "ok",
+      "type": "leadership",
+      "url": "https://www.dbs.com/den/videos.html"
+    },
+    {
+      "fetched_at": "2026-12-01T20:02:49+00:00",
+      "id": "s_bbc8446a5fee",
+      "reason": "Dated result from news search",
+      "snapshot": "snapshots/tavily-search/02d223fcdd430e8b62d8c1b2b9b88737bbdf5ceca72cd6bcb16e24e65bd6fe32.json",
+      "status": "ok",
+      "type": "tavily_news",
+      "url": "https://www.businesstimes.com.sg/companies-markets/over-8-10-businesses-tap-tokenised-money-expansion-liquidity-management-dbs-survey"
+    },
+    {
+      "id": "s_c04c38a1e3eb",
+      "reason": "Tavily extracted source",
+      "status": "ok",
+      "type": "company_research",
+      "url": "https://www.ad-hoc-news.de/boerse/news/ueberblick/dbs-group-holdings-ltd-stock-sg1l01001701-singapore-lender-reports/69298107"
+    },
+    {
+      "fetched_at": "2026-12-01T20:02:54+00:00",
+      "id": "s_c08374229a25",
+      "reason": "Dated result from news search",
+      "snapshot": "snapshots/tavily-search/b2e26d08f460881714f094f8ecb9b058b0553634bc8c8543ce49e841c3673c83.json",
+      "status": "ok",
+      "type": "tavily_news",
+      "url": "https://www.businesstimes.com.sg/keywords/dbs"
+    },
+    {
+      "fetched_at": "2026-12-01T20:04:22+00:00",
+      "id": "s_caddcd51b5fe",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/25153f4b3c6c21dd3dd7a103b7f8acc3d35ed9fe6930a0858ed695515f7ae5c8.json",
+      "status": "ok",
+      "type": "imagine_original",
+      "url": "https://www.dbs.com/artificial-intelligence-machine-learning/artificial-intelligence/evolving-from-digital-to-ai-literacy-unlocking-new-superpowers-in-the-workplace.html"
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:03+00:00",
+      "id": "s_ce3ad2d8630b",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-search/8a6b4d246b776b6b43297223b2755fb0cf938d5304e72ee8f173d5e4a7472b9b.json",
+      "status": "ok",
+      "type": "tavily_profile_revenue_search",
+      "url": "https://api.tavily.com/search"
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:39+00:00",
+      "id": "s_d1d681c0da4c",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-search/ccc7476d1a6e735ddc994f9a429a9aed21ab53384831ceacbcac471f25dd7281.json",
+      "status": "ok",
+      "type": "tavily_people_security",
+      "url": "https://api.tavily.com/search"
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:23+00:00",
+      "id": "s_d39e924fe38b",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/a29acd183e201008d6d9e5006d704b6a8ee3e0aa6dc496e9a8adb8aa73b4ff6b.json",
+      "status": "ok",
+      "type": "leadership",
+      "url": "https://www.dbs.com/india/newsroom_media/how-ai-is-shaping-the-employee-experience-at-dbs.page"
+    },
+    {
+      "fetched_at": "2026-12-01T20:01:46+00:00",
+      "id": "s_d4529321bd5d",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/b97e909fb26fc04f2e060eb0436b4ca45dd83a7857e807c5ae306836c124a3b9.json",
+      "status": "ok",
+      "type": "company_site",
+      "url": "https://www.dbs.com/newsroom/Full_year_profit_before_tax_at_record_SGD_13_1_billion_net_profit_at_SGD_11_0_billion_with_ROE_at_16_2pct"
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:58+00:00",
+      "id": "s_d90a121019a3",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-search/77100dd64a38555a480709d55a61482d9ff567af539813dda4d3a9cbc02092fa.json",
+      "status": "ok",
+      "type": "tavily_ai_announcements_search",
+      "url": "https://api.tavily.com/search"
+    },
+    {
+      "fetched_at": "2026-12-01T20:04:08+00:00",
+      "id": "s_d9e853dc2bae",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/fc6501df6bf808ca9fe5e942123ae8a320d68562bb2302db1f98fd1470918644.json",
+      "status": "ok",
+      "type": "tavily_contents",
+      "url": "https://metadesignsolutions.com/blog/ai-augmented-full-stack-workflows-2026-build-40-faster"
+    },
+    {
+      "fetched_at": "2026-12-01T20:02:06+00:00",
+      "id": "s_df39d17d01a2",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/3dd649d8a843b9f75fae200349ec124bec353467f6432765c1ba7179d6b13ddf.json",
+      "status": "ok",
+      "type": "tavily_contents",
+      "url": "https://www.infosys.com/investors/reports-filings/annual-report/annual/documents/infosys-ar-26.pdf"
+    },
+    {
+      "id": "s_e223d0c0b55c",
+      "reason": "Tavily extracted source",
+      "status": "ok",
+      "type": "company_research",
+      "url": "https://www.dbs.com/content/article/pdf/AXJ_Equities/1810.pdf"
+    },
+    {
+      "id": "s_e2dd8a4156c2",
+      "reason": "Tavily extracted source",
+      "status": "ok",
+      "type": "company_research",
+      "url": "https://www.kavout.com/market-lens/dbs-group-holdings-how-it-stacks-up-against-uob-and-ocbc-in-asias-banking-sector"
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:19+00:00",
+      "id": "s_e313f436e56b",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-search/487d55b69205e5755e10703d02146a438c020eb7ceeeb8947eccb8b89504cccc.json",
+      "status": "ok",
+      "type": "tavily_contact_sponsors_search",
+      "url": "https://api.tavily.com/search"
+    },
+    {
+      "id": "s_e324d6d74c43",
+      "reason": "Tavily extracted source",
+      "status": "ok",
+      "type": "company_research",
+      "url": "https://finance.yahoo.com/quote/D05.SI/key-statistics"
+    },
+    {
+      "id": "s_e9cb5cd22371",
+      "reason": "Official financial search excerpt",
+      "status": "ok",
+      "type": "financial_search_excerpt",
+      "url": "https://www.dbs.com/iwov-resources/images/investors/annual-report/dbs-annual-report-2025.pdf"
+    },
+    {
+      "fetched_at": "2026-12-01T20:01:32+00:00",
+      "id": "s_f090f4085cd4",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/00c30529ba04377ad3f6eed8ee6febf8756c7428e16935637e4b6016c18eac88.json",
+      "status": "ok",
+      "type": "company_site",
+      "url": "https://www.dbs.com/about-us/default.page"
+    },
+    {
+      "fetched_at": "2026-12-01T20:01:30+00:00",
+      "id": "s_f41f32965bda",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/d0a862149f364714ac9011cf95df7720381236a8053de30c9c501b68354fa01c.json",
+      "status": "ok",
+      "type": "ir",
+      "url": "https://dbs.com/investor-relations"
+    },
+    {
+      "id": "s_f475962b8f55",
+      "reason": "Tavily extracted source",
+      "status": "ok",
+      "type": "company_research",
+      "url": "https://www.dbs.com/newsroom/DBS_full_year_net_profit_up_11pct_to_new_high_of_SGD_11_4_billion_return_on_equity_of_18_0pct_sustained_at_previous_years_record"
+    },
+    {
+      "fetched_at": "2026-12-01T20:04:24+00:00",
+      "id": "s_f959e9b65f29",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/ff83df2ec82a9bfd309ad69d03d0565269754a0456072d80a5b53eecba95f7b2.json",
+      "status": "ok",
+      "type": "devin_product",
+      "url": "https://docs.devin.ai/release-notes/2026"
+    },
+    {
+      "fetched_at": "2026-12-01T20:03:23+00:00",
+      "id": "s_fbe64bd94129",
+      "reason": "Tavily results",
+      "snapshot": "snapshots/tavily-extract/a29acd183e201008d6d9e5006d704b6a8ee3e0aa6dc496e9a8adb8aa73b4ff6b.json",
+      "status": "ok",
+      "type": "leadership",
+      "url": "https://www.dbs.com/newsroom/DBS_appoints_veteran_technologist_Eugene_Huang_as_Chief_Information_Officer"
+    }
+  ],
+  "facts": [
+    {
+      "claim": "DBS and Kinexys by J.P. Morgan launch industry-first 24/7 interoperability solution for cross border tokenised deposit transfers",
+      "event_date": "2026-11-16",
+      "extracted_by": "llm",
+      "id": "f_build_11f0e797b76c",
+      "quote": "DBS and Kinexys by J.P. Morgan launch industry-first 24/7 interoperability solution for cross border tokenised deposit transfers",
+      "source": "s_6fd6f32a38c0"
+    },
+    {
+      "claim": "On 15 April 2010, DBS Bank launched digibank to both DBS and POSB customers.",
+      "event_date": "2010-04-15",
+      "extracted_by": "llm",
+      "id": "f_build_3ef7e80794e3",
+      "quote": "On 15 April 2010, DBS Bank launched digibank to both DBS and POSB customers.",
+      "source": "s_919cce3b9028"
+    },
+    {
+      "claim": "DBS ushers in new era for corporate rewards programmes with blockchain-powered digital vouchers",
+      "event_date": "2026-11-20",
+      "extracted_by": "llm",
+      "id": "f_build_457bb8e24c84",
+      "quote": "DBS ushers in new era for corporate rewards programmes with blockchain-powered digital vouchers",
+      "source": "s_6fd6f32a38c0"
+    },
+    {
+      "claim": "DBS expands gold offerings with market-first tokenised physical gold for customers in Singapore",
+      "event_date": "2026-06-11",
+      "extracted_by": "llm",
+      "id": "f_build_70c6afd1cb88",
+      "quote": "DBS expands gold offerings with market-first tokenised physical gold for customers in Singapore",
+      "source": "s_08812a5b4645"
+    },
+    {
+      "claim": "DBS PayLah! connects users to over 100 million Alipay+ and Weixin Pay merchants across China",
+      "event_date": "2026-11-12",
+      "extracted_by": "llm",
+      "id": "f_build_ed19a7386899",
+      "quote": "DBS PayLah! connects users to over 100 million Alipay+ and Weixin Pay merchants across China",
+      "source": "s_6fd6f32a38c0"
+    },
+    {
+      "claim": "Gain exposure to modern engineering practices that enhance delivery quality, speed, resiliency, and developer productivity.",
+      "event_date": "2026-11-19",
+      "extracted_by": "rules",
+      "id": "f_evidence_2d96f4acb3cd",
+      "quote": "Gain exposure to modern engineering practices that enhance delivery quality, speed, resiliency, and developer productivity.",
+      "source": "s_7a7618610486"
+    },
+    {
+      "claim": "DBS Bank was founded in 1968 and is headquartered in Singapore, Singapore.",
+      "event_date": null,
+      "extracted_by": "rules",
+      "id": "f_founded_e08ab9971ca4",
+      "quote": "DBS Bank was founded in 1968 and is headquartered in Singapore, Singapore.",
+      "source": "s_64dece24375b",
+      "value": 1968
+    },
+    {
+      "claim": "Last round: Post-IPO Debt 2025-09-25 489.40M USD",
+      "event_date": "2025-09-25",
+      "extracted_by": "llm",
+      "id": "f_funding_66a4f2750276",
+      "quote": "Last round: Post-IPO Debt 2025-09-25 489.40M USD",
+      "source": "s_71196a1f11ed",
+      "value": "Post-IPO Debt"
+    },
+    {
+      "claim": "DBS Bank was founded in 1968 and is headquartered in Singapore, Singapore.",
+      "event_date": null,
+      "extracted_by": "rules",
+      "id": "f_hq_e08ab9971ca4",
+      "quote": "DBS Bank was founded in 1968 and is headquartered in Singapore, Singapore.",
+      "source": "s_64dece24375b",
+      "value": "Singapore"
+    },
+    {
+      "claim": "DBS is a leading financial services group in Asia with a presence in 19 markets.",
+      "event_date": "2026-07-22",
+      "extracted_by": "llm",
+      "id": "f_industry_c9ac776f2fe1",
+      "quote": "DBS is a leading financial services group in Asia with a presence in 19 markets.",
+      "source": "s_b9441a9a805d",
+      "value": "financial services"
+    },
+    {
+      "claim": "BT is no longer merely a newspaper recording market prices, company results and policy announcements.",
+      "date_basis": "publication",
+      "event_date": "2026-09-30",
+      "extracted_by": "rules",
+      "id": "f_macro_59b902067bd7",
+      "published_date": "2026-09-30",
+      "quote": "BT is no longer merely a newspaper recording market prices, company results and policy announcements.",
+      "source": "s_0e9f5d2b99f7",
+      "topic": "macro_news"
+    },
+    {
+      "claim": "Lim noted that the timeline for tokenised money to go mainstream therefore largely depends on users, fellow intermediaries and the development of regulations.",
+      "date_basis": "publication",
+      "event_date": "2026-10-28",
+      "extracted_by": "rules",
+      "id": "f_macro_9fe960de8479",
+      "published_date": "2026-10-28",
+      "quote": "Lim noted that the timeline for tokenised money to go mainstream therefore largely depends on users, fellow intermediaries and the development of regulations.",
+      "source": "s_bbc8446a5fee",
+      "topic": "macro_news"
+    },
+    {
+      "claim": "Building on its pioneering efforts in overseas QR payments, DBS is deepening PayLah!’s capabilities across more destinations while introducing greater choice and personalised experiences for customers.",
+      "event_date": "2026-11-27",
+      "extracted_by": "rules",
+      "id": "f_news_917eb02617f4",
+      "quote": "Building on its pioneering efforts in overseas QR payments, DBS is deepening PayLah!’s capabilities across more destinations while introducing greater choice and personalised experiences for customers",
+      "source": "s_c08374229a25",
+      "topic": "product_launch"
+    },
+    {
+      "claim": "Group net interest income declined 5% as net interest margin narrowed 23 basis points from lower interest rates and a stronger Singapore dollar.",
+      "event_date": "2026-04-30",
+      "extracted_by": "llm",
+      "id": "f_pressure_4cad292482f1",
+      "quote": "Group net interest income declined 5% as net interest margin narrowed 23 basis points from lower interest rates and a stronger Singapore dollar.",
+      "source": "s_195b564fd0c1"
+    },
+    {
+      "claim": "MAS Notice FSM-N05 (supporting context only).",
+      "event_date": "2024-05-10",
+      "extracted_by": "rules",
+      "id": "f_regulation_4abe96ee0729",
+      "quote": "MAS Notice FSM-N05 (supporting context only).",
+      "source": "s_634a788ef61e"
+    }
+  ],
+  "deal_size": {
+    "band": "unknown",
+    "confidence": "low",
+    "config_version": "0.1-placeholder",
+    "inputs": [],
+    "known_inputs": 0,
+    "override": null,
+    "total": 0
+  },
+  "contacts": [],
+  "evidence": [
+    {
+      "contacts": [],
+      "devin_relevance": "weak",
+      "facts": [
+        "f_evidence_2d96f4acb3cd"
+      ],
+      "id": "e_missing_role",
+      "independent_sources": 1,
+      "score": 4.88,
+      "signal": "missing_role",
+      "suggested_pilot": "If recurring maintenance is identified as a need, propose a small pilot to assess whether it could support delivery quality and developer productivity.",
+      "tier": "mid",
+      "why_it_matters": "The quotation highlights exposure to engineering practices that support delivery quality and productivity, but it does not establish a missing role or a maintenance need."
+    }
+  ],
+  "dropped_evidence": [
+    {
+      "reason": "No dated public funding announcement found in this run",
+      "signal": "generic_funding_news"
+    },
+    {
+      "reason": "No dated source identifies a concrete migration or upgrade target",
+      "signal": "named_migration"
+    },
+    {
+      "reason": "No evidence dated within 12 months of the research date",
+      "signal": "ai_footprint"
+    },
+    {
+      "reason": "No evidence dated within 12 months of the research date",
+      "signal": "new_tech_eng_leader"
+    },
+    {
+      "reason": "Too old, weak, or not weighted for this evidence profile",
+      "signal": "eng_hiring"
+    }
+  ],
+  "inactive_evidence": [
+    {
+      "claim": "Cursor.",
+      "event_date": null,
+      "id": "inactive_16b1a33f3415",
+      "recency": "undated",
+      "signal": "ai_footprint",
+      "url": "https://medium.com/@reliabledataengineering/databricks-just-dropped-22-game-changing-features-in-january-2026-heres-what-you-re-missing-d5bee7f7f115"
+    },
+    {
+      "claim": "Software Strategy- AI, Platforms, Sustainability, and GenAI Productivity > Decompose Complex Problems into Practical and Operational Solutions Building on the earlier discussion of how decomposition enables leaders to translate complexity...",
+      "event_date": null,
+      "id": "inactive_1da06cbdaf30",
+      "recency": "undated",
+      "signal": "ai_footprint",
+      "url": "https://go.dbs.com/4p5hbQ1"
+    },
+    {
+      "claim": "DBS appoints veteran technologist Eugene Huang as Chief Information Officer You are in DBS Group Our Offices[](https://www.dbs.com/newsroom/DBS_appoints_veteran_technologist_Eugene_Huang_as_Chief_Information_Officer) Popular...",
+      "event_date": "2024-05-07",
+      "id": "inactive_5507b20e7a1a",
+      "recency": "stale",
+      "signal": "new_tech_eng_leader",
+      "url": "https://www.dbs.com/newsroom/DBS_appoints_veteran_technologist_Eugene_Huang_as_Chief_Information_Officer"
+    },
+    {
+      "claim": "DBS Engineering Network ![Image 1.png) ENGINEERING NETWORK](https://www.dbs.com/den/index.html) * Home * Events(current) * ContentBlogsVideos * Inside DBS * Careers We are hiring! Love experimenting with Technology?",
+      "event_date": null,
+      "id": "inactive_b6d1b5a55366",
+      "recency": "undated",
+      "signal": "eng_hiring",
+      "url": "https://www.dbs.com/den/career.html"
+    },
+    {
+      "claim": "196 DBS Annual Report 2019 Pursuing the greater good Group Management Committee The Group Management Committee comprises 21 members, including members of the Group Executive Committee.",
+      "event_date": null,
+      "id": "inactive_d0ef1380da74",
+      "recency": "undated",
+      "signal": "new_tech_eng_leader",
+      "url": "https://www.dbs.com/annualreports/2019/files/media/DBS-Annual-Report-2019-04-03-2020a-p196-198.pdf"
+    },
+    {
+      "claim": "You are in DBS Group Our Offices[](https://www.dbs.com/Bod/gmc-jimmy-ng) Popular Searchessustainability,best bank,LIBOR,SOR,join DBS * About * Careers * Investors * Media & Events * View Latest News * Media Contacts * Image & Video Library...",
+      "event_date": null,
+      "id": "inactive_d243a5860b47",
+      "recency": "undated",
+      "signal": "new_tech_eng_leader",
+      "url": "https://www.dbs.com/Bod/gmc-jimmy-ng"
+    },
+    {
+      "claim": "GitHub Copilot.",
+      "event_date": null,
+      "id": "inactive_da6698d572a5",
+      "recency": "undated",
+      "signal": "ai_footprint",
+      "url": "https://go.dbs.com/4p5hbQ1"
+    },
+    {
+      "claim": "AI coding assistant.",
+      "event_date": null,
+      "id": "inactive_fe178bfec566",
+      "recency": "undated",
+      "signal": "ai_footprint",
+      "url": "https://www.dbs.com/iwov-resources/images/investors/annual-report/dbs-annual-report-2025.pdf"
+    }
+  ],
+  "use_case_fit": [
+    {
+      "axis": "backlog_features",
+      "evidence_ids": [],
+      "label": "Backlog tickets and features",
+      "score": 1
+    },
+    {
+      "axis": "codebase_documentation",
+      "evidence_ids": [],
+      "label": "Codebase documentation",
+      "score": 1
+    },
+    {
+      "axis": "legacy_modernization",
+      "evidence_ids": [],
+      "label": "Legacy code modernization",
+      "score": 1
+    },
+    {
+      "axis": "pr_review",
+      "evidence_ids": [],
+      "label": "First-pass PR review",
+      "score": 1
+    },
+    {
+      "axis": "test_coverage_qa",
+      "evidence_ids": [],
+      "label": "Test coverage and QA",
+      "score": 1
+    },
+    {
+      "axis": "vulnerability_tech_debt",
+      "evidence_ids": [],
+      "label": "Vulnerability and tech-debt fixes",
+      "score": 1
+    }
+  ],
+  "paths": {
+    "connectors": [],
+    "partner_to_recruit": [],
+    "partners": [
+      {
+        "id": "ahead",
+        "name": "AHEAD",
+        "status": "possible, unconfirmed"
+      },
+      {
+        "id": "cognizant",
+        "name": "Cognizant",
+        "status": "possible, unconfirmed"
+      },
+      {
+        "id": "endava",
+        "name": "Endava",
+        "status": "possible, unconfirmed"
+      },
+      {
+        "id": "infosys",
+        "name": "Infosys",
+        "status": "possible, unconfirmed"
+      },
+      {
+        "id": "ltm",
+        "name": "LTM",
+        "status": "possible, unconfirmed"
+      },
+      {
+        "id": "mckinsey",
+        "name": "McKinsey",
+        "status": "possible, unconfirmed"
+      },
+      {
+        "id": "mission-plus",
+        "name": "Mission+",
+        "status": "possible, unconfirmed"
+      },
+      {
+        "id": "mongodb",
+        "name": "MongoDB",
+        "status": "possible, unconfirmed"
+      },
+      {
+        "id": "uls-consulting",
+        "name": "ULS Consulting",
+        "status": "possible, unconfirmed"
+      }
+    ],
+    "warm_path_checked": "none_found"
+  },
+  "route": {
+    "actions": [
+      "review_evidence"
+    ],
+    "cold_fallback": false,
+    "name": "brief_only",
+    "reason": "Not enough evidence to justify outreach now"
+  },
+  "drafts": [],
+  "checks": [],
+  "approvals": [],
+  "exports": [],
+  "outcomes": [],
+  "feedback": [],
+  "rule_candidates": [],
+  "totals": {
+    "cost_usd": 0.36791885,
+    "tokens_in": 190150,
+    "tokens_out": 10289
+  },
+  "rules_hash": "sha256:df2ac355b4256ad060430ceb9724157143abdddd08dc5ef867c02596bc057fb5",
+  "account_partners": [
+    {
+      "claim": "In December 2025, DBS entered into a partnership with Crypto.com which will allow Crypto.com users to deposit and withdraw Singapore Dollars and US Dollars via DBS.",
+      "devin_partner_id": null,
+      "event_date": "1968-07-16",
+      "name": "Crypto.com",
+      "on_devin_partner_list": false,
+      "role": "strategic partner",
+      "url": "https://en.wikipedia.org/wiki/DBS_Bank"
+    },
+    {
+      "claim": "The game was produced as part of a four-year partnership between DBS Foundation and SUSS to drive reminiscence engagements and help prevent cognitive decline among seniors in Asia.",
+      "devin_partner_id": null,
+      "event_date": null,
+      "name": "SUSS",
+      "on_devin_partner_list": false,
+      "role": "strategic partner",
+      "url": "https://www.dbs.com/iwov-resources/images/investors/annual-report/dbs-annual-report-2025.pdf"
+    },
+    {
+      "claim": "Through this collaboration with Visa, DBS is the first issuer in Asia Pacific to advance real-world agentic commerce use cases, marking a significant step in translating agentic commerce from concept to reality, as well as establishing the foundations for safe and scalable adoption across the region.",
+      "devin_partner_id": null,
+      "event_date": null,
+      "name": "Visa",
+      "on_devin_partner_list": false,
+      "role": "strategic partner",
+      "url": "https://www.visa.com.sg/about-visa/newsroom/press-releases/dbs-is-first-bank-in-asia-pacific-to-pilot-visa-intelligent-commerce-for-everyday-payments.html"
+    },
+    {
+      "claim": "We also launched iCoach, a Gen AI-powered platform developed in collaboration with Marshall Goldsmith, one of the world’s top executive coaches, enabling employees at all levels to receive expert coaching advice on career development.",
+      "devin_partner_id": null,
+      "event_date": null,
+      "name": "Marshall Goldsmith",
+      "on_devin_partner_list": false,
+      "role": "technology partner",
+      "url": "https://www.dbs.com/iwov-resources/images/investors/annual-report/dbs-annual-report-2025.pdf"
+    },
+    {
+      "claim": "We deepened our strategic collaboration with Ant International, enabling over three million DBS PayLah! users to make QR code payments to more than 150 million merchants on the Alipay+ network.",
+      "devin_partner_id": null,
+      "event_date": null,
+      "name": "Ant International",
+      "on_devin_partner_list": false,
+      "role": "strategic partner",
+      "url": "https://www.dbs.com/iwov-resources/images/investors/annual-report/dbs-annual-report-2025.pdf"
+    }
+  ],
+  "ai_overview": {
+    "company_role_fallback_checked": true,
+    "excluded_profile_names": [
+      "eugene huang"
+    ],
+    "imagine_url": "https://imagine.ai/research/dbs",
+    "key_contact_ids": [],
+    "leadership_people": [],
+    "linkedin_roles_checked": true,
+    "next_level_contact_ids": [],
+    "org_groups": [
+      {
+        "context": "",
+        "people": [
+          {
+            "detail": "Singapore, Hong Kong, India and Taiwan (Oct 2025). ~1,000",
+            "name": "Customer service officers using CSO Assistant",
+            "url": null
+          }
+        ],
+        "title": "Where the AI workforce sits"
+      }
+    ],
+    "original_sources": [],
+    "provider_evidence": [
+      {
+        "claim": "For data centers, Intel will build custom x86 CPUs that Nvidia will integrate into its AI infrastructure platforms.",
+        "event_date": null,
+        "url": "https://www.dbs.com/insightsdirect/api/s3/dbs-buffer/article_attachment/20250919/20250919%20Company%20Information%20-%20AEM%20Holdings%20Ltd%20%28AEM.SI%29.pdf"
+      },
+      {
+        "claim": "For personal computing, Intel will build x86 system on chips that integrate Nvidia RTX GPU chiplets.",
+        "event_date": null,
+        "url": "https://www.dbs.com/insightsdirect/api/s3/dbs-buffer/article_attachment/20250919/20250919%20Company%20Information%20-%20AEM%20Holdings%20Ltd%20%28AEM.SI%29.pdf"
+      },
+      {
+        "claim": "There could also be additional upside if the partnership were to extend to NVIDIA outsourcing chip manu.",
+        "event_date": null,
+        "url": "https://www.dbs.com/insightsdirect/api/s3/dbs-buffer/article_attachment/20250919/20250919%20Company%20Information%20-%20AEM%20Holdings%20Ltd%20%28AEM.SI%29.pdf"
+      }
+    ],
+    "reporting_lines": [
+      {
+        "children": [],
+        "detail": "",
+        "inferred": false,
+        "person": "Soh Kian Tiong, CRO",
+        "role": "Risk Management",
+        "url": null
+      },
+      {
+        "children": [],
+        "detail": "DBS appointed Eugene Huang CIO in May 2024 and said the CIO reports to the CEO.",
+        "inferred": false,
+        "person": "Eugene Huang, CIO",
+        "role": "Group Technology",
+        "url": "https://www.linkedin.com/in/eugene-huang-4b88781a/"
+      },
+      {
+        "children": [
+          {
+            "children": [],
+            "detail": "Placement inferred from Derrick Goh's remit and Nimish Panchmatia's title; DBS has not published the reporting line",
+            "inferred": true,
+            "person": "Nimish Panchmatia, Chief Data and Transformation Officer",
+            "role": "Transformation & Data",
+            "url": null
+          }
+        ],
+        "detail": "Operations, Transformation & Data, Marketing & Communications (role created Apr 2025)",
+        "inferred": false,
+        "person": "Derrick Goh",
+        "role": "Group Chief Operating Officer",
+        "url": null
+      }
+    ],
+    "sections": {
+      "answers": [
+        {
+          "claim": "How does DBS deploy AI? DBS uses its own data and model platform, staff assistant and agent control plane, drawing on US and Chinese models without relying on one provider.",
+          "event_date": null,
+          "quote": "DBS deploys AI on platforms it built itself: ADA for data and models, DBS-GPT as the assistant open to all staff in its core markets, and an agent control plane for the personal, team and enterprise agents it began rolling out in late 2025, drawing on US and Chinese models without relying on any one provider.",
+          "source_kind": "Imagine.ai profile",
+          "url": "https://imagine.ai/research/dbs"
+        },
+        {
+          "claim": "How many employees use AI? DBS reported that more than 70% of employees used AI tools in August 2026; it has not published a weekly usage figure.",
+          "event_date": null,
+          "quote": "More than 70% of DBS employees used AI tools in Aug 2026, writing more than 1.8 million prompts a month, and DBS staff had built 10,000 personal agents by May 2026; DBS publishes no weekly usage figure.",
+          "source_kind": "Imagine.ai profile",
+          "url": "https://imagine.ai/research/dbs"
+        },
+        {
+          "claim": "What AI value has DBS reported? DBS credited data analytics and AI/ML with about SGD 1 billion in economic value for 2025, but reported no return for an individual named use case.",
+          "event_date": null,
+          "quote": "DBS Bank reported more than 430 data analytics and AI/ML use cases running on more than 2,000 models in 2025 and credited them with about SGD 1 billion of economic value that year (Feb 2026), up from SGD 750 million in 2024. DBS Bank has not published a business return for any single named use case",
+          "source_kind": "Imagine.ai profile",
+          "url": "https://imagine.ai/research/dbs"
+        },
+        {
+          "claim": "What is DBS-GPT? It is an internal assistant available to employees in DBS’s core markets, with role-based access to more than 4 million policies and documents.",
+          "event_date": null,
+          "quote": "DBS-GPT is DBS Bank's internal large language model assistant, available to all employees in its core markets, with role-based access to more than 4 million DBS policies and documents.",
+          "source_kind": "Imagine.ai profile",
+          "url": "https://imagine.ai/research/dbs"
+        }
+      ],
+      "deploy": [
+        {
+          "claim": "DBS built ADA for governed data and model deployment and ALAN for reusable models; it also developed DBS-GPT, DBS Joy and the CSO Assistant in-house.",
+          "event_date": null,
+          "quote": "DBS built its own data and AI platforms, ADA for governed data and model deployment and ALAN as a repository of reusable models, and developed DBS-GPT, DBS Joy and the CSO Assistant in-house.",
+          "source_kind": "Imagine.ai profile",
+          "url": "https://imagine.ai/research/dbs"
+        },
+        {
+          "claim": "DBS delivers AI through central platforms and business journey squads; staff can build personal agents inside DBS-GPT.",
+          "event_date": null,
+          "quote": "DBS runs AI through central platforms with delivery in the businesses. Group Technology under CIO Eugene Huang runs applications, infrastructure, enterprise architecture, data and the technology hubs in India and China, and builds the platforms (ADA, DBS-GPT, the generative AI workflow platform). Group COO Derrick Goh, a role created in Apr 2025, oversees Operations, Transformation & Data, and Marketing & Communications, and Nimish Panchmatia holds the title Chief Data and Transformation Officer. Managing through Journeys squads in Consumer Banking, Wealth Management and Institutional Banking embed AI into their journeys, and staff build their own personal agents inside DBS-GPT, which Tan Su Shan calls a walled garden (Aug 2026).",
+          "source_kind": "Imagine.ai profile",
+          "url": "https://imagine.ai/research/dbs"
+        },
+        {
+          "claim": "DBS uses US and Chinese models from multiple providers, but has not named the providers behind DBS-GPT or its agents. Employees also use Microsoft Copilot alongside DBS-GPT.",
+          "event_date": null,
+          "quote": "DBS has not named the model providers behind DBS-GPT or its agents. Tan Su Shan said on Aug 6, 2026 that DBS uses all tools, US and Chinese, is model-agnostic, and layers providers to avoid becoming overly reliant on any one of them, and Eugene Huang said in Mar 2026 that DBS is not dependent on any specific large language model or technology provider, on premises or in the cloud. DBS says DBS Joy, built in-house, combines large language models with DBS's own knowledge base (Nov 2025). DBS staff use Microsoft Copilot alongside DBS-GPT for tasks such as report writing (The Business Times, May 2026).",
+          "source_kind": "Imagine.ai profile",
+          "url": "https://imagine.ai/research/dbs"
+        },
+        {
+          "claim": "DBS's early AI experiments included work with A*STAR and IBM Watson; the Watson wealth-advice experiment did not pan out.",
+          "event_date": null,
+          "quote": "DBS's first AI experiments ran with A\\*STAR from 2013 and with IBM Watson from 2014, which reached only about 80% accuracy for wealth advice and did not pan out.",
+          "source_kind": "Imagine.ai profile",
+          "url": "https://imagine.ai/research/dbs"
+        }
+      ],
+      "intro": [
+        {
+          "claim": "DBS deploys AI through in-house platforms, including ADA and DBS-GPT, and reported more than 70% employee use of AI tools in August 2026.",
+          "event_date": null,
+          "quote": "DBS deploys AI on platforms it built itself: ADA for data and models, DBS-GPT as the assistant open to all staff in its core markets, and an agent control plane for the personal, team and enterprise agents it began rolling out in late 2025, drawing on US and Chinese models without relying on any one provider. DBS credits data analytics and AI/ML with about SGD 1 billion of economic value in 2025, and more than 70% of its employees used AI tools in Aug 2026.",
+          "source_kind": "Imagine.ai profile",
+          "url": "https://imagine.ai/research/dbs"
+        }
+      ],
+      "leadership": [],
+      "org": [
+        {
+          "claim": "Business journey squads embed AI in customer journeys, while the Board Technology Committee oversees AI governance.",
+          "event_date": null,
+          "quote": "Business heads own AI in their journeys, such as the agentic credit memo tool in Institutional Banking, and the Board Technology Committee oversees governance over the use of AI, generative AI and agentic AI.",
+          "source_kind": "Imagine.ai profile",
+          "url": "https://imagine.ai/research/dbs"
+        },
+        {
+          "claim": "DBS's CIO Eugene Huang runs central technology and data platforms and reports to the CEO.",
+          "event_date": null,
+          "quote": "CEO Tan Su Shan sets the AI strategy, CIO Eugene Huang runs the technology and data platforms",
+          "source_kind": "Imagine.ai profile",
+          "url": "https://imagine.ai/research/dbs"
+        },
+        {
+          "claim": "Group COO Derrick Goh oversees Operations and Transformation & Data, where Nimish Panchmatia is Chief Data and Transformation Officer; DBS has not published Panchmatia's reporting line.",
+          "event_date": null,
+          "quote": "Group COO Derrick Goh, a role created in Apr 2025, oversees Operations and Transformation & Data, where Nimish Panchmatia is Chief Data and Transformation Officer.",
+          "source_kind": "Imagine.ai profile",
+          "url": "https://imagine.ai/research/dbs"
+        }
+      ],
+      "questions": [
+        {
+          "claim": "Does the agentic credit memo tool meet its time-saving goal, and what business return does it deliver?",
+          "event_date": null,
+          "quote": "Does the agentic credit memo tool meet its goal of at least 30% less time spent, and what business return does it deliver?",
+          "source_kind": "Imagine.ai profile",
+          "url": "https://imagine.ai/research/dbs"
+        },
+        {
+          "claim": "How many DBS employees use AI each week?",
+          "event_date": null,
+          "quote": "How many DBS employees use AI each week, given that DBS reports over 60% active DBS-GPT use, two-thirds aided by DBS-GPT, more than 90% with access and more than 70% using AI tools, each a different measure and none a weekly count?",
+          "source_kind": "Imagine.ai profile",
+          "url": "https://imagine.ai/research/dbs"
+        },
+        {
+          "claim": "What value do DBS’s generative AI tools, agents and operating model transformations deliver?",
+          "event_date": null,
+          "quote": "What value do DBS's generative AI tools, agents and operating model transformations deliver, given that the SGD 1 billion covers classic AI/ML and DBS set no 2026 target?",
+          "source_kind": "Imagine.ai profile",
+          "url": "https://imagine.ai/research/dbs"
+        },
+        {
+          "claim": "Which model providers and infrastructure run DBS-GPT, DBS Joy and DBS’s agents?",
+          "event_date": null,
+          "quote": "Which model providers and which clouds or data centres run DBS-GPT, DBS Joy and DBS's agents?",
+          "source_kind": "Imagine.ai profile",
+          "url": "https://imagine.ai/research/dbs"
+        }
+      ],
+      "signals": [
+        {
+          "claim": "DBS and Stripe signed an MOU to explore jointly developing agentic AI capabilities for DBS customers.",
+          "event_date": "2026-08-27",
+          "linked_url": "https://www.dbs.com/newsroom/DBS_and_Stripe_partner_to_accelerate_the_digital_and_AI_powered_economy_in_Asia",
+          "quote": "Aug 27, 2026 DBS and Stripe signed a memorandum of understanding on cross-border payments and agentic commerce, under which they will explore jointly developing agentic AI capabilities for DBS customers.",
+          "source_kind": "Imagine.ai profile",
+          "url": "https://imagine.ai/research/dbs"
+        },
+        {
+          "claim": "DBS rolled out an agentic credit memo tool to about 1,500 employees, targeting at least a 30% reduction in time spent.",
+          "event_date": "2026-08-19",
+          "linked_url": "https://www.dbs.com/newsroom/DBS_scales_agentic_AI_to_transform_way_of_working_for_corporate_bankers_freeing_up_time_for_more_strategic_client_engagements",
+          "quote": "Aug 19, 2026 DBS rolled out an agentic AI tool that handles more than 70 tasks to draft corporate credit memos to about 1,500 employees, aiming to cut the time spent on them by at least 30%.",
+          "source_kind": "Imagine.ai profile",
+          "url": "https://imagine.ai/research/dbs"
+        },
+        {
+          "claim": "DBS said its customer-facing Joy and digibot assistants served more than 10 million customers across Singapore, Hong Kong and Taiwan; Joy had become agentic in Singapore.",
+          "event_date": null,
+          "quote": "Singapore, 27 Jul 2026 - DBS today announced the next evolution of its AI-enabled virtual assistants, DBS Joy for corporate customers and DBS digibot for individual customers, bringing Generative AI and agentic AI capabilities to more than 10 million users across Singapore, Hong Kong and Taiwan. Earlier this week, DBS Joy became fully agentic in Singapore, enabling corporate and SME customers to go beyond asking questions to completing simple banking tasks through a single conversation.",
+          "source_kind": "Original company source",
+          "url": "https://www.dbs.com/newsroom/DBS_Gen_AI_enabled_virtual_assistants_reach_10_million_customers_and_go_agentic"
+        },
+        {
+          "claim": "Global Finance named DBS the World’s Best Digital Bank for 2026 and awarded it corporate AI and fraud-prevention AI accolades.",
+          "event_date": null,
+          "quote": "DBS today announced that it has been named World’s Best Digital Bank 2026 by Global Finance, becoming the first Asia-headquartered bank to receive the publication’s top global digital banking accolade in the programme’s 27-year history. In addition, the bank clinched the inaugural award for World's Best Bank Digital Assets. These recognitions underscore DBS’ continued leadership in digital banking and its focus on harnessing technology and innovation to deliver seamless and meaningful experiences for its customers. DBS also retained its title as the World’s Best Corporate/ Institutional Digital Bank for the third consecutive year, alongside other global accolades spanning digital payments, digital advisory, consumer banking and thought leadership. At the same awards ceremony held in Singapore, DBS was also awarded the World’s Best Bank for AI in Finance – Corporate for the second consecutive year and secured the global win for Best AI in Fraud Detection/ Prevention – Corporate/ Institutional AI Bank.",
+          "source_kind": "Original company source",
+          "url": "https://www.dbs.com/newsroom/DBS_named_Worlds_Best_Digital_Bank_2026"
+        }
+      ],
+      "use-cases": [
+        {
+          "claim": "DBS gives relationship managers and investment counsellors an AI workbench with tasks, corporate actions and portfolio rebalancing recommendations.",
+          "event_date": null,
+          "quote": "DBS gives relationship managers and investment counsellors one AI workbench with outstanding tasks, corporate actions and portfolio rebalancing recommendations, part of an effort to embed AI across onboarding, advice, execution and servicing.",
+          "source_kind": "Imagine.ai profile",
+          "url": "https://imagine.ai/research/dbs"
+        },
+        {
+          "claim": "DBS launched iCoach to give employees on-demand, personalised career guidance.",
+          "event_date": null,
+          "quote": "DBS recently launched iCoach, a Gen AI-powered platform that democratises coaching for our workforce. Through this tool, employees can access personalised career guidance on demand, encouraging better career resilience and more effective upskilling.",
+          "source_kind": "Original company source",
+          "url": "https://www.dbs.com/artificial-intelligence-machine-learning/artificial-intelligence/evolving-from-digital-to-ai-literacy-unlocking-new-superpowers-in-the-workplace.html"
+        },
+        {
+          "claim": "DBS uses AI to run deposit campaigns for its Multiplier account and bundled products.",
+          "event_date": null,
+          "quote": "DBS uses AI to run its deposit campaigns for the Multiplier account and bundled products, work Tan Su Shan said in Apr 2026 was helping deposit growth.",
+          "source_kind": "Imagine.ai profile",
+          "url": "https://imagine.ai/research/dbs"
+        },
+        {
+          "claim": "Generative AI in DBS's KYC processes delivered approximately 70% efficiency gains in name screening in 2025.",
+          "event_date": null,
+          "quote": "Generative AI in DBS's Know Your Customer processes delivered about 70% efficiency gains in name screening in 2025, according to the annual report.",
+          "source_kind": "Imagine.ai profile",
+          "url": "https://imagine.ai/research/dbs"
+        }
+      ]
+    },
+    "snapshot_metrics": [
+      {
+        "badge": "",
+        "context": "About 1,000 data and analytics staff in 2021 (MIT Sloan); Tan Su Shan said in May 2026 that DBS used to have about 3,000 production engineers",
+        "label": "AI/ML headcount",
+        "value": "Not disclosedest."
+      },
+      {
+        "badge": "",
+        "context": "All built in-house; DBS-GPT opened to all staff in core markets in 2025",
+        "label": "Platform",
+        "value": "ADA, ALAN, DBS-GPT, agent control plane"
+      },
+      {
+        "badge": "",
+        "context": "COO Derrick Goh oversees Transformation & Data; CIO Eugene Huang oversees technology and data platforms",
+        "label": "Who owns AI",
+        "value": "Tan Su Shan, CEO"
+      },
+      {
+        "badge": "",
+        "context": "Data analytics and AI/ML use cases running on 2,000+ models (2025)",
+        "label": "Use cases",
+        "value": "430+"
+      },
+      {
+        "badge": "",
+        "context": "Hardware and software hire, depreciation and maintenance; DBS publishes no total technology budget",
+        "label": "Technology spend",
+        "value": "SGD 1.36B computerisation expenses (2025)"
+      },
+      {
+        "badge": "",
+        "context": "Jun 30, 2026; 39,721 at Dec 31, 2025, down 4% in 2025",
+        "label": "Employees",
+        "value": "39,892 FTE"
+      },
+      {
+        "badge": "",
+        "context": "Model-agnostic by policy (Tan Su Shan, Aug 2026); Microsoft Copilot for staff",
+        "label": "Models",
+        "value": "US and Chinese models"
+      },
+      {
+        "badge": "",
+        "context": "Using AI tools, Aug 2026; over 60% active on DBS-GPT, Feb 2026; no weekly figure published",
+        "label": "Reach",
+        "value": "70%+ of employees"
+      }
+    ]
+  },
+  "annual_revenue": {
+    "claim": "DBS Annual Report 2025 A beacon of stability 20 21 CFO statement (A) Geographic segment performance Singapore and Hong Kong, our two largest markets, delivered total income growth of 1% to SGD 14.7 billion and 4% to SGD 3.52 billion respectively despite significant rate headwinds.",
+    "currency": "SGD",
+    "display": "SGD 14.7 billion",
+    "estimated": false,
+    "event_date": null,
+    "period": "Annual",
+    "recency": "undated",
+    "url": "https://www.dbs.com/iwov-resources/images/investors/annual-report/dbs-annual-report-2025.pdf",
+    "value": 14700000000
+  },
+  "business_report": {
+    "sections": {
+      "company": [
+        {
+          "citations": [
+            "https://www.ad-hoc-news.de/boerse/news/ueberblick/dbs-group-holdings-ltd-stock-sg1l01001701-singapore-lender-reports/69298107"
+          ],
+          "claim": "DBS earns net interest income and fees and commissions, and distributes services through branches, mobile banking and online platforms.",
+          "event_date": null,
+          "source_kind": "Tavily extracted source",
+          "url": "https://eulerpool.com/en/stock/DBS-Group-Holdings-Stock-SG1L01001701"
+        },
+        {
+          "claim": "DBS offers deposits, mortgages, credit cards, loans, wealth management, payments, cash management, trade finance and foreign exchange.",
+          "event_date": null,
+          "source_kind": "Tavily extracted source",
+          "url": "https://umbrex.com/resources/company-profiles/dbs-group-holdings-ltd"
+        },
+        {
+          "claim": "DBS serves retail and affluent customers, SMEs, corporations and financial institutions, including businesses managing cross-border payments and trade.",
+          "event_date": null,
+          "source_kind": "Tavily extracted source",
+          "url": "https://umbrex.com/resources/company-profiles/dbs-group-holdings-ltd"
+        },
+        {
+          "claim": "DBS uses digital technology to deliver a broad range of banking services and has a presence in 19 markets.",
+          "event_date": null,
+          "quote": "About us DBS is a leading financial services group in Asia with a presence in 19 markets. Headquartered and listed in Singapore, DBS is in three key Asian axes of growth: Greater China, Southeast Asia and South Asia.",
+          "source_kind": "Tavily search result",
+          "url": "https://www.dbs.com/iwov-resources/images/investors/annual-report/dbs-annual-report-2025.pdf"
+        },
+        {
+          "claim": "Founded in 1968, Singapore-headquartered DBS provides consumer, wealth, corporate and small-business banking services.",
+          "event_date": null,
+          "quote": "DBS Group Holdings Ltd, usually referred to as DBS, is a Singapore-headquartered universal bank focused on Asia. Founded in 1968 as the Development Bank of Singapore to support the country’s industrialisation, DBS has evolved into a full-service financial institution spanning consumer banking, wealth management, corporate and small-business banking, transaction services, treasury markets, and private banking.",
+          "source_kind": "Tavily extracted source",
+          "url": "https://umbrex.com/resources/company-profiles/dbs-group-holdings-ltd"
+        },
+        {
+          "claim": "Peter Seah is DBS Chairman.",
+          "event_date": null,
+          "quote": "Said DBS Chairman Peter Seah, “I join my fellow directors in welcoming Gautam to the DBS Boards.",
+          "source_kind": "Tavily search result",
+          "url": "https://www.dbs.com/newsroom/DBS_names_Gautam_Banerjee_to_Board_of_Directors"
+        }
+      ],
+      "financial": [
+        {
+          "claim": "For FY2025, DBS reported net profit of SGD 11.0 billion, down 3%.",
+          "event_date": null,
+          "quote": "Net profit was 3% lower at SGD 11.0 billion, reflecting higher taxes from the 15% global minimum tax.",
+          "source_kind": "Tavily extracted source",
+          "url": "https://www.dbs.com/annualreports/2025/cfo-statement.html"
+        }
+      ],
+      "industry": [
+        {
+          "citations": [
+            "https://akta.pro/company-profiles/00002t9/dbs-bank"
+          ],
+          "claim": "DBS operates in consumer, wealth and institutional banking across Asia-Pacific; a market analysis estimates the broader Asian financial services market at USD 2.5 trillion and forecasts 8.2% annual growth through 2026, without specifying a base year.",
+          "event_date": null,
+          "source_kind": "Tavily search excerpt",
+          "url": "https://app.statzon.com/pdfs/Xjo9x"
+        },
+        {
+          "claim": "DBS reported that falling SORA rates and highly competitive loan spreads lowered its institutional banking net interest margins in 2025.",
+          "event_date": null,
+          "source_kind": "Tavily extracted source",
+          "url": "https://bankingnewsai.com/banks/dbs/competitors"
+        },
+        {
+          "claim": "GXS launched a cashback credit card in August 2026, competing with DBS in Singapore card spending; Trust Bank and MariBank also offer competing cards.",
+          "event_date": null,
+          "source_kind": "Tavily extracted source",
+          "url": "https://bankingnewsai.com/banks/dbs/competitors"
+        },
+        {
+          "claim": "OCBC’s Bank of Singapore and UOB’s private bank compete with DBS in wealth management; in 2025, DBS attracted SGD 39 billion in net new money, compared with SGD 27 billion for OCBC and SGD 11 billion for UOB.",
+          "event_date": null,
+          "source_kind": "Tavily extracted source",
+          "url": "https://bankingnewsai.com/banks/dbs/competitors"
+        },
+        {
+          "claim": "Trust Bank reached fourth place among Singapore retail banks by customer numbers and posted its first net profit in March 2026, intensifying digital banking competition.",
+          "event_date": null,
+          "source_kind": "Tavily extracted source",
+          "url": "https://bankingnewsai.com/banks/dbs/competitors"
+        }
+      ],
+      "news": []
+    },
+    "status": "Research did not find supported findings for News."
+  },
+  "company_identity": {
+    "abbreviation": "DBS",
+    "display_name": "DBS Group Holdings Ltd (DBS)",
+    "legal_name": "DBS Group Holdings Ltd",
+    "legal_name_url": "https://www.dbs.com/annualreports/2025/index.html"
+  },
+  "evidence_fallback": [],
+  "evidence_relevance": {
+    "f_build_11f0e797b76c": "no",
+    "f_build_457bb8e24c84": "no",
+    "f_build_70c6afd1cb88": "no",
+    "f_build_ed19a7386899": "no",
+    "f_evidence_2d96f4acb3cd": "weak",
+    "f_macro_59b902067bd7": "no",
+    "f_macro_9fe960de8479": "no",
+    "f_news_917eb02617f4": "weak",
+    "f_pressure_4cad292482f1": "no"
+  },
+  "group_contact_priority": true,
+  "partner_evidence": [
+    {
+      "event_date": null,
+      "id": "ahead",
+      "partner": "AHEAD",
+      "source_url": null,
+      "status": "none",
+      "summary": null
+    },
+    {
+      "event_date": null,
+      "id": "cognizant",
+      "partner": "Cognizant",
+      "source_url": null,
+      "status": "none",
+      "summary": null
+    },
+    {
+      "event_date": null,
+      "id": "endava",
+      "partner": "Endava",
+      "source_url": null,
+      "status": "none",
+      "summary": null
+    },
+    {
+      "event_date": null,
+      "id": "infosys",
+      "partner": "Infosys",
+      "source_url": null,
+      "status": "none",
+      "summary": null
+    },
+    {
+      "event_date": null,
+      "id": "ltm",
+      "partner": "LTM",
+      "source_url": null,
+      "status": "none",
+      "summary": null
+    },
+    {
+      "event_date": null,
+      "id": "mckinsey",
+      "partner": "McKinsey",
+      "source_url": null,
+      "status": "none",
+      "summary": null
+    },
+    {
+      "event_date": null,
+      "id": "mission-plus",
+      "partner": "Mission+",
+      "source_url": null,
+      "status": "none",
+      "summary": null
+    },
+    {
+      "event_date": null,
+      "id": "mongodb",
+      "partner": "MongoDB",
+      "source_url": null,
+      "status": "none",
+      "summary": null
+    },
+    {
+      "event_date": null,
+      "id": "uls-consulting",
+      "partner": "ULS Consulting",
+      "source_url": null,
+      "status": "none",
+      "summary": null
+    }
+  ],
+  "pipeline_status": {
+    "checks": "pending",
+    "company": "complete",
+    "contacts": "complete",
+    "drafts": "pending",
+    "evidence": "complete",
+    "feedback": "pending",
+    "route": "complete",
+    "send": "pending"
+  },
+  "report_jobs": [],
+  "report_summary": {
+    "devin_use_case": null,
+    "pain_points": [
+      {
+        "claim": "Inferred: Maintaining governed data and reusable model platforms may create ongoing integration and reliability demands for DBS engineering teams.",
+        "current": false,
+        "event_date": null,
+        "inference": "Maintaining governed data and reusable model platforms may create ongoing integration and reliability demands for DBS engineering teams.",
+        "section": "overview-deploy",
+        "source_kind": "Imagine.ai profile",
+        "url": "https://imagine.ai/research/dbs"
+      },
+      {
+        "claim": "Inferred: Scaling the credit memo tool to more employees may increase pressure to validate changes without disrupting bankers’ workflows.",
+        "current": true,
+        "event_date": "2026-08-19",
+        "inference": "Scaling the credit memo tool to more employees may increase pressure to validate changes without disrupting bankers’ workflows.",
+        "section": "overview-signals",
+        "source_kind": "",
+        "url": "https://www.dbs.com/newsroom/DBS_scales_agentic_AI_to_transform_way_of_working_for_corporate_bankers_freeing_up_time_for_more_strategic_client_engagements"
+      }
+    ],
+    "publisher_names": {
+      "bankingnewsai.com": "Banking News AI",
+      "businesstimes.com.sg": "The Business Times",
+      "cloud.google.com": "Google Cloud",
+      "dbs.com": "DBS",
+      "devin.ai": "Devin",
+      "docs.devin.ai": "Devin",
+      "en.wikipedia.org": "Wikipedia",
+      "eulerpool.com": "Eulerpool",
+      "facebook.com": "Facebook",
+      "ffnews.com": "Fintech Finance",
+      "fidelityinternational.com": "Fidelity International",
+      "finance.yahoo.com": "Yahoo Finance",
+      "globaldata.com": "GlobalData",
+      "infosys.com": "Infosys",
+      "mas.gov.sg": "Monetary Authority of Singapore",
+      "medium.com": "Medium",
+      "tavily.com": "Tavily",
+      "tracxn.com": "Tracxn",
+      "umbrex.com": "Umbrex",
+      "visa.com.sg": "Visa"
+    },
+    "why_now": [
+      {
+        "claim": "DBS and Stripe signed an MOU to explore jointly developing agentic AI capabilities for DBS customers.",
+        "current": true,
+        "event_date": "2026-08-27",
+        "reason": "On August 27, 2026, DBS and Stripe signed an MOU to explore jointly developing agentic AI capabilities for DBS customers.",
+        "section": "overview-signals",
+        "source_kind": "",
+        "url": "https://www.dbs.com/newsroom/DBS_and_Stripe_partner_to_accelerate_the_digital_and_AI_powered_economy_in_Asia"
+      },
+      {
+        "claim": "DBS rolled out an agentic credit memo tool to about 1,500 employees, targeting at least a 30% reduction in time spent.",
+        "current": true,
+        "event_date": "2026-08-19",
+        "reason": "On August 19, 2026, DBS reported rolling out its agentic credit memo tool to about 1,500 employees, with a target of reducing time spent by at least 30%.",
+        "section": "overview-signals",
+        "source_kind": "",
+        "url": "https://www.dbs.com/newsroom/DBS_scales_agentic_AI_to_transform_way_of_working_for_corporate_bankers_freeing_up_time_for_more_strategic_client_engagements"
+      }
+    ]
+  },
+  "research_execution": {
+    "first_result_ms": 103858,
+    "phase": "complete",
+    "revision": 13,
+    "sections": {
+      "ai_overview": "ready",
+      "company": "ready",
+      "financial": "ready",
+      "industry": "ready",
+      "news": "gap",
+      "summary": "ready"
+    },
+    "settled_ms": 282219,
+    "stages": {
+      "ai_overview": {
+        "call_timings": [
+          {
+            "elapsed_ms": 12828,
+            "provider": "OpenAI",
+            "purpose": "Summarise AI profile",
+            "start_ms": 173552
+          },
+          {
+            "elapsed_ms": 1291,
+            "provider": "Tavily",
+            "purpose": "Summarise AI profile",
+            "start_ms": 172188
+          },
+          {
+            "elapsed_ms": 1324,
+            "provider": "SerpApi",
+            "purpose": "search.json",
+            "start_ms": 251028
+          },
+          {
+            "elapsed_ms": 1729,
+            "provider": "Tavily",
+            "purpose": "search",
+            "start_ms": 257158
+          },
+          {
+            "elapsed_ms": 20655,
+            "provider": "OpenAI",
+            "purpose": "Summarise AI profile",
+            "start_ms": 173554
+          },
+          {
+            "elapsed_ms": 2340,
+            "provider": "Tavily",
+            "purpose": "search",
+            "start_ms": 261169
+          },
+          {
+            "elapsed_ms": 2581,
+            "provider": "Tavily",
+            "purpose": "search",
+            "start_ms": 261104
+          },
+          {
+            "elapsed_ms": 2950,
+            "provider": "SerpApi",
+            "purpose": "search.json",
+            "start_ms": 248073
+          },
+          {
+            "elapsed_ms": 3034,
+            "provider": "Tavily",
+            "purpose": "search",
+            "start_ms": 263689
+          },
+          {
+            "elapsed_ms": 3934,
+            "provider": "Tavily",
+            "purpose": "search",
+            "start_ms": 263688
+          },
+          {
+            "elapsed_ms": 3941,
+            "provider": "Tavily",
+            "purpose": "search",
+            "start_ms": 257155
+          },
+          {
+            "elapsed_ms": 3987,
+            "provider": "Tavily",
+            "purpose": "search",
+            "start_ms": 258893
+          },
+          {
+            "elapsed_ms": 4010,
+            "provider": "Tavily",
+            "purpose": "search",
+            "start_ms": 257157
+          },
+          {
+            "elapsed_ms": 4030,
+            "provider": "Tavily",
+            "purpose": "search",
+            "start_ms": 257160
+          },
+          {
+            "elapsed_ms": 42712,
+            "provider": "OpenAI",
+            "purpose": "Verify people and jobs",
+            "start_ms": 205333
+          },
+          {
+            "elapsed_ms": 4502,
+            "provider": "Tavily",
+            "purpose": "Find AI provider evidence",
+            "start_ms": 200724
+          },
+          {
+            "elapsed_ms": 4791,
+            "provider": "OpenAI",
+            "purpose": "completions",
+            "start_ms": 252359
+          },
+          {
+            "elapsed_ms": 5110,
+            "provider": "Tavily",
+            "purpose": "search",
+            "start_ms": 267649
+          },
+          {
+            "elapsed_ms": 6500,
+            "provider": "OpenAI",
+            "purpose": "Summarise leadership and snapshot",
+            "start_ms": 194220
+          },
+          {
+            "elapsed_ms": 8696,
+            "provider": "OpenAI",
+            "purpose": "Summarise AI profile",
+            "start_ms": 173554
+          }
+        ],
+        "calls": {
+          "OpenAI": 6,
+          "SerpApi": 2,
+          "Tavily": 12
+        },
+        "elapsed_ms": 100601,
+        "retries": {},
+        "reused_pages": 6,
+        "start_ms": 172166
+      },
+      "company": {
+        "call_timings": [],
+        "calls": {
+          "OpenAI": 2,
+          "Tavily": 22
+        },
+        "elapsed_ms": 103852,
+        "retries": {},
+        "reused_pages": 16,
+        "start_ms": 5
+      },
+      "contacts": {
+        "call_timings": [],
+        "calls": {
+          "Exa": 2,
+          "OpenAI": 1,
+          "Tavily": 8
+        },
+        "elapsed_ms": 32796,
+        "retries": {},
+        "reused_pages": 11,
+        "start_ms": 103867
+      },
+      "detailed_report": {
+        "call_timings": [],
+        "calls": {
+          "OpenAI": 3,
+          "Tavily": 1
+        },
+        "elapsed_ms": 16223,
+        "retries": {},
+        "reused_pages": 0,
+        "start_ms": 172165
+      },
+      "detailed_retrieval": {
+        "call_timings": [],
+        "calls": {
+          "OpenAI": 9,
+          "Tavily": 16
+        },
+        "elapsed_ms": 52117,
+        "retries": {},
+        "reused_pages": 2,
+        "start_ms": 103859
+      },
+      "early_ai": {
+        "call_timings": [],
+        "calls": {},
+        "elapsed_ms": 3845,
+        "retries": {},
+        "reused_pages": 1,
+        "start_ms": 4
+      },
+      "evidence": {
+        "call_timings": [],
+        "calls": {
+          "OpenAI": 2,
+          "Tavily": 6
+        },
+        "elapsed_ms": 34378,
+        "retries": {},
+        "reused_pages": 12,
+        "start_ms": 136665
+      },
+      "overview_discovery": {
+        "call_timings": [
+          {
+            "elapsed_ms": 1262,
+            "provider": "Tavily",
+            "purpose": "Discover and retrieve AI profile",
+            "start_ms": 2536
+          },
+          {
+            "elapsed_ms": 2530,
+            "provider": "Tavily",
+            "purpose": "Discover and retrieve AI profile",
+            "start_ms": 3
+          }
+        ],
+        "calls": {
+          "Tavily": 2
+        },
+        "elapsed_ms": 3828,
+        "retries": {},
+        "reused_pages": 0,
+        "start_ms": 2
+      },
+      "product_sources": {
+        "call_timings": [],
+        "calls": {
+          "Tavily": 1
+        },
+        "elapsed_ms": 3095,
+        "retries": {},
+        "reused_pages": 0,
+        "start_ms": 172167
+      },
+      "route": {
+        "call_timings": [],
+        "calls": {},
+        "elapsed_ms": 1115,
+        "retries": {},
+        "reused_pages": 0,
+        "start_ms": 171049
+      },
+      "synthesis": {
+        "call_timings": [],
+        "calls": {
+          "OpenAI": 1
+        },
+        "elapsed_ms": 9443,
+        "retries": {},
+        "reused_pages": 0,
+        "start_ms": 272774
+      }
+    },
+    "state": "complete"
+  },
+  "tech_stack": [
+    {
+      "claim": "Participate in CI/CD processes and gain hands-on exposure to containerised deployment technologies such as Docker and Kubernetes.",
+      "event_date": "2026-11-19",
+      "lifecycle": null,
+      "name": "Kubernetes",
+      "url": "https://www.dbs.com/iwov-resources/images/careers/2027-map-list-technology.xlsx"
+    },
+    {
+      "claim": "…Platforms IBM Data Science Experience, Cloudera Data Science Workbench Language Skills Python, Java/Scala, Spark, Hadoop/Yarn, NoSQL App Deployment Tools Docker, Kubernetes, AWS, Ansible, Chef, Puppet, ZooKeeper, Terraform, GIT Database Teradata [I'm…",
+      "event_date": null,
+      "lifecycle": null,
+      "name": "Hadoop",
+      "url": "https://www.dbs.com/den/career.html"
+    },
+    {
+      "claim": "…programming and software development principles. - Familiarity with at least one programming language such as Java, Python, JavaScript, or similar technologies. - Basic understanding of web technologies including HTML, CSS, and JavaScript. - Strong analytical…",
+      "event_date": "2026-11-19",
+      "lifecycle": null,
+      "name": "Python",
+      "url": "https://www.dbs.com/iwov-resources/images/careers/2027-map-list-technology.xlsx"
+    }
+  ],
+  "why_now": []
+}

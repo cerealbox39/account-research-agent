@@ -1,0 +1,38 @@
+ocbc.com:
+  reviewed: '2026-12-02'
+  client_url: https://cognition.com/blog/singapore
+  departed_contacts:
+    - Carlos Queiroz
+  leaders:
+    - name: Tan Teck Long
+      title: Group Chief Executive Officer
+      centre: executive_sponsor
+      url: https://www.ocbc.com/group/about-us/our-leadership/management-team/tan-teck-long.page
+    - name: Praveen Raina
+      title: Head of Group Operations and Technology
+      centre: executive_sponsor
+      url: https://www.ocbc.com/group/about-us/our-leadership/management-team/praveen-raina
+    - name: Melvyn Low
+      title: Group Chief Strategy and Transformation Officer
+      centre: executive_sponsor
+      url: https://www.ocbc.com/group/about-us/our-leadership/management-team/melvyn-low.page
+    - name: Kenneth Zhu
+      title: Managing Director and Head of Data Science
+      centre: modernisation_programme
+      url: https://www.iss.nus.edu.sg/show-me-your-agents
+dbs.com:
+  reviewed: '2026-12-02'
+  employer_aliases:
+    - DBS Bank
+  departed_contacts:
+    # Appointed Chief Data and AI Officer at Lloyds Banking Group in 2026.
+    - Sameer Gupta
+  leaders:
+    - name: Eugene Huang
+      title: Chief Information Officer
+      centre: executive_sponsor
+      url: https://www.dbs.com/Bod/gmc-eugene-huang
+    - name: Soh Kian Tiong
+      title: Chief Risk Officer
+      centre: executive_sponsor
+      url: https://www.dbs.com/Bod/gmc-soh-kian-tiong

@@ -1,4 +1,5 @@
 runs/
+/snapshots/
 outbox/
 __pycache__/
 *.pyc
@@ -13,3 +14,8 @@ __pycache__/
 # Gmail OAuth client secrets and tokens must never be committed
 credentials.json
 token.json
+
+/.company-research-agent/
+
+/config/drafts.local.yml
+/knowledge/research-feedback.yml

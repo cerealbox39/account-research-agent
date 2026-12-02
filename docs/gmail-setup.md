@@ -2,7 +2,7 @@
 
 **Open in Gmail** needs no Google Cloud project, OAuth credentials, or app setup. Sign in to Gmail in your browser. **Dry run** remains the CLI default and delivers nothing.
 
-To review one email, open the contact's sequence and click **Review Step N**. Enter the recipient email at the top of the dialog and edit the subject or draft if needed. Tick **I've reviewed the draft** to save any edits and refresh the checks for that email. **Open in Gmail** prepares a link inside the dialog. Open the link and click **Send** in Gmail; the app can't confirm delivery.
+To review one email, open the contact's sequence and click **Review Step N**. Enter the recipient email at the top of the dialog and edit the subject or draft if needed. Tick **I've reviewed the draft** to save any edits and refresh the checks for that email. **Send via email** opens the prepared draft in Gmail. If the browser blocks the new tab, use **Open in Gmail** in the dialog. Click **Send** in Gmail, then click **Mark as sent** to record it in outreach history. **Send later** leaves the draft available to reopen.
 
 For bulk approval, open **Review & approve** from the Outreach plan:
 
@@ -11,11 +11,19 @@ For bulk approval, open **Review & approve** from the Outreach plan:
 3. Click **Open in Gmail** to prepare one link per approved email. At this point the app records the approval as `gmail_compose` in the sent log and advances the sequence. Click each link individually in the **After-send log** to open its prefilled Gmail compose tab without triggering a burst of pop-ups. The links stay in the log when you return to the run.
 4. Review the recipient, subject, and message in Gmail, then click **Send** there. The app can't confirm delivery. LinkedIn remains **Copy** and **Open profile**.
 
-Open **Outreach → Sent & replies** to review messages by recipient across saved runs for the same account domain. A Gmail compose is listed as prepared until you mark it sent. The page shows the original prepared copy, not edits made in Gmail. Log replies there when they arrive; no inbox is connected and reply text is stored only in the local run. Dry runs are labeled as not sent.
+Open **Outreach results** to review messages by recipient across saved runs for the same account. You can log replies manually or connect Gmail. Prepared messages that have not been matched in Gmail can still be confirmed manually in **Drafts**.
 
-## Advanced: Gmail API setup for the CLI
+## Connect Gmail for reply sync
 
-These steps are only for `agent approve --send-mode gmail_draft` (create a Gmail draft) or `agent approve --send-mode gmail_send` (send immediately). Neither API mode is offered in the web UI. Install the optional Gmail dependencies with `pip install -e '.[gmail]'`.
+1. Install the optional Gmail support with `pip install -e '.[gmail]'`. Set up the **Desktop app** OAuth client below if you have not done so.
+2. With the local server running on port 8173, run `curl -f -X POST http://127.0.0.1:8173/api/connections/gmail -H 'Content-Type: application/json' -d '{"operation":"connect"}'` and approve read-only access in your browser. Use the same mailbox you sent the outreach from.
+3. In **Outreach results**, click **Refresh**. Reopening the page also checks Gmail. Imported replies are saved on this computer and pause later outreach steps for that contact.
+
+For a compose link, the app matches the saved recipient, subject, and body to a single message in Sent. If the message was substantially edited or Gmail finds more than one match, you can still confirm the send and log replies manually. The read-only connection is stored separately from the CLI sending permission. To disconnect, repeat the local request with `disconnect` as the operation.
+
+## Google Cloud OAuth setup
+
+These steps are shared by reply sync and the optional CLI sending modes.
 
 ### Steps
 
@@ -34,12 +42,12 @@ These steps are only for `agent approve --send-mode gmail_draft` (create a Gmail
 
 ### What happens after
 
-Run `agent gmail-auth` once. A browser window opens, Google shows a warning that the app is unverified — that is expected for a personal testing app. Click **Advanced → continue** and approve. The token is stored in the system keyring when available; otherwise it is stored in `~/.config/account-research-agent/gmail-token.json` with user-only permissions. The app refreshes it when possible.
+For CLI sending, run `agent gmail-auth` once. A browser window opens, Google shows a warning that the app is unverified — that is expected for a personal testing app. Click **Advanced → continue** and approve. The token is stored in the system keyring when available; otherwise it is stored in `~/.config/account-research-agent/gmail-token.json` with user-only permissions. The app refreshes it when possible.
 
 Use `agent approve <run_id> --send --send-mode gmail_draft --contact <contact_id> --touch <touch> --approved --recipient <contact_id>=<email>`, repeating `--ack <check_id>` for each warning you accept. Use `gmail_send` instead of `gmail_draft` only when you want to send immediately.
 
 ### Notes
 
 - Personal-use apps are exempt from Google verification review; the unverified-app warning is the only friction, and you click through it once.
-- If the token ever expires (testing-mode tokens can expire after 7 days of disuse), run `agent gmail-auth` again.
-- The scope requested is `gmail.compose`, which covers creating drafts and sending mail, and nothing else — no reading your inbox.
+- If the CLI token expires, run `agent gmail-auth` again. For reply sync, repeat the local connect request.
+- The CLI sending scope is `gmail.compose`, which covers creating drafts and sending mail, and nothing else — no reading your inbox.

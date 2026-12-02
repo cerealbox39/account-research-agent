@@ -28,7 +28,8 @@ class Core:
         return {name: {"present": name in self.keys or name in self.env_keys,
                        "source": "env" if name in self.env_keys else "local" if name in self.keys else "missing",
                        "local": name in self.keys}
-                for name in ("GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY")}
+                for name in ("GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SERPAPI_API_KEY",
+                             "TAVILY_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY")}
 
     def local_key_settings(self):
         return {name: self.keys.get(name) for name in ("OPENAI_BASE_URL", "OPENAI_MODEL")}
@@ -61,8 +62,8 @@ class Core:
         self.calls.append(("search", query, offline))
         return [{"name": "UOB", "domain": "uob.com.sg"}]
 
-    def start_run(self, company, *, domain=None, offline=False, view="ae"):
-        self.calls.append(("start", company, domain, offline, view))
+    def start_run(self, company, *, domain=None, offline=False, view="ae", generate_drafts=True):
+        self.calls.append(("start", company, domain, offline, view, generate_drafts))
         return "r_demo", self.load_trace("r_demo")
 
     def set_included(self, trace, contact_id, included):
@@ -79,13 +80,6 @@ class Core:
 
     def next_steps(self, run_id):
         return {}
-
-    def whatsapp_eligibility(self, run_id, contact_id):
-        return {"eligible": False, "reason": "No warm introduction."}
-
-    def prepare_whatsapp_draft(self, run_id, contact_id):
-        self.calls.append(("prepare-whatsapp", run_id, contact_id))
-        return {"id": "intro", "contact": contact_id, "touch": 1, "channel": "whatsapp"}
 
     def list_research_notes(self, run_id):
         raise NotImplementedError("Notes are not implemented")
@@ -120,7 +114,7 @@ def test_search_and_start_use_shared_core_and_server_mode(backend):
     assert view["trace"]["run_id"] == "r_demo"
     assert backend.core.calls == [
         ("search", "UOB", True),
-        ("start", "UOB", "uob.com.sg", True, "sdr"),
+        ("start", "UOB", "uob.com.sg", True, "sdr", False),
     ]
 
 
@@ -157,18 +151,10 @@ def test_unknown_browser_fields_never_reach_send(backend):
     assert backend.core.calls == []
 
 
-def test_whatsapp_eligibility_and_preparation_are_owned_by_core(backend):
-    assert backend.get("r_demo")["whatsapp_eligibility"] == {
-        "linh": {"eligible": False, "reason": "No warm introduction."},
-    }
-    draft = backend.action("r_demo", "prepare-whatsapp", {"contact_id": "linh"})
-    assert draft["channel"] == "whatsapp"
-    assert backend.core.calls == [("prepare-whatsapp", "r_demo", "linh")]
-
-
-def test_missing_whatsapp_core_support_has_no_enabled_contacts(backend, monkeypatch):
-    monkeypatch.delattr(Core, "whatsapp_eligibility")
-    assert backend.get("r_demo")["whatsapp_eligibility"] == {}
+def test_retired_whatsapp_preparation_is_unavailable(backend):
+    assert "whatsapp_eligibility" not in backend.get("r_demo")
+    with pytest.raises(ValueError, match="Unknown action"):
+        backend.action("r_demo", "prepare-whatsapp", {"contact_id": "linh"})
 
 
 def test_send_keeps_core_default_and_does_not_swallow_block(backend):
@@ -196,12 +182,12 @@ def test_action_cannot_replace_the_run_from_the_url(backend):
 
 
 def test_saved_failure_retains_recoverable_run_id(backend):
-    def fail(company, *, domain=None, offline=False, view="ae"):
+    def fail(company, *, domain=None, offline=False, view="ae", generate_drafts=True):
         raise ResearchError("Missing offline snapshot")
 
     backend.core.start_run = fail
     with pytest.raises(CoreRequestError) as failure:
-        backend.start("Missing account")
+        backend.start("UOB")
     assert failure.value.run_id == "r_failed"
     assert failure.value.step == "company"
 
@@ -212,6 +198,30 @@ def test_settings_returns_only_key_presence_and_source(backend):
     assert result["key_status"]["GEMINI_API_KEY"] == {"present": True, "source": "local", "local": True}
     assert result["offline"] is True
     assert "fake-secret" not in str(result)
+
+
+def test_switching_between_live_and_uob_demo_controls_search_and_runs(backend):
+    enable = {"operation": "enable-live-research"}
+    backend.save_settings({"operation": "local-keys", "keys": {"TAVILY_API_KEY": "dummy-tavily"}})
+    with pytest.raises(ValueError, match="a Tavily key and an OpenAI or OpenRouter key"):
+        backend.save_settings(enable)
+    assert backend.settings()["offline"] is True
+
+    backend.save_settings({"operation": "local-keys", "keys": {"OPENAI_API_KEY": "dummy-openai"}})
+    assert backend.settings()["offline"] is True
+    assert backend.save_settings(enable) == {"offline": False}
+    backend.search("Other account")
+    backend.start("Other account", domain="example.com")
+    assert ("search", "Other account", False) in backend.core.calls
+    assert ("start", "Other account", "example.com", False, "ae", False) in backend.core.calls
+
+    assert backend.save_settings({"operation": "enable-demo-research"}) == {"offline": True}
+    with pytest.raises(ValueError, match="Demo mode only includes UOB"):
+        backend.search("Other account")
+    with pytest.raises(ValueError, match="Demo mode only includes UOB"):
+        backend.start("UOB", domain="example.com")
+    backend.start("UOB")
+    assert ("start", "UOB", None, True, "ae", False) in backend.core.calls
 
 
 def test_unreadable_provider_settings_do_not_block_offline_startup(backend, monkeypatch):
@@ -297,3 +307,17 @@ def test_explicit_endpoint_and_model_edits_win_over_gemini_defaults(backend):
     assert backend.core.keys == {
         "GEMINI_API_KEY": "dummy-custom", "OPENAI_BASE_URL": "https://custom.example/v1", "OPENAI_MODEL": "custom-model",
     }
+
+
+@pytest.mark.parametrize(("name", "old_domain", "expected_domain"), [
+    ("UOB", "uobglobal.com", "uob.com.sg"),
+    ("United Overseas Bank Limited (UOB)", "uobglobal.com", "uob.com.sg"),
+    ("UOB Global Capital", "uobglobal.com", "uobglobal.com"),
+    ("DBS Bank Ltd", "dbs.com", "dbs.com"),
+])
+def test_rerun_pins_selected_entity_for_legacy_reports(backend, name, old_domain, expected_domain):
+    trace = dict(backend.trace("r_demo"), input={"name": name, "domain": old_domain})
+    target = backend.get("r_demo", trace=trace)["rerun_target"]
+    assert target["domain"] == expected_domain
+    if name in {"UOB Global Capital", "DBS Bank Ltd"}:
+        assert target["name"] == name

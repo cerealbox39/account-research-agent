@@ -32,6 +32,61 @@ def test_public_search_and_start_run_reuse_the_offline_company_and_contact_core(
     assert len(core.contact_summary(trace)["missing_roles"]) == 3
 
 
+def test_live_run_preserves_report_after_draft_provider_outage_and_can_retry(tmp_path, monkeypatch):
+    from agent import model
+    from fastapi.testclient import TestClient
+    from agent.web import create_app
+
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-only")
+    monkeypatch.setattr(model.time, "sleep", lambda _: None)
+    responses = iter([
+        {"reason": "HTTP 503"}, {"reason": "HTTP 503"},
+        {"data": {"choices": [{"message": {"content": "{}"}}],
+                  "usage": {"prompt_tokens": 1, "completion_tokens": 1}}},
+    ])
+    monkeypatch.setattr(model, "json_request", lambda *args, **kwargs: next(responses))
+    for step in ("company", "evidence", "route"):
+        monkeypatch.setattr(core, f"research_{step}", lambda *args: None)
+    contact = {"id": "c_dbs", "name": "Dana Example", "title": "Chief Information Officer", "rank": 1,
+               "centre": "executive_sponsor", "reports_to": None, "include_in_plan": True}
+    monkeypatch.setattr(core, "research_contacts", lambda trace, *args: trace["contacts"].append(contact))
+    draft_requests = []
+
+    def drafts(trace, config, *args, **kwargs):
+        draft_requests.append((kwargs.get("contact_id"), kwargs.get("include_linkedin")))
+        model.model_json(sources.Snapshots(False, tmp_path), sources.Spend(1),
+                         model.DEFAULT_MODEL, "draft test", {})
+        return []
+
+    snapshot = {"imagine_url": "https://imagine.ai/research/dbs", "sections": {},
+                "snapshot_metrics": [{"label": "Employees", "value": "39,892 FTE"}]}
+    monkeypatch.setattr(core, "research_drafts", drafts)
+    monkeypatch.setattr(core, "research_report_sections", lambda trace, **kwargs: trace.update(ai_overview=snapshot))
+
+    with TestClient(create_app(), base_url="http://localhost") as client:
+        response = client.post("/api/runs", json={"company": "DBS", "domain": "dbs.com"})
+        assert response.status_code == 200, response.text
+        view = response.json()
+        run_id = view["trace"]["run_id"]
+        assert view["trace"]["pipeline_status"]["drafts"] == "pending"
+        assert draft_requests == []
+        assert view["ai_overview"] == {**snapshot, "key_contact_ids": ["c_dbs"], "next_level_contact_ids": []}
+        assert view["sequence"] == []
+        url = f"/api/runs/{run_id}/regenerate"
+        assert client.post(url, json={"data": {}}).status_code == 400
+        data = {"data": {"contact_id": "c_dbs", "only_if_missing": True}}
+        failure = client.post(url, json=data)
+        assert failure.status_code == 502
+        assert "HTTP 503" in failure.json()["detail"]
+        assert core.load_trace(run_id)["ai_overview"] == snapshot
+        response = client.post(url, json=data)
+        assert response.status_code == 200
+        assert draft_requests == [("c_dbs", True), ("c_dbs", True)]
+        assert core.load_trace(run_id)["pipeline_status"]["drafts"] == "complete"
+        assert core.load_trace(run_id)["ai_overview"] == snapshot
+
+
 @pytest.mark.parametrize(("query", "name", "domain"), [
     ("uob", "UOB", "uob.com.sg"),
     ("  uob  ", "UOB", "uob.com.sg"),
@@ -216,3 +271,53 @@ def test_settings_read_shared_config_and_reject_invalid_writes():
     assert core.load_panel_order() == order
     with pytest.raises(FileNotFoundError):
         core.send("unimplemented")
+
+
+@pytest.mark.parametrize("reply", [{"reason": "HTTP 429"}, {
+    "data": {"choices": [{"message": {"content": '{"cut":'}, "finish_reason": "stop"}],
+             "usage": {"prompt_tokens": 5, "completion_tokens": 5}},
+}])
+def test_company_model_failure_keeps_source_report_and_snapshot(tmp_path, monkeypatch, reply):
+    from agent import company, model, research_overview as report
+    from fastapi.testclient import TestClient
+    from agent.web import create_app
+
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    for key in ("TAVILY_API_KEY", "OPENROUTER_API_KEY"):
+        monkeypatch.setenv(key, "test-only")
+    monkeypatch.setattr(model, "_live_keys", lambda *names: dict.fromkeys(names))
+    attempts = []
+    monkeypatch.setattr(model, "json_request", lambda *a, **k: (attempts.append(1) or reply))
+    monkeypatch.setattr(report, "free_json", lambda *a, **k: pytest.fail("Retried model during the same run"))
+    def retrieve_only(trace, *args):
+        assert trace.get("research_model_unavailable")
+        return {}, ""
+
+    monkeypatch.setattr(report, "run_tavily", retrieve_only)
+    monkeypatch.setattr(report, "current_devin_product", lambda *a: [])
+    monkeypatch.setattr(core, "research_contacts", lambda *a: pytest.fail("Started model-based contact extraction"))
+    url = "https://dbs.com/newsroom/results"
+    quote = "DBS reported annual revenue of SGD 310 million for FY2025."
+    rows = [{"id": "results", "type": "newsroom", "url": url, "status": "ok"}]
+    monkeypatch.setattr(company, "collect_company_sources",
+                        lambda *a, **k: (rows, {url: ("results", quote)}, {}, []))
+    monkeypatch.setattr(company, "collect_recent_news", lambda *a: ([], []))
+    monkeypatch.setattr(core, "research_company", partial(company.research_company, root=tmp_path))
+    monkeypatch.setattr(sources.ResearchSearch, "search", lambda *a, **k: {
+        "provider": "tavily", "status": "ok", "results": [{"url": url, "text": quote}],
+    })
+    monkeypatch.setattr(report, "locate_profile", lambda trace, snapshots, **kwargs: {
+        "url": "https://imagine.ai/research/dbs", "profile_sections": {"intro": "DBS is a bank."},
+        "profile_blocks": {"snapshot": [{"tag": "dt", "text": "Employees"},
+                                        {"tag": "dd", "text": "39,892 FTE", "badge": ""}]},
+    })
+
+    with TestClient(create_app(), base_url="http://localhost") as client:
+        response = client.post("/api/runs", json={"company": "DBS", "domain": "dbs.com"})
+        assert response.status_code == 200, response.text
+        view = response.json()
+    assert attempts == [1] * (2 if "data" in reply else 1)
+    assert view["trace"]["pipeline_status"]["drafts"] == "deferred"
+    assert view["business_report"]["sections"]["financial"][0]["url"] == url
+    assert view["company"]["annual_revenue"]["value"] == 310_000_000
+    assert view["ai_overview"]["snapshot_metrics"][0]["value"] == "39,892 FTE"

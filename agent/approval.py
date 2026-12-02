@@ -6,14 +6,18 @@ from textwrap import shorten
 
 import yaml
 
+from . import outreach_guide, outreach_writer
+from .outreach_feedback import disputed, disputed_research
+from .cold_email import STYLE as FIRST_TOUCH_STYLE, first_touch_lines, verified_proof, role_angle, sponsor_impact_issue
 from .config import ROOT
 from .contacts import name_key
+from .draft_format import draft_bodies
 from .drafts import active_rules, unverified_numbers
 from .evidence import evidence_facts
 from .evidence_sources import iso_day
 from .exports import markdown, spreadsheet_cell
 from .outreach_copy import (
-    BLURB_WORD_LIMIT, LOCALIZED_LINES, MIGRATION_FOLLOW_UP, ROLE_LED_FIRST_EMAIL, email_word_limit, outreach_lines,
+    BLURB_WORD_LIMIT, LOCALIZED_LINES, MIGRATION_FOLLOW_UP, ROLE_LED_FIRST_EMAIL, email_word_limit, has_webpage_artifacts, outreach_lines,
     plain_fact_opener, split_intro,
 )
 from .rep_rules import banned_phrases, word_limit
@@ -21,7 +25,7 @@ from .sources import public_url, redact, scope, stable_key
 
 OPEN = {"draft", "scheduled"}
 REPLY_TAGS = {"interested": "Interested", "not now": "Not now", "wrong person": "Wrong person",
-              "unsubscribe": "Unsubscribe"}
+              "unsubscribe": "Unsubscribe", "reply received": "Reply received"}
 DATE_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T\d\d:\d\d)?\s*[—–:-]\s*")
 SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 EMAIL = re.compile(r"[^\s@]+@((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,})", re.I)
@@ -95,7 +99,7 @@ def supported_text(draft, facts, company_name=""):
 
 def draft_specificity(draft, contact, quotes, fixed, grounded):
     boilerplate = {fixed.get(key) for key in ("greeting", "signoff", "cold_signature")}
-    specific_keys = ["cold_opener", "cold_account_opener"]
+    specific_keys = ["cold_opener", "cold_account_opener", "personalized_opener"]
     if draft.get("cold_template") == ROLE_LED_FIRST_EMAIL:
         specific_keys.append("cold_cta")
     specific_lines = {fixed[key]: key for key in reversed(specific_keys) if fixed.get(key)}
@@ -156,11 +160,11 @@ def canonical_domain(value):
     return value.strip().casefold().rstrip(".").removeprefix("www.")
 
 
-def matching_domain(trace, facts, emails, recipient_ids, aliases):
+def domain_issue(trace, facts, emails, recipient_ids, aliases):
     account = trace["input"]
     domain = canonical_domain(account.get("domain") or "")
     if not domain or account.get("domain_source") not in {"resolved", "given", "picked"}:
-        return False
+        return "Choose the company’s website so its domain can be verified."
     known = any(scope(row["url"], domain) for row in facts.values())
     name = " ".join(re.findall(r"\w+", account.get("name", "").casefold()))
     names = {" ".join(re.findall(r"\w+", row["claim"].casefold()))
@@ -169,10 +173,21 @@ def matching_domain(trace, facts, emails, recipient_ids, aliases):
              or any(name and f" {name} " in f" {value} " for value in names)
              or any(canonical_domain(row["domain"]) == domain and row["name"].casefold() == account.get("name", "").casefold()
                     for row in account.get("candidates", [])))
+    identity = trace.get("company_identity") or {}
+    official_identity = (public_url(identity.get("legal_name_url")) and scope(identity["legal_name_url"], domain)
+                         and name in {name_key(identity.get(field) or "") for field in
+                                      ("legal_name", "abbreviation", "display_name")} - {""})
+    if not ((known and match) or official_identity):
+        return f"The research does not verify {domain} as the company’s website."
     allowed = {domain, *(canonical_domain(value) for value in aliases)}
-    return known and match and all(key in recipient_ids and isinstance(value, str)
-                                   and (email := EMAIL.fullmatch(value.strip()))
-                                   and canonical_domain(email[1]) in allowed for key, value in emails.items())
+    for key, address in emails.items():
+        if key not in recipient_ids:
+            return "The email address is associated with a contact outside this draft."
+        email = EMAIL.fullmatch(address.strip()) if isinstance(address, str) else None
+        if not email:
+            return "Enter a valid email address for the recipient."
+        if canonical_domain(email[1]) not in allowed:
+            return f"The recipient’s email domain differs from {domain} and its configured aliases."
 
 
 def warm_connectors(trace, contact_id):
@@ -223,31 +238,63 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
     recipient_ids = contacts.keys() | {
         cid for draft in drafts if (cid := warm_intro_recipient_id(trace, draft))
     }
-    facts = {key: fact for key, fact in evidence_facts(trace).items()
-             if public_url(fact["url"]) and iso_day(fact["event_date"])}
+    holds = disputed_research(trace)
+    disputed_ids = []
+    all_facts = evidence_facts(trace)
+    facts = {key: fact for key, fact in all_facts.items()
+             if public_url(fact["url"]) and (iso_day(fact["event_date"]) or verified_proof(key, fact))}
     role = [contacts[row["contact"]]["role_status"] for row in drafts]
     company_name = trace["input"].get("name", "")
     claim_errors, number_errors, long, long_blurbs, hard_errors = [], [], [], [], []
+    duplicate_ids = []
+    missing_case_ids = []
+    pending_notes = []
+    narrow_sponsor_ids = []
+    cadence_errors = []
     roles, matched_claims, untailored = {}, {}, {}
     hard_rules = active_rules((ROOT / "rules" / "rep-rules.md").read_text(encoding="utf-8"))["hard"]
     limit = min((value for rule in hard_rules if (value := word_limit(rule)) is not None and value > 0), default=None)
     banned = [phrase.casefold() for rule in hard_rules for phrase in banned_phrases(rule)]
     for row in drafts:
+        if disputed(holds, None, row["text"]) or any(disputed(holds, k, all_facts.get(k, {}).get("claim")) for k in row["facts_used"]):
+            disputed_ids.append(row["id"])
+        if (trace.get("mode") == "live" or row.get("guide")) and outreach_writer.duplicate_recipient_copy(row, row["text"], trace["drafts"]):
+            duplicate_ids.append(row["id"])
+        if outreach_writer.needs_linkedin_review(trace, row, all_facts):
+            pending_notes.append(row["id"])
         quotes = supported_text(row, facts, company_name)
         text, subject = row["text"], row["subject"]
+        if row.get("formatting"):
+            text, _ = draft_bodies(row["formatting"], include_urls=False, proof_url=(row.get("proof") or {}).get("url"))
         grounded = {}
-        fixed = outreach_lines(trace, row, grounded=grounded)
-        translated = [outreach_lines(trace, row, language=language) for language in LOCALIZED_LINES]
+        first_touch = row.get("first_touch")
+        fixed = first_touch_lines(trace, row, facts) if first_touch else outreach_lines(trace, row, grounded=grounded)
+        translated = [] if first_touch else [outreach_lines(trace, row, language=language) for language in LOCALIZED_LINES]
         body = [line for line in text.replace("\r\n", "\n").split("\n") if line.strip()]
         role_led = row.get("cold_template") == ROLE_LED_FIRST_EMAIL
         sourced_openers = ({"cold_opener", "cold_account_opener"}
                            if role_led else {"cold_opener"} if row.get("cold_template") == MIGRATION_FOLLOW_UP else set())
+        if "personalized_opener" in grounded:
+            sourced_openers.add("personalized_opener")
+        if first_touch:
+            sourced_openers.update(key for key in ("trigger_line", "proof_line") if fixed.get(key))
         body_exclusions = {"subject", "cold_subject", "cold_signature"} | sourced_openers
         allowed = {value for variant in [fixed, *translated] for key, value in variant.items() if key not in body_exclusions}
         fixed_subjects = {variant[key] for variant in [fixed, *translated]
                           for key in ("subject", "offer", "cta", "short_cta", "cold_subject") if key in variant}
         intro_asks = {variant[key] for variant in [fixed, *translated]
                       for key in ("intro_ask", "intro_ask_short") if key in variant}
+        guide = row.get("guide")
+        approved = None
+        guide_ask = None
+        if guide:
+            expected_subject, expected = outreach_guide.render(trace, row, facts)
+            approved = outreach_writer.reviewed_copy(row, facts)
+            if approved:
+                expected_subject, expected = approved
+            allowed = set(expected.splitlines())
+            fixed_subjects = {expected_subject}
+            guide_ask = next((line for line in expected.splitlines() if line.startswith("Open to 15 minutes")), None)
         greeting, signoff = fixed.get("greeting"), fixed["signoff"]
         is_intro = row["kind"] == "intro_note"
         intro = split_intro(text) if is_intro else None
@@ -285,20 +332,54 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
         # Fixed cold-outreach templates carry no account claims beyond their pre-approved
         # lines, so they satisfy the required-claim check the way generic openers do.
         legacy_cold = row.get("cold_template") in {"first_email", "follow_up"}
-        has_required_claims = (True if is_generic or legacy_cold and not is_intro
+        has_required_claims = (True if guide or is_generic or legacy_cold and not is_intro
                                else (blurb_sourced if is_intro else any(mapped)))
+        if guide and guide["event"] != outreach_guide.NEWS and not (guide.get("revision", 0) >= 12 and guide["block"] in outreach_guide.FOLLOWUP_BLOCKS):
+            trigger = guide["trigger"]
+            has_required_claims = (trigger in row["facts_used"] and trigger in facts and
+                                   outreach_guide.event_for(facts[trigger]["claim"], row["recipient"]) == guide["event"])
+        saved_proof = (row.get("proof") or {}).get("fact_id")
+        missing_proof = first_touch and saved_proof in row["facts_used"] and fixed.get("proof_line") not in body
+        if (guide and guide.get("revision", 0) >= 9
+                and (trace.get("mode") == "live" or guide["revision"] >= 12)
+                and guide.get("block") in outreach_guide.FOLLOWUP_BLOCKS
+                and (guide["revision"] < 12 or guide["block"] == outreach_guide.DAY3 and saved_proof)):
+            case = outreach_guide.verified_proof(saved_proof, facts[saved_proof]) if saved_proof in facts else None
+            linked = False
+            if case:
+                linked = (f"{case['name']} ({case['url']})" in text and text.count(case['url']) == 1
+                          if guide["revision"] >= 10 else case["url"] in text.split())
+            missing_proof = (not linked or saved_proof not in row["facts_used"]
+                             or case["name"].casefold() not in text.casefold()
+                             or bool(unverified_numbers(case["first_touch_result"], "", text)))
+            if missing_proof:
+                missing_case_ids.append(row["id"])
         if ("greeting" not in fixed or is_intro and not has_intro_ask
+                or missing_proof
                 or any(key not in facts for key in row["facts_used"]) or not has_required_claims
                 or redact(text) != text or redact(subject) != subject
+                or has_webpage_artifacts(text) or has_webpage_artifacts(subject)
                 or unsupported
                 or subject and subject not in fixed_subjects and not mapped_line(subject, quotes)):
             claim_errors.append(row["id"])
-        if unverified_numbers(text, subject, "\n".join(quotes), meeting_ask=fixed.get("cold_cta") if role_led else None):
+        if unverified_numbers(outreach_guide.numeric_claim_text(row, text), subject, "\n".join(quotes), meeting_ask=fixed.get("cold_cta") if role_led else guide_ask):
             number_errors.append(row["id"])
         contact = contacts[row["contact"]]
+        if row.get("route") == "direct" and role_angle(contact) == "budget_owner" and sponsor_impact_issue(text):
+            narrow_sponsor_ids.append(row["id"])
+        if issue := outreach_guide.cadence_issue(row, text):
+            cadence_errors.append(issue)
         role_used, used_facts = draft_specificity(row, contact, quotes, fixed, grounded)
+        if approved == (subject, row["text"]) and row["route"] == "direct" and row["recipient"] == contact["name"]:
+            # The writing review already checks role fit and grounded paraphrases for this exact copy.
+            role_used = True
+        if first_touch:
+            role_used = fixed["work_line"] in body
+            if fixed.get("trigger_line") in body:
+                used_facts.add(first_touch["trigger_id"])
         claims = [plain_fact_opener(facts[key], company_name).rstrip(".!?")
-                  for key in sorted(used_facts) if key in facts and not key.startswith("f_proof_")]
+                  for key in sorted(used_facts) if key in facts and not key.startswith("f_proof_")
+                  and not verified_proof(key, facts[key])]
         claims = list(filter(None, claims))
         if not role_used and not claims:
             recipient = redact(row["recipient"] or contact["name"])
@@ -308,7 +389,9 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
         matched_claims.update(dict.fromkeys(claims))
         first_email_words = len(text.split()) if row["kind"] == "first_email" else 0
         template_limit = email_word_limit(row)
-        if (limit is not None and first_email_words > limit
+        if (first_touch and (not 60 <= first_email_words <= 90 or not 1 <= len(subject.split()) < 6
+                            or FIRST_TOUCH_STYLE.search(subject + "\n" + text))
+                or limit is not None and first_email_words > limit
                 or row["channel"] == "email" and not intro and template_limit is not None and len(text.split()) > template_limit
                 or row["channel"] == "whatsapp" and is_intro and len(" ".join(body).split()) > 60
                 or any(phrase in (text + "\n" + subject).casefold() for phrase in banned)):
@@ -335,25 +418,34 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
     missing_specificity = "No account-specific detail found"
     if len(drafts) > 1 and untailored:
         missing_specificity += " for " + ", ".join(untailored)
+    recipient_issue = domain_issue(trace, facts, recipient_emails, recipient_ids, aliases)
     return drafts, [
+        *([result("disputed_fact", "fail", with_drafts("A source was flagged as wrong or outdated. Regenerate this draft.", disputed_ids))] if disputed_ids else []),
+        *([result("linkedin_review", "fail", with_drafts("LinkedIn copy needs OpenAI approval", pending_notes))] if pending_notes else []),
         result("sourced_claims", "fail" if claim_errors else "pass",
-               with_drafts("Missing or unsupported claims", claim_errors) if claim_errors else "Claims mapped to dated facts"),
+               with_drafts("Follow-up needs a verified customer result and its case-study link", missing_case_ids) if missing_case_ids else
+               with_drafts("Missing or unsupported claims", claim_errors) if claim_errors else "Claims mapped to verified sources"),
         result("verified_numbers", "fail" if number_errors else "pass",
-               with_drafts("Unverified figures", number_errors) if number_errors else "Figures come from dated facts"),
-        result("domain_match", "pass" if matching_domain(trace, facts, recipient_emails, recipient_ids, aliases) else "fail",
-               "Company identity and any supplied email domains must match the researched account or an alias"),
+               with_drafts("Unverified figures", number_errors) if number_errors else "Figures come from verified sources"),
+        result("domain_match", "fail" if recipient_issue else "pass",
+               recipient_issue or ("Recipient email domain matches the researched account"
+                                   if recipient_emails else "Company domain verified")),
         result("role_status", "fail" if any(value not in {"confirmed", "rep-confirmed", "predicted"} for value in role)
                else "warn" if "predicted" in role else "pass", "Acknowledge any predicted roles before Send"),
         result("whatsapp_warm", "fail" if any(row["channel"] == "whatsapp"
-               and (row["route"] != "warm_intro" or not warm_connectors(trace, row["contact"])) for row in drafts) else "pass",
-               "WhatsApp requires a confirmed warm path"),
+               for row in drafts) else "pass",
+               "WhatsApp outreach has been retired."),
         result("warm_path_checked", "pass" if trace["paths"]["warm_path_checked"] in {"found", "none_found", "public_only"} else "fail",
                "Warm-path research must be recorded"),
-        result("swap_the_name", "pass" if specificity else "warn", specificity or missing_specificity),
+        result("swap_the_name", "fail" if duplicate_ids else "pass" if specificity else "warn",
+               with_drafts("Another contact has the same message. Tailor the task and question to this recipient", duplicate_ids)
+               if duplicate_ids else specificity or missing_specificity),
         result("length", "fail" if long_blurbs else "warn" if long else "pass",
                with_drafts("Forwardable blurb must be under 100 words", long_blurbs) if long_blurbs
                else with_drafts("Length limit exceeded", long) if long else "Within length limits"),
-        result("hard_rules", "fail" if hard_errors else "pass",
+        result("hard_rules", "fail" if hard_errors or narrow_sponsor_ids or cadence_errors else "pass",
+               cadence_errors[0] if cadence_errors else
+               with_drafts("Ask the sponsor about business impact instead of a scoped pilot or ticket", narrow_sponsor_ids) if narrow_sponsor_ids else
                with_drafts("Active hard rule violated", hard_errors) if hard_errors else "Active hard rules satisfied"),
         result("sequence", "pass" if available and not waiting else "fail",
                with_drafts("Send the warm intro before later steps", waiting) if waiting

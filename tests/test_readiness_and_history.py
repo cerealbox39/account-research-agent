@@ -25,8 +25,8 @@ def test_doctor_status_only_and_optional_web(monkeypatch, capsys):
     output = capsys.readouterr().out
     assert "do-not-print-secret" not in output
     assert "GEMINI_API_KEY: environment" in output
-    assert "Config files: all 9 parse and load." in output
-    assert "Offline fixture for UOB: found" in output
+    assert "Config files: all 8 parse and load." in output
+    assert "Offline fixture for DBS: found" in output
     assert "optional dependencies missing" in output
     assert "Live research: set" in output
     assert "Offline replay: ready" in output
@@ -36,7 +36,7 @@ def test_doctor_missing_fixtures(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli, "ROOT", tmp_path)
     assert cli.main(["doctor"]) == 1
     output = capsys.readouterr().out
-    assert "Offline fixture for UOB: missing" in output
+    assert "Offline fixture for DBS: missing" in output
     assert "Offline replay: not ready" in output
 
 
@@ -134,3 +134,17 @@ def test_run_history_contract_and_limits(tmp_path, monkeypatch):
     assert client.get("/api/runs?limit=1").json() == rows[:1]
     assert client.get("/api/runs?limit=0").json() == []
     assert client.get("/api/runs?limit=-1").status_code == 422
+
+
+def test_clear_history_persists_and_keeps_reports_and_future_runs(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    trace = {"run_id": "old", "input": {"name": "Acme", "domain": "acme.example"}}
+    run.save_trace(trace)
+    original = run.load_trace("old")
+    client = TestClient(create_app(offline=True), base_url="http://localhost")
+    assert client.post("/api/history/clear", json={"run_ids": ["old"]}).status_code == 200
+    run.save_trace({**trace, "run_id": "new"})
+    rows = {r["run_id"]: r for r in client.get("/api/runs").json()}
+    assert rows["old"]["history_cleared"]
+    assert not rows["new"].get("history_cleared")
+    assert run.load_trace("old") == original

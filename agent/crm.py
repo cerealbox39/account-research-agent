@@ -5,9 +5,9 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from .config import ROOT
+from .config import ROOT, load_yaml
 from .evidence_sources import iso_day
-from .sources import host, public_url, scope
+from .sources import host, public_url, scope, stable_key
 
 CASE_LABEL = "example — verify before use"
 MOCK_LABEL = "Mock fixture"
@@ -15,21 +15,23 @@ LOCAL_LABEL = "Local CRM"
 LOG = logging.getLogger(__name__)
 RELATIONSHIP_STATUSES = {"past_champion", "current_user", "replied"}
 OFFICIAL_HOSTS = {"devin.ai", "cognition.com", "www.citigroup.com", "news.cognizant.com"}
+OUTREACH_EXCLUDED_CUSTOMERS = {"crossmint", "exa"}
 WORK = {
     "named_migration": "bounded_migration",
     "legacy_stack_hiring": "tech_debt",
     "dependency_maintenance": "tech_debt",
 }
 SECTORS = {
-    "finance": r"bank(?:ing|s)?|fintech|financial services|insurance",
+    "finance": r"bank(?:ing|s)?|fintech|financial (?:services|technology|platform)|insurance|payments",
     "technology": r"software|tech(?:nology)?|artificial intelligence",
     "retail": r"retail|e[- ]?commerce",
     "logistics": r"logistics|freight|shipping",
     "healthcare": r"health(?:care|tech)?|biotech|pharma(?:ceuticals)?",
     "automotive": r"automotive|automaker",
-    "industrials": r"aerospace|industrials|industrial manufacturing",
+    "industrials": r"aerospace|industrials?|manufacturing",
     "legal": r"legal|law",
-    "consumer": r"consumer goods|consumer hardware",
+    "consumer": r"consumer goods|consumer hardware|consumer electronics",
+    "professional services": r"professional services|consulting",
 }
 
 
@@ -69,7 +71,7 @@ def text_list(value):
 
 def proprietary_context(trace):
     try:
-        local = _account(_read_fixture("crm.local.yml"), trace)
+        local = {} if trace.get("demo_fixture") else _account(_read_fixture("crm.local.yml"), trace)
     except (OSError, ValueError):
         LOG.warning("Ignoring data/crm.local.yml: check that it is readable and contains an accounts mapping.")
         local = {}
@@ -108,6 +110,18 @@ def proprietary_context(trace):
             })
     touches.sort(key=lambda row: (-iso_day(row["date"]).toordinal(), row["type"], row["what"]))
     crm = {"label": "proprietary", "relationships": relationships, "prior_touches": touches}
+    if ae := text_value(account.get("account_ae")):
+        crm["account_ae"] = ae
+    partner_contacts = []
+    for row in account.get("partner_contacts") or []:
+        if isinstance(row, dict) and all(text_value(row.get(key)) for key in ("company", "name", "role")):
+            partner = {key: text_value(row.get(key)) for key in ("company", "name", "role", "given_name")}
+            partner["id"] = "crm_partner_" + stable_key(partner["company"].casefold(), partner["name"].casefold())[:16]
+            partner["deprioritised_reason"] = trace.get("crm_partner_priorities", {}).get(partner["id"])
+            partner_contacts.append(partner)
+    if partner_contacts:
+        crm["partner_contacts"] = partner_contacts
+        crm["partner_contacts_label"] = LOCAL_LABEL if "partner_contacts" in local else MOCK_LABEL
     if notes_label:
         crm["notes_label"] = notes_label
     return notes, crm
@@ -118,7 +132,7 @@ def official_customer_url(value):
     return url if url and urlsplit(url).scheme == "https" and host(url) in OFFICIAL_HOSTS else None
 
 
-def match_customer(trace, cards):
+def match_customer(trace, cards, *, for_outreach=False):
     fixture = _read_fixture("crm.yml")
     customers = fixture.get("customers", ())
     profile = _account(fixture, trace).get("profile", {})
@@ -149,7 +163,8 @@ def match_customer(trace, cards):
     score = 0
     for customer in customers:
         url = official_customer_url(customer.get("source"))
-        if not url or name_key(account) in {name_key(name) for name in [customer["name"], *customer.get("aliases", [])]}:
+        if (not url or (for_outreach and customer["name"].casefold() in OUTREACH_EXCLUDED_CUSTOMERS)
+                or name_key(account) in {name_key(name) for name in [customer["name"], *customer.get("aliases", [])]}):
             continue
         same_industry = industry is not None and customer.get("industry") == industry
         same_region = region is not None and customer.get("region") == region
@@ -226,7 +241,8 @@ def ranked_customer_rows(trace, cards):
     scored = []
     for customer in customers:
         url = official_customer_url(customer.get("source"))
-        if not url or name_key(account) in {name_key(name) for name in [customer["name"], *customer.get("aliases", [])]}:
+        if (not url or customer["name"].casefold() in OUTREACH_EXCLUDED_CUSTOMERS
+                or name_key(account) in {name_key(name) for name in [customer["name"], *customer.get("aliases", [])]}):
             continue
         same_industry = industry is not None and customer.get("industry") == industry
         same_region = region is not None and customer.get("region") == region
@@ -258,6 +274,59 @@ def social_proof_line(trace, cards):
     if len(names) == 1:
         return f"{names[0]} already uses Devin. Would you be open to joining them?"
     return f"{names[0]} and {names[1]} already use Devin. Would you be open to joining them?"
+
+
+def outreach_case_examples(trace, claim):
+    """Prefer industry peers and use relevant engineering work to fill gaps."""
+    return [row for row, _, _ in matching_customer_cases(trace, claim)]
+
+
+def matching_customer_cases(trace, claim):
+    from .company import account_display_name, sourced_industry
+    from .contacts import name_key
+    from .report_synthesis import work_matches
+
+    work = work_matches(claim)
+    if re.search(r"\b(?:production code|coding agents?|software.development)\b", claim, re.I):
+        work.add("software delivery")
+    industry = (sourced_industry(trace) or {}).get("value") or ""
+    sector = next((key for key, pattern in SECTORS.items()
+                   if re.search(rf"\b(?:{pattern})\b", industry, re.I)), None)
+    intro = ((trace.get("ai_overview") or {}).get("sections") or {}).get("intro", [])
+    domain = _domain(trace)
+    company_rows = ((trace.get("business_report") or {}).get("sections") or {}).get("company", [])
+    profile_url = (trace.get("ai_overview") or {}).get("imagine_url")
+    identity = " ".join(row["claim"] for row in [*intro, *company_rows] if row.get("claim")
+                        and (url := public_url(row.get("url")))
+                        and ((domain and scope(url, domain)) or url.split("#")[0] == profile_url))
+    bank = bool(re.search(r"\bbank(?:ing)?\b", industry + " " + account_display_name(trace), re.I)
+                or re.search(r"\b(?:is (?:an? |the )(?:[\w-]+ ){0,3}bank|provides (?:retail|commercial) banking)\b", identity, re.I))
+    why_now = (trace.get("report_summary") or {}).get("why_now") or []
+    if not bank and sector in {None, "finance"}:
+        bank = any(public_url(row.get("url")) and re.search(
+            r"\b(?:core banking|retail banking|credit[- ]assessment tool|credit risk managers)\b",
+            row.get("reason") or row.get("claim") or "", re.I) for row in why_now)
+    if bank and not sector:
+        sector = "finance"
+    excluded = OUTREACH_EXCLUDED_CUSTOMERS | {
+        name_key(trace["input"].get("name") or ""), name_key(account_display_name(trace)),
+        name_key(_domain(trace).partition(".")[0]),
+    }
+    candidates = []
+    for row in load_yaml("data/devin_case_studies.yml"):
+        if (not row.get("outreach_work") or not official_customer_url(row.get("url"))
+                or name_key(row["name"]) in excluded):
+            continue
+        same_sector = row["industry"] == sector
+        shared_work = len(work.intersection(row["use_cases"]))
+        if same_sector or shared_work:
+            candidates.append((not same_sector, bank and row.get("subsector") != "banking", -shared_work, row["name"].casefold(), row))
+    examples = {}
+    for other_sector, _, negative_matches, _, row in sorted(candidates, key=lambda match: match[:4]):
+        examples.setdefault(row["name"], (row, not other_sector, bool(negative_matches)))
+        if len(examples) == 2:
+            break
+    return list(examples.values())
 
 
 def customer_case_line(trace, cards):

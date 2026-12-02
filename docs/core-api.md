@@ -72,13 +72,11 @@ The draft picker uses the route, channel, touch, saved outcomes, and the contact
 
 | Signature | Arguments and return | Status |
 |---|---|---|
-| `whatsapp_eligibility(run_id, contact_id)` | Read-only `{eligible: bool, reason: str \| null}`. The current plan must have an open (`draft` or `scheduled`) intro note for an eligible connector targeting this outreach contact. | **Implemented** · 06–07 |
-| `prepare_whatsapp_draft(run_id, contact_id)` | After the rep confirms WhatsApp is appropriate for the connector, switch the open intro note to WhatsApp, clearing the email subject. This replaces the email channel on the same step without sending anything. Raises `ValueError(reason)` using the same reason as eligibility. | **Implemented** · 06–07 |
 | `edit_draft(run_id, contact_id, channel, touch, *, text, subject=None, facts_used=None)` | Identify a draft by contact, channel, and one-based touch. Save edits and their diff against the original; return the updated draft record. Omitted optional fields are unchanged. A content change to a `copy_ready` WhatsApp draft reopens it for approval. An unchanged edit leaves approval intact. | **Implemented** · 06 |
 | `regenerate(run_id, *, contact_id=None, focus_signal=None, use_notes=False)` | Regenerate all drafts or one contact. `focus_signal` is a ranked evidence ID for one contact; other drafts are kept. Uses current settings, positioning, and approved rules. `use_notes=True` adds My notes as context, not as evidence; new offline inputs require matching snapshots. | **Implemented** · 06, 08 |
 | `refresh_positioning(*, offline=False)`, `approve_positioning(proposal_id)` | Propose a positioning update, returning `{id, diff, status}` (`pending` or `no_changes`); explicitly approve a pending proposal and return `{version, status}`. Proposing does not change active positioning. A proposal cannot overwrite a changed base. | **Implemented** · 06 |
 | `run_checks(run_id, *, contact_ids=None, touch=None, recipient_emails=None)` | Check an explicit touch or the next open day for each selected contact (included contacts by default). Optional rep-pasted email map is keyed by contact ID, checked against the domain or its `config/run.yml` `domain_aliases` list, and never stored. Returns check rows `{id, result, detail}` with `result` of `pass`, `warn`, or `fail`. | **Implemented** · 07 |
-| `send(run_id, *, contact_ids=None, touch=None, send_mode="dry_run", acknowledged_warnings=(), approved=False, recipient_emails=None)` | Recheck the selected scope. For web `gmail_compose`, explicit approval and typed email recipients are required; warning acknowledgements are optional, and only failures in `hard_rules`, `length`, `whatsapp_warm`, `warm_path_checked`, `route_current`, or `sequence` block compose. For CLI modes, failures and unacknowledged warnings block and return empty outcomes and exports. Dry run delivers nothing and returns `{send_mode, checks, outcomes, exports}`, with Markdown/CSV paths in `exports`. WhatsApp and LinkedIn are never sent; they are marked and logged as `copy_ready`. | **Implemented** · 07 |
+| `send(run_id, *, contact_ids=None, touch=None, send_mode="dry_run", acknowledged_warnings=(), approved=False, recipient_emails=None)` | Recheck the selected scope. For web `gmail_compose`, explicit approval and typed email recipients are required; warning acknowledgements are optional, and only failures in `disputed_fact`, `hard_rules`, `length`, `whatsapp_warm`, `warm_path_checked`, `route_current`, or `sequence` block compose. For CLI modes, failures and unacknowledged warnings block and return empty outcomes and exports. Dry run delivers nothing and returns `{send_mode, checks, outcomes, exports}`, with Markdown/CSV paths in `exports`. WhatsApp and LinkedIn are never sent; they are marked and logged as `copy_ready`. | **Implemented** · 07 |
 | `load_sequence(run_id, *, contact_id=None)` | Read saved `sequence.yml`; return step records with contact, day, channel, status, and optional send and reply fields. Initial status is `draft` on Day 0 and `scheduled` on later days. An intro with no permitted sourced ask appears as `blocked` with a `reason`, without a saved draft. | **Implemented** · 06; outcome updates · 07 |
 | `next_steps(run_id)` | Return `{contact_id: draft_id}` recommendations for all outreach contacts using the same next-day selection as checks/send, regardless of plan inclusion. Prefer the primary sequence; after a bounced intro leaves only blocked warm follow-ups, recommend the open direct backup. Completed or paused contacts have no recommendation. This does not approve or send anything. | **Implemented** · UI integration |
 | `record_outcome(run_id, contact_id, touch, *, status, reply_tag=None)` | Record a sent, replied, or bounced outcome on the selected touch. Reply tags are Interested, Not now, Wrong person, and Unsubscribe. Replies pause remaining steps (Unsubscribe stops them). Returns the outcome including any `suggested_referral` contact ID. | **Implemented** · 07 |
@@ -89,48 +87,9 @@ In a fresh warm sequence, the LinkedIn step and follow-up are touches 2 and 3 (w
 
 For saved runs from before this change, any standalone forwardable step is excluded from next-step recommendations and approval. If the rep manually sent a legacy `copy_ready` blurb, use `record_outcome` to record that delivery before regenerating. Regeneration removes unsent standalone blurbs and preserves delivered drafts, touch IDs, and outcomes as history. If the old connector email is still unsent, regenerate it before approval to include the inline blurb.
 
-### WhatsApp contract
+### Saved WhatsApp steps
 
-WhatsApp is opt-in for the note to the warm connector, not a message to the buyer or an automatic sequence touch. Call `send` on that contact and touch before offering the text for manual copy. Mark the touch as `sent` with `record_outcome` only after the rep sends it manually. Regeneration retains the WhatsApp choice for the same intro, not for a different connector; changed copy needs approval again.
-
-```text
-whatsapp_eligibility(run_id: str, contact_id: str) -> {eligible: bool, reason: str | null}
-  eligible=true  -> reason=null
-  eligible=false -> reason is one of:
-    "Select a known outreach contact."
-    "WhatsApp requires an eligible warm connector for this contact."
-    "The current outreach plan does not use a warm intro."
-    "No open warm intro draft for the current connector; regenerate if the path changed."
-
-prepare_whatsapp_draft(run_id: str, contact_id: str) -> {
-  id: str, contact: str, channel: "whatsapp", touch: int, day: int,
-  route: "warm_intro", kind: "intro_note", recipient: str, label: str, collapsed: bool,
-  focus_signal: str | null, icp_badge: "strong" | "mid" | "weak",
-  icp_branch: "strong_case_study" | "signal_and_pilot" | "light_touch_opener",
-  signal_strength: "strong" | "weak" | "none",
-  signal_strength_label: "Strong signal" | "Light-touch opener",
-  outreach_angle: "pilot" | "new_role" | "funding" | "company_news" | "generic_opener",
-  text: str, subject: "", facts_used: list[str], offer: str, proof: null,
-  model_response_key: str, word_count: int, edit_diff: str,
-  original: {text: str, subject: "", facts_used: list[str]}
-}
-  Ineligible: raises ValueError(reason).
-  Missing run: both functions raise FileNotFoundError.
-
-send(run_id, contact_ids=[contact_id], touch=draft.touch, approved=True, acknowledged_warnings=...) -> {
-  send_mode: "dry_run",
-  checks: list[{id: str, result: "pass" | "warn" | "fail", detail: str}],
-  outcomes: list[{id: str, contact: str, touch: int, channel: "whatsapp",
-                  focus_signal: str, status: "copy_ready", send_mode: "dry_run"}],
-  exports: {md: str, csv: str} on success, or {} if blocked
-}
-  Failed check or unacknowledged warning: outcomes=[], exports={}.
-  Web gmail_compose: returns a compose link per email, also saved to the sent log.
-  Review & approve passes prefer_email=true to checks and send: if the selected steps
-  include emails, only those emails are checked and prepared. Copy-only selections
-  still work, and CLI selection is unchanged.
-  CLI gmail_draft and gmail_send: require a configured Gmail API connection.
-```
+Older traces and delivery records can contain WhatsApp steps. New outreach uses warm introductions, email and LinkedIn. The web API rejects `prepare-whatsapp`; the legacy core preparation function raises a retirement error. Preserve historical outcomes when reading or exporting saved runs.
 
 ### Draft signal strength and outreach angles
 

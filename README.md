@@ -2,14 +2,12 @@
 
 Research a company, choose a contact, and draft outreach in a local web app. Start with the recorded DBS demo or connect research providers for a fresh Live search.
 
-The current local app is on the [landing-design-pilot branch](https://github.com/cerealbox39/account-research-agent/tree/landing-design-pilot). The clone command below selects it.
-
 ## Run the DBS demo
 
 On macOS or Linux, install Git and Python 3.10 or later with `venv` and `pip`. On Windows, use a Linux shell in WSL for these commands. The first install needs internet access. The demo then runs offline without provider keys, a database, or a frontend build.
 
 ```bash
-git clone --branch landing-design-pilot https://github.com/cerealbox39/account-research-agent.git
+git clone https://github.com/cerealbox39/account-research-agent.git
 cd account-research-agent
 python3 -m venv .venv
 source .venv/bin/activate
@@ -19,7 +17,7 @@ agent serve --offline --port 8173
 
 Open [Account Cracker](http://127.0.0.1:8173). Select **Open DBS demo**, then **Draft outreach** and choose a contact. Select **Email** or **LinkedIn** to see their drafts. Each demo launch creates a fresh editable copy of the bundled DBS report, including its fictional CRM notes.
 
-To resume later, stop the server with Ctrl+C. From the same checkout, run `source .venv/bin/activate` and `agent serve --offline --port 8173` again. Open **Search history**, expand DBS, and select the saved run. Keep the checkout and its `runs/` directory. For updates and troubleshooting see the [startup guide](https://github.com/cerealbox39/account-research-agent/blob/landing-design-pilot/STARTUP.md).
+To resume later, stop the server with Ctrl+C. From the same checkout, run `source .venv/bin/activate` and `agent serve --offline --port 8173` again. Open **Search history**, expand DBS, and select the saved run. Keep the checkout and its `runs/` directory. For updates and troubleshooting see the [startup guide](STARTUP.md).
 
 ## Run a Live search
 
@@ -30,7 +28,7 @@ bash scripts/install-tavily-research.sh
 agent serve --port 8173
 ```
 
-Open **API Keys** and save a Tavily key and either an OpenAI or OpenRouter key. Select **Live** on the start screen and enter a company name or its official domain. OpenAI enables outreach rewriting and review. OpenRouter supports research and template drafts. A Live LinkedIn note needs OpenAI review before copying. Providers may charge for usage.
+Open **API Keys** and save a Tavily key and either an OpenAI or OpenRouter key. Select **Live** on the start screen and enter a company name or its official domain. OpenAI enables outreach rewriting and review. OpenRouter supports research and template drafts. A Live LinkedIn note needs OpenAI review before copying. Live account searches use Tavily for retrieval and skip legacy Exa and SerpApi credentials. Providers may charge for usage.
 
 Keys saved in the app stay in the gitignored `config/local-keys.yml`. For shell setup, use `.env.example` as a reference and export the variables. Environment credentials take precedence.
 
@@ -50,7 +48,7 @@ Draft preferences are stored in the gitignored `config/drafts.local.yml`. The ve
 
 ## Troubleshooting and development
 
-Run `agent doctor` to check the local installation. For startup and update commands, see the [startup guide](https://github.com/cerealbox39/account-research-agent/blob/landing-design-pilot/STARTUP.md). For API details, see the [Core API reference](https://github.com/cerealbox39/account-research-agent/blob/landing-design-pilot/docs/core-api.md). The [outreach guide](https://github.com/cerealbox39/account-research-agent/blob/landing-design-pilot/config/devin-outreach.md) defines the templates and cadence.
+Run `agent doctor` to check the local installation. For startup and update commands, see the [startup guide](STARTUP.md). For API details, see the [Core API reference](docs/core-api.md). The [outreach guide](config/devin-outreach.md) defines the templates and cadence.
 
 Run tests in a disposable clone. Some settings and rule tests write files or create local Git commits.
 
@@ -61,4 +59,4 @@ python -m pytest -q
 
 With Node 18 or later, run the browser UI regression suite using `node --test tests/web-ui.test.cjs`.
 
-The bundled APAC name and domain directory includes data from [FinanceDatabase](https://github.com/JerBouma/FinanceDatabase/tree/ddb8432236b4ca145cefd505e44fb748eefd58b5/database/equities) under its [MIT license](https://github.com/cerealbox39/account-research-agent/blob/landing-design-pilot/agent/FinanceDatabase-LICENSE.txt).
+The bundled APAC name and domain directory includes data from [FinanceDatabase](https://github.com/JerBouma/FinanceDatabase/tree/ddb8432236b4ca145cefd505e44fb748eefd58b5/database/equities) under its [MIT license](agent/FinanceDatabase-LICENSE.txt).

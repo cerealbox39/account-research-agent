@@ -14,31 +14,44 @@ function browser(data = {}) {
   return code => vm.runInContext(code, context);
 }
 
-test('the landing screen offers UOB replay and saved history without a run', () => {
+test('the landing screen offers DBS only in Demo and company search only in Live', () => {
   const run = browser();
-  const html = run('renderStart()');
-  assert.match(html, /Try UOB for an offline replay/);
-  assert.match(html, /data-action="navigate" data-screen="history">View history/);
+  const html = run('state.settings.offline=true; renderStart()');
+  assert.match(html, /aria-pressed="true">Demo/);
+  assert.doesNotMatch(html, /United Overseas Bank \(UOB\)/);
+  assert.doesNotMatch(html, /No keys needed/);
+  assert.doesNotMatch(html, /Connect keys/);
+  assert.doesNotMatch(html, /data-action="open-uob-demo">Open UOB demo/);
+  assert.match(html, /data-action="open-dbs-demo">Open DBS demo/);
+  assert.doesNotMatch(html, /id="search-form"/);
+  assert.match(html, /data-action="navigate" data-screen="history">Search history/);
+  const live = run('state.settings.offline=false; renderStart()');
+  assert.match(live, /aria-pressed="true">Live/);
+  assert.match(live, /id="search-form"/);
+  assert.match(live, /placeholder="Company or website, e.g. DBS"/);
+  assert.doesNotMatch(live, /company-search-hint|No keys needed/);
+  assert.doesNotMatch(live, /open-uob-demo/);
 });
 
-test('account outreach history groups recipients and distinguishes prepared and sent copy', () => {
+test('Outreach shows sent messages and replies while Drafts holds Gmail confirms', () => {
   const run = browser();
-  assert.match(run('renderOutreachHistory()'), /Nothing to review yet/);
+  assert.match(run('renderOutreachHistory()'), /No sent messages or replies/);
   run(`state.view={trace:{input:{name:'UOB'}}};
     state.outreachHistory.entries=[
       {id:'outbound-1',run_id:'current',recipient:'Alice <img>',to:'alice@example.test',channel:'email',touch:1,
         status:'compose_prepared',subject:'Intro & pilot',body:'Hello <script>',prepared_copy:true,replies:[],can_confirm:true},
       {id:'outbound-1',run_id:'previous',recipient:'Ben',channel:'email',touch:2,
-        status:'sent',subject:'Follow-up',body:'Hello!',replies:[{tag:'Not now',text:'<b>Next quarter</b>'}],can_reply:true}
+        status:'sent',subject:'Follow-up',body:'Hello!',replies:[{tag:'Not now',text:'<b>Next quarter</b>'}],can_reply:true},
+      {id:'dry',run_id:'current',recipient:'Test Only',channel:'email',touch:1,status:'dry_run',replies:[]}
     ];`);
   const html = run('renderOutreachHistory()');
-  assert.match(html, /Sent &amp; replies/);
-  assert.match(html, /All recipients/);
-  assert.match(html, /Alice &lt;img&gt;/);
-  assert.match(html, /Intro &amp; pilot/);
-  assert.match(html, /Hello &lt;script&gt;/);
-  assert.match(html, /Gmail compose prepared/);
-  assert.match(html, /data-action="confirm-history-sent" data-history-run="current"/);
+  assert.match(html, /Outreach results/);
+  assert.doesNotMatch(html, /Test Only|Alice|Gmail compose prepared|confirm-history-sent/);
+  const drafts = run('renderOutreachDrafts()');
+  assert.match(drafts, /Alice &lt;img&gt;/);
+  assert.match(drafts, /Intro &amp; pilot/);
+  assert.match(drafts, /Hello &lt;script&gt;/);
+  assert.match(drafts, /data-action="confirm-history-sent" data-history-run="current"/);
   assert.match(html, /data-action="log-history-reply" data-history-run="previous"/);
   assert.match(html, /&lt;b&gt;Next quarter&lt;\/b&gt;/);
   assert.doesNotMatch(html, /<script>|<img>|<b>Next quarter/);
@@ -48,12 +61,12 @@ test('account outreach history groups recipients and distinguishes prepared and 
   assert.doesNotMatch(filtered, /<h2>Alice/);
 });
 
-test('the Outreach heading has Sent & replies without a bulk review button', () => {
+test('the Drafts heading links to Outreach without a bulk review button', () => {
   const run = browser();
   run(`state.view={trace:{input:{name:'UOB'},contacts:[]}};`);
-  const html = run('renderOutreach()');
-  assert.match(html, /class="heading">[\s\S]*class="spacer"><\/div><div class="actions account-heading-actions"><button [^>]*data-screen="outreach-history"/);
-  assert.equal((html.match(/data-screen="outreach-history"/g) || []).length, 1);
+  const html = run('renderOutreachDrafts()');
+  assert.match(html, /class="heading">[\s\S]*class="spacer"><\/div><div class="actions account-heading-actions"><button [^>]*data-screen="outreach"/);
+  assert.equal((html.match(/data-screen="outreach"/g) || []).length, 1);
   assert.doesNotMatch(html, /approve-all|Review &amp; approve/);
 });
 
@@ -61,7 +74,7 @@ test('filtering by recipient name includes addressless history without assuming 
   const run = browser();
   run(`const apiSend = {id:'one',run_id:'previous',recipient:'Avery',channel:'email',touch:1,status:'sent',
     subject:'API message',replies:[]};
-    const compose = {...apiSend,id:'two',to:'avery@example.test',status:'compose_prepared',subject:'Compose message'};
+    const compose = {...apiSend,id:'two',to:'avery@example.test',status:'sent',subject:'Compose message'};
     state.outreachHistory.entries=[apiSend,compose,{...compose,to:'another@example.test',subject:'Other mailbox'},
       {...apiSend,recipient:'Blair',subject:'Blair message'}];
     state.outreachHistoryRecipient='Avery';`);
@@ -86,7 +99,7 @@ test('both dropdowns and the research heading render the sourced company name', 
     assert.match(run(render), /<strong>UOB Group<\/strong>/);
   }
   assert.match(run('renderResearch()'), /<h1[^>]*>United Overseas Bank Limited \(UOB\)<\/h1>/);
-  assert.match(run('accountHeading()'), /<h1[^>]*>UOB<\/h1>/);
+  assert.match(run('accountHeading()'), /<h1[^>]*>United Overseas Bank Limited \(UOB\)<\/h1>/);
   run('delete state.view.company.display_name');
   assert.match(run('renderResearch()'), /<h1[^>]*>UOB<\/h1>/);
 });
@@ -99,23 +112,23 @@ test('UOB claims have one home, safe references, and no duplicate-only detail bl
     state.view={trace:{run_id:'uob-offline',research_date:'2026-11-29',facts:[],contacts:[]},
       company:{sections:{'What they build':[{...row,claim:about}], 'Current pressure':[row], 'Non-obvious hook':[row]},
         why_now:[{...row,text:claim}],recent_news:[row],tech_stack:[{...row,name:'Regional platforms'}]},
-      evidence:{cards:[{id:'uob-investment',signal:'funding',why_it_matters:claim,facts:[],suggested_pilot:'Start with a bounded platform pilot.'}]},contacts:{}};`);
+      business_report:{sections:{news:[row]}},evidence:{cards:[{id:'uob-investment',signal:'funding',why_it_matters:claim,facts:[],suggested_pilot:'Start with a bounded platform pilot.'}]},contacts:{}};`);
   const html = run('renderResearch()');
   assert.equal(html.split('UOB announced an investment in its regional banking platforms.').length - 1,1,'news must refer back to the first home instead of repeating the claim');
-  const news = html.split('id="report-news"')[1].split('id="report-tech"')[0];
-  assert.match(news, /class="news-headline"><a [^>]*data-research-fact="research-claim-\d+">See Why now ↗<\/a>/);
-  assert.match(news, /<time datetime="2026-05-29">2026-05-29<\/time>/);
+  assert.doesNotMatch(html, /id="report-news"/);
+  const news = html.split('<h3>News</h3>')[1].split('id="report-ai-overview"')[0];
+  assert.match(news, /<p><a [^>]*data-research-fact="research-claim-\d+">See Why now ↗<\/a>/);
+  assert.match(news, /newsroom[\s\S]*2026-05-29/);
   assert.match(news, /href="https:\/\/www\.uob\.com\.sg\/newsroom"/);
   assert.equal(html.split('UOB provides banking services across its key markets.').length - 1,1);
   assert.match(html,/See Why now ↗/);
   assert.match(html,/href="#run=uob-offline&amp;screen=research&amp;fact=research-claim-\d+"/);
-  const detail = html.split('id="report-detail"')[1].split('id="report-news"')[0];
+  const detail = html.split('id="report-detail"')[1].split('id="report-ai-overview"')[0];
   assert.doesNotMatch(detail,/<h4>What they build|<h4>Current pressure|A less obvious angle/);
   for (const [,id] of html.matchAll(/data-research-fact="([^"]+)"/g)) {
     assert.ok(html.includes(`id="${id}"`),id);
   }
   assert.equal(run('renderResearch()'),html,'The ledger must reset between renders');
-  assert.match(run('renderNews()'),/UOB announced an investment/,'Other screens must remain self-contained');
   assert.equal(run('researchClaims'),null);
 });
 
@@ -131,42 +144,35 @@ test('research references share sentences, not whole paragraphs, and never turn 
   run(`researchClaims=null;`);
 });
 
-test('UOB existing partners uses sourced Core rows and explicit Yes/No membership', () => {
+test('Summary sources AI partnerships, product integrations and confirmed engineering use', () => {
   const run = browser();
   run(`state.view={company:{partners:[{name:'FPT',role:'Technology delivery partner',
-    claim:'UOB and FPT signed a memorandum of understanding.',
-    url:'https://www.uob.com.sg/uobgroup/newsroom/news-releases/2026/uob-fpt-mou.page',
-    event_date:'2026-05-29',on_devin_partner_list:false,devin_partner_id:null}]}};`);
-  const html = run('renderExistingPartners()');
-  for (const heading of ['Partner','What they do for the company','Source + date','On Devin&#39;s partner list']) {
-    assert.ok(html.includes(`<th scope="col">${heading}</th>`),heading);
-  }
-  assert.match(html,/<td>FPT<\/td>/);
-  assert.match(html,/Technology delivery partner/);
-  assert.match(html,/UOB and FPT signed/);
-  assert.match(html,/2026-05-29/);
-  assert.match(html,/<td>No<\/td>/);
-  run('state.view.company.partners[0].on_devin_partner_list=true');
-  assert.match(run('renderExistingPartners()'),/<td>Yes<\/td>/);
-  run('delete state.view.company.partners[0].on_devin_partner_list');
-  assert.match(run('renderExistingPartners()'),/<td>Not supplied<\/td>/);
-  run('state.view.company.partners=[]');
-  assert.match(run('renderExistingPartners()'),/No sourced existing partners supplied/);
+    claim:'UOB and FPT signed a partnership for generative AI.',url:'https://uob.com.sg/fpt',event_date:'2026-05-29'}],
+    tech_stack:[{name:'Gemini',usage_status:'confirmed_engineering_use',url:'https://cloud.google.com/customers/uob'}]},
+    ai_overview:{provider_evidence:[{claim:'The developer connector brings account documentation into Claude.',
+      url:'https://claude.com/connectors/example'},{claim:'The team is evaluating Devin.',
+      url:'https://example.test/evaluation'}]}};`);
+  const html = run('renderAIPartners()');
+  assert.match(html, /<h3>AI partners<\/h3>/);
+  assert.match(html, /<strong>FPT<\/strong> — Sourced partnership/);
+  assert.match(html, /<strong>Anthropic \(Claude\)<\/strong> — Product integration/);
+  assert.match(html, /<strong>Google Cloud \(Gemini\)<\/strong> — Reported technology use/);
+  assert.doesNotMatch(html, /Devin|evaluation/);
+  assert.match(html, /href="https:\/\/uob.com.sg\/fpt"[^>]*>UOB · 2026-05-29/);
+  run('state.view={}');
+  assert.match(run('renderAIPartners()'), /No sourced AI partnerships/);
 });
 
-test('partner rows escape text, reject unsafe sources and label missing or invalid dates', () => {
+test('partner rows escape names and reject unsafe sources and invalid dates', () => {
   const run = browser();
-  run(`state.view={company:{partners:[{name:'Partner <script>',role:'SI & cloud',claim:'Sourced <img> claim.',
-    url:'https://example.test/partnership',event_date:'2026-02-30',on_devin_partner_list:false},
+  run(`state.view={company:{partners:[{name:'Partner <script>',claim:'An AI platform partnership.',
+    url:'https://example.test/partnership',event_date:'2026-02-30'},
     {name:'Unsafe',claim:'Bad source.',url:'javascript:alert(1)'},
     {name:'Credentials',claim:'Private source.',url:'https://user:password@example.test'},
     {name:'Protocol relative',claim:'No scheme.',url:'//example.test'}]}};`);
-  const html = run('renderExistingPartners()');
+  const html = run('renderAIPartners()');
   assert.match(html,/Partner &lt;script&gt;/);
-  assert.match(html,/SI &amp; cloud/);
-  assert.match(html,/Sourced &lt;img&gt; claim/);
-  assert.match(html,/Undated/i);
-  assert.doesNotMatch(html,/<script>|<img>|Unsafe|Credentials|Protocol relative|password|2026-02-30/);
+  assert.doesNotMatch(html,/<script>|Unsafe|Credentials|Protocol relative|password|2026-02-30/);
 });
 
 test('the real click handler lets native card Details toggle without re-rendering', async () => {
@@ -177,12 +183,12 @@ test('the real click handler lets native card Details toggle without re-renderin
   run(source.slice(start,source.indexOf("\ndocument.addEventListener(",start + 1)));
   run('work=async name=>calls.push(name)');
   assert.doesNotMatch(run('renderContactCard({id:"uob-contact",name:"UOB contact"})'), /<article[^>]+data-action/);
-  const card = {dataset:{action:'draft-and-send',id:'uob-contact'}};
+  const card = {dataset:{action:'send-outreach',id:'uob-contact'}};
   const event = {target:{closest:selector=>selector === 'details' ? {} : null}};
   await handlers.click(event);
   assert.deepEqual(calls,[]);
   await handlers.click({target:{closest:selector=>selector === '[data-action]' ? card : null}});
-  assert.deepEqual(calls,['draft-and-send']);
+  assert.deepEqual(calls,['send-outreach']);
 });
 
 test('research links open a collapsed home and focus it without changing the run route', async () => {
@@ -202,7 +208,7 @@ test('research links open a collapsed home and focus it without changing the run
   assert.deepEqual(calls,['prevent','scroll','focus'],'Modified clicks keep native open-in-new-tab behavior');
 });
 
-test('Detailed report shows named buying-centre contacts and predicted reports with roles', () => {
+test('The contact reporting view shows buying-centre contacts and predicted reports with roles', () => {
   const run = browser();
   run(`state.report='detail'; state.view={company:{sections:{}}, trace:{contacts:[
     {id:'lead',name:'Priya Example',title:'Chief Technology Officer'},
@@ -210,8 +216,8 @@ test('Detailed report shows named buying-centre contacts and predicted reports w
   ]},contacts:{buying_centres:{'Executive sponsor':[{id:'lead',name:'Priya Example',title:'Chief Technology Officer'}],
     'Modernisation programme':[{id:'report',name:'Linh Example',title:'Head of Modernisation',reports_to:'lead',role_status:'confirmed'}]},
     direct_reports:{lead:['report'],report:[]}}};`);
-  const html = run('renderResearch()');
-  assert.match(html, /Key contacts · Who to reach first/);
+  const html = run('renderReportingLines()');
+  assert.match(html, /Key Contacts · Who to reach first/);
   assert.doesNotMatch(html, /Buying-centre leads and reporting lines/);
   assert.match(html, /Executive sponsor/);
   assert.match(html, /<h4>Priya Example<\/h4><p class="hierarchy-title">Chief Technology Officer<\/p>/);
@@ -221,8 +227,8 @@ test('Detailed report shows named buying-centre contacts and predicted reports w
   assert.match(html, /No named direct reports in this research/);
   assert.match(html, /Reach out first/);
   assert.match(html, /<span class="tag ">Confirmed<\/span>/);
-  run("state.report='summary'");
-  assert.match(run('renderResearch()'), /Key contacts · Who to reach first/);
+  assert.doesNotMatch(run('renderContacts()'), /View minus-one contacts/);
+  assert.doesNotMatch(run('renderDetailedReport()'), /Key Contacts/);
 });
 
 test('reporting lines escape names and roles and never invent missing reports', () => {
@@ -245,45 +251,162 @@ test('reporting lines escape names and roles and never invent missing reports', 
   assert.match(run('renderReportingLines()'), /No named buying-centre contacts/);
 });
 
-test('Research keeps five complete numbered sections and independent source health visible', () => {
+test('key contacts show named minus ones with unverified reporting lines', () => {
   const run = browser();
-  run('state.view={trace:{},company:{account_details:{funding_stage:{value:"Public"}}},contacts:{},evidence:{cards:[{suggested_pilot:"Try a bounded pilot."}]}}');
-  const html = run('renderResearch()');
-  const titles = ['1. Summary','2. Detailed report','3. Recent news and activity','4. Tech stack','5. Internal proprietary info'];
-  for (const title of titles) assert.ok(html.includes(title), title);
-  assert.equal((html.match(/class="panel report-section"/g) || []).length, 6);
-  assert.match(html, /id="report-sources"[\s\S]*Source health/);
-  for (const id of ['summary','detail','contacts','news','tech','internal','sources']) {
-    if (id !== 'sources') assert.ok(html.includes(`data-section="${id}"`), id);
-    assert.ok(html.includes(`id="report-${id}"`), id);
-  }
-  for (const title of ['Brief description','Why now','Top pain points and signals',
-    'Similarity to current clients','What we don’t know','Account information and market position',
-    'Key contacts · Who to reach first','Missing roles',
-    'Prior touches','Reason for interest','Notepad']) assert.ok(html.includes(title), title);
-  assert.ok(!html.includes('Competitive intel — AI coding tools'), 'empty competitive intel stays hidden');
-  assert.match(html, /<section class="key-insight"[\s\S]*Key insight/);
-  assert.doesNotMatch(html, /Suggested play for Cognition/);
-  assert.match(html, /No won-account records available/);
-  assert.match(html, /No prior-touch records supplied/);
-  assert.match(html, /Technology<\/th>[\s\S]*Status<\/th>[\s\S]*Details<\/th>/);
-  assert.doesNotMatch(html, /How we know/);
-  assert.match(html, /Date<\/th>[\s\S]*Type<\/th>[\s\S]*Owner<\/th>[\s\S]*What<\/th>[\s\S]*Outcome/);
+  run(`state.view={trace:{contacts:[
+    {id:'cio',name:'Example CIO',title:'Group CIO'},
+    {id:'deputy',name:'Example Deputy',title:'Deputy CIO',possible_reports_to:'cio'},
+    {id:'chapter',name:'Example Lead',title:'Chapter Lead'}]},
+    contacts:{direct_reports:{cio:[]},possible_reports:{cio:['deputy']},
+      next_level_contacts:['deputy','chapter']}};`);
+  const html = run('renderReportingLines()').split('<h4>Minus-one contacts</h4>')[1];
+  assert.match(html, /Example Deputy/);
+  assert.match(html, /Possible next-level contact for Example CIO/);
+  assert.match(html, /Example Lead/);
+  assert.match(html, /reporting line unverified/);
 });
 
-test('report sections have distinct semantic boundaries and the opening angle uses plain language', () => {
+test('Company Overview has four Tavily lanes and AI Overview uses the shared contact chart', () => {
   const run = browser();
-  run(`state.view={company:{sections:{'Non-obvious hook':[
-    {claim:'A batch job runs at <night>.',url:'https://example.test/engineering',event_date:'2026-05-01'}]}},trace:{}};`);
+  run(`const item={claim:'Acme published its results.',url:'https://example.test/results',event_date:'2026-10-31'};
+    const profileLink='https://imagine.ai/research/acme';
+    state.view={trace:{contacts:[{id:'cio',name:'CIO Test',title:'Chief Information Officer',centre:'executive_sponsor',
+      role_since:'2026-04',linkedin_url:'https://www.linkedin.com/in/cio-test/'},
+      {id:'child',name:'Engineering Test',title:'Engineering Manager',centre:'engineering_platform',
+        possible_reports_to:'cio',reason:'Private role notes',linkedin_url:'https://www.linkedin.com/in/engineering-test'}]},
+      company:{},contacts:{},business_report:{sections:{financial:[{...item,citations:['https://example.test/filing']}]}},
+      ai_overview:{imagine_url:profileLink,
+        key_contact_ids:['cio'],next_level_contact_ids:['child'],
+        snapshot_metrics:[{label:'Employees',value:'39,892 FTE',context:'Jun 30, 2026',url:'https://example.test/snapshot'}],
+        original_sources:[{label:'Annual report',url:'https://example.test/annual'}],
+        sections:{intro:[{claim:'Acme develops software. Its teams build <internal> tools.',quote:'Acme develops software.'}],
+          deploy:[{...item,claim:'Acme runs an in-house platform.'}],
+          org:[{...item,claim:'Group Technology owns the platform.'}],
+          answers:[{...item,claim:'How do employees use AI? Answer: Engineers use AI to draft tests.'},
+            {...item,claim:'AI-assisted development increased deployment velocity.'}],
+          signals:[{...item,url:profileLink+'#signals',source_kind:'Imagine.ai profile',linked_url:item.url}]}},
+      report_jobs:[{title:'Platform engineer',url:'https://example.test/jobs/platform-engineer',event_date:'2026-10-20'}],
+      report_careers_url:'https://example.test/jobs'};`);
   const html = run('renderResearch()');
-  const boundaries = [...html.matchAll(/<section class="panel report-section" id="report-([^"]+)" aria-labelledby="heading-\1" data-collapsed="(?:true|false)">/g)].map(match => match[1]);
-  assert.deepEqual(boundaries,['summary','detail','news','tech','internal','sources']);
-  assert.match(html, /id="heading-sources" tabindex="-1">Source health/);
-  assert.equal((html.match(/<h3>A less obvious angle<\/h3>/g) || []).length,1);
-  assert.doesNotMatch(html, /A sourced detail to help start the conversation/);
+  const boundaries = [...html.matchAll(/class="panel report-section" id="report-([^"]+)"/g)].map(match=>match[1]);
+  assert.deepEqual(boundaries, ['summary', 'detail', 'ai-overview', 'internal']);
+  assert.doesNotMatch(html, /<h3>Introduction<\/h3>/);
+  assert.match(run('renderSummarySection()'), /Acme develops software/);
+  const detail = run('renderDetailedReport()');
+  assert.deepEqual([...detail.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map(match=>match[1]), ['Company','Industry','Financial','News']);
+  assert.match(detail, /Acme published its results\.[\s\S]*href="https:\/\/example.test\/results"/);
+  assert.match(detail, /href="https:\/\/example.test\/filing"/);
+  const overview = run('renderAIOverview()');
+  assert.deepEqual([...overview.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map(match=>match[1]), [
+    'Snapshot', 'How They Deploy', 'AI Org Map', 'Internal AI Use Cases',
+    'Recent Signals', 'Recent Job Postings', 'Tech stack', 'Meeting Pointers']);
+  assert.equal((overview.match(/class="snapshot-metric"/g) || []).length, 8);
+  assert.match(overview, /39,892 FTE[\s\S]*Jun 30, 2026/);
+  assert.match(run('renderResearchMetrics()'), /Employees <strong>39,892 FTE/);
+  assert.doesNotMatch(overview, /<h3>Key Contacts|Minus-one contacts/);
+  const chart = overview.slice(overview.indexOf('<h3>AI Org Map</h3>'));
+  assert.match(chart, /How engineering is organised[\s\S]*Group Technology owns the platform/);
+  assert.match(chart, /Reporting lines[\s\S]*CIO Test[\s\S]*class="inferred-line"[\s\S]*<a href="https:\/\/www.linkedin.com\/in\/engineering-test"[^>]*>Engineering Test<\/a>[\s\S]*Engineering Manager/);
+  assert.doesNotMatch(chart, /Private role notes|Send outreach/);
+  assert.match(overview, /href="https:\/\/www.linkedin.com\/in\/cio-test\/"/);
+  assert.match(overview, /href="https:\/\/example.test\/results"/);
+  assert.match(overview, /href="https:\/\/example.test\/annual"/);
+  assert.match(overview, /href="https:\/\/example.test\/jobs\/platform-engineer"[^>]*>Platform engineer/);
+  assert.doesNotMatch(overview, /Browse company careers/);
+  assert.match(overview, /<strong>How do employees use AI\?<\/strong><\/p><p>Engineers use AI to draft tests\.<\/p>/);
+  assert.match(overview, /<strong>What impact has AI had on delivery\?<\/strong>/);
+  assert.match(overview, /Tech stack[\s\S]*Meeting Pointers[\s\S]*Open Questions/);
+  assert.match(overview, /class="meeting-pointer-sections">[\s\S]*<details class="meeting-pointer-segment" open><summary>Quick Answers<\/summary>[\s\S]*<details class="meeting-pointer-segment" open><summary>Open Questions<\/summary>/);
+});
+
+test('source labels shorten company URLs and inline Markdown citations', () => {
+  const run = browser();
+  run(`state.view={company:{display_name:'Airwallex'},trace:{input:{domain:'airwallex.com'}}};`);
+  const site = 'https://www.airwallex.com/global/newsroom/company-results?trk=article-ssr-frontend-pulse_little-text-block';
+  const careers = 'https://careers.airwallex.com/blog/how-airwallex-builds-fintech-ai-agents/';
+  const text = `It published results ([airwallex.com](${site})). Find the engineering team at ${careers}.`;
+  const display = run(`researchText(${JSON.stringify(text)}, 'detail')`);
+  assert.match(display, /<a[^>]*>Airwallex Site<\/a>/);
+  assert.match(display, /<a[^>]*>Airwallex Careers<\/a>\./);
+  assert.ok(display.includes(`href="${site}"`));
+  assert.ok(display.includes(`href="${careers}"`));
+  assert.doesNotMatch(display, /\[airwallex\.com\]|>https?:\/\//);
+  assert.match(run(`source(${JSON.stringify(careers)}, '2026-10-31')`), />Airwallex Careers · 2026-10-31</);
+});
+
+test('Company Overview groups current metrics and separates the four kinds of news', () => {
+  const run = browser();
+  run(`const row=(claim,event_date)=>({claim,event_date,url:'https://example.test/release'});
+    state.view={trace:{},business_report:{sections:{
+      company:[
+        row('Acme was founded in 2014, is based in Singapore and builds payment tools.'),
+        row('Acme helps merchants accept local payment methods.'),
+        row('Acme offers business accounts and serves 50,000 merchants.'),
+        row('Acme earns fees on transfers and currency conversion.'),
+        row('Example Person is CEO and Another Person is CFO.'),
+      ],
+      industry:[
+        row('Acme competes with Example Pay in payments and is close to its valuation.'),
+        row('Acme holds a leading market share among regional providers.'),
+        row('New regulations are changing adoption across the payments sector.'),
+      ],
+      financial:[
+        row('Acme raised $100 million in a Series F funding round.','2025-03-01'),
+        row('Acme raised $320 million in a Series H funding round.','2026-06-25'),
+        row('Revenue grew 10% in FY2024.','2026-06-01'),
+        row('Revenue grew 24% in FY2025.','2026-04-01'),
+        row('Net profit was $80 million in FY2024.','2026-06-01'),
+        row('Net profit was $100 million in FY2025.','2026-04-01'),
+      ],
+      news:[
+        row('Acme expanded into Japan.','2026-11-02'),
+        row('Acme launched its expense management product.','2026-09-01'),
+        row('Acme rolled out its internal AI review tool.','2026-08-01'),
+        row('Acme signed a new partnership with Partner Bank.','2026-07-01'),
+        row('Acme raised $320 million in a Series H funding round.','2026-06-25'),
+      ],
+    }}};`);
+  const html = run('renderDetailedReport()');
+  for (const heading of ['Company at a glance', 'Main value proposition', 'Key products and metrics', 'Business model',
+    'Key competitors', 'Market position', 'Industry-wide news',
+    'Main leaders', 'Latest funding round', 'Latest revenue growth', 'Other financial metrics', 'Market expansion',
+    'Product expansions', 'AI news', 'New or key partnerships']) assert.ok(html.includes(`<h4>${heading}</h4>`), heading);
+  assert.match(html, /grew 24% in FY2025/);
+  assert.match(html, /Net profit was \$100 million/);
+  assert.doesNotMatch(html, /Series F|grew 10%|Net profit was \$80 million/);
+  assert.equal((html.match(/Series H funding round/g) || []).length, 1);
+});
+
+test('Meeting Pointers turns saved evidence gaps into conversation questions', () => {
+  const run = browser();
+  const html = run(`renderMeetingPointers({questions:[
+    {claim:'No dated source found for: current pressure.'}, {claim:'Who owns release approvals?'},
+  ]})`);
+  assert.match(html, /Which engineering deadlines or backlogs are putting the most pressure on your team\?/);
+  assert.match(html, /Who owns release approvals\?/);
+  assert.doesNotMatch(html, /No dated source found for/);
+});
+
+test('Summary presents customer examples as bullets and places the approach in the next step', () => {
+  const run = browser();
+  run(`state.view={trace:{},evidence:{cards:[{id:'pilot',devin_relevance:'weak',suggested_pilot:'If a suitable task comes up, propose a small pilot.'}],
+    lookalike_rows:[{name:'Example customer',work_summary:'Migrated a service.',url:'https://example.test/case'}]}};`);
+  const similar = run('renderSimilarAccounts()');
+  assert.match(similar, /<li class="report-bullet"><strong>[\s\S]*Example customer[\s\S]*Migrated a service\./);
+  assert.doesNotMatch(similar, /<table|Recommended approach|If a suitable task|Similarity heuristic/);
+  assert.match(run('renderAccountNextStep(null, true)'), /Next step[\s\S]*If a suitable task comes up/);
+});
+
+test('AI Overview gives sourced fallback findings and identifies missing coverage', () => {
+  const run = browser();
+  run(`state.view={ai_overview:{sections:{deploy:[{claim:'A batch job runs at <night>.',
+    url:'https://example.test/engineering'}]}},trace:{}};`);
+  const html = run('renderAIOverview()');
+  assert.match(html, /Based on available account research/);
   assert.match(html, /A batch job runs at &lt;night&gt;/);
   assert.match(html, /href="https:\/\/example.test\/engineering"/);
-  assert.doesNotMatch(html, /Non-obvious hook|<night>/);
+  assert.match(html, /No sourced findings for this section/);
+  assert.doesNotMatch(html, /<night>/);
 });
 
 test('report sections collapse accessibly and remember the preference', () => {
@@ -295,52 +418,41 @@ test('report sections collapse accessibly and remember the preference', () => {
   const run = browser({localStorage});
   run('state.view={trace:{},company:{},contacts:{},evidence:{cards:[]}}');
   let html = run('renderResearch()');
-  assert.equal((html.match(/data-action="toggle-report-section"/g) || []).length,6);
-  assert.equal((html.match(/data-action="copy-report-section"/g) || []).length,5);
+  assert.equal((html.match(/data-action="toggle-report-section"/g) || []).length,4);
+  assert.equal((html.match(/data-action="copy-report-section"/g) || []).length,4);
   assert.match(html,/id="report-detail"[\s\S]*aria-expanded="true" aria-controls="report-detail-body"/);
   assert.doesNotMatch(html,/id="report-detail-body" hidden/);
   run(`toggleReportSection('detail')`);
   assert.equal(run(`state.collapsedReportSections.has('detail')`),true);
   assert.equal(storage.get('account-cracker.collapsed-report-sections'),'["detail"]');
   html = run('renderResearch()');
-  const detail = html.slice(html.indexOf('id="report-detail"'),html.indexOf('id="report-news"'));
+  const detail = html.slice(html.indexOf('id="report-detail"'),html.indexOf('id="report-ai-overview"'));
   assert.match(detail,/data-collapsed="true"/);
-  assert.match(detail,/aria-expanded="false" aria-controls="report-detail-body" aria-label="Expand 2\. Detailed report"/);
+  assert.match(detail,/aria-expanded="false" aria-controls="report-detail-body" aria-label="Expand 2\. Company Overview"/);
   assert.match(detail,/id="report-detail-body" hidden/);
   run(`setReportSectionCollapsed('detail',false)`);
   assert.equal(storage.get('account-cracker.collapsed-report-sections'),'[]');
   assert.doesNotMatch(run('renderResearch()'),/id="report-detail-body" hidden/);
 });
 
-test('Research follows the key-insight, stat-card, rail and report hierarchy', () => {
+test('Summary concludes with one Devin task after the top pain points', () => {
   const run = browser();
-  run(`state.view={trace:{},company:{},contacts:{},panel_order:['section_nav','my_notes','source_health'],
-    evidence:{cards:[{id:'play',signal:'eng_hiring',tier:'top',why_it_matters:'A hiring gap.',suggested_pilot:'Propose a <bounded> pilot.'}]}};`);
-  const html = run('renderResearch()');
-  const keyIndex = html.indexOf('class="key-insight"');
-  const metricsIndex = html.indexOf('class="metrics report-metrics"');
-  const summaryIndex = html.indexOf('id="report-summary"');
-  assert.ok(keyIndex > -1 && keyIndex < metricsIndex && metricsIndex < summaryIndex,'Key insight must lead the report before the slim cards and Summary');
-  const keyInsight = html.slice(keyIndex,metricsIndex);
-  assert.match(keyInsight, /Key insight/);
-  assert.match(keyInsight, /Propose a &lt;bounded&gt; pilot\./);
-  assert.doesNotMatch(keyInsight, /<bounded>|report-section|data-action="copy-report-section"/);
-  const summary = html.slice(summaryIndex,html.indexOf('id="report-detail"'));
-  const headings = ['Brief description','Why now','Top pain points and signals',
-    'Similarity to current clients','What we don’t know'];
-  for (let i=1;i<headings.length;i++) assert.ok(summary.indexOf(headings[i-1]) < summary.indexOf(headings[i]),headings[i]);
-  assert.doesNotMatch(summary, /Suggested play for Cognition/);
-  assert.doesNotMatch(summary, /See Key insight ↗/);
-  // The deduplicated reference names the pilot itself instead of repeating the claim as prose.
-  assert.match(summary, /class="report-reference"[^>]*>Propose a &lt;bounded&gt; pilot\. ↗/);
-  assert.equal((html.match(/id="evidence"/g) || []).length,1);
-  assert.equal((html.match(/data-action="copy-report-section"/g) || []).length,5);
-  const rail = run('railHTML()');
-  assert.match(rail, /In this report[\s\S]*My notes[\s\S]*Reason for interest[\s\S]*Notepad/);
-  assert.doesNotMatch(rail, /Source health/);
-  const internal = run('renderInternalInfo()');
-  const crmHeadings = ['Prior touches','Existing CRM relationships'];
-  for (let i=1;i<crmHeadings.length;i++) assert.ok(internal.indexOf(crmHeadings[i-1]) < internal.indexOf(crmHeadings[i]),crmHeadings[i]);
+  run(`state.view={trace:{contacts:[{id:'lead',name:'Engineering Lead',centre:'engineering_platform'}]},company:{},contacts:{},
+    ai_overview:{sections:{intro:[{claim:'Acme processes payments.',quote:'Acme processes payments.',
+      url:'https://imagine.ai/research/acme',source_kind:'Imagine.ai profile'}]}},
+    report_summary:{why_now:[1,2,3,4].map(n=>({reason:'Signal '+n,url:'https://example.test/events'})),
+      devin_use_case:{task:'Test the <bounded> ledger module.',url:'https://example.test/build'}},
+    evidence:{cards:[]}};`);
+  const html = run('renderSummarySection()');
+  const headings = ['Next step','Top Devin use case','Why now','Top pain points and signals','Similarity to current clients','AI partners'];
+  const titles = [...html.matchAll(/<h[2-4]\b[^>]*>([^<]+)<\/h[2-4]>/g)].map(match => match[1]);
+  assert.deepEqual(titles.filter(title => headings.includes(title)), headings);
+  assert.ok(html.indexOf('class="detail-card summary-next-step"') < html.indexOf('aria-label="Account summary metrics"'));
+  for (const text of ['Acme processes payments.', 'Signal 1', 'Signal 2', 'Signal 3', 'Test the &lt;bounded&gt; ledger module.'])
+    assert.ok(html.includes(text), text);
+  assert.doesNotMatch(html, /Signal 4|<bounded>|Top Devin use cases|What we don’t know|Competitive intel|Review contacts/);
+  assert.match(html, /href="https:\/\/example.test\/build"/);
+  assert.match(html, /summary-next-step[\s\S]*data-action="send-outreach" data-id="lead"[^>]*>Draft outreach[\s\S]*Test the &lt;bounded&gt; ledger module\./);
 });
 
 test('sidebar arrangement hides the standalone Source health but preserves its shared preference slot', () => {
@@ -356,29 +468,29 @@ test('sidebar arrangement hides the standalone Source health but preserves its s
 
 test('report Copy preserves full safe citation URLs without copying its button label', async () => {
   let copied;
-  const header = {classList:{contains:()=>true},querySelector:()=>({innerText:'3. Recent news and activity'})};
+  const header = {classList:{contains:()=>true},querySelector:()=>({innerText:'2. Company Overview'})};
   const body = {classList:{contains:()=>false},innerText:'2026-05-01\nA sourced announcement.\nexample.test'};
   const urls = ['https://example.test/news?year=2026&view=full','https://example.test/news?year=2026&view=full',
     'https://example.test/results','javascript:alert(1)','https://user:pass@example.test/private'];
-  const run = browser({document:{querySelector:selector=>selector === '#report-news' ? {children:[header,body],
+  const run = browser({document:{querySelector:selector=>selector === '#report-detail' ? {children:[header,body],
     querySelectorAll:()=>urls.map(url=>({getAttribute:()=>url}))} : null},
     copyResult:text=>{copied=text}});
   run('copyText=async text=>copyResult(text)');
-  await run('copyReportSection("news")');
-  assert.equal(copied,'3. Recent news and activity\n\n2026-05-01\nA sourced announcement.\nexample.test\n\nSources:\nhttps://example.test/news?year=2026&view=full\nhttps://example.test/results');
+  await run('copyReportSection("detail")');
+  assert.equal(copied,'2. Company Overview\n\n2026-05-01\nA sourced announcement.\nexample.test\n\nSources:\nhttps://example.test/news?year=2026&view=full\nhttps://example.test/results');
   copied=null;
   await run('copyReportSection("missing")');
   assert.equal(copied,null);
 });
 
-test('copying News expands claim references without repeating prose on screen', async () => {
+test('copying Company Overview expands claim references without repeating prose on screen', async () => {
   let copied;
   const original = {textContent:'See Why now ↗',dataset:{researchFact:'research-claim-1'},classList:{contains:()=>false}};
   const section = {children:[original],querySelectorAll:()=>[]};
   const run = browser({document:{querySelector:()=>section,getElementById:()=>({textContent:'UOB announced its regional platform programme.'})},
     copyResult:text=>{copied=text;}});
   run('copyText=async text=>copyResult(text)');
-  await run('copyReportSection("news")');
+  await run('copyReportSection("detail")');
   assert.equal(copied,'UOB announced its regional platform programme.');
   assert.equal(original.textContent,'See Why now ↗');
 });
@@ -403,14 +515,14 @@ test('connectors appear under Engineering and count as selected without changing
   const html = run('renderContacts()');
   assert.match(html, /Engineering \/ platform <span>2/);
   assert.doesNotMatch(html, />Connectors <span>|Connectors are considered by routing/);
-  assert.match(html, /2 selected<\/strong> — Engineer, Maya &lt;Chen&gt;/);
+  assert.equal(run('selected().length'), 2);
   assert.match(html, /data-action="deprioritise-contact" data-id="maya"/);
-  assert.doesNotMatch(html, /data-action="draft-and-send" data-id="maya"/);
+  assert.doesNotMatch(html, /data-action="send-outreach" data-id="maya"/);
   assert.doesNotMatch(html, /<span class="tag ">Connector<\/span>/);
   assert.equal(run('state.view.contacts.buying_centres.Connectors.length'),1);
   assert.equal(run('state.view.contacts.buying_centres["Engineering / platform"].length'),1);
   run('state.view.trace.contacts[1].include_in_plan=false; state.view.contacts.buying_centres.Connectors[0].include_in_plan=false');
-  assert.match(run('renderContacts()'), /1 selected<\/strong> — Engineer/);
+  assert.equal(run('selected().length'), 1);
 });
 
 test('UOB buying-centre navigation has one current location without a selected-contact panel', () => {
@@ -474,34 +586,16 @@ test('Contacts shows global rank buttons and a collapsed direct-reports disclosu
     state.view={trace:{contacts:[second,child,first]},contacts:{buying_centres:{
       'Executive sponsor':[second,child],'Modernisation programme':[first]},direct_reports:{first:[],second:['first','third'],third:[]}}};`);
   const html = run('renderContacts()');
+  assert.doesNotMatch(html, /build-bar|Build outreach plan|No named direct reports in this research|Open drafts/);
+  assert.ok(html.indexOf('id="missing-roles"') > html.lastIndexOf('class="contact-card contact-row"'));
   const first = html.indexOf('data-action="rank-contact" data-id="first"');
   const second = html.indexOf('data-action="rank-contact" data-id="second"');
   const third = html.indexOf('data-action="rank-contact" data-id="third"');
   assert.ok(first >= 0 && first < second && second < third);
   assert.match(html, /data-id="first" aria-label="Change reach-out rank for First, currently 1">1<\/button>/);
-  assert.match(html, /<div class="contact-name"><button class="contact-rank"[^>]*>1<\/button><h3>First<\/h3>/);
+  assert.match(html, /<div class="contact-name"><button class="contact-rank"[^>]*>1<\/button><h3><a [^>]*>First<\/a><\/h3>/);
   assert.doesNotMatch(html, /class="eyebrow">(?:Executive sponsor|Modernisation programme)</);
   assert.match(html, /<details class="contact-card-details contact-direct-reports"><summary>Direct reports \(2\)<\/summary>[\s\S]*Third &lt;rep&gt; — Lead &amp; engineer/);
-});
-
-test('Build outreach plan reroutes without replacing existing drafts after a rank change', async () => {
-  const calls = [], handlers = {};
-  const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;}}});
-  const start = source.indexOf("document.addEventListener('click'");
-  run(source.slice(start,source.indexOf("document.addEventListener('submit'",start)));
-  run(`work=async (_name,callback)=>callback();navigate=()=>{};render=()=>{};
-    const paths=[{id:'maya',target_id:'old',intro_gate:true}];
-    state.view={trace:{route:{name:'partner_or_warm_intro'},paths:{connectors:paths},drafts:[
-      {contact:'old',kind:'intro_note',route:'warm_intro',recipient:'Maya',text:'Saved edit'}]}};
-    action=async name=>calls.push(name);`);
-  const build = () => handlers.click({target:{closest:selector=>selector === '[data-action]' ?
-    {dataset:{action:'build-plan'}} : null}});
-  await build();
-  assert.deepEqual(calls, ['reroute']);
-  assert.equal(run('trace().drafts[0].text'), 'Saved edit');
-  run('trace().drafts=[]');
-  await build();
-  assert.deepEqual(calls, ['reroute','reroute','regenerate']);
 });
 
 test('Contacts rank button opens a move dialog and submits the chosen position to Core', async () => {
@@ -536,23 +630,14 @@ test('UOB report hierarchy separates name and title while preserving buyer, role
   assert.doesNotMatch(html, /Federico <Burgoni>|<h4>[^<]* — /);
 });
 
-test('a newly added connector explains why Open sequence is unavailable until an intro exists', () => {
+test('contact details omit draft previews and sequence controls for buyers and connectors', () => {
   const run = browser();
-  run(`const maya={id:'maya',name:'Maya',centre:'connector'};
-    state.view={trace:{contacts:[maya]},contacts:{buying_centres:{Connectors:[maya]}},rules:{}};`);
-  let html = run('renderContactCard(person("maya"))');
-  assert.ok(/data-action="open-contact" data-id="maya" disabled/.test(html));
-  assert.ok(html.includes('No open introduction is available for this connector.'));
-  run(`state.view.trace.contacts.push({id:'linh',name:'Linh'});
-    state.view.trace.drafts=[{id:'intro',contact:'linh',touch:1,channel:'email'}];
-    state.view.next_steps={maya:'intro'};state.view.sequence=[{id:'intro',contact:'linh',touch:1,channel:'email'}];`);
-  html = run('renderContactCard(person("maya"))');
-  assert.ok(!/data-action="open-contact" data-id="maya" disabled/.test(html));
-  run(`state.view.next_steps={};state.view.sequence[0].status='sent';
-    state.view.trace.contacts[0].linked_intro={draft_id:'intro',target_contact_id:'linh'};`);
-  assert.equal(run('nextStep("maya")'),null);
-  html = run('renderContactCard(person("maya"))');
-  assert.ok(!/data-action="open-contact" data-id="maya" disabled/.test(html), 'A saved introduction must still open its buyer sequence after sending');
+  run(`state.view={trace:{contacts:[], drafts:[{contact:'buyer',recipient:'Eugene',text:'Saved opener'}]}}`);
+  for (const [id, centre] of [['buyer', 'executive_sponsor'], ['connector', 'connector']]) {
+    const html = run(`renderContactCard({id:'${id}',centre:'${centre}',name:'Eugene'})`);
+    assert.doesNotMatch(html, /Suggested opener|Saved opener|Cold outreach|No person-specific connector path|Open sequence/);
+    if (id === 'buyer') assert.match(html, /data-action="send-outreach"/);
+  }
 });
 
 test('connector plan rows use the existing intro and keep connector IDs for Core approval', async () => {
@@ -567,7 +652,7 @@ test('connector plan rows use the existing intro and keep connector IDs for Core
     navigate=()=>{};runChecks=async()=>calls.push(JSON.stringify(state.approval));`);
   assert.equal(run('outreachTarget(person("maya")).id'),'linh');
   assert.equal(run('nextStep("maya").id'),'intro');
-  assert.match(run('renderOutreach()'), /Introduction for Linh\.[\s\S]*Day 1 · Email[\s\S]*data-action="open-contact" data-id="maya" >Open/);
+  assert.match(run('renderOutreachDrafts()'), /Introduction for Linh\.[\s\S]*Day 1 · Email[\s\S]*data-action="open-contact" data-id="maya" >Open/);
   await run('enterApproval()');
   assert.deepEqual(JSON.parse(calls[0]),{contact_ids:['linh','maya']});
   run('state.view.trace.contacts[0].include_in_plan=false');
@@ -577,7 +662,7 @@ test('connector plan rows use the existing intro and keep connector IDs for Core
   assert.equal(run('nextStep("maya")'),null);
   assert.equal(run('JSON.stringify(approvalContactIDs())'),'["maya"]');
   run('state.view.contacts.buying_centres.Connectors[0].linked_intro=null;');
-  const html = run('renderOutreach()');
+  const html = run('renderOutreachDrafts()');
   assert.match(html, /No open introduction is available for this connector/);
   assert.match(html, /No linked intro ready[\s\S]*data-id="maya" disabled/);
   assert.equal(run('JSON.stringify(approvalContactIDs())'),'["maya"]');
@@ -588,7 +673,10 @@ test('annual revenue is sourced, escaped and explicit about estimates and missin
   run(`state.view={company:{annual_revenue:{value:1840000000,display:'S$1.84 billion',currency:'SGD',period:'FY2026',
     url:'https://example.test/results',event_date:'2026-10-12',recency:'current',estimated:false}}};`);
   const metrics = run('renderResearchMetrics()');
-  assert.match(metrics, /<strong>Annual revenue:<\/strong> S\$1.84 billion \(SGD\) for FY2026/);
+  assert.match(metrics, /Annual revenue <strong>S\$1.84B/);
+  run("Object.assign(state.view.company.annual_revenue,{value:1056000000,currency:'USD'})");
+  assert.equal(run('annualRevenueMetricText()'), 'US$1.06B');
+  run("Object.assign(state.view.company.annual_revenue,{value:1840000000,currency:'SGD'})");
   assert.doesNotMatch(metrics, /<a\s|href=|Engineers|deal band|inputs known/i);
   assert.match(run('renderAnnualRevenue()'), /href="https:\/\/example.test\/results"[\s\S]*2026-10-12 · Current/);
   assert.doesNotMatch(run('renderAnnualRevenue()'), /estimated|Undated/);
@@ -665,6 +753,8 @@ test('Route header shows the plain-language route and never the unknown band', (
   const html = run(`accountHeading({showRoute:true})`);
   assert.match(html,/Route:<\/strong> CRM re-engagement · Devon Lim · current user/);
   assert.doesNotMatch(html,/Unknown|Direct/);
+  assert.doesNotMatch(run('renderContacts()'), /data-action="rerun-research"/);
+  assert.match(run('renderResearch()'), /data-action="rerun-research"/);
 
   run(`state.view.company.route_display={category:'warm_intro',label:'Warm intro',detail:'via Cognizant'};`);
   assert.match(run(`accountHeading({showRoute:true})`),/Route:<\/strong> Warm intro · via Cognizant/);
@@ -676,7 +766,7 @@ test('Route header shows the plain-language route and never the unknown band', (
   assert.match(run(`accountHeading({showRoute:true})`),/Route:<\/strong> Cold outreach/);
 });
 
-test('Summary uses slim sizing cards and Detailed report keeps sizing inputs and sources', () => {
+test('Summary uses slim sizing cards and Company Overview awaits Tavily on older runs', () => {
   const run = browser();
   run(`state.view={trace:{deal_size:{band:'large',total:8,known_inputs:2,inputs:[
       {name:'employees',value:12000,pts:2,url:'https://example.test/employees',event_date:'2026-05-28'},
@@ -693,71 +783,20 @@ test('Summary uses slim sizing cards and Detailed report keeps sizing inputs and
       {id:'one',signal:'eng_hiring',tier:'top',facts:['f1'],why_it_matters:'A named <capacity> gap.',suggested_pilot:'Try a <pilot>.'},
       {id:'two',signal:'funding',tier:'mid',facts:[]}]}};`);
   const metrics = run('renderResearchMetrics()');
-  assert.match(metrics, /<div class="metric"><div class="eyebrow">Company size<\/div><div class="metric-facts"><p><strong>Employee(?:s| count)?:<\/strong> 12,000<\/p><p><strong>Annual revenue:<\/strong> US\$500 million \(USD\) for FY2026<\/p><\/div><\/div>/);
-  for (const text of ['1 top · 1 mid','Comparable &lt;bank&gt;','Similarity heuristic']) assert.ok(metrics.includes(text), text);
+  assert.match(metrics, /<div class="metric"><div class="eyebrow">Company size<\/div><div class="metric-facts"><p>Employees <strong>12,000<\/strong><\/p><p>Annual revenue <strong>US\$500M<\/strong><\/p><\/div><\/div>\s*<div class="metric metric-industry"><div class="eyebrow">Industry<\/div><strong>Unknown<\/strong>/);
+  for (const text of ['The company is hiring engineering staff','Recent funding may support new priorities','Comparable &lt;bank&gt;']) assert.ok(metrics.includes(text), text);
+  assert.doesNotMatch(metrics, /Similarity heuristic|1 top · 1 mid/);
   assert.doesNotMatch(metrics, /<a\s|href=|Engineers|Series|Large deal band|8 points|inputs known/i);
   const detail = run('renderDetailedReport()');
-  for (const text of ['Account information and market position','Series &lt;C&gt;','Annual revenue: US$500 million (USD) for FY2026.',
-    'Deal band inputs','Employees','12,000','Engineers','3,000','Estimated']) assert.ok(detail.includes(text), text);
-  assert.doesNotMatch(detail, /deal band\.|inputs known|placeholder model/i);
-  assert.match(detail, /href="https:\/\/example.test\/employees"/);
-  assert.match(detail, /href="https:\/\/example.test\/stage"/);
-  assert.match(detail, /href="https:\/\/example.test\/revenue"/);
-  assert.match(detail, /href="https:\/\/example.test\/news"[\s\S]*2026-05-29/);
-  assert.doesNotMatch(detail, /Series <C>/);
+  assert.match(detail, /Re-run in Live mode to generate the Tavily report/);
+  assert.doesNotMatch(detail, /Deal band inputs/);
   const html = run('renderSummarySection()');
-  for (const text of ['They build &lt;payments&gt;.','A named &lt;capacity&gt; gap.','Try a &lt;pilot&gt;.','Who owns &lt;pilot&gt;?']) {
+  for (const text of ['They build &lt;payments&gt;.','A named &lt;capacity&gt; gap.','Try a &lt;pilot&gt;.']) {
     assert.ok(html.includes(text), text);
   }
   assert.match(html, /href="https:\/\/example.test\/news"[^>]*[\s\S]*2026-05-29/);
   assert.match(html, /data-fact-id="f1"/);
   assert.doesNotMatch(html, /<payments>|<pilot>|<capacity>|<bank>/);
-});
-
-test('Recent news validates dates and safe sources, deduplicates and sorts newest first', () => {
-  const run = browser();
-  run(`state.view={trace:{sources:[
-      {id:'official',url:'https://example.test/news',type:'newsroom'},
-      {id:'other',url:'https://independent.test/story',type:'exa_contents'}],facts:[
-      {id:'old',claim:'An older update.',source:'official',event_date:'2026-01-01'},
-      {id:'third',claim:'Third-party update.',source:'other',event_date:'2026-05-29'},
-      {id:'new',claim:'Newest <update>.',source:'official',event_date:'2026-05-29'},
-      {id:'duplicate',claim:'Newest <update>.',source:'official',event_date:'2026-05-29'},
-      {id:'direct',claim:'Direct URL update.',url:'https://example.test/press',event_date:'2026-04-30'},
-      {id:'undated',claim:'No date.',source:'official'},
-      {id:'invalid',claim:'Not a real day.',source:'official',event_date:'2026-02-30'},
-      {id:'bad-url',claim:'Unsafe.',url:'javascript:alert(1)',event_date:'2026-06-01'},
-      {id:'credentials',claim:'Private URL.',url:'https://user:password@example.test',event_date:'2026-06-01'}]}};`);
-  assert.equal(run('recentNews().map(row=>row.id).join(",")'), 'new,third,direct,old');
-  const html = run('renderNews()');
-  assert.equal((html.match(/Newest &lt;update&gt;/g) || []).length, 1);
-  assert.ok(html.indexOf('2026-05-29') < html.indexOf('2026-04-30'));
-  assert.match(html, /datetime="2026-05-29"/);
-  assert.match(html, /target="_blank" rel="noopener noreferrer"/);
-  assert.doesNotMatch(html, /<update>|No date\.|Not a real day|Unsafe\.|Private URL|password|javascript:/);
-});
-
-test('news categories are explicit, claims lead each row, and no filler rows render', () => {
-  const run = browser();
-  run(`state.view={trace:{facts:[
-    {id:'f_funding_1',claim:'Raised funding.',url:'https://example.test/press',event_date:'2026-04-01'},
-    {id:'f_aitool_1',claim:'Uses an assistant.',url:'https://example.test/press',event_date:'2026-04-02'},
-    {id:'partner',claim:'Announced a partnership.',url:'https://example.test/press',event_date:'2026-04-03'},
-    {id:'article',claim:'Published a build note.',url:'https://example.test/blog/post',event_date:'2026-04-04'},
-    {id:'leader',claim:'Appointed a CTO.',url:'https://example.test/leadership/update',event_date:'2026-04-05'},
-    {id:'hiring',claim:'Open positions.',url:'https://example.test/careers/open',event_date:'2026-04-06'},
-    {id:'programme',claim:'A modernisation programme.',url:'https://example.test/press',event_date:'2026-04-07'}]}};`);
-  const html = run('renderNews()');
-  for (const category of ['Fundraising','Competitive landscape','Partnership','Article / engineering blog','Leadership','Hiring','Programme']) {
-    assert.ok(html.includes(category), category);
-  }
-  for (const claim of ['Raised funding.','Announced a partnership.','A modernisation programme.']) {
-    assert.ok(html.includes(claim), `claim must lead its row: ${claim}`);
-  }
-  assert.doesNotMatch(html, /No public items found|See Why now/);
-  run('state.view.trace.facts=[]');
-  assert.match(run('renderNews()'), /No dated, sourced news items found/);
-  assert.doesNotMatch(run('renderNews()'), /No public items found/);
 });
 
 test('report hierarchy survives malformed cycles and labels connectors without inventing relationships', () => {
@@ -776,7 +815,7 @@ test('report hierarchy survives malformed cycles and labels connectors without i
   assert.doesNotMatch(html, /Economic buyer|Champion|<rep>/);
 });
 
-test('Contacts includes centre counts, safe sourced cards, collapsed details and plan footer', () => {
+test('Contacts includes centre counts, safe sourced cards, and collapsed details', () => {
   const run = browser();
   run(`const lead={id:'a',name:'Lead <script>',title:'CTO',rank:1,role_status:'confirmed',include_in_plan:true,
     profile_url:'https://example.test/lead',reason:'Owns the <team>.',likely_cares:['Platform reliability']};
@@ -786,9 +825,9 @@ test('Contacts includes centre counts, safe sourced cards, collapsed details and
       'Security / risk (supporting)':[]},direct_reports:{a:['b'],b:[]},missing_roles:['Security lead']}};`);
   const html = run('renderContacts()');
   for (const title of ['All contacts <span>2','Executive sponsor <span>1','Security / risk (supporting) <span>None',
-    'Why this person','What they likely care about','Platform reliability','Suggested opener','<h4>Cold outreach</h4>',
+    'Why this person','What they likely care about','Platform reliability',
     'Child — Head of platform','currently 1">1</button>','Relationship: Not supplied','Channel: Not supplied',
-    'Last touch: Not supplied by CRM','Email: not enriched','1 selected','Lead &lt;script&gt;','Build outreach plan']) {
+    'Last touch: Not supplied by CRM','Email: not enriched','Lead &lt;script&gt;']) {
     assert.ok(html.includes(title), title);
   }
   assert.match(html, /href="https:\/\/example.test\/lead"/);
@@ -796,41 +835,39 @@ test('Contacts includes centre counts, safe sourced cards, collapsed details and
   assert.match(html, /Predicted/);
   assert.doesNotMatch(html, /<script>|<team>|Economic buyer|Champion|Never contacted/);
   assert.match(html, /<details class="contact-card-details"><summary>Details<\/summary>/);
-  assert.match(html, /data-action="verify-person" data-id="b">I verified this role/);
-  assert.doesNotMatch(html, /contact-detail|Include in outreach plan|data-action="verify-person" data-id="a"/);
+  assert.match(html, /data-contact-verification="b"/);
+  assert.doesNotMatch(html, /contact-detail|Include in outreach plan|data-contact-verification="a"/);
 });
 
-test('Contacts card tags show only Potential sponsor and Predicted when applicable', () => {
+test('Contacts show Predicted or Verified separately from Potential sponsor', () => {
   const run = browser();
   run(`state.view={trace:{contacts:[]}};`);
   const tags = contact => [...run(`renderContactCard(${JSON.stringify(contact)})`)
     .matchAll(/<span class="tag [^"]*">([^<]+)<\/span>/g)].map(match=>match[1]);
   const sponsor={id:'sponsor',name:'Sponsor',centre:'executive_sponsor',buyer_role:'economic_buyer',relationship:'current_user'};
-  assert.deepEqual(tags({...sponsor,role_status:'predicted'}), ['Potential sponsor','Predicted']);
-  assert.deepEqual(tags({...sponsor,role_status:'confirmed'}), ['Potential sponsor']);
-  assert.deepEqual(tags({id:'lead',name:'Lead',centre:'engineering_platform',buyer_role:'champion',role_status:'predicted'}), ['Predicted']);
-  assert.deepEqual(tags({id:'connector',name:'Connector',centre:'connector',buyer_role:'connector',role_status:'rep-confirmed'}), []);
+  assert.deepEqual(tags({...sponsor,role_status:'predicted'}), ['Potential sponsor']);
+  assert.deepEqual(tags({...sponsor,role_status:'confirmed'}), ['Potential sponsor', 'Verified']);
+  assert.deepEqual(tags({id:'lead',name:'Lead',centre:'engineering_platform',buyer_role:'champion',role_status:'predicted'}), []);
+  assert.deepEqual(tags({id:'connector',name:'Connector',centre:'connector',buyer_role:'connector',role_status:'rep-confirmed'}), ['Verified']);
   assert.deepEqual(tags({...sponsor,deprioritised_reason:'Later'}), ['Potential sponsor']);
 });
 
-test('Contacts verifies a role in the top-right header and replaces the button with its status', async () => {
+test('Contacts verifies a role from its top-right status dropdown', async () => {
   const calls = [], handlers = {};
   const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;}}});
-  const start = source.indexOf("document.addEventListener('click'");
-  run(source.slice(start,source.indexOf("document.addEventListener('submit'",start)));
+  const start = source.indexOf("document.addEventListener('change'");
+  run(source.slice(start,source.indexOf('// Keep the chosen excerpt',start)));
   run(`work=async (_name,callback)=>callback();render=()=>{};notice=()=>{};
     const contact={id:'lead',name:'Lead',buyer_role:'champion',role_status:'predicted'};
     state.view={trace:{contacts:[contact]}};
     action=async (name,data)=>{calls.push([name,data]);contact.role_status='rep-confirmed';};`);
   const card = () => run('renderContactCard(contact)');
   const header = html => html.split('</header>')[0];
-  assert.match(header(card()), /<h3>Lead<\/h3>[\s\S]*<div class="tags"><button[^>]*data-action="verify-person" data-id="lead">I verified this role/);
-  assert.doesNotMatch(card().split('</header>')[1], /I verified this role/);
-  await handlers.click({target:{closest:selector=>selector === '[data-action]' ?
-    {dataset:{action:'verify-person',id:'lead'}} : null}});
+  assert.match(header(card()), /<select[^>]*data-contact-verification="lead"[\s\S]*<option value="predicted">Predicted<\/option><option value="verified">Verified/);
+  await handlers.change({target:{value:'verified',dataset:{contactVerification:'lead'}}});
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['verify-contact',{contact_id:'lead'}]]);
-  assert.match(header(card()), /<div class="tags"><span class="small muted">Role verified<\/span>/);
-  assert.doesNotMatch(card(), /I verified this role|Rep confirmed/);
+  assert.match(header(card()), /<div class="tags"><span class="tag green">Verified<\/span>/);
+  assert.doesNotMatch(card(), /I verified this role|Rep confirmed|data-contact-verification/);
 });
 
 test('Contacts opens and cancels the inline reason, then saves and restores the row', async () => {
@@ -863,53 +900,51 @@ test('Contacts opens and cancels the inline reason, then saves and restores the 
   const html = run('renderContacts()');
   assert.match(html, />Deprioritised:<.*Revisit &lt;next&gt; quarter\./s);
   assert.match(html, /data-action="restore-contact" data-id="a">Restore/);
-  assert.doesNotMatch(html, /data-action="draft-and-send"/);
-  assert.match(html, /0 selected/);
+  assert.doesNotMatch(html, /data-action="send-outreach"/);
+  assert.equal(run('selected().length'), 0);
   await click('restore-contact');
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), ['reason focus','reset','button focus','reason focus',
     ['deprioritise-contact',{contact_id:'a',reason:'Revisit <next> quarter.'}],
     ['restore-contact',{contact_id:'a'}]]);
 });
 
-test('a non-included contact can be added directly to the outreach plan', async () => {
-  const calls = [], handlers = {};
-  const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;}}});
-  const start = source.indexOf("document.addEventListener('click'");
-  run(source.slice(start,source.indexOf("document.addEventListener('submit'",start)));
-  run(`work=async (_name,callback)=>callback(); render=()=>{};
-    state.view={trace:{contacts:[{id:'a',name:'Added contact',include_in_plan:false}]}};
-    action=async (name,data)=>{calls.push([name,data]); trace().contacts[0].include_in_plan=data.included;};`);
-  assert.match(run("renderContactCard(person('a'))"), /data-action="include-contact"[^>]*>Add to plan/);
-  await handlers.click({target:{closest:selector=>selector === '[data-action]' ?
-    {dataset:{action:'include-contact',id:'a'}} : null}});
-  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['select-contact',{contact_id:'a',included:true}]]);
-  assert.doesNotMatch(run("renderContactCard(person('a'))"), /Add to plan/);
-  run("Object.assign(trace().contacts[0],{include_in_plan:false,deprioritised_reason:'Later'})");
-  assert.doesNotMatch(run("renderContactCard(person('a'))"), /Add to plan/);
+test('contact cards offer outreach directly without proposing a separate plan action', () => {
+  const run = browser();
+  run(`state.view={trace:{contacts:[{id:'a',name:'Added contact',include_in_plan:false}]}};`);
+  const card = run("renderContactCard(person('a'))");
+  assert.match(card, /data-action="send-outreach"/);
+  assert.doesNotMatch(card, /Add to plan|include-contact/);
 });
 
-test('Draft & send regenerates only a missing draft before opening the shared review flow', async () => {
+test('Send outreach drafts for just the contact and opens a saved LinkedIn draft on repeat', async () => {
   const calls = [], handlers = {};
-  const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;}}});
+  const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;}, querySelector:()=>null}});
   const start = source.indexOf("document.addEventListener('click'");
   run(source.slice(start,source.indexOf("document.addEventListener('submit'",start)));
-  run(`work=async (_name,callback)=>callback();
-    state.view={trace:{contacts:[{id:'a',name:'Lead'}],drafts:[]},sequence:[]};
-    action=async (name,data)=>{
-      calls.push([name,data.contact_id]);
-      trace().drafts=[{id:'first',contact:'a',touch:1,channel:'email'}];
-      state.view.sequence=[{id:'first',contact:'a',touch:1,channel:'email',status:'draft'}];
+  run(`work=async (_name,callback)=>callback(); notice=()=>{};
+    state.view={trace:{run_id:'r1',contacts:[{id:'a',name:'Lead'}],drafts:[]},sequence:[]};
+    const linkedin={id:'first',contact:'a',touch:1,channel:'linkedin'};
+    action=async (name,data,refresh)=>calls.push([name,data,refresh]);
+    api=async path=>{
+      calls.push([path]);
+      return {...state.view,trace:{...trace(),drafts:[linkedin]},sequence:[{...linkedin,status:'draft'}]};
     };
-    openSendFlow=async (id,touch)=>calls.push(['review',id,touch]);`);
+    navigate=(screen,id)=>calls.push([screen,id,state.channel]);`);
   const click = () => handlers.click({target:{closest:selector=>selector === '[data-action]' ? {
-    dataset:{action:'draft-and-send',id:'a'}
+    dataset:{action:'send-outreach',id:'a'}
   } : null}});
   await click();
   await click();
-  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['regenerate','a'],['review','a',1],['review','a',1]]);
+  run("state.view.stale_openers={a:'first'}");
+  await click();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
+    ['regenerate',{contact_id:'a',only_if_missing:true},false],['/api/runs/r1'],
+    ['sequence','a','linkedin'],['sequence','a','linkedin'],
+    ['regenerate',{contact_id:'a',only_if_missing:true},false],['/api/runs/r1'],['sequence','a','linkedin']
+  ]);
 });
 
-test('Contacts reviews saved buyer or connector drafts without replacing them', async () => {
+test('Contacts opens saved buyer drafts and reviews saved connector drafts without replacing them', async () => {
   const calls = [], handlers = {};
   const dialog = {open:false,showModal(){this.open=true;},close(){this.open=false;}};
   const run = browser({calls,document:{addEventListener:(type,handler)=>{handlers[type]=handler;},
@@ -939,28 +974,21 @@ test('Contacts reviews saved buyer or connector drafts without replacing them', 
   const click = (action,via) => handlers.click({target:{closest:selector=>selector === '[data-action]' ? {
     dataset:{action,id:'a',via}
   } : null}});
-  await click('draft-and-send');
-  assert.equal(run('state.screen'), 'contacts');
-  assert.equal(dialog.open, true);
-  assert.match(dialog.innerHTML, /Review Step 4 · Buyer[\s\S]*Saved edit/);
-  assert.equal(calls[0].touch, 4);
+  await click('send-outreach');
+  assert.equal(run('state.screen'), 'sequence');
+  assert.equal(dialog.open, false);
+  assert.equal(run('state.touch'), 4);
+  assert.deepEqual(calls, []);
   await click('message-connector','c');
-  assert.equal(run('state.screen'), 'contacts');
+  assert.equal(run('state.screen'), 'sequence');
   assert.equal(dialog.open, true);
   assert.equal(run('state.review.draft.id'), 'warm');
-  assert.equal(calls[1].touch, 1);
-  assert.deepEqual({...calls[1].recipient_emails}, {c:'connector@example.test'});
+  assert.equal(calls[0].touch, 1);
+  assert.deepEqual({...calls[0].recipient_emails}, {c:'connector@example.test'});
   assert.equal(run("draftsFor('a').find(row=>row.id==='cold').text"), 'Saved edit');
   assert.match(dialog.innerHTML, /data-recipient="c" value="connector@example\.test"/);
   await run("intro.channel='whatsapp'; calls.length=0;");
-  await click('message-connector','c');
-  assert.equal(run('state.channel'), 'whatsapp');
-  assert.match(dialog.innerHTML, /Prepare WhatsApp copy/);
-  assert.equal(calls[0].prefer_email, false);
-  run(`trace().drafts=[intro]; calls.length=0;`);
-  await assert.rejects(click('draft-and-send'), /No open email draft is available/);
-  assert.deepEqual(calls, []);
-  assert.equal(run("draftsFor('a').find(row=>row.id==='warm').channel"), 'whatsapp');
+  await assert.rejects(click('message-connector','c'), /No open introduction/);
 });
 
 test('reason for interest and notepad persist separately without crossing account boundaries', async () => {
@@ -1018,40 +1046,22 @@ test('CRM relationships stay private, contact matches are exact and positioning 
   assert.doesNotMatch(matched, /Existing connection/);
   assert.match(matched, /Relationship: Past champion/);
   assert.doesNotMatch(run(`renderContactCard({id:'other',name:'Linh',title:'Lead'})`), /Existing connection|Past champion/);
-  const competitive = run('renderCompetitiveIntel()');
-  assert.match(competitive, /Copilot &lt;test&gt;/);
-  assert.match(competitive, /Devin position: Replaces/);
-  assert.match(competitive, /not proof of absence/);
-  assert.doesNotMatch(run('renderOutreach()'), /Account &lt;owner&gt;|Head &amp; Lead/);
-  assert.doesNotMatch(html+matched+competitive, /<owner>|<test>|<Tran>/);
+  assert.doesNotMatch(run('renderOutreachDrafts()'), /Account &lt;owner&gt;|Head &amp; Lead/);
+  assert.doesNotMatch(html+matched, /<owner>|<test>|<Tran>/);
 });
 
-test('lookalikes use six sourced columns without per-row fixture tags', () => {
+test('customer examples appear as prose in Summary and are absent from internal CRM', () => {
   const run = browser();
-  run(`state.view={trace:{},evidence:{lookalike_rows:[{name:'Example <bank>',url:'https://example.test/customer',
-    why:'Shared industry; not evidence of a relationship.',mock_why:'Similar <size>.',
-    work_summary:'Scoped a <pilot>.',work_date:'2026-05-12',impact:'Faster <reviews>.',deal_size:'US$10k–25k',
-    status:'paused',mock_label:'Mock fixture',label:'example — verify before use'}],
+  run(`state.view={trace:{},company:{},evidence:{lookalike_rows:[{name:'Example <bank>',url:'https://example.test/customer',
+    work_summary:'Scoped a <pilot>.',work_date:'2026-05-12',mock_label:'Mock fixture'}],
     cards:[{suggested_pilot:'Try a <test>.'}]}};`);
-  const html = run('renderLookalikeTable()');
-  assert.equal((html.match(/<th scope="col">/g)||[]).length, 6);
-  for (const title of ['Client name','Why lookalike','What we did + when','Client impact','Deal size','Status',
-    'Example &lt;bank&gt;','Similar &lt;size&gt;.','Scoped a &lt;pilot&gt;.','Faster &lt;reviews&gt;.',
-    'US$10k–25k','Paused','not evidence of a relationship']) assert.ok(html.includes(title), title);
-  assert.match(html, /<span class="tag amber">Similarity heuristic<\/span>/);
-  assert.doesNotMatch(html, /Mock fixture|example — verify before use/);
-  assert.match(run('renderSimilarAccounts()'), /Includes demo fixture data — verify before use\./);
-  assert.doesNotMatch(run('renderSimilarAccounts()'), /<span class="tag amber">Mock fixture<\/span>/);
-  assert.doesNotMatch(html, /fictional and are not supported by the public customer source|Similarity heuristic only|Public customer source\./);
-  assert.match(html, /href="https:\/\/example.test\/customer" target="_blank" rel="noopener noreferrer"/);
-  assert.match(html, /<time datetime="2026-05-12">/);
-  assert.match(run('renderSimilarAccounts()'), /Try a &lt;test&gt;\./);
-  assert.doesNotMatch(html, /<bank>|<size>|<pilot>|<reviews>/);
-  run(`state.view.evidence.lookalike_rows=[{name:'Unlinked <example>',url:'javascript:alert(1)'}]`);
-  assert.doesNotMatch(run('renderLookalikeTable()'), /javascript:|<example>|<a /);
-  assert.match(run('renderLookalikeTable()'), /Date not supplied/);
-  run('state.view.evidence.lookalike_rows=[]');
-  assert.match(run('renderLookalikeTable()'), /No similar customer supplied/);
+  const html = run('renderSimilarAccounts()');
+  assert.match(html, /<strong><a href="https:\/\/example.test\/customer"[^>]*>Example &lt;bank&gt;<\/a>/);
+  assert.match(html, /Scoped a &lt;pilot&gt;\./);
+  assert.match(html, /<time[^>]*datetime="2026-05-12">/);
+  assert.match(html, /Includes demo fixture data — verify before use\./);
+  assert.doesNotMatch(run('renderInternalInfo()'), /Similar customer examples|Example &lt;bank&gt;/);
+  assert.match(run('renderAccountNextStep(null, true)'), /Try a &lt;test&gt;\./);
 });
 
 test('research report removes sentence-length explainers and per-row fixture tags', () => {
@@ -1075,21 +1085,20 @@ test('research report removes sentence-length explainers and per-row fixture tag
   assert.doesNotMatch(html, /<span class="tag amber">Mock fixture<\/span>/);
   assert.doesNotMatch(html, /example — verify before use<\/span>/);
   assert.match(html, /Includes demo fixture data — verify before use\./);
-  assert.match(html, /<span class="tag amber">Similarity heuristic<\/span>/);
+  assert.doesNotMatch(html, /Similar customer examples/);
 });
 
-test('technology rows use compact Details links for public and lifecycle sources', () => {
+test('technology bullets link names to public sources and retain lifecycle references', () => {
   const run = browser();
   run(`state.view={trace:{},company:{tech_stack:[{name:'Java <8>',claim:'A page mentions Java <8>.',
     url:'https://example.test/engineering',event_date:'2026-05-12',lifecycle:{claim:'Premier support ended.',
     url:'https://endoflife.date/oracle-jdk',event_date:'2022-03-01'}},{name:'COBOL',claim:'An undated mention.',
     url:'javascript:alert(1)',event_date:null,lifecycle:null}]}};`);
   const html = run('renderTechStack()');
-  assert.match(html, /Technology<\/th><th scope="col">Status<\/th><th scope="col">Details<\/th>/);
-  for (const text of ['Java &lt;8&gt;','Dated public mention','Undated public mention','Lifecycle reference available',
-    'Public mention, 2026-05-12','Lifecycle reference, 2022-03-01','No source link supplied.']) assert.ok(html.includes(text), text);
-  assert.match(html, /href="https:\/\/example.test\/engineering"[^>]*aria-label="Public mention for Java &lt;8&gt;"[^>]*>Public mention, 2026-05-12<\/a>/);
-  assert.match(html, /href="https:\/\/endoflife.date\/oracle-jdk"[^>]*>Lifecycle reference, 2022-03-01<\/a>/);
+  assert.match(html, /<ul[^>]*><li><a href="https:\/\/example.test\/engineering"[^>]*>Java &lt;8&gt;<\/a>/);
+  assert.match(html, /href="https:\/\/endoflife.date\/oracle-jdk"[^>]*>Lifecycle reference<\/a>/);
+  assert.match(html, /<li><span[^>]*>COBOL<\/span><\/li>/);
+  assert.doesNotMatch(html, /<table|Undated public mention/);
   assert.doesNotMatch(html, /How we know|A page mentions Java|Premier support ended|Public mentions do not confirm current usage|support agreement|javascript:|<8>/);
 });
 
@@ -1111,7 +1120,7 @@ test('rich CRM renders prior touches as internal data and never the per-contact 
   assert.match(html, /Includes demo fixture data — verify before use\./);
   assert.doesNotMatch(html, /Internal — from CRM|Local context only|Not included in outreach or exports/);
   assert.doesNotMatch(html, /<one>|<candidate>|<scope>|<tests>/);
-  assert.doesNotMatch(run('renderOutreach()'), /Reply pending\./);
+  assert.doesNotMatch(run('renderOutreachDrafts()'), /Reply pending\./);
   assert.equal(run('trace().crm'), undefined);
 });
 
@@ -1129,11 +1138,11 @@ test('contact annotations are consumed from the API view without mutating the sa
   assert.equal(run('trace().contacts[0].relationship'), undefined);
   const html = run('renderContacts()');
   for (const text of ['Past champion','Mock fixture','Warm intro (recommended)',
-    '2026-08-12','Migration &lt;milestones&gt;','Saved &lt;opener&gt;.','Connector &lt;one&gt; → Linh',
+    '2026-08-12','Migration &lt;milestones&gt;','Connector &lt;one&gt; → Linh',
     '<h4>Connector &lt;one&gt; can connect us</h4>','Cleared by Core for an introduction.',
     'Private touch detail.','Follow-up sent.']) assert.ok(html.includes(text), text);
-  assert.doesNotMatch(html, /Connector-only email\.|planning suggestions|From the current saved draft|<opener>|<milestones>|<one>/);
-  assert.doesNotMatch(run('renderOutreach()'), /Private touch detail\./);
+  assert.doesNotMatch(html, /Saved &lt;opener&gt;|Connector-only email\.|planning suggestions|From the current saved draft|<opener>|<milestones>|<one>/);
+  assert.doesNotMatch(run('renderOutreachDrafts()'), /Private touch detail\./);
 });
 
 test('LinkedIn follow-ups open the actual recipient’s profile, never the underlying buyer’s', () => {
@@ -1144,7 +1153,7 @@ test('LinkedIn follow-ups open the actual recipient’s profile, never the under
     drafts:[{id:'followup',contact:'linh',touch:2,channel:'linkedin',recipient:'Maya',text:'A connector follow-up.'}]},
     sequence:[{id:'followup',contact:'linh',touch:2,channel:'linkedin',status:'scheduled',day:3}],rules:{}};`);
   assert.ok(run('renderSequence()').includes('href="https://www.linkedin.com/in/maya"'));
-  assert.ok(!run('renderSequence()').includes('href="https://www.linkedin.com/in/linh"'));
+  assert.doesNotMatch(run('renderSequence()'), /href="https:\/\/www.linkedin.com\/in\/linh"/);
   run('state.view.trace.contacts[1].profile_url="https://www.linkedin.com/company/example"');
   assert.ok(!run('renderSequence()').includes('Open profile'));
   assert.ok(!run('renderContactCard(person("maya"))').includes('href="https://www.linkedin.com/company/example"'));
@@ -1160,41 +1169,71 @@ test('LinkedIn follow-ups open the actual recipient’s profile, never the under
   assert.ok(run('renderSequence()').includes('href="https://www.linkedin.com/in/linh"'));
 });
 
+test('outreach separates a mutual acquaintance introduction from the contact’s direct message', () => {
+  const run = browser();
+  run(`state.contact='target'; state.touch=1; state.channel='email'; state.view={company:{display_name:'Acme'}, trace:{
+    contacts:[{id:'target',name:'Dana Test',title:'CTO',linkedin_url:'https://www.linkedin.com/in/dana-test'}],
+    drafts:[{id:'intro', contact:'target', route:'warm_intro', kind:'intro_note', touch:1,channel:'email',
+        recipient:'Morgan',text:'Existing warm message.'},
+      {id:'direct',contact:'target',route:'direct',kind:'first_email',touch:2,channel:'email',
+        recipient:'Dana Test',text:'Direct message to Dana.'}]}};`);
+  run("state.outreachPath='introduction'; state.introductionNames.target='Morgan';state.view.introduction_templates={'Personal Connection':'Hi [Connector], would you be comfortable introducing me to [Contact] at [Company]?','Cognition Partner':'Hi [Connector], could we work through our Cognition partnership to reach [Contact]?'}");
+  const intro = run('renderSequence()');
+  assert.match(intro, /Find existing warm connections to introduce us on LinkedIn/);
+  assert.match(intro, /href="https:\/\/www.linkedin.com\/in\/dana-test"[^>]*>Dana Test on LinkedIn/);
+  assert.match(intro, /Hi Morgan,[\s\S]*introducing me to Dana Test at Acme/);
+  assert.doesNotMatch(intro, /Direct message to Dana/);
+  run("state.introductionKinds.target='Cognition Partner'");
+  assert.match(run('renderSequence()'), /Hi Morgan, could we work through our Cognition partnership to reach Dana Test/);
+  run("state.outreachPath='direct'");
+  assert.match(run('renderSequence()'), /Direct message to Dana/);
+  assert.doesNotMatch(run('renderSequence()'), /Existing warm message|Mutual acquaintance/);
+});
+
+test('Useful Information and report bullets sort dated findings newest first', () => {
+  const run = browser();
+  run(`const old = {claim:'Older pain point', reason:'Older reason', event_date:'2026-08-01', url:'https://example.test/older'};
+    const recent = {claim:'Newest pain point', reason:'Newest reason', event_date:'2026-11-30', url:'https://example.test/recent'};
+    const undated = {claim:'Undated pain point', url:'https://example.test/undated'};
+    state.view = {report_summary:{why_now:[old,recent],pain_points:[old,undated,recent]}};
+  `);
+  const html = run("renderUsefulInformation({id:'exec'})");
+  assert.match(html, /Useful Information[\s\S]*Why now[\s\S]*Newest reason[\s\S]*Older reason/);
+  assert.match(html, /Top pain points and signals[\s\S]*Newest pain point[\s\S]*Older pain point[\s\S]*Undated pain point/);
+  assert.match(run("reportBullets([undated,old,recent],'detailed-news')"), /Newest pain point[\s\S]*Older pain point[\s\S]*Undated pain point/);
+  assert.equal(run("state.view.report_summary.pain_points[0].claim"), 'Older pain point');
+});
+
 test('warm connector follow-ups cannot be mistaken for an opener to the target', () => {
   const run=browser();
   run(`state.view={trace:{contacts:[{id:'target',name:'Target',title:'CTO'},{id:'via',name:'Connector',title:'Advisor',centre:'connector',linked_intro:{draft_id:'intro',target_contact_id:'target'}}],drafts:[
     {id:'intro',contact:'target',recipient:'Connector',kind:'intro_note',text:'Dear connector, intro please.',touch:1},
     {contact:'target',recipient:'Connector',kind:'linkedin_note',text:'Connector-only follow-up.',touch:2}]}};`);
   const target=run('renderContactCard(person("target"))');
-  assert.match(target,/No saved opener supplied/);
+  assert.doesNotMatch(target,/No saved opener supplied/);
   assert.doesNotMatch(target,/Connector-only follow-up|Dear connector/);
-  assert.match(run('renderContactCard(person("via"))'),/Dear connector, intro please/);
-});
-
-test('an authoritative empty news list never resurrects unrelated lifecycle or future facts', () => {
-  const run = browser();
-  run(`state.view={trace:{research_date:'2026-05-29',facts:[{id:'old',claim:'Global lifecycle announcement.',
-    url:'https://endoflife.date/java',event_date:'2022-03-01'},{id:'future',claim:'Future event.',
-    url:'https://example.test/news',event_date:'2026-06-01'}]},company:{recent_news:[]}};`);
-  assert.equal(run('recentNews().length'), 0);
-  run(`state.view.company.recent_news=[{fact_id:'new',claim:'A company announcement.',
-    url:'https://example.test/news',event_date:'2026-05-28'}]`);
-  assert.equal(run('recentNews().map(row=>row.id).join(",")'), 'new');
-  assert.doesNotMatch(run('renderNews()'), /Global lifecycle announcement|Future event/);
+  assert.doesNotMatch(run('renderContactCard(person("via"))'),/Dear connector, intro please/);
 });
 
 test('report navigation scrolls and focuses the selected heading instead of hiding sections', () => {
   const calls = [];
   const heading = {focus:options=>calls.push(['focus',options]),tabIndex:null};
   const target = {scrollIntoView:options=>calls.push(['scroll',options]),querySelector:()=>heading};
+  let expected = '#report-detail';
   const run = browser({CSS:{escape:value=>value},document:{querySelector:selector=>{
-    assert.equal(selector, '#report-news'); return target;
+    assert.equal(selector, expected); return target;
   }}});
-  run('render=()=>{}; showReportSection("news")');
-  assert.equal(run('state.report'), 'news');
+  run('render=()=>{}; showReportSection("detail")');
+  assert.equal(run('state.report'), 'detail');
   assert.equal(heading.tabIndex, -1);
   assert.equal(calls[0][0], 'scroll');
   assert.equal(calls[1][0], 'focus');
+  expected = '#report-ai-overview';
+  calls.length = 0;
+  run(`state.collapsedReportSections = new Set(['detail','ai-overview']);
+    updateReportSectionCollapse = () => {}; showReportSection('ai-overview')`);
+  assert.deepEqual([...run('state.collapsedReportSections')], ['detail']);
+  assert.deepEqual(calls.map(([action]) => action), ['scroll','focus']);
 });
 
 test('public source links inside contact cards are not swallowed by card selection', async () => {
@@ -1245,10 +1284,10 @@ test('history errors offer retry, and an empty result never invents accounts', a
   await run('loadRunHistory()');
   assert.match(run('renderHistory()'), /role="alert">Cannot read &lt;saved&gt; runs/);
   assert.match(run('renderHistory()'), /data-action="refresh-history">Try again/);
-  assert.doesNotMatch(run('renderHistory()'), /No saved research yet/);
+  assert.doesNotMatch(run('renderHistory()'), /No search history yet/);
   fail = false;
   await run('loadRunHistory()');
-  assert.match(run('renderHistory()'), /No saved research yet/);
+  assert.match(run('renderHistory()'), /No search history yet/);
   assert.doesNotMatch(run('renderHistory()'), /role="alert"|data-action="open-run"/);
 });
 
@@ -1282,7 +1321,7 @@ test('history is a standalone route and navigation drops the previous run', asyn
   await run('readRoute()');
   assert.equal(run('state.screen'), 'history');
   assert.equal(run('state.view'), null);
-  assert.deepEqual(requests, ['/api/runs']);
+  assert.deepEqual(requests, ['/api/runs','/api/tracked-accounts']);
   run("state.view={trace:{run_id:'previous'}}; loadRunHistory=async()=>{}; navigate('history')");
   assert.equal(hashes.at(-1), '#screen=history');
   assert.equal(run('renderHeaderSearch()'), '');
@@ -1301,7 +1340,7 @@ test('opening history loads the selected saved run without starting research', a
   });
   run("render=()=>{};state.view={trace:{run_id:'previous'}};state.approved=true;state.notesDraft='Previous notes'");
   await run("openSavedRun('saved')");
-  assert.deepEqual(requests, [{path:'/api/runs/saved',method:'GET'}]);
+  assert.deepEqual(requests, [{path:'/api/runs/saved',method:'GET'}, {path:'/api/tracked-accounts',method:'GET'}]);
   assert.equal(hashes.at(-1), '#screen=research&run=saved');
   assert.equal(run('state.contact'), 'contact');
   assert.equal(run('state.approved'), false);
@@ -1315,7 +1354,7 @@ test('light-touch drafts remain available on brief-only routes without a focus s
       {id:'draft',contact:'contact',touch:1,channel:'email',text:'A light-touch introduction.',
         signal_strength:'none',signal_strength_label:'Light-touch opener',focus_signal:null,outreach_angle:'generic_opener'}
     ]},sequence:[]};`);
-  assert.match(run('renderOutreach()'), /Light-touch opener/);
+  assert.match(run('renderOutreachDrafts()'), /Light-touch opener/);
   assert.match(run('renderSequence()'), /Light-touch opener/);
   assert.match(run('renderSequence()'), /A light-touch introduction/);
   run("trace().drafts[0].signal_strength='strong';trace().drafts[0].signal_strength_label='Strong signal'");
@@ -1336,7 +1375,7 @@ test('research shows private CRM context separately from drafts and public facts
   assert.doesNotMatch(html, /<span class="tag amber">Mock fixture<\/span>/);
   assert.match(html, /Includes demo fixture data — verify before use\./);
   assert.doesNotMatch(html, /<note>/);
-  assert.doesNotMatch(run('renderOutreach()'), /Private &lt;note&gt;/);
+  assert.doesNotMatch(run('renderOutreachDrafts()'), /Private &lt;note&gt;/);
   for (const strength of ['strong','mid','weak']) {
     run(`state.view.evidence.icp_strength=${JSON.stringify(strength)}`);
     assert.match(run('renderResearchMetrics()'), new RegExp(`<strong>${strength[0].toUpperCase()+strength.slice(1)}</strong>`));
@@ -1351,14 +1390,13 @@ test('customer similarity is sourced and uses a compact heuristic label', () => 
   const run = browser();
   run(`state.view={evidence:{lookalike:{name:'OCBC <bank>',url:'https://cognition.com/blog/singapore',
     why:'Shared industry & region',label:'Verified Devin customer',strength:'strong'}}};`);
-  for (const html of [run('renderLookalikeTable()'),run('renderOutreach()')]) {
-    assert.match(html, /<span class="tag amber">Similarity heuristic<\/span>/);
-    assert.doesNotMatch(html, /Similarity heuristic only|not evidence of a relationship with this account/);
-    assert.match(html, /href="https:\/\/cognition.com\/blog\/singapore"/);
-    assert.match(html, /OCBC &lt;bank&gt;/);
-    assert.match(html, /Shared industry &amp; region/);
-    assert.match(html, /Strong similarity/);
-  }
+  const html = run('renderOutreachDrafts()');
+  assert.match(html, /<span class="tag amber">Similarity heuristic<\/span>/);
+  assert.doesNotMatch(html, /Similarity heuristic only|not evidence of a relationship with this account/);
+  assert.match(html, /href="https:\/\/cognition.com\/blog\/singapore"/);
+  assert.match(html, /OCBC &lt;bank&gt;/);
+  assert.match(html, /Shared industry &amp; region/);
+  assert.match(html, /Strong similarity/);
   for (const url of ['javascript:alert(1)','https://user:password@example.com','https://user@example.com','//example.com',null]) {
     run(`state.view.evidence.lookalike.url=${JSON.stringify(url)}`);
     assert.doesNotMatch(run('renderLookalike()'), /href=/);
@@ -1418,6 +1456,26 @@ test('signal cards keep untrusted content escaped and missing details truthful',
   assert.doesNotMatch(html, /<img>|<script>|href="javascript:|undefined|null/);
 });
 
+test('rated evidence keeps weak claims visible and does not restore filtered fallback signals', () => {
+  const run = browser();
+  run(`state.view = {
+    trace:{evidence_relevance:{yes:'yes',weak:'weak'},facts:[
+      {id:'yes',claim:'Acme is migrating its ledger.',url:'https://example.test/migration'},
+      {id:'weak',claim:'Acme is hiring engineers.',url:'https://example.test/hiring'}]},
+    company:{why_now:[{claim:'A retail branch opened.',url:'https://example.test/office',event_date:'2026-11-01'}]},
+    evidence:{cards:[{id:'migration',signal:'named_migration',tier:'mid',
+      devin_relevance:'yes',facts:['yes','weak']}],fallback_signals:[]}
+  };`);
+  const active = run('renderEvidence(true)');
+  assert.match(active, /Devin relevance: Yes/);
+  assert.match(active, /Acme is hiring engineers\.[\s\S]*Devin relevance: Weak/);
+  run('state.view.evidence.cards=[]');
+  for (const html of [run('renderEvidence(true)'), run('renderDraftWhyNow()')]) {
+    assert.doesNotMatch(html, /A retail branch opened/);
+  }
+  assert.match(run('renderWhyNow()'), /A retail branch opened/);
+});
+
 test('inactive evidence is labeled and kept out of ranked evidence', () => {
   const run = browser();
   run(`state.view = {evidence: {cards: [], inactive_evidence: [
@@ -1428,7 +1486,7 @@ test('inactive evidence is labeled and kept out of ranked evidence', () => {
   assert.match(html, /No strong, sourced evidence found/);
   assert.match(html, /Inactive evidence \(context only\)/);
   assert.match(html, /2025-01-01 · Stale/);
-  assert.match(html, /example\.test · Undated/);
+  assert.match(html, /Example · Undated/);
   assert.doesNotMatch(html, /evidence-card/);
 });
 
@@ -1449,7 +1507,7 @@ test('the research report shows regulatory context with recency without ranking 
   const html = run('renderResearch()');
   assert.match(html, /Regulatory context \(context only\)/);
   assert.match(html, /MAS Notice FSM-N05/);
-  assert.match(html, /www\.mas\.gov\.sg · 2024-05-10 · Stale/);
+  assert.match(html, />MAS · 2024-05-10 · Stale/);
   assert.doesNotMatch(html, /evidence-row/);
   assert.equal(run('evidence().length'), 0);
 });
@@ -1462,7 +1520,7 @@ test('shared wording does not change the source, date, or note target of an inac
   }};
   const archived = {claim:'Hiring a platform engineer.', url:'https://archive.example.test/jobs', event_date:'2024-11-12', recency:'stale'};`);
   let html = run("summaryClaimHTML(archived, 'inactive-evidence')");
-  assert.match(html, /archive\.example\.test · 2024-11-12 · Stale/);
+  assert.match(html, /Example · 2024-11-12 · Stale/);
   assert.doesNotMatch(html, /data-fact-id/);
 
   run(`state.view.trace.sources.push({id:'s2', url:archived.url});
@@ -1472,7 +1530,7 @@ test('shared wording does not change the source, date, or note target of an inac
       {id:'stale-job', source:'s2', claim:archived.claim, event_date:archived.event_date}
     );`);
   html = run("summaryClaimHTML(archived, 'inactive-evidence')");
-  assert.match(html, /archive\.example\.test · 2024-11-12 · Stale/);
+  assert.match(html, /Example · 2024-11-12 · Stale/);
   assert.match(html, /data-fact-id="stale-job"/);
 });
 
@@ -1485,7 +1543,7 @@ test('context sources stay on a separate line with or without a matching fact', 
         sources: [{id:'s1', url:context.url}]
       }};`);
     const html = run("summaryClaimHTML(context, 'inactive-evidence')");
-    assert.match(html, /<\/p><div><a [^>]*class="source"[^>]*>example\.test · Undated<\/a><\/div>/);
+    assert.match(html, /<\/p><div><a [^>]*class="source"[^>]*>Example · Undated<\/a><\/div>/);
     assert.doesNotMatch(html, /<\/p><a /);
     assert.equal(html.includes('data-fact-id="undated-update"'), matched);
     assert.match(html, /data-section="inactive-evidence"/);
@@ -1501,7 +1559,7 @@ function partnerContacts(partners) {
   return run('renderContacts()');
 }
 
-test('UOB Contacts links to sourced existing partners instead of denying their relationships', () => {
+test('UOB Contacts keeps published partners that are outside the AI partners summary', () => {
   for (const partner_evidence of [[], [{partner:'Example Consulting',status:'none'}],
     [{partner:'Another partner',status:'possible-unconfirmed'}]]) {
     const run = browser();
@@ -1513,14 +1571,13 @@ test('UOB Contacts links to sourced existing partners instead of denying their r
       ]},contacts:{partner_evidence},
     })};`);
     const html = run('renderContacts()');
-    assert.match(html, /href="#run=r_uob&amp;screen=research&amp;fact=report-partners"/);
-    assert.match(html, /Existing partners table ↗/);
+    assert.match(html, /<summary>Published partnerships<\/summary>/);
     assert.doesNotMatch(html, /No public sources|Partner evidence is not available/);
     if (partner_evidence[0]?.status === 'possible-unconfirmed') assert.match(html,/Another partner/);
-    const report = run('renderExistingPartners()');
+    assert.match(html,/FPT[\s\S]*OurCrowd/);
+    const report = run('renderAIPartners()');
     assert.match(report,/id="report-partners" tabindex="-1"/);
-    assert.match(report,/FPT/);
-    assert.match(report,/OurCrowd/);
+    assert.doesNotMatch(report,/FPT|OurCrowd/);
   }
 });
 
@@ -1593,70 +1650,61 @@ test('missing metadata and unsafe source URLs never become fabricated links or d
 
 test('provider setup shows presence and source but never credential values', () => {
   const run = browser();
-  run(`state.settings = {key_status:{GEMINI_API_KEY:{present:true,source:'env'},EXA_API_KEY:{present:true,source:'local'}}};`);
+  run(`state.settings = {key_status:{TAVILY_API_KEY:{present:true,source:'env'},OPENROUTER_API_KEY:{present:true,source:'local'}}};`);
   const html = run('renderSettings()');
-  assert.match(html, /Gemini API key/);
-  assert.doesNotMatch(html, /OpenAI API key/);
+  assert.match(html, /Tavily API key/);
+  assert.match(html, /OpenAI API key \(primary model\)/);
   assert.match(html, /Set in environment/);
   assert.match(html, /Saved on this computer/);
-  assert.match(html, /name="GEMINI_API_KEY" type="password"[^>]+disabled/);
+  assert.match(html, /name="TAVILY_API_KEY" type="password"[^>]+disabled/);
   assert.match(html, /No replacement is saved here/);
   assert.doesNotMatch(html, /type="password"[^>]*\bvalue=/);
-  assert.match(html, /Optional provider settings/);
+  assert.doesNotMatch(html, /Gemini|Exa API key|SerpAPI/);
+  assert.ok(html.includes("API keys are required for Live mode to power research analysis and outreach drafts."));
+  assert.match(html, /<h1>API Keys<\/h1>/);
+  assert.doesNotMatch(html, /start-live-research|draft-preferences-form/);
 });
 
 test('unreadable provider settings leave the offline start screen available without fake missing statuses', () => {
   const run = browser();
   run(`state.settings = {provider_error:'Saved provider settings could not be read.',offline:true};`);
-  assert.match(run('renderStart()'), /id="search-form"/);
+  assert.match(run('renderStart()'), /open-dbs-demo/);
   const html = run('renderProviderSettings()');
   assert.match(html, /role="alert"/);
   assert.match(html, /Saved provider settings could not be read/);
-  assert.match(html, /offline demo/);
+  assert.match(html, /DBS demo is available/);
   assert.doesNotMatch(html, /type="password"|Not added/);
   run('state.settings.offline = false');
   const liveHTML = run('renderProviderSettings()');
-  assert.match(liveHTML, /restart with agent serve --offline/);
-  assert.doesNotMatch(liveHTML, /You can still use the offline demo/);
+  assert.match(liveHTML, /DBS demo is available/);
 });
 
 test('first-run setup is optional and disappears once both required keys are present', () => {
   const run = browser();
-  assert.match(run('renderStart()'), /Ready to research live accounts/);
-  assert.match(run('renderStart()'), /offline demo doesn’t need keys/);
+  assert.match(run('renderStart()'), /page to submit your keys for a live run/);
+  assert.match(run('renderStart()'), /href="#screen=settings">API Keys/);
   assert.match(run('renderStart()'), /id="search-form"/);
-  run(`state.settings.key_status = {GEMINI_API_KEY:{present:true,source:'local'},EXA_API_KEY:{present:true,source:'env'}};`);
-  assert.doesNotMatch(run('renderStart()'), /Ready to research live accounts/);
+  run(`state.settings.key_status = {TAVILY_API_KEY:{present:true,source:'local'},OPENROUTER_API_KEY:{present:true,source:'env'}};`);
+  assert.doesNotMatch(run('renderStart()'), /Add keys for live research/);
 });
 
-test('provider prefill includes only non-secret local settings and unchanged defaults are not posted', () => {
+test('provider form posts only new active credentials', () => {
   const run = browser();
-  let html = run('renderProviderSettings()');
-  assert.match(html, /name="OPENAI_BASE_URL"[^>]*value="https:\/\/generativelanguage.googleapis.com\/v1beta\/openai\/"/);
-  assert.match(html, /name="OPENAI_MODEL"[^>]*value="gemini-3.1-flash-lite"/);
   assert.equal(run(`JSON.stringify(providerKeys(new Map([
-    ['GEMINI_API_KEY','dummy-key'],['EXA_API_KEY',''],
-    ['OPENAI_BASE_URL',providerValue('OPENAI_BASE_URL')],['OPENAI_MODEL',providerValue('OPENAI_MODEL')]
-  ])))`), '{"GEMINI_API_KEY":"dummy-key"}');
-  run(`state.settings = {local_key_settings:{OPENAI_BASE_URL:'https://local.example/v1',OPENAI_MODEL:'saved-model'},
-    key_status:{OPENAI_BASE_URL:{present:true,source:'env',local:true}}};`);
-  html = run('renderProviderSettings()');
-  assert.match(html, /name="OPENAI_BASE_URL"[^>]*value="https:\/\/local.example\/v1"/);
-  assert.match(html, /name="OPENAI_MODEL"[^>]*value="saved-model"/);
-  assert.doesNotMatch(html, /name="(?:GEMINI_API_KEY|EXA_API_KEY|SEC_USER_AGENT)"[^>]*\bvalue=/);
-  assert.equal(run(`JSON.stringify(providerKeys(new Map([['OPENAI_MODEL','edited-model'],['OPENAI_BASE_URL','']])))`),
-    '{"OPENAI_MODEL":"edited-model"}');
+    ['TAVILY_API_KEY','test-key'],['EXA_API_KEY','hidden-key'],['OPENAI_MODEL','legacy-model']
+  ])))`), '{"TAVILY_API_KEY":"test-key"}');
+  assert.doesNotMatch(run('renderProviderSettings()'), /name="OPENAI_MODEL"/);
+  assert.doesNotMatch(run('renderProviderSettings()'), /name="SERPAPI_API_KEY"/);
 });
 
 test('all dynamic choice labels are capitalized without changing stored values', () => {
   const run = browser();
   run(`state.settings = {drafts:{tone:'conversational',length:'short'}};`);
-  const html = run('renderSettings()');
+  const html = run('renderFeedback()');
   for (const option of html.matchAll(/<option[^>]*>([^<]+)<\/option>/g)) {
     assert.equal(option[1][0], option[1][0].toUpperCase());
   }
-  assert.match(html, /<option value="short" selected>Short<\/option>/);
-  assert.match(html, /name="tone" required value="Conversational"/);
+  assert.doesNotMatch(html, /Day 1 email and LinkedIn · Day 4 email · Day 7 email/);
   assert.equal(run("storedTone('Conversational')"), 'conversational');
   assert.equal(run("storedTone('A warmer tone')"), 'A warmer tone');
   assert.equal(run("label('named_migration')"), 'Named migration');
@@ -1669,6 +1717,8 @@ test('focus signal dropdown and feedback radios capitalize their displayed choic
   run(`state.contact='james';state.view={rules:{},sequence:[],
     evidence:{cards:[{id:'signal-id',signal:'named_migration'}]},
     trace:{contacts:[{id:'james',name:'James'}],drafts:[]}};`);
+  assert.doesNotMatch(run('renderSequence()'), /id="regenerate-form"/);
+  run(`state.view.sequence=[{id:'first',contact:'james',touch:1,channel:'email',status:'blocked'}]`);
   assert.match(run('renderSequence()'), /<option value="signal-id">Named migration<\/option>/);
   run(`state.feedbackCategory='research';`);
   assert.match(run('renderFeedbackForm()'), /name="kind" value="outdated" checked><span>Outdated<\/span>/);
@@ -1730,10 +1780,10 @@ test('the shared feedback submission routes each type to its existing backend ac
     const send=values=>submitFeedback({get:key=>values[key],getAll:key=>values[key] || []});`);
   assert.match(await run("send({category:'drafts',tags:['Too long'],text:''})"),/Candidate rules saved/);
   run("state.feedbackExcerpt={quote:'UOB claim',section:'why now',fact_id:'uob-claim'}");
-  assert.equal(await run("send({category:'research',kind:'wrong',text:'',source_url:'https://uob.com.sg'})"),'Research review queued.');
+  assert.equal(await run("send({category:'research',kind:'wrong',text:'',source_url:'https://uob.com.sg'})"),'Sent to the GTM Engineer inbox.');
   assert.equal(run('state.feedbackExcerpt'),null);
   await run("send({category:'research',kind:'missing',text:'Add the announcement'})");
-  assert.match(await run("send({category:'bug',text:'Layout issue',tags:['Wrong person']})"),/queued locally/);
+  assert.match(await run("send({category:'bug',text:'Layout issue',tags:['Wrong person']})"),/Sent to the GTM Engineer inbox/);
   await assert.rejects(run("send({category:'bug',text:'  '})"),/Enter your feedback/);
   assert.deepEqual(calls,[
     ['feedback',{contact_id:'uob-contact',tags:['Too long'],text:''}],
@@ -1741,6 +1791,52 @@ test('the shared feedback submission routes each type to its existing backend ac
     ['research-feedback',{section:'General research',kind:'missing',text:'Add the announcement'}],
     ['bug-feedback',{text:'Layout issue'}]
   ]);
+});
+
+test('GTM Engineer filters feedback and calculates success among finished live runs', () => {
+  const run = browser();
+  run(`state.gtmDashboard={
+    runs:[
+      {run_id:'acme-one',account:'acme.test',company:'Acme',mode:'live',status:'success'},
+      {run_id:'acme-two',account:'acme.test',company:'Acme',mode:'live',status:'partial'},
+      {run_id:'other',account:'other.test',company:'Other',mode:'live',status:'failed'},
+      {run_id:'demo',account:'uob.com.sg',company:'UOB',mode:'offline',status:'success'},
+      {run_id:'work',account:'acme.test',company:'Acme',mode:'live',status:'unfinished'},
+    ],
+    requests:[{run_id:'acme-one',account:'acme.test',company:'Acme',category:'research',text:'Clarify <pilot>'},
+      {run_id:'other',account:'other.test',company:'Other',category:'bug',text:'Page error'}],
+  };`);
+  let html = run('renderGtmEngineer()');
+  assert.match(html, /Live research success rate<\/div><strong>33%/);
+  assert.match(html, /1 of 3 finished Live runs completed/);
+  assert.match(html, /Clarify &lt;pilot&gt;/);
+  assert.match(html, /#screen=feedback&amp;run=acme-one/);
+  assert.match(html, /data-action="open-run" data-id="demo"/);
+  html = run("state.gtmAccount='acme.test'; renderGtmEngineer()");
+  assert.match(html, /Live research success rate<\/div><strong>50%/);
+  assert.doesNotMatch(html, /Page error|data-id="demo"/);
+});
+
+test('Snapshot fills missing AI platforms and models from sourced partner evidence', () => {
+  const run = browser();
+  run(`state.view={company:{account_details:{industry:{value:'Fintech',url:'https://example.test/about'}},
+    annual_revenue:{value:1000000000,display:'US$1 billion',currency:'USD',period:'Annual',url:'https://example.test/results'}},
+    ai_overview:{provider_evidence:[
+      {claim:'The company uses Gemini on Vertex AI to write tests.',url:'https://cloud.google.com/customers/example'},
+      {claim:'The company offers a connector in Claude.',url:'https://claude.com/connectors/example'}
+    ]}};`);
+  const undisclosed = run("renderReportSnapshot([{label:'Employees',value:'Not disclosed',badge:'est.'}])");
+  assert.match(undisclosed, /<dd class="snapshot-value">Not disclosed<\/dd>/);
+  const saved = run("renderReportSnapshot([{label:'AI/ML headcount',value:'Not disclosedest.'}])");
+  assert.match(saved, /<dd class="snapshot-value">Not disclosed<\/dd>/);
+  const snapshot = run("renderReportSnapshot([{label:'Platform',value:'No sourced value'}])");
+  assert.match(snapshot, /<dt>Platform<\/dt>\s*<dd[^>]*>Claude connector, Vertex AI/);
+  assert.match(snapshot, /<dt>Models<\/dt>\s*<dd[^>]*>Claude, Gemini/);
+  assert.doesNotMatch(snapshot, /href=/);
+  const existing = run("renderReportSnapshot([{label:'Models',value:'Documented internal model'}])");
+  assert.match(existing, /<dt>Models<\/dt>\s*<dd[^>]*>Documented internal model/);
+  assert.match(run('renderResearchMetrics()'), /class="metric metric-industry"><div class="eyebrow">Industry<\/div><strong>Fintech/);
+  assert.doesNotMatch(run('annualRevenueMetricText()'), /for Annual/i);
 });
 
 test('warm follow-up takes precedence over a collapsed cold backup', () => {
@@ -1777,15 +1873,18 @@ test('approval shows only Open in Gmail for email and removes manual review acti
   assert.doesNotMatch(compose, /Open in Gmail ↗/);
 });
 
-test('Review step opens a single email dialog and saves edits before rechecking and preparing', async () => {
+for (const mode of ['offline', 'live']) test('Review step prepares and confirms a single Gmail handoff in ' + mode, async () => {
   const handlers = {};
   const calls = [];
+  const tab = {location:{replace:url=>calls.push({name:'navigate-gmail',url})},close:()=>assert.fail('Closed the Gmail tab')};
   const elements = {
+    '#dialog': {},
+    '#dialog-title': {},
     '#human-approval': {checked:false},
     '#dialog-notice': {},
     '#review-draft': {},
   };
-  const run = browser({document:{
+  const run = browser({window:{open:(url,target)=>{calls.push({name:'open-tab',url,target}); return tab;}},document:{
     addEventListener:(type,handler)=>{handlers[type]=handler;},
     querySelector:selector=>elements[selector],
   },calls});
@@ -1803,15 +1902,17 @@ test('Review step opens a single email dialog and saves edits before rechecking 
     action=async (name,data)=>{calls.push({name,data});
       if (name==='edit-draft') return {...draft,text:data.text,subject:data.subject};
       if (name==='send') return {exports:{md:'outbox.md'},compose:[{id:'email',to:'mei@uob.example',
-        url:'https://mail.google.com/mail/?view=cm&fs=1&to=mei%40uob.example&su=Edited'}]};
+        url:'https://mail.google.com/mail/?view=cm&fs=1&to=mei%40uob.example&su=Edited'}],
+        outcomes:[{id:'prepared',contact:'mei',touch:1,compose_url:'https://mail.google.com/mail/?view=cm&fs=1&to=mei%40uob.example&su=Edited'}]};
       return [{id:'sequence',result:'pass'}];};`);
   const click = (action, control = {}) => handlers.click({target:{closest:s=>
     s === '[data-action]' ? {dataset:{action},...control} : null}});
+  run('trace().mode=' + JSON.stringify(mode) + '; trace().run_id="review-run"');
   await click('approve-contact');
   assert.equal(run('state.screen'), 'sequence');
   assert.equal(calls[0].title, 'Review Step 1 · Mei Tan');
   const html = calls[0].html;
-  assert.match(html, /data-recipient="mei"[\s\S]*name="subject"[\s\S]*<textarea name="text"[\s\S]*I've reviewed the draft[\s\S]*Pre-send checks[\s\S]*Open in Gmail/);
+  assert.match(html, /data-recipient="mei"[\s\S]*name="subject"[\s\S]*id="review-rich-body"[\s\S]*I've reviewed the draft[\s\S]*Pre-send checks[\s\S]*Send via email/);
   assert.doesNotMatch(html, /Wei Lim|id="later"/);
   assert.equal(run('canSend()'), false);
   elements['#human-approval'].checked = true;
@@ -1829,19 +1930,42 @@ test('Review step opens a single email dialog and saves edits before rechecking 
   await click('human-approval', elements['#human-approval']);
   assert.equal(run('canSend()'), true);
   await click('send');
-  assert.match(elements['#review-draft'].innerHTML, /target="_blank"[^>]*>Open in Gmail ↗/);
-  assert.match(elements['#review-draft'].innerHTML, /can't confirm delivery/);
+  assert.equal(elements['#dialog'].className, 'gmail-handoff');
+  assert.equal(elements['#dialog-title'].textContent, 'Step 1 · Mei Tan');
+  const handoff = elements['#review-draft'].innerHTML;
+  assert.match(handoff, /To mei@uob\.example/);
+  assert.match(handoff, /Send the email in Gmail, then mark it as sent here/);
+  assert.match(handoff, />Send later<\/button>[\s\S]*type="submit">Mark as sent<\/button>[\s\S]*target="_blank"[^>]*>Open in Gmail ↗/);
+  assert.doesNotMatch(handoff, /type="checkbox"|Save confirmation/);
+  assert.equal(run('state.review.composeOutcome'), 'prepared');
+  assert.equal(tab.opener, null);
+  assert.deepEqual(calls.at(-3), {name:'open-tab',url:'about:blank',target:'_blank'});
+  assert.equal(calls.at(-1).url, 'https://mail.google.com/mail/?view=cm&fs=1&to=mei%40uob.example&su=Edited');
   assert.equal(run('canSend()'), false);
-  assert.deepEqual(calls.slice(1).map(call=>call.name), ['checks','checks','edit-draft','checks','send']);
+  assert.deepEqual(calls.slice(1).map(call=>call.name), ['checks','checks','edit-draft','checks','open-tab','send','navigate-gmail']);
   for (const {data} of calls.filter(call=>['checks','send'].includes(call.name))) {
     assert.deepEqual(Array.from(data.contact_ids), ['mei']);
     assert.equal(data.touch, 1);
     assert.equal(data.prefer_email, true);
   }
   assert.deepEqual({...calls[3].data}, {contact_id:'mei',channel:'email',touch:1,text:'Edited message',subject:'Edited'});
+
+  const submit = source.indexOf("document.addEventListener('submit'");
+  run(source.slice(submit, source.indexOf("\ndocument.addEventListener(", submit + 1)));
+  run(`globalThis.FormData = class {};
+    state.review.run='stale-run';
+    closeDialog=()=>{state.review=null;};notice=()=>{};
+    updateOutreachHistory=async (id,outcome,data)=>calls.push({name:'confirm',id,outcome,...data});`);
+  const form = {id:'confirm-review-sent',querySelector:()=>null};
+  await handlers.submit({target:form,preventDefault(){}});
+  assert.equal(calls.at(-1).name, 'navigate-gmail');
+  run("state.review.run='review-run'");
+  await handlers.submit({target:form,preventDefault(){}});
+  assert.deepEqual({...calls.at(-1)}, {name:'confirm',id:'review-run',outcome:'prepared',operation:'confirm'});
+  assert.equal(run('state.review'), null);
 });
 
-test('closing a prepared Contacts review leaves its saved Gmail link on the sequence step', async () => {
+test('closing a prepared review leaves its saved Gmail link on the sequence step', async () => {
   const handlers = {};
   const dialog = {
     open:false,
@@ -1850,27 +1974,31 @@ test('closing a prepared Contacts review leaves its saved Gmail link on the sequ
     classList:{contains:()=>false},
     addEventListener:(type,handler)=>{handlers[type]=handler;},
   };
-  const elements = {'#dialog':dialog,'#review-draft':{},'#dialog-notice':{}};
+  const elements = {'#dialog':dialog,'#dialog-title':{},'#review-draft':{},'#dialog-notice':{}};
   const run = browser({document:{
     addEventListener:(type,handler)=>{handlers[type]=handler;},
     querySelector:selector=>elements[selector],
   }});
   run(source.match(/^\$\('#dialog'\)\.addEventListener\('close',[\s\S]*?^\}\);/m)[0]);
   run(`render=()=>{}; navigate=(screen,contact)=>{state.screen=screen;state.contact=contact;};
-    const draft={id:'email',contact:'mei',touch:2,channel:'email',kind:'first_email'};
+    const draft={id:'email',contact:'mei',touch:2,channel:'email',kind:'first_email',facts_used:['f_private_test']};
     const step={...draft,day:4,status:'draft'};
     const url='https://mail.google.com/mail/?view=cm&fs=1&to=mei%40uob.example';
     state.screen='contacts';
     state.view={trace:{run_id:'uob',contacts:[{id:'mei',name:'Mei Tan'}],
       drafts:[{id:'earlier',contact:'mei',touch:1,channel:'email',kind:'first_email'},draft],outcomes:[]},
       sequence:[{id:'earlier',contact:'mei',touch:1,channel:'email',day:1,status:'sent'},step]};
-    action=async ()=>[];`);
-  await run("openSendFlow('mei',2)");
+    let requests=0;
+    action=async ()=>{requests++; return [];};`);
+  await run("openContactOutreach('mei')");
+  await run("openReviewDialog('mei',2)");
   run('closeDialog()');
-  assert.equal(run('state.screen'), 'contacts');
-  await run("openSendFlow('mei',2)");
+  assert.equal(run('state.screen'), 'sequence');
+  await run("openReviewDialog('mei',2)");
+  assert.match(run('renderSequence()'), /<summary>Customise Draft<\/summary>[\s\S]*Regenerate with choices/);
   run(`step.status='sent';
-    trace().outcomes.push({contact:'mei',touch:2,channel:'email',status:'sent',send_mode:'gmail_compose',compose_url:url},
+    state.view.pending_gmail_compose_ids=['prepared'];
+    trace().outcomes.push({id:'prepared',contact:'mei',touch:2,channel:'email',status:'sent',send_mode:'gmail_compose',compose_url:url,to:'mei@uob.example'},
       {contact:'other',touch:2,channel:'email',status:'sent',send_mode:'gmail_compose',compose_url:url+'&su=Other'});
     showReviewResult(state.review,{compose:[{id:'email',to:'mei@uob.example',url}]});
     closeDialog();`);
@@ -1878,13 +2006,27 @@ test('closing a prepared Contacts review leaves its saved Gmail link on the sequ
   assert.equal(run('state.contact'), 'mei');
   assert.equal(run('state.review'), null);
   const html = run('renderSequence()');
+  assert.doesNotMatch(html, /regenerate-contact|Regenerate with choices/);
+  assert.doesNotMatch(html, /Rules version|f_private_test/);
+  assert.match(html, /data-action="approve-contact" *>Review step 2/);
+  assert.match(html, /Gmail draft ready/);
   assert.match(html, /href="https:\/\/mail\.google\.com\/mail\/\?view=cm&amp;fs=1&amp;to=mei%40uob\.example"[^>]*>Open in Gmail ↗/);
-  assert.match(html, /can't confirm delivery/);
+  assert.match(html, /use Review to mark it as sent/);
   assert.doesNotMatch(html, /su=Other/);
   assert.doesNotMatch(run("state.touch=1; renderSequence()"), /Open in Gmail ↗/);
+  run('state.touch=2; requests=0;');
+  await run("openReviewDialog('mei',2)");
+  assert.match(elements['#review-draft'].innerHTML, /Mark as sent/);
+  assert.equal(run('state.review.composeOutcome'), 'prepared');
+  assert.equal(run('requests'), 0);
+  run('closeDialog(); state.view.pending_gmail_compose_ids=[];');
+  const confirmed = run('renderSequence()');
+  assert.match(confirmed, /data-action="approve-contact" disabled>Review step 2/);
+  assert.doesNotMatch(confirmed, /Open in Gmail ↗|Gmail draft ready/);
+  run("state.view.pending_gmail_compose_ids=['prepared'];");
   for (const status of ['replied', 'bounced', 'opened']) {
     const closed = run(`state.touch=2; step.status=${JSON.stringify(status)}; renderSequence()`);
-    assert.doesNotMatch(closed, /Open in Gmail ↗|Click Send in Gmail/, status);
+    assert.doesNotMatch(closed, /Open in Gmail ↗|use Review to mark it as sent/, status);
   }
 });
 
@@ -1955,10 +2097,7 @@ test('Contacts can open a warm intro review with the matching connector email', 
   assert.deepEqual({...calls[1].data.recipient_emails}, {wei:'wei@uob.example'});
   assert.equal(calls[1].data.touch, 2);
   run(`state.view.trace.drafts[1].channel='whatsapp';`);
-  await run('window.openReviewDialog("mei",2,{via:"wei"})');
-  assert.match(calls[2].html, /Prepare WhatsApp copy/);
-  assert.doesNotMatch(calls[2].html, /data-recipient|Open in Gmail/);
-  assert.equal(calls[3].data.prefer_email, false);
+  await assert.rejects(run('window.openReviewDialog("mei",2,{via:"wei"})'), /No open introduction/);
 });
 
 test('WhatsApp-only approval still prepares copy without Gmail or a recipient address', async () => {
@@ -2094,20 +2233,26 @@ test('bulk and single-draft review show account-specific detail while loading an
     const review={draft,subject:'Subject',text:'Draft text'};`);
   for (const view of ['renderApprove()', 'reviewDialogHTML(review)']) {
     run('state.checks=null');
-    assert.match(run(view), /Account-specific sentences: Checking…/);
+    assert.match(run(view), /Recipient-specific message: Checking…/);
     run(`state.checks=[{id:'sourced_claims',result:'pass'},{id:'verified_numbers',result:'pass'},
       {id:'swap_the_name',result:'pass',detail:'Tailored to payments platform migration'}];`);
     const passed = run(view);
-    assert.match(passed, /Account-specific sentences: Tailored to payments platform migration/);
+    assert.match(passed, /Recipient-specific message: Tailored to payments platform migration/);
     assert.match(passed, /class="tag green">Passed<\/span>/);
     assert.match(passed, /1 passed · 0 to look over/);
     run(`state.checks[0]={id:'sourced_claims',result:'fail',detail:'Missing or unsupported claims'};`);
     assert.match(run(view), /class="tag amber">Look over<\/span>/);
     run(`state.checks=[{id:'swap_the_name',result:'warn',detail:'No account-specific detail found'}];`);
-    assert.match(run(view), /Account-specific sentences: No account-specific detail found/);
+    assert.match(run(view), /Recipient-specific message: No account-specific detail found/);
+    assert.match(run(view), /class="tag amber">Review personalisation<\/span>/);
+    run(`state.checks.push({id:'sourced_claims',result:'pass',detail:'Claims mapped to verified sources'},
+      {id:'domain_match',result:'fail',detail:'The recipient’s email domain differs from dbs.com'});`);
+    assert.match(run(view), /Every claim has a source: Claims mapped to verified sources/);
+    assert.match(run(view), /Company and email domain: The recipient’s email domain differs from dbs.com/);
+    assert.match(run(view), /class="tag amber">Check email domain<\/span>/);
     assert.doesNotMatch(run(view), /Generic sentences to review/);
   }
-  assert.match(run('approvalChecksHTML([], false, true)'), /Account-specific sentences: Unavailable/);
+  assert.match(run('approvalChecksHTML([], false, true)'), /Recipient-specific message: Unavailable/);
 });
 
 test('approval displays just two categories by worst result and puts blocking reasons by Send', () => {
@@ -2241,7 +2386,7 @@ test('approval uses the same email scope for checks and compose, then refreshes 
       : calls.length===1 ? [emailCheck] : [{id:'sequence',result:'fail',detail:'Only open steps can be sent'}];};`);
   await run('runChecks()');
   const html = run('renderApprove()');
-  assert.match(html, /Account-specific sentences: Tailored to payments platform migration/);
+  assert.match(html, /Recipient-specific message: Tailored to payments platform migration/);
   assert.doesNotMatch(html, /step 2/i);
   await handlers.click({target:{closest:s=>s === '[data-action]' ? {dataset:{action:'send'}} : null}});
   assert.deepEqual(calls.map(({name})=>name), ['checks', 'send', 'checks']);
@@ -2317,22 +2462,21 @@ test('evidence headlines and related signals use the same plain sentences', () =
   }
 });
 
-test('key instructions toggle reveals three steps each with links', () => {
+test('key instructions show links for the visible providers', () => {
   const run = browser();
   run(`state.settings = {connectors:{connectors:[{}]},key_status:{}};`);
   const closed = run('renderSettings()');
   assert.match(closed, /How to get your keys/);
-  assert.doesNotMatch(closed, /aistudio\.google\.com/);
+  assert.doesNotMatch(closed, /app\.tavily\.com/);
   run(`state.keyInstructionsOpen = true;`);
   const open = run('renderSettings()');
   for (const snippet of [
-    'href="https://aistudio.google.com/apikey"',
-    'href="https://dashboard.exa.ai/api-keys"',
-    'Gemini API key',
-    'Exa API key',
+    'href="https://app.tavily.com/"',
+    'href="https://openrouter.ai/keys"',
+    'href="https://platform.openai.com/api-keys"',
+    'Tavily API key',
+    'OpenAI API key',
   ]) assert.ok(open.includes(snippet), snippet);
-  const steps = open.match(/<li>/g) || [];
-  assert.equal(steps.length, 6, 'three steps for each of the two keys');
 });
 
 test('rejected candidates are read-only while pending ones remain actionable', () => {
@@ -2343,7 +2487,7 @@ test('rejected candidates are read-only while pending ones remain actionable', (
   assert.match(run('renderFeedback()'), /data-action="approve-rule"/);
 });
 
-test('candidate badges reflect whether each approved rule is enabled in the rulebook', () => {
+test('Feedback places pending suggestions beside feedback and groups active rules in one editor', () => {
   const run = browser();
   run(`state.view = {rules:{
     rules:[{id:'r_enabled',enabled:true},{id:'r_disabled',enabled:false}],
@@ -2355,11 +2499,10 @@ test('candidate badges reflect whether each approved rule is enabled in the rule
       {id:'rc_rejected',status:'rejected',text:'Rejected rule'}
     ]
   }}`);
-  const panel = run('renderFeedback()').split('<h2>Candidate rules</h2>')[1].split('</section>')[0];
-  const [header, ...rows] = panel.split('<article class="row rule-row">');
-  assert.doesNotMatch(header, /class="tag/);
-  assert.deepEqual(rows.map(row => row.match(/<span class="tag[^"]*">([^<]+)<\/span>/)?.[1]),
-    ['Applied', 'Not applied', 'Not applied', 'Not applied', 'Not applied']);
+  const html = run('renderFeedback()');
+  assert.match(html, /Review suggested rules[\s\S]*Pending rule/);
+  assert.match(html, /<details class="panel active-rules"><summary>Active rules/);
+  assert.doesNotMatch(html, /<h2>Candidate rules|Disabled rule|Rejected rule/);
 });
 
 test('delivered steps do not offer editing in the sequence view', () => {
@@ -2373,129 +2516,33 @@ test('delivered steps do not offer editing in the sequence view', () => {
   assert.match(edit, /disabled/);
 });
 
-test('WhatsApp is visible but disabled with Core’s reason for cold contacts', async () => {
-  const run = browser();
-  run(`state.contact='james';state.view={rules:{},sequence:[],
-    whatsapp_eligibility:{james:{eligible:false,reason:'A warm introduction is required.'}},
-    trace:{contacts:[{id:'james',name:'James'}],drafts:[]}}`);
-  const html = run('renderSequence()');
-  const button = html.match(/<button[^>]*data-channel="whatsapp"[^>]*>/)?.[0];
-  assert.ok(button, 'WhatsApp channel must be discoverable');
-  assert.match(button, /disabled/);
-  assert.match(button, /aria-describedby="channel-help"/);
-  assert.match(html, /A warm introduction is required\./);
-  run("action = () => { throw new Error('Cold contacts must not request WhatsApp'); }");
-  await run("selectChannel('whatsapp')");
+test('only email and LinkedIn can be selected for new outreach', async () => {
+  const run = browser({document:{querySelector:()=>null}});
+  run("render=()=>{};state.contact='lead';state.view={trace:{contacts:[{id:'lead',name:'Lead'}],drafts:[]}}");
+  assert.doesNotMatch(run('renderSequence()'), /WhatsApp|whatsapp/);
+  run("action=()=>{throw new Error('Retired channel called')}");
+  await run("selectReach('whatsapp')");
+  run("state.view.trace.drafts=[{id:'mail',contact:'lead',route:'direct',channel:'email',touch:1,text:'Email body.'},{id:'li',contact:'lead',route:'direct',channel:'linkedin',touch:2,text:'LinkedIn note.'}]");
+  run("selectReach('linkedin')");
+  assert.match(run('renderSequence()'), /data-method="linkedin"\s+aria-pressed="true"/);
+  assert.equal(run('activeDraft().id'), 'li');
+  run("selectReach('introduction')");
+  assert.match(run('renderSequence()'), /Ask for an introduction/);
+  run("selectReach('email')");
+  assert.equal(run('activeDraft().id'), 'mail');
 });
 
-test('warm WhatsApp selects its own draft and keeps the review gate', async () => {
-  const run = browser();
-  run(`state.contact='linh';state.view={rules:{},sequence:[],
-    whatsapp_eligibility:{linh:{eligible:true,reason:null}},trace:{run_id:'demo',
-    contacts:[{id:'linh',name:'Linh'}],drafts:[
-      {id:'email',contact:'linh',touch:1,channel:'email',text:'Email copy.'},
-      {id:'whatsapp',contact:'linh',touch:8,channel:'whatsapp',text:'Warm copy.'}
-    ]}};render=()=>{};
-    action=async()=>trace().drafts.find(draft=>draft.channel==='whatsapp');`);
-  await run("selectChannel('whatsapp')");
-  assert.equal(run('activeDraft().id'), 'whatsapp');
-  const html = run('renderSequence()');
-  assert.match(html, /Review WhatsApp draft/);
-  assert.match(html, /WhatsApp drafts are copy-only\. Nothing is delivered\./);
-  assert.match(html, /data-action="approve-contact"/);
-  await run("selectChannel('email')");
-  assert.equal(run('activeDraft().id'), 'email');
-});
-
-test('WhatsApp fails closed without Core eligibility even on a warm route', () => {
-  const run = browser();
-  run(`state.contact='linh';state.view={rules:{},sequence:[],trace:{
-    route:{name:'partner_or_warm_intro'},paths:{connectors:[{target_id:'linh',intro_gate:true}]},
-    contacts:[{id:'linh',name:'Linh'}],drafts:[]}}`);
-  const html = run('renderSequence()');
-  assert.match(html.match(/<button[^>]*data-channel="whatsapp"[^>]*>/)?.[0] || '', /disabled/);
-});
-
-test('WhatsApp copy stays unavailable until Core approves the draft', () => {
-  const run = browser();
-  run(`state.contact='linh';state.view={rules:{},whatsapp_eligibility:{linh:{eligible:true}},
-    sequence:[{id:'intro',contact:'linh',touch:1,channel:'whatsapp',status:'draft'}],
-    trace:{contacts:[{id:'linh',name:'Linh'}],drafts:[
-      {id:'intro',contact:'linh',touch:1,channel:'whatsapp',text:'Unsupported claim.'}
-    ]}};`);
-  assert.doesNotMatch(run('renderSequence()'), /data-action="copy-draft"/);
-  assert.equal(run('canCopyDraft()'), false);
-  run("state.view.sequence[0].status='copy_ready'");
-  assert.match(run('renderSequence()'), /data-action="copy-draft"/);
-  assert.equal(run('canCopyDraft()'), true);
-});
-
-test('choosing WhatsApp prepares the same Core intro rather than fabricating a draft', async () => {
-  const calls = [];
-  const run = browser({calls});
-  run(`state.contact='linh';state.view={whatsapp_eligibility:{linh:{eligible:true}},
-    trace:{run_id:'demo',contacts:[{id:'linh'}],drafts:[
-      {id:'intro',contact:'linh',touch:1,channel:'email',text:'Sourced intro.'}
-    ]}};render=()=>{};
-    action=async(operation,data)=>{
-      calls.push({operation,...data});
-      const draft=trace().drafts[0];draft.channel='whatsapp';draft.subject='';return draft;
-    };`);
-  await run("selectChannel('whatsapp')");
-  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{operation:'prepare-whatsapp',contact_id:'linh'}]);
-  assert.equal(run('activeDraft().id'), 'intro');
-  assert.equal(run('state.touch'), 1);
-  assert.equal(run('state.channel'), 'whatsapp');
-});
-
-test('historical WhatsApp cannot hide the current connector’s new intro', async () => {
-  const run = browser();
-  run(`state.contact='linh';state.touch=1;state.view={whatsapp_eligibility:{linh:{eligible:true}},
-    trace:{run_id:'demo',contacts:[{id:'linh'}],drafts:[
-      {id:'old',contact:'linh',touch:1,channel:'whatsapp',recipient:'Maya',text:'Old intro.'},
-      {id:'current',contact:'linh',touch:8,channel:'email',recipient:'New connector',text:'Current intro.'}
-    ]}};render=()=>{};
-    action=async()=>{const current=trace().drafts[1];current.channel='whatsapp';return current;};`);
-  await run("selectChannel('whatsapp')");
-  assert.equal(run('activeDraft().id'), 'current');
-  assert.equal(run('state.touch'), 8);
-});
-
-test('account header uses sourced Core values and never guesses missing details', () => {
-  const run = browser();
-  run(`state.view={company:{account_details:{
-    industry:{value:'Banking',url:'https://example.com/report',event_date:'2026-11-01'},
-    employee_count:{value:14200,url:'https://example.com/report',event_date:'2026-11-01'},
-    hq_location:null,funding_stage:null
-  }}}`);
-  const details = run('accountDetailsHTML()');
-  assert.match(details, /Banking/);
-  assert.match(details, /14,200/);
-  assert.match(details, /href="https:\/\/example.com\/report"/);
-  assert.match(details, /2026-11-01/);
-  assert.equal((details.match(/Unknown/g) || []).length, 2);
-  run('state.view.company = {}');
-  assert.equal((run('accountDetailsHTML()').match(/Unknown/g) || []).length, 4);
-});
-
-test('UOB metadata keeps citations in Detailed report and out of the slim cards', () => {
+test('Legacy account figures appear in the Snapshot without source links', () => {
   const run=browser();
   run(`state.view={trace:{input:{name:'UOB'}},contacts:{},company:{account_details:{
-    industry:{value:'Banking',url:'https://www.uob.com.sg/industry',event_date:'2026-05-29'},
-    employee_count:{value:30000,url:'https://www.uob.com.sg/employees',event_date:'2026-05-29'},
-    hq_location:{value:'Singapore',url:'https://www.uob.com.sg/hq',event_date:'2026-05-29'}}}};`);
-  const html=run('renderResearch()');
-  const metrics=html.slice(html.indexOf('class="metrics report-metrics"'),html.indexOf('id="report-summary"'));
-  assert.match(metrics,/<strong>Employee(?:s| count)?:<\/strong> 30,000<\/p><p><strong>Annual revenue:<\/strong> Unknown<\/p>/);
-  assert.doesNotMatch(metrics,/<a\s|href=|Banking|Singapore|Industry|Funding|Engineers/);
-  const detail=html.split('id="report-detail"')[1].split('id="report-news"')[0];
-  for (const [key,path,value] of [['industry','industry','Banking'],['employee_count','employees','30,000'],['hq_location','hq','Singapore']]) {
-    assert.equal(html.split(`data-section="account-details:${key}"`).length - 1,1,key);
-    assert.equal(detail.split(`href="https://www.uob.com.sg/${path}"`).length - 1,1,path);
-    assert.ok(detail.includes(value),value);
-  }
-  assert.match(detail,/<dt>Industry<\/dt><dd data-commentable data-section="account-details:industry"><span class="detail-value">Banking<\/span>/);
-  assert.match(detail,/<dt>Employees<\/dt><dd data-commentable data-section="account-details:employee_count"><span class="detail-value">30,000<\/span>/);
+    employee_count:{value:30000,url:'https://www.uob.com.sg/employees',event_date:'2026-05-29'}
+  }}};`);
+  const overview = run('renderAIOverview()');
+  assert.match(overview, /<dt>Employees<\/dt>[\s\S]*30,000[\s\S]*2026-05-29/);
+  assert.doesNotMatch(overview, /href=/);
+  assert.match(run('renderDetailedReport()'), /href="https:\/\/www.uob.com.sg\/employees"/);
+  run('state.view.company = {}');
+  assert.equal((run('renderAIOverview()').match(/No sourced value/g) || []).length, 8);
 });
 
 test('notepad renders an unsaved draft across comments without leaking it to another run', () => {
@@ -2531,23 +2578,17 @@ test('saved evidence notes follow unchanged UOB prose to a derived trigger home'
   assert.equal(run('anchorFor({section:"evidence:old",fact_id:"original-fact",quote:"UOB announced its regional platform programme."})'),undefined);
 });
 
-test('partner news keeps a commentable claim home and saved news pins follow it', () => {
+test('partner claims in the AI Overview are commentable and shared with news', () => {
   const claim='UOB and FPT signed a technology partnership.';
-  const targets=[];
-  const home={dataset:{section:'partners'},querySelectorAll:()=>[{textContent:claim}]};
-  const news={dataset:{section:'recent-news',factId:'uob-partner'},querySelectorAll:()=>[]};
-  const run=browser({document:{querySelectorAll:()=>targets},home});
+  const run=browser();
   run(`const partner={name:'FPT',role:'Technology partner',claim:${JSON.stringify(claim)},
       url:'https://uob.com.sg/fpt',event_date:'2026-05-29'};
     state.view={trace:{run_id:'uob-notes',research_date:'2026-11-29',contacts:[],facts:[{...partner,id:'uob-partner'}]},
+      ai_overview:{sections:{deploy:[partner]}},
       company:{partners:[partner],recent_news:[{...partner,fact_id:'uob-partner'}]},contacts:{},evidence:{}};`);
   const html=run('renderResearch()');
-  assert.match(html,/<p data-commentable data-section="partners"><span id="research-claim-\d+" tabindex="-1">UOB and FPT signed a technology partnership\.<\/span><\/p>/);
+  assert.match(html, /class="report-bullet" data-commentable data-section="ai-deploy" data-fact-id="uob-partner"/);
   assert.equal(html.split(claim).length-1,1);
-  assert.match(html,/See Existing partners ↗/);
-  targets.push(news,home);
-  run('quoteRange=(target,quote)=>target===home && quote===partner.claim ? {} : null');
-  assert.equal(run('anchorFor({section:"recent-news",fact_id:"uob-partner",quote:partner.claim})'),home);
 });
 
 test('Why now preserves its original evidence identity without restoring display-date prefixes', () => {
@@ -2671,7 +2712,7 @@ test('header search results reflect loading, empty, and error states cleanly', (
   run("state.headerSearchStatus='loading'");
   assert.match(run('renderHeaderSearchResults()'), /Finding accounts…/);
   run("state.headerSearchStatus='empty'");
-  assert.match(run('renderHeaderSearchResults()'), /No cached match/);
+  assert.match(run('renderHeaderSearchResults()'), /No matching company domains/);
   run("state.headerSearchStatus='error'; state.headerSearchError='Offline cache miss'");
   assert.match(run('renderHeaderSearchResults()'), /Offline cache miss/);
 });
@@ -2708,127 +2749,26 @@ test('header search skips duplicate API requests when resubmitting an unchanged 
   assert.equal(run('state.headerDropdownOpen'), true);
 });
 
-test('Competitive intel omits contradictory Approach line when devin_position is present', () => {
+test('Summary proposes a bounded Devin pilot from the pain and labels it as a hypothesis', () => {
   const run = browser();
-  run(`state.view = {
-    trace: {input: {name: 'UOB'}, sources: []},
-    evidence: {ai_footprint: {angle: 'complement', devin_position: 'unknown', devin_position_basis: 'Sources mention AI coding tools without clear current assistant use.',
-      tools: ['GitHub Copilot'], sources: [{claim: 'Engineers use GitHub Copilot.', url: 'https://example.test/copilot', event_date: '2026-05-01'}]}},
-  }`);
-  const competitive = run('renderCompetitiveIntel()');
-  assert.match(competitive, /Devin position: Unknown\./);
-  assert.doesNotMatch(competitive, /Approach: Complement/);
+  run(`state.view={trace:{}, report_summary:{why_now:[],devin_use_case:null,
+    pain_points:[{claim:'Recurring integration maintenance creates pressure.',url:'https://example.test/engineering'}]},
+    evidence:{cards:[]}};`);
+  const inferred = run('renderKeyInsight()');
+  assert.match(inferred, /Top Devin use case[\s\S]*Hypothesis[\s\S]*Reproduce one recurring integration issue/);
+  assert.match(inferred, /https:\/\/example.test\/engineering/);
+  run(`state.view.report_summary.pain_points=[]; state.view.evidence.cards=[
+    {signal:'named_migration',devin_relevance:'no'}]`);
+  assert.match(run('renderSummarySection()'), /Take one recurring maintenance task/);
 });
 
-test('Research gaps are numbered in order', () => {
+test('Summary reuses a positively rated saved pilot when synthesis has no proposed task', () => {
   const run = browser();
-  run(`state.view={trace:{},company:{what_we_dont_know:['No dated source found for: what they build.','Which engineering team owns the backlog?','What capacity is available?']}};`);
-  const html = run('renderResearchGaps()');
-  assert.match(html, /<span class="gap-index"[^>]*>1<\/span>No dated source found for: what they build\./);
-  assert.match(html, /<span class="gap-index"[^>]*>2<\/span>Which engineering team owns the backlog\?/);
-  assert.match(html, /<span class="gap-index"[^>]*>3<\/span>What capacity is available\?/);
-  assert.match(html, /plain-list numbered/);
-});
-
-test('Competitive intel stays hidden when no tools or sources exist', () => {
-  const run = browser();
-  run(`state.view = {
-    trace: {input: {name: 'UOB'}, sources: []},
-    evidence: {ai_footprint: {angle: 'complement', devin_position: 'unknown', devin_position_basis: 'No AI coding tools detected.', tools: [], sources: []}},
-  }`);
-  assert.equal(run('renderCompetitiveIntel()'), '');
-  run(`state.view.evidence.ai_footprint.tools=['Cursor'];`);
-  assert.match(run('renderCompetitiveIntel()'), /Competitive intel — AI coding tools/);
-});
-
-function withFit(run, rows) {
-  run(`state.view={trace:{run_id:'fit-test',research_date:'2026-11-29',facts:[],contacts:[]},
-    company:{sections:{}},contacts:{},
-    evidence:{cards:[],use_case_fit:${JSON.stringify(rows)}}};`);
-}
-
-test('top Devin use cases render the three highest scores without an SVG radar', () => {
-  const run = browser();
-  withFit(run, [
-    {axis:'pr_review',label:'First-pass PR review',score:4,evidence_ids:[],evidence:[]},
-    {axis:'backlog_features',label:'Backlog tickets and features',score:4,evidence_ids:['f4'],
-     evidence:[{id:'f4',claim:'Jira backlog is growing.',url:'https://acme.example/eng',event_date:'2026-10-01'}]},
-    {axis:'test_coverage_qa',label:'Test coverage and QA',score:5,evidence_ids:['f5'],
-     evidence:[{id:'f5',claim:'Regression test coverage is falling behind.',url:'https://acme.example/tests',event_date:'2026-10-11'}]},
-    {axis:'codebase_documentation',label:'Codebase documentation',score:1,evidence_ids:[],evidence:[]},
-    {axis:'vulnerability_tech_debt',label:'Vulnerability and tech-debt fixes',score:3,evidence_ids:[],evidence:[]},
-    {axis:'legacy_modernization',label:'Legacy code modernization',score:5,evidence_ids:['f1','f2','f3'],
-     evidence:[{id:'f2',claim:'Hiring COBOL developers for the ledger migration.',url:'https://acme.example/jobs',event_date:'2026-11-08'},
-               {id:'f1',claim:'Core migration is a multi-year programme.',url:'https://acme.example/annual',event_date:'2026-09-03'},
-               {id:'f3',claim:'A third migration detail stays folded out of the compact list.',url:'https://acme.example/third',event_date:'2026-08-01'}]},
-  ]);
-  const html = run('renderSummarySection()');
-  assert.match(html, /Top Devin use cases/);
-  assert.doesNotMatch(html, /<svg|fit-chart|Use-case fit radar chart|Use-case fit/);
-  assert.equal((html.match(/<details class="fit-row">/g) || []).length,3);
-  assert.doesNotMatch(html, /<details class="fit-row" open/);
-  const expected = ['Legacy code modernization','Test coverage and QA','Backlog tickets and features'];
-  const order = expected.map(labelText => html.indexOf(`<span>${labelText}</span>`));
-  assert.deepEqual(order, [...order].sort((a,b) => a-b),'ties keep the canonical axis order after score ordering');
-  for (const labelText of expected) assert.ok(html.includes(labelText),labelText);
-  for (const excluded of ['First-pass PR review','Vulnerability and tech-debt fixes','Codebase documentation']) {
-    assert.ok(!html.includes(excluded),`only the top three render: ${excluded}`);
-  }
-  assert.match(html, /<span>Legacy code modernization<\/span><span>5 of 5<\/span>/);
-  assert.match(html, /Hiring COBOL developers for the ledger migration\./);
-  assert.match(html, /Core migration is a multi-year programme\./);
-  assert.doesNotMatch(html, /A third migration detail stays folded out of the compact list/);
-  const legacyRow = html.split('<span>Legacy code modernization</span>')[1].split('</details>')[0];
-  assert.equal((legacyRow.match(/<li>/g) || []).length,2,'compact evidence shows at most two claims per use case');
-  assert.match(html, /href="https:\/\/acme\.example\/jobs"/);
-  assert.match(html, /Source, 2026-11-08/);
-  assert.match(html, /<span>Test coverage and QA<\/span><span>5 of 5<\/span>/);
-  assert.match(html, /Regression test coverage is falling behind\./);
-});
-
-test('top Devin use cases escape labels and evidence and reject unsafe links', () => {
-  const run = browser();
-  withFit(run, [
-    {axis:'custom_axis',label:'Custom <use>',score:5,evidence_ids:['f1'],
-     evidence:[{id:'f1',claim:'Migration with <script>alert(1)</script> inside.',url:'javascript:alert(1)',event_date:'2026-01-01'}]},
-  ]);
-  const html = run('renderSummarySection()');
-  assert.doesNotMatch(html, /<svg|fit-chart|<script>alert|href="javascript:|Custom <use>/);
-  assert.match(html, /Custom &lt;use&gt;/);
-  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
-  assert.match(html, /<span class="">Source, 2026-01-01<\/span>/);
-});
-
-test('use-case fit stays empty when the run has no scored fit rows', () => {
-  const run = browser();
-  run(`state.view={trace:{run_id:'no-fit',facts:[],contacts:[]},company:{sections:{}},evidence:{cards:[]},contacts:{}};`);
-  assert.doesNotMatch(run('renderSummarySection()'), /use-case-fit|Top Devin use cases/);
-  withFit(run, [
-    {axis:'legacy_modernization',label:'Legacy code modernization',score:1,evidence_ids:[],evidence:[]},
-    {axis:'test_coverage_qa',label:'Test coverage and QA',score:1,evidence_ids:[],evidence:[]},
-  ]);
-  assert.doesNotMatch(run('renderSummarySection()'), /use-case-fit|Top Devin use cases/);
-});
-
-test('use-case fit falls back to trace rows and hydrates evidence from trace facts', () => {
-  const run = browser();
-  run(`state.view={trace:{run_id:'trace-fit',facts:[{id:'f1',claim:'The ledger migration is active.',source:'s1',event_date:'2026-10-01'}],
-    sources:[{id:'s1',url:'https://acme.example/source'}],contacts:[],
-    use_case_fit:[{axis:'legacy_modernization',label:'Legacy code modernization',score:2,evidence_ids:['f1']}]},
-    company:{sections:{}},contacts:{},evidence:{cards:[]}};`);
-  const html = run('renderSummarySection()');
-  assert.match(html, /Legacy code modernization/);
-  assert.match(html, /The ledger migration is active\./);
-  assert.match(html, /href="https:\/\/acme\.example\/source"/);
-});
-
-test('key insight uses the first available pilot and stays hidden without one', () => {
-  const run = browser();
-  run(`state.view={trace:{},company:{},contacts:{},evidence:{cards:[{id:'empty',signal:'eng_hiring'},{id:'play',signal:'funding',suggested_pilot:'Try the later pilot.'}]}};`);
+  run(`state.view={trace:{},company:{},contacts:{},evidence:{cards:[
+    {id:'empty',signal:'eng_hiring'}, {id:'play',signal:'eng_hiring',devin_relevance:'yes',suggested_pilot:'Try the later pilot.'}]}};`);
   assert.match(run('renderKeyInsight()'), /Try the later pilot\./);
   run(`state.view.evidence.cards=[{id:'empty',signal:'eng_hiring'}]`);
-  assert.equal(run('renderKeyInsight()'), '');
-  assert.doesNotMatch(run('renderResearch()'), /key-insight|No suggested play supplied/);
+  assert.match(run('renderKeyInsight()'), /one maintenance ticket from the engineering backlog/);
 });
 
 test('the draft page and editor show the top three Why now signals beside the draft', () => {
@@ -2851,7 +2791,7 @@ test('the draft page and editor show the top three Why now signals beside the dr
   const items = [...aside.matchAll(/<li>([\s\S]*?)<\/li>/g)].map(match => match[1]);
   assert.equal(items.length, 3);
   assert.match(items[0], /^<span class="gap-index why-now-index" aria-hidden="true">1<\/span><div class="why-now-body"><span class="eyebrow">Legacy \/ migration hiring<\/span><p class="points"><span class="point">UOB is hiring a &lt;platform&gt; lead\.<\/span><\/p>/);
-  assert.match(items[0], /href="https:\/\/uob\.example\/jobs"[^>]*>uob\.example · 2026-11-16</);
+  assert.match(items[0], /href="https:\/\/uob\.example\/jobs"[^>]*>UOB · 2026-11-16</);
   assert.match(items[1], /UOB and FPT signed an MoU\./);
   assert.match(items[2], /aria-hidden="true">3<\/span>[\s\S]*<span class="eyebrow">Funding round<\/span><p class="points"><span class="point">UOB raised new capital\./);
   assert.doesNotMatch(aside, /future item|undated item|fourth signal/);
@@ -2863,7 +2803,7 @@ test('the draft page and editor show the top three Why now signals beside the dr
   assert.equal([...editAside.matchAll(/<li>/g)].length, 3);
   run(`state.draftEdit={subject:'Unsaved subject',text:'Unsaved <body>'}`);
   const rerendered = run('renderSequence()');
-  assert.match(rerendered, /value="Unsaved subject"[\s\S]*>Unsaved &lt;body&gt;<\/textarea>/);
+  assert.match(rerendered, /value="Unsaved subject"[\s\S]*>Unsaved &lt;body&gt;<\/div>/);
   run(`stopEditingDraftFor('another-contact')`);
   assert.match(run('renderSequence()'), /Unsaved &lt;body&gt;/);
   run(`stopEditingDraftFor(contactId(activeDraft()) || state.contact)`);
@@ -2879,7 +2819,7 @@ test('the draft page and editor show the top three Why now signals beside the dr
   assert.match(run('renderDraftWhyNow()'), /No dated trigger events found in the sourced research\./);
 });
 
-test('Why now splits each signal into bullet points without changing its sourced wording', () => {
+test('Why now capitalizes bullet openings and preserves the rest of the sourced wording', () => {
   const run = browser();
   const text = 'Ms Gillian Chua, Head of Strategic Alliances, UOB and Mr David Nguyen, CEO of FPT Asia Pacific signed an MoU on 29 May 2026 to advance AI, technology transformation and financial innovation. The MoU covers a joint lab; teams start in 2027.';
   run(`state.view={trace:{run_id:'uob',research_date:'2026-11-29'},company:{why_now:[
@@ -2888,17 +2828,51 @@ test('Why now splits each signal into bullet points without changing its sourced
   const points = html => [...html.matchAll(/<span class="point">(.*?)<\/span>/g)].map(match => match[1]);
   for (const html of [run('renderWhyNow()'), run('renderDraftWhyNow()')]) {
     assert.deepEqual(points(html), [
-      'Ms Gillian Chua, Head of Strategic Alliances, UOB and Mr David Nguyen, CEO of FPT Asia Pacific signed an MoU on 29 May 2026',
-      'to advance AI, technology transformation and financial innovation.',
-      'The MoU covers a joint lab;', 'teams start in 2027.',
-      'UOB is hiring a lead to modernise its JBoss platforms.']);
-    assert.equal(html.replace(/<[^>]+>/g, '').includes(text), true, 'Bullets keep the source sentence text, spacing included');
+      'UOB is hiring a lead to modernise its JBoss platforms.',
+      'Ms Gillian Chua, Head of Strategic Alliances, UOB and Mr David Nguyen, CEO of FPT Asia Pacific signed an MoU on 29 May 2026 to advance AI, technology transformation and financial innovation.',
+      'The MoU covers a joint lab;', 'Teams start in 2027.']);
+    assert.equal(html.replace(/<[^>]+>/g, '').includes(text.replace('; teams', '; Teams')), true, 'Only the bullet opening changes');
   }
   run('researchClaims=new Map()');
   const research = run('renderWhyNow()');
-  assert.match(research, /<span id="research-claim-1" tabindex="-1"><span class="point">Ms Gillian Chua[^<]*<\/span> <span class="point">to advance AI/);
+  assert.match(research, /<span id="research-claim-\d+" tabindex="-1"><span class="point">Ms Gillian Chua[^<]* to advance AI/);
   assert.match(run(`researchText(${JSON.stringify(text.split('. ')[0] + '.')}, 'detail')`), /See Why now ↗/);
   run('researchClaims=null');
+});
+
+test('research normalizes displayed facts, claims and roles while retaining original data', () => {
+  const run = browser();
+  run(`const note = 'expands APIs! hiring continues.';
+    const url = 'https://example.test/CaseSensitive';
+    const contact = {id:'lead', name:'iVan Example', title:'group chief information officer', reason:'the deputy cio leads ai adoption'};
+    state.view = {trace:{contacts:[contact]}, business_report:{sections:{news:[{claim:'regional policy changed.',url}]}}, company:{
+      account_details:{industry:{value:'financial services',url}},
+      account_overview:{text:note},
+      macro_news:[{claim:'regional policy changed.',event_date:'2026-11-01',url}],
+      tech_stack:[{name:'iOS',claim:'runs payment workloads.',usage_status:'confirmed_engineering_use',url}]
+    }};`);
+  const html = run('renderResearch()+renderReportingLines()');
+  for (const text of ['Expands APIs!', 'Hiring continues.', 'Industry: financial services', 'Regional policy changed.',
+    'Group Chief Information Officer', 'The Deputy CIO leads AI adoption', 'iVan Example', 'iOS']) {
+    assert.ok(html.includes(text), text);
+  }
+  assert.match(html, /href="https:\/\/example.test\/CaseSensitive"/);
+  assert.equal(run('state.view.company.account_overview.text'), 'expands APIs! hiring continues.');
+  assert.equal(run(`researchProse('"market & liquidity"')`), '&quot;Market &amp; liquidity&quot;');
+  assert.equal(run('researchProse("eBay uses iOS.")'), 'eBay uses iOS.');
+  assert.equal(run('researchProse("example.test hosts the report.")'), 'example.test hosts the report.');
+  assert.equal(run('researchProse("the chief technology officer works with apis.")'), 'The Chief Technology Officer works with APIs.');
+  assert.match(run('researchProse("email cio@example.test or visit https://example.test/?role=cio")'),
+    /^Email cio@example\.test or visit <a href="https:\/\/example\.test\/\?role=cio"[^>]+>Example<\/a>$/);
+  assert.equal(run('state.view.trace.contacts[0].title'), 'group chief information officer');
+});
+
+test('Why now keeps committed to building in a single bullet', () => {
+  const run = browser();
+  const text = 'MIT Sloan Management Review reported in 2021 that Piyush Gupta was committed to building as many AI use cases internally as possible.';
+  const html = run(`claimPoints(${JSON.stringify(text)})`);
+  assert.equal((html.match(/class="point"/g) || []).length, 1);
+  assert.match(html, /committed to building/);
 });
 
 test('Why now keeps its saved fact link when the cleaned text drops a photo note', () => {
@@ -2921,4 +2895,332 @@ test('copying Why now keeps each number, label and bullet on its own line', () =
       element('P','points',element('SPAN','point',text('UOB signed an MoU on 29 May 2026')),text(' '),element('SPAN','point',text('to advance AI.')))));`);
   assert.equal(run('reportCopyText(item).replace(/[ \\t]*\\n[ \\t]*/g,"\\n")'),
     '1. AI investment\n- UOB signed an MoU on 29 May 2026\n- to advance AI.\n\n\n\n');
+});
+
+test('a saved draft outage tells the user how to retry without rerunning research', () => {
+  const run = browser();
+  run(`state.view={trace:{pipeline_status:{drafts:'OpenAI extraction failed: HTTP 503'}},company:{},contacts:{}};`);
+  assert.match(run('renderResearch()'), /Your account research is saved[\s\S]*Draft outreach[\s\S]*on a contact card/);
+  assert.match(run('renderOutreachDrafts()'), /Outreach drafts are unavailable/);
+  run("state.view.trace.pipeline_status.drafts='complete'");
+  assert.doesNotMatch(run('renderResearch()'), /Outreach drafts are unavailable/);
+});
+
+test('report cards leave waiting to the research notice and preserve failed section retries', () => {
+  const run = browser();
+  run(`state.view={trace:{mode:'live',input:{domain:'acme.test'},research_execution:{
+    state:'running',sections:{company:'ready',financial:'running',ai_overview:'running'}}},
+    business_report:{sections:{company:[{claim:'Acme provides financial services.',url:'https://acme.test/about'}]}}};`);
+  const running = run('renderDetailedReport()');
+  assert.match(running, /Acme provides financial services/);
+  assert.doesNotMatch(running, /Research in progress|notice-spinner/);
+  assert.doesNotMatch(running, /Retry Financial/);
+  const finished = run(`trace().research_execution.state='complete';
+    trace().research_execution.sections.financial='gap'; renderDetailedReport()`);
+  assert.match(finished, /data-section-id="financial"[^>]*>Retry Financial/);
+  assert.doesNotMatch(finished, /Retry Company/);
+});
+
+test('research and section retries apply the report only after the job finishes', async () => {
+  for (const section of [null, 'financial']) {
+    let resume;
+    let polling;
+    const waiting = new Promise(resolve => { polling = resolve; });
+    const requests = [];
+    const run = browser({
+      setTimeout: callback => { resume = callback; polling(); },
+      document: {querySelector: () => ({})},
+      fetch: async path => {
+        requests.push(path);
+        const running = requests.length === 1;
+        return {ok: true, json: async () => ({
+          state: running ? 'running' : 'complete', first_result: true,
+          view: {trace: {run_id: 'saved', contacts: []}, payload: running ? 'partial' : 'final'},
+        })};
+      },
+    });
+    run(`state.screen='research'; state.view={trace:{run_id:'saved',contacts:[]},payload:'old'};
+      state.renderCount=0;
+      render=()=>{state.renderCount += 1};
+      notice=()=>{};
+      openResearchView=view=>{state.view=view; render()};`);
+    const completed = run(`watchResearch('job', ${JSON.stringify(section ? {run:'saved', section} : {})})`);
+    await waiting;
+    assert.equal(run('state.view.payload'), 'old');
+    assert.equal(run('state.renderCount'), 0);
+    resume();
+    await completed;
+    assert.equal(run('state.view.payload'), 'final');
+    assert.equal(run('state.renderCount'), 1);
+    assert.deepEqual(requests, Array(2).fill('/api/research-jobs/job?final_only=true'));
+  }
+});
+
+test('GTM Engineer timing shows provider calls, retries, cache reuse and first findings', () => {
+  const run = browser();
+  const report = run(`renderResearchTiming({first_result_ms:12500,full_report_ms:42000,stages:{
+    detailed_report:{elapsed_ms:28000,calls:{Tavily:5,OpenAI:2},retries:{OpenAI:1},reused_pages:3}}})`);
+  assert.match(report, /First findings 12\.5 s · Full report 42\.0 s/);
+  assert.match(report, /Company Overview.*28\.0 s/);
+  assert.match(report, /Tavily 5, OpenAI 2/);
+  assert.match(report, /OpenAI 1<\/td><td>3/);
+});
+
+test('Reporting lines and recommendations prioritise engineering contacts', () => {
+  const run = browser();
+  run(`state.view={trace:{contacts:[
+    {id:'c_cio',name:'Engineering Lead',title:'Chief Information Officer',centre:'executive_sponsor',rank:2},
+    {id:'c_compliance',name:'Carolyn Renzin',title:'Chief Regulatory and Compliance Officer',centre:'security_risk',rank:1}
+  ]},ai_overview:{key_contact_ids:['c_cio','c_compliance']}};`);
+  assert.doesNotMatch(run('renderAIOrgMap(state.view.ai_overview, {})'), /Carolyn Renzin/);
+  assert.match(run('renderAccountNextStep(null, false)'), /Confirm engineering priority with Engineering Lead/);
+});
+
+test('Sales Rep and GTM Engineer share a view switcher and Accounts sits beside Feedback', () => {
+  const nodes = new Map();
+  const run = browser({document:{querySelector:selector=>{
+    if (!nodes.has(selector)) nodes.set(selector,{});
+    return nodes.get(selector);
+  }}});
+  run("state.screen='start'; renderChrome()");
+  const landing = nodes.get('#header').innerHTML;
+  assert.match(landing, /value="start" selected>Sales Rep/);
+  assert.match(landing, /class="tools">[^]*data-screen="accounts"[^<]*>Tracked accounts<\/button><button[^>]*data-screen="feedback"/);
+  run("state.screen='gtm-engineer'; renderChrome()");
+  assert.match(nodes.get('#header').innerHTML, /value="gtm-engineer" selected>GTM Engineer/);
+  run("state.view={trace:{input:{}}}");
+  for (const screen of ['research', 'contacts', 'outreach', 'history', 'accounts']) {
+    run(`state.screen=${JSON.stringify(screen)}; renderChrome()`);
+    assert.doesNotMatch(nodes.get('#header').innerHTML, /id="view-as"/, screen);
+  }
+});
+
+test('first-touch context shows the exact proof and selected role outside the email body', () => {
+  const run = browser();
+  run(`state.view = {trace:{drafts:[]}}; state.firstTouchDraft = {
+    first_touch:{angle:'Engineering owner',why:'The title suggests ownership of engineering work.'},
+    proof:{name:'EBANX',published_metric:'92% Share of merged PRs authored by Devin',url:'https://devin.ai/customers/ebanx'},
+    text:'EBANX reports “92% Share of merged PRs authored by Devin” in its Devin case study.'
+  };`);
+  const details = run('firstTouchContext(state.firstTouchDraft)');
+  assert.match(details, /Proof used[\s\S]*EBANX · 92% Share of merged PRs authored by Devin/);
+  assert.match(details, /href="https:\/\/devin.ai\/customers\/ebanx"/);
+  assert.match(details, /Engineering owner[\s\S]*title suggests ownership/);
+  assert.match(run("state.firstTouchDraft.text='Updated without proof'; firstTouchContext(state.firstTouchDraft)"), /No matching case study cited/);
+});
+
+test('Gmail only syncs on a connected Sent and replies visit or explicit refresh', async () => {
+  const calls = [];
+  const run = browser({calls});
+  run(`render=()=>{};
+    state.view={trace:{run_id:'run'}};
+    state.screen='outreach';
+    api=async (path, options)=>{
+      calls.push([path, options?.method]);
+      return {entries:[],reply_tags:[],gmail_sync:{checked:1,imported:1,unmatched:0}};
+    };`);
+  await run('loadOutreachHistory({sync:true})');
+  assert.deepEqual(calls.map(([path,method])=>[path,method]), [
+    ['/api/runs/run/gmail-replies','POST'],
+  ]);
+  assert.doesNotMatch(run('renderOutreachHistory()'), /Gmail reply sync|Connect Gmail|Desktop app OAuth/);
+  assert.match(run('renderOutreachHistory()'), /data-action="refresh-outreach-history"/);
+  assert.doesNotMatch(run('renderSettings()'), /Gmail reply sync|Reconnect Gmail|Disconnect/);
+  calls.length=0;
+  await run("state.screen='drafts'; loadOutreachHistory()");
+  assert.deepEqual(calls.map(([path])=>path), ['/api/runs/run/outreach-history']);
+  calls.length=0;
+  await run("state.screen='outreach'; trace().demo_fixture='dbs'; loadOutreachHistory({sync:true})");
+  assert.deepEqual(calls.map(([path])=>path), ['/api/runs/run/outreach-history']);
+});
+
+test('a Gmail sync error falls back to saved outreach history', async () => {
+  const run = browser();
+  run(`state.view={trace:{run_id:'run'}}; state.screen='outreach';
+    render=()=>{}; api=async path=>{
+      if(path.endsWith('/gmail-replies')) throw new Error('Mailbox unavailable');
+      return {entries:[{id:'saved'}],reply_tags:[]};
+    };`);
+  await run('loadOutreachHistory({sync:true})');
+  assert.equal(run('state.gmailSyncError'), 'Mailbox unavailable');
+  assert.equal(run('state.outreachHistory.entries[0].id'), 'saved');
+});
+
+test('History groups runs by account and Accounts exposes the latest report and outreach', () => {
+  const run = browser();
+  run(`state.runs=[
+    {company:'Acme',domain:'acme.example',run_id:'newer',updated_at:'2026-11-30T00:00:00Z'},
+    {company:'Acme Co',domain:'www.Acme.example.',run_id:'older'},
+    {company:'Another bank',domain:'other.example',run_id:'other'}
+  ];
+  state.trackedAccounts={'acme.example':{name:'Acme',domain:'acme.example',run_id:'older'}};
+  state.historyQuery='acme co';`);
+  const history = run('renderHistory()');
+  assert.match(history, /Search saved companies/);
+  assert.match(history, /<h2>Acme<\/h2>[\s\S]*Untrack account[\s\S]*data-id="newer"[\s\S]*data-id="older"/);
+  assert.doesNotMatch(history, /Another bank|New research/);
+  assert.match(history, /<details data-history-company="acme.example">/);
+  assert.match(history, /Clear search history for Acme/);
+  assert.match(history, />Clear all<\/button>/);
+  run("state.expandedHistoryCompanies.add('acme.example'); state.historyQuery=''");
+  const collapsed = run('renderHistory()');
+  assert.match(collapsed, /<details data-history-company="acme.example" open>/);
+  assert.match(collapsed, /<details data-history-company="other.example">/);
+  const accounts = run('renderAccounts()');
+  assert.match(accounts, /<h1>Tracked accounts<\/h1>/);
+  assert.match(accounts, /data-id="newer" data-screen="outreach">Outreach results/);
+  assert.doesNotMatch(accounts, /Another bank/);
+});
+
+test('Back restores the saved report selection and scroll position', async () => {
+  const locations = [];
+  const run = browser({location:{hash:'#screen=research&run=saved'},
+    window:{scrollTo:(x,y)=>locations.push([x,y])},
+    history:{state:{position:{y:420,report:'ai-overview',contactGroup:'group-0'}}}});
+  run("state.view={trace:{run_id:'saved'}}; render=()=>{}; loadTrackedAccounts=async()=>{}");
+  await run('readRoute()');
+  assert.equal(run('state.report'), 'ai-overview');
+  assert.deepEqual(locations, [[0,420]]);
+});
+
+test('The currency and buying-signal limits apply to the research display', () => {
+  const run = browser();
+  assert.equal(run("normalizeResearchText('Revenue reached US$1 billion (USD).')"), 'Revenue reached US$1 billion.');
+  assert.equal(run("normalizeResearchText('Revenue reached $1 billion (USD).')"), 'Revenue reached $1 billion (USD).');
+  run("state.view={evidence:{cards:[{signal:'eng_hiring'},{signal:'ai_investment'},{signal:'funding'}]}}");
+  assert.equal((run('buyingSignalSummary()').match(/<li>/g) || []).length, 2);
+});
+
+test('saved research compacts repeated profile facts, headcount and embedded snapshot citations', () => {
+  const run = browser();
+  assert.equal(run("briefSentence('Acme was founded in 2015. Acme operates in financial platform. Acme is headquartered in Melbourne.')"),
+    'Acme was founded in 2015, operates a financial platform, and is headquartered in Melbourne.');
+  assert.equal(run("compactHeadcount('More than 2,000')"), '2000+');
+  assert.equal(run("compactHeadcount('39,892 FTE')"), '39,892 FTE');
+  assert.equal(run("snapshotText('Reported in March. ([example.com](https://example.com/article))')"), 'Reported in March.');
+});
+
+test('report bullets keep one dated citation per destination and preserve other articles', () => {
+  const run = browser();
+  const html = run(`reportBullets([{claim:'A finding. ([example.test](https://example.test/jobs/?utm_source=feed))',
+    url:'https://example.test/jobs',event_date:'2026-09-19',citations:['https://example.test/jobs','https://example.test/another']}], 'ai-deploy')`);
+  assert.equal((html.match(/href=/g) || []).length, 2);
+  assert.match(html, /Example · 2026-09-19/);
+  assert.match(html, /href="https:\/\/example.test\/another"/);
+  assert.doesNotMatch(html, /utm_source|\(\s*\)/);
+});
+
+test('citation labels use saved publisher names and readable fallbacks for older reports', () => {
+  const run = browser();
+  run("state.view={trace:{},report_summary:{publisher_names:{'joinplank.com':'Plank'}}}");
+  assert.equal(run("sourceLabel('https://joinplank.com/news')"), 'Plank');
+  assert.equal(run("sourceLabel('https://www.forbes.com/article')"), 'Forbes');
+});
+
+test('Feedback loads saved writing preferences for all three email days', () => {
+  const run = browser();
+  run("state.settings={drafts:{tone:'direct',length:'short',language:'vi',subject_mode:'templated',instructions:{3:'Ask about API changes.'}}}");
+  const html = run('renderDraftPreferences()');
+  assert.match(html, /value="Direct"/);
+  assert.match(html, /value="vi" selected/);
+  assert.match(html, /value="templated" selected/);
+  assert.match(html, /Day 3 email<textarea name="instruction-3"[^>]*>Ask about API changes\./);
+  assert.match(html, /Day 7 email<textarea name="instruction-4"/);
+});
+
+test('report coverage lint reconciles the model snapshot and cited hierarchy before flagging gaps', () => {
+  const run = browser();
+  run("state.view={trace:{mode:'live',contacts:[]}}");
+  assert.equal(run('lintReportCoverage().length'), 4);
+  run(`state.view.ai_overview={imagine_url:'https://imagine.ai/research/dbs',
+    snapshot_metrics:[{label:'Models',value:'US and Chinese models',context:'Microsoft Copilot for staff'}],
+    reporting_lines:[{person:'Tan Su Shan',role:'CEO',children:[{person:'Eugene Huang',role:'CIO'}]}]}`);
+  assert.equal(run('lintReportCoverage().length'), 2);
+  const html = run('renderAIOrgMap(state.view.ai_overview,{})');
+  assert.match(html, /Tan Su Shan[\s\S]+inferred-line[\s\S]+Eugene Huang/);
+  assert.match(html, /linkedin.com\/search\/results\/people\/\?keywords=Eugene%20Huang[^"]*"[^>]*>Eugene Huang<\/a>/);
+  assert.match(run('renderAIPartners()'), /Microsoft<\/strong> — Reported technology use/);
+  assert.equal(run('trace().contacts.length'), 0);
+});
+
+test('saved reporting lines display only named people and compact roles', () => {
+  const run = browser();
+  const html = run(`state.view={trace:{contacts:[]}};
+    renderAIOrgMap({imagine_url:'https://imagine.ai/research/dbs', reporting_lines:[
+      {person:'DBS publishes its committee but no full reporting chart. Sameer Gupta',role:'Group Human Resources'},
+      {person:'Employees given the agentic credit memo tool', role:'Relationship and credit risk managers; 1,500',
+       children:[{person:'Soh Kian Tiong', role:'Risk Management',url:'https://www.linkedin.com/in/example'}]},
+      {person:'Some Person', detail:'Read https://example.com for more information.'}
+    ]},{})`);
+  assert.match(html, /href="https:\/\/www.linkedin.com\/in\/example"[^>]*>Soh Kian Tiong<\/a><\/strong><p>Risk Management<\/p>/);
+  assert.doesNotMatch(html, /DBS publishes|Employees given|Some Person|inferred-line| · Profile-reported/);
+});
+
+test('the case study opens from the customer name in the result sentence', () => {
+  const run = browser();
+  const html = run(`draftBody({text:'EBANX (https://devin.ai/customers/ebanx) reports 92%.',
+    proof:{name:'EBANX',url:'https://devin.ai/customers/ebanx'}})`);
+  assert.match(html, /href="https:\/\/devin\.ai\/customers\/ebanx"[^>]*>EBANX<\/a> reports 92%\./);
+});
+
+test('formatting part of a link keeps one destination in rich and plain copies', () => {
+  const run = browser();
+  run(`const runs = [{text:'Read '},{text:'the ',href:'https://example.org/story'},
+    {text:'case',href:'https://example.org/story',bold:true,italic:true,underline:true},{text:'.'}]`);
+  assert.equal(run('formattedBody(runs,false)'), 'Read the case (https://example.org/story).');
+  assert.match(run('formattedBody(runs,true)'), /the <u><em><strong>case<\/strong><\/em><\/u><\/a>\./);
+  assert.equal(run("initialEditorBody({},'New text',[])"), 'New text');
+});
+
+test('Contacts links the name to a known profile and keeps search available for unmatched people', () => {
+  const run = browser();
+  run(`state.view={trace:{contacts:[{id:'cam',name:'Cam Smith',title:'Engineering lead',
+    linkedin_url:'https://www.linkedin.com/in/cam-example'}]}}`);
+  assert.doesNotMatch(run('renderContacts()'), /Open drafts/);
+  const html = run('renderContactCard(person("cam"))');
+  assert.match(html, /<h3><a href="https:\/\/www.linkedin.com\/in\/cam-example"[^>]*>Cam Smith<\/a><\/h3>/);
+  assert.doesNotMatch(html, />LinkedIn profile<|>Search LinkedIn</);
+  run("delete state.view.trace.contacts[0].linkedin_url");
+  assert.match(run('renderContactCard(person("cam"))'), /<h3><a href="https:\/\/www\.linkedin\.com\/search\/results\/people\/[^"]*"[^>]*aria-label="Search LinkedIn for Cam Smith"[^>]*>Cam Smith<\/a><\/h3>/);
+});
+
+test('a pending LinkedIn review withholds Copy only for the affected note', () => {
+  const run = browser();
+  run("state.view={pending_linkedin_review:['waiting']}");
+  assert.equal(run("canCopyDraft({id:'waiting',channel:'linkedin'})"), false);
+  assert.equal(run("canCopyDraft({id:'approved',channel:'linkedin'})"), true);
+  assert.equal(run("canCopyDraft({id:'email',channel:'email'})"), true);
+});
+
+test('clearing a company or all history affects the requested runs even while filtering', async () => {
+  const requests = [];
+  const run = browser({window:{confirm:()=>true}, requests});
+  run(`state.runs = [{run_id:'a',company:'Acme'},{run_id:'b',company:'Beta'}];
+    state.historyQuery='Acme';
+    state.trackedAccounts={acme:{name:'Acme', run_id:'a'}};
+    api = async (_, options) => {
+      requests.push(options.data.run_ids.join(','));
+      state.runs.forEach(row => { if (options.data.run_ids.includes(row.run_id)) row.history_cleared=true; });
+    };
+    loadRunHistory = async () => {};`);
+  await run("clearHistory('acme')");
+  assert.doesNotMatch(run('renderHistoryGroups()'), /open-run/);
+  assert.match(run('renderAccounts()'), /Open latest report/);
+  await run('clearHistory()');
+  assert.deepEqual(requests, ['a','b']);
+  assert.match(run('renderHistoryGroups()'), /No search history yet/);
+});
+
+test('Demo examples populate account lists and outreach results without delivery controls', () => {
+  const run = browser();
+  run("state.settings.offline = true; state.view = {trace:{demo_fixture:'dbs',input:{name:'DBS'}}}");
+  assert.match(run('renderAccounts()'), /Meridian Bank/);
+  assert.match(run('renderHistoryGroups()'), /Harbour Systems/);
+  assert.doesNotMatch(run("state.historyQuery='meridian'; renderHistoryGroups()"), /Harbour Systems/);
+  const results = run('renderOutreachHistory()');
+  assert.match(results, /Jamie Lin/);
+  assert.match(results, /show us the test diff/);
+  assert.doesNotMatch(results, /data-action="(?:log-history-reply|confirm-history-sent)"/);
+  run("state.settings.offline=false; delete state.view.trace.demo_fixture");
+  assert.doesNotMatch(run('renderAccounts()+renderHistoryGroups()+renderOutreachHistory()'), /Meridian Bank|Harbour Systems|Jamie Lin/);
 });

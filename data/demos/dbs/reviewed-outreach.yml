@@ -1,0 +1,227 @@
+# Reviewed demo copy, keyed by its recipient, guide and sourced evidence.
+7dd458f9470630603ae5857912059cec092603a62ee69ff6a4297df8d05626f4:
+  alternate_text: |-
+    Hi Derrick,
+
+    I see that DBS and Stripe are exploring agentic AI for customers. As you oversee Operations and Transformation & Data, work to support those capabilities could affect engineering capacity across teams.
+
+    At EBANX, Devin authored 92% of merged PRs. Which operational changes would you prioritise if your engineers had more capacity?
+
+    Best,
+  subject: Capacity for operational changes
+  text: |-
+    Hi Derrick,
+
+    I see that DBS and Stripe are exploring agentic AI for customers. As you oversee Operations and Transformation & Data, work to support those capabilities could affect engineering capacity across teams.
+
+    At EBANX, Devin authored 92% of merged PRs. Where would you prioritise engineering capacity across operations and transformation?
+
+    Best,
+  intro_topic: engineering capacity for agentic AI capabilities
+eee3f42c34194f378a40f31ecc293f6bed146e9a61af92d96be431f040591301:
+  alternate_text: |-
+    Hi Derrick,
+
+    AngelList (https://devin.ai/customers/angellist) migrated from Redshift to Snowflake 5.2x faster with Devin.
+    Free for 15 minutes this week to discuss where a migration could ease operational handoffs?
+
+    Best,
+  subject: Data platform migration
+  text: |-
+    Hi Derrick,
+
+    AngelList (https://devin.ai/customers/angellist) migrated from Redshift to Snowflake 5.2x faster with Devin.
+    Could we spend 15 minutes this week discussing how data platform migration fits into your transformation priorities?
+
+    Best,
+47f7a1c75d6f8377b0d06b51674d30711447fc9799626348586c351bf82a56d3:
+  alternate_text: |-
+    Hi Kian Tiong,
+
+    I noticed that DBS and Stripe are exploring agentic AI for customers. As those capabilities develop, clear approval evidence could help DBS manage risk while serving customers.
+
+    At EBANX, Devin authored 92% of merged PRs. What would your reviewers need to see before approving a payment integration change?
+
+    Best,
+  subject: Evidence for change review
+  text: |-
+    Hi Kian Tiong,
+
+    I noticed that DBS and Stripe are exploring agentic AI for customers. As those capabilities develop, clear approval evidence could help DBS manage risk while serving customers.
+
+    At EBANX, Devin authored 92% of merged PRs. If an integration changed how a payment was handled, what evidence would a DBS reviewer need alongside the change?
+
+    Best,
+  intro_topic: review evidence for AI-assisted payment changes
+f02920396852747f11f82dc0187eb0a4c48611d1b197098e2011709d0a619cf6:
+  alternate_text: |-
+    Hi Kian Tiong,
+
+    AngelList (https://devin.ai/customers/angellist) migrated from Redshift to Snowflake 5.2x faster with Devin.
+    For a migration at DBS, reviewers might need to trace a changed calculation back to its source. Free for 15 minutes this week to discuss what evidence your reviewers would need?
+
+    Best,
+  subject: Tracing data changes
+  text: |-
+    Hi Kian Tiong,
+
+    AngelList (https://devin.ai/customers/angellist) migrated from Redshift to Snowflake 5.2x faster with Devin.
+    For a migration at DBS, reviewers might need to trace a changed calculation back to its source. Could we discuss that evidence for 15 minutes this week?
+
+    Best,
+904efcee5dadcd8017d1be289b16d44d0f734d9ea74f39e4ff19c71a80373df8:
+  alternate_text: |-
+    Hi Derrick,
+
+    Is the handoff between operations and engineering a priority this year?
+
+    Best,
+  subject: Operations and engineering
+  text: |-
+    Hi Derrick,
+
+    Is the handoff between operations and engineering a priority, or would someone else be closer to it?
+
+    Best,
+aa4da050ba7ec0cf6a39a72b4237eb060155cd8d9aaf4211016b554f57cd13e5:
+  alternate_text: |-
+    Hi Nimish,
+
+    I saw that DBS is exploring customer-facing agentic AI with Stripe. As those capabilities develop, rollout and adoption across teams could become a transformation priority.
+
+    At EBANX, Devin authored 92% of merged PRs. A possible pilot at DBS could use Devin to write regression tests that teams can reuse before release.
+
+    What would convince you a first rollout was worth expanding?
+
+    Best,
+  subject: AI rollout across teams
+  text: |-
+    Hi Nimish,
+
+    I saw that DBS is exploring customer-facing agentic AI with Stripe. As those capabilities develop, rollout and adoption across teams could become a transformation priority.
+
+    At EBANX, Devin authored 92% of merged PRs. A possible pilot at DBS could use Devin to write regression tests that teams can reuse before release.
+
+    What would that pilot need to demonstrate for teams to adopt it?
+
+    Best,
+  intro_topic: reusable regression testing for rollout
+b8825c0943f6fe9811d5df7e5702232ed59f052d5c9366116f5d3f352ae38fc7:
+  alternate_text: |-
+    Hi Nimish,
+
+    AngelList (https://devin.ai/customers/angellist) migrated from Redshift to Snowflake 5.2x faster with Devin.
+    Have you got 15 minutes this week to discuss how teams could check reports after a migration?
+
+    Best,
+  subject: Validating migration results
+  text: |-
+    Hi Nimish,
+
+    AngelList (https://devin.ai/customers/angellist) migrated from Redshift to Snowflake 5.2x faster with Devin.
+    Could we spend 15 minutes this week discussing what a pilot would need to demonstrate about report consistency after a migration?
+
+    Best,
+71e3d43d5c613ffcc6f233a6a833ac6accf0b4b0af83a2928ab777f7c5c56ed4:
+  alternate_text: |-
+    Hi Nimish,
+
+    Is reusable test coverage more of a question for platform engineering?
+
+    Best,
+  subject: Transformation priorities
+  text: |-
+    Hi Nimish,
+
+    Is reusable test coverage a transformation priority, or would platform engineering be the better team to ask?
+
+    Best,
+4d299dea05870a043b42649e8b580608c1e5e6dd084e0f338d17e51ee55cd451:
+  alternate_text: |-
+    Hi Kian Tiong,
+
+    Is exception handling for AI-assisted payments more of a question for technology controls?
+
+    Best,
+  subject: AI change review
+  text: |-
+    Hi Kian Tiong,
+
+    Is exception handling for AI-assisted changes a risk priority, or should I ask a technology controls lead?
+
+    Best,
+aa53e9fc8698d41d7b4629dbb36723c8e70400d3986a3ad1155932675b10a0b4:
+  alternate_text: |-
+    Hi Eugene,
+
+    DBS’s work with Stripe on agentic AI caught my eye. As your teams build out those integrations, every API change could mean another round of regression testing across platforms.
+
+    At EBANX, Devin authored 92% of merged PRs. Where could extra capacity make the biggest difference to your platform roadmap?
+
+    Best,
+  subject: Engineering capacity across DBS
+  text: |-
+    Hi Eugene,
+
+    DBS’s work with Stripe on agentic AI caught my eye. As your teams build out those integrations, every API change could mean another round of regression testing across platforms.
+
+    At EBANX, Devin authored 92% of merged PRs. Where would giving DBS engineering teams more capacity for roadmap work have the biggest impact?
+
+    Best,
+  intro_topic: engineering capacity across DBS technology platforms
+599f1b82ac75d18e8c3a7a615eaa619a634133bbb54de9e138e92b0aa9c8c8ec:
+  alternate_text: |-
+    Hi Eugene,
+
+    AngelList (https://devin.ai/customers/angellist) moved from Redshift to Snowflake 5.2x faster with Devin. If platform modernisation is competing with roadmap work at DBS, Devin could take on repeatable migration changes across teams.
+
+    Would you have 15 minutes this week to discuss which platform work to prioritise?
+
+    Best,
+  subject: Capacity for platform modernisation
+  text: |-
+    Hi Eugene,
+
+    AngelList (https://devin.ai/customers/angellist) moved from Redshift to Snowflake 5.2x faster with Devin. If platform modernisation is competing with roadmap work at DBS, Devin could take on repeatable migration changes across teams.
+
+    Free for 15 minutes this week to compare approaches?
+
+    Best,
+aad229b5319b27fde047f688e24a47c75e029d1f79a70157c5e335f647d60127:
+  alternate_text: |-
+    Hi Eugene,
+
+    Is platform modernisation a priority for your teams this year?
+
+    Best,
+  subject: Technology priorities
+  text: |-
+    Hi Eugene,
+
+    Is freeing up engineering capacity for platform modernisation on your agenda, or is it a lower priority right now?
+
+    Best,
+4e97be91e648ae7662f1373225195c8d48f27c4665bf44b8989fad9b7d6f0988:
+  alternate_text: |-
+    Hi Derrick, I see that DBS and Stripe are exploring agentic AI for customers. At EBANX, Devin authored 92% of merged PRs. Which handoff between operations and engineering would you improve first?
+  subject: ""
+  text: |-
+    Hi Derrick, I see that DBS and Stripe are exploring agentic AI for customers. At EBANX, Devin authored 92% of merged PRs. Where could extra engineering capacity ease handoffs between operations and technology?
+3314909df7231803138ab77dc10fc1f9acb73d136b4d1a3431b51a74ea1e4fc6:
+  alternate_text: |-
+    Hi Eugene, DBS’s work with Stripe on agentic AI caught my eye. Devin authored 92% of merged PRs at EBANX. Which integration checks take time away from your platform roadmap?
+  subject: ""
+  text: |-
+    Hi Eugene, DBS’s work with Stripe on agentic AI caught my eye. Devin authored 92% of merged PRs at EBANX. Would automating integration tests free up time for your platform roadmap?
+a9f5ce802a7f01d5dade5891e6fdd3917523f3788f8ea9b4c5266646a954c0f6:
+  alternate_text: |-
+    Hi Nimish, I saw that DBS and Stripe are exploring customer-facing agentic AI. At EBANX, Devin authored 92% of merged PRs. What evidence would you want before expanding a rollout?
+  subject: ""
+  text: |-
+    Hi Nimish, I saw that DBS and Stripe are exploring customer-facing agentic AI. At EBANX, Devin authored 92% of merged PRs. What would a team need to demonstrate before you backed a wider rollout?
+74af66bd56e07f11807fb02e473ca2bf4d2d0a3dbbb293d5edb1047af0859074:
+  alternate_text: |-
+    Hi Kian Tiong, I noticed DBS’s work with Stripe on agentic AI. EBANX reports that Devin authored 92% of its merged PRs. Which checks matter most when an AI-assisted change touches payments?
+  subject: ""
+  text: |-
+    Hi Kian Tiong, I noticed DBS’s work with Stripe on agentic AI. EBANX reports that Devin authored 92% of its merged PRs. What evidence would give a risk reviewer confidence in an AI-assisted change to a payment workflow?

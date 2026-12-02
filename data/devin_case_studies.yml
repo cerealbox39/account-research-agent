@@ -1,0 +1,376 @@
+# Curated from https://devin.ai/customers. Grouped by industry, then by use case.
+- name: RV Tech
+  industry: automotive
+  use_cases:
+  - incident triage
+  summary: Triaged vehicle-access support tickets by collecting logs and running parsing scripts for engineers
+    to review.
+  outreach_work: triage vehicle access issues before engineers review them
+  url: https://devin.ai/customers/rvtech
+- name: Mercedes-Benz
+  industry: automotive
+  use_cases:
+  - migration
+  - software delivery
+  summary: Introduced Devin for enterprise software work and modernization.
+  url: https://cognition.com/blog/mercedes-benz-cognition
+- name: Eight Sleep
+  industry: consumer
+  use_cases:
+  - software delivery
+  summary: Expanded Devin from a single team to engineering work across the company.
+  outreach_work: help build data pipelines and dashboards
+  url: https://devin.ai/customers/eight-sleep
+- name: Ripple Treasury
+  industry: finance
+  use_cases:
+  - bug triage
+  - regression testing
+  summary: Reproduced and tested issues in a Windows environment.
+  outreach_work: reproduce bugs and test fixes in a Windows environment
+  url: https://devin.ai/customers/ripple
+  first_touch_result: "75% Reduction in untriaged bug backlog"
+  first_touch_topics: [bug triage]
+- name: Nubank
+  industry: finance
+  subsector: banking
+  use_cases:
+  - data engineering
+  - migration
+  summary: Decomposed tightly coupled ETL jobs into more modular components.
+  outreach_work: break up tightly coupled ETL jobs
+  url: https://devin.ai/customers/nubank
+  first_touch_result: "8x engineering time efficiency gain"
+  first_touch_topics: [migration]
+  first_touch_cues: [ETL, data pipeline, data platform]
+- name: AngelList
+  industry: finance
+  use_cases:
+  - incident triage
+  summary: Used Devin to handle the first pass on engineering issues during on-call work.
+  outreach_work: investigate on-call engineering issues
+  url: https://devin.ai/customers/angellist-oncall
+  first_touch_result: "3.5x More incidents root-caused on first pass than with their homegrown agent, from 20% to 70%"
+  first_touch_topics: [incident triage]
+- name: Común
+  industry: finance
+  use_cases:
+  - incident triage
+  - software delivery
+  summary: Applied Devin to new payment features and engineering on-call tasks.
+  url: https://devin.ai/customers/comun
+- name: Crossmint
+  industry: finance
+  use_cases:
+  - integration
+  - software delivery
+  summary: Used Devin to maintain and extend the open-source GOAT integration toolkit.
+  outreach_work: maintain its open-source integration toolkit
+  url: https://devin.ai/customers/crossmint
+- name: EBANX
+  industry: finance
+  use_cases:
+  - integration
+  - software delivery
+  summary: Introduced Devin through a production engineering project and expanded it into the payment engineering
+    workflow.
+  outreach_work: build payment provider integrations
+  url: https://devin.ai/customers/ebanx
+  first_touch_result: "92% Share of merged PRs authored by Devin"
+  first_touch_topics: [integration]
+  first_touch_cues: [payment, payments, payment provider]
+- name: AngelList
+  industry: finance
+  use_cases:
+  - migration
+  summary: Used parallel agents to divide work on a software migration.
+  outreach_work: divide migration work across parallel agents
+  url: https://devin.ai/customers/angellist
+  first_touch_result: "5.2x faster Redshift → Snowflake migration"
+  first_touch_topics: [migration]
+  first_touch_cues: [Redshift, Snowflake, data warehouse]
+- name: Itaú
+  industry: finance
+  subsector: banking
+  use_cases:
+  - migration
+  summary: Migrated legacy .NET applications to Java.
+  outreach_work: migrate legacy .NET services to Java
+  url: https://devin.ai/customers/itau
+  first_touch_result: "6x faster .NET -> Java migration of 59 services"
+  first_touch_topics: [migration]
+  first_touch_cues: [.NET, Java, core banking, legacy]
+- name: Ramp
+  industry: finance
+  use_cases:
+  - regression testing
+  - technical debt
+  summary: Delegated maintenance and test performance work.
+  outreach_work: fix slow and flaky tests
+  url: https://devin.ai/customers/ramp
+  first_touch_result: "10,000+ hrs Saved each month on rote tasks"
+  first_touch_topics: [technical debt]
+- name: Citi
+  industry: finance
+  use_cases:
+  - software delivery
+  summary: Discussed deploying Devin in engineering and reducing reliance on external technology vendors.
+  url: https://www.citigroup.com/rcs/citigpa/storage/public/Earnings/Q32026/3q26-citigroup-earnings-transcript.pdf
+- name: Hippo
+  industry: finance
+  use_cases:
+  - software delivery
+  summary: Integrated agents into software delivery for a home insurance business.
+  url: https://devin.ai/customers/hippo
+- name: Bilt
+  industry: finance
+  use_cases:
+  - software delivery
+  - workflow automation
+  summary: Used Devin for engineering automation and routine software work.
+  url: https://devin.ai/customers/bilt
+- name: FE fundinfo
+  industry: finance
+  use_cases:
+  - technical debt
+  - workflow automation
+  summary: Used engineering automation to work through maintenance and technical debt.
+  sponsor_result: "10% immediate increase in engineering capacity from automated test generation, security fixes, and modernization work"
+  url: https://devin.ai/customers/fefundinfo
+  first_touch_result: "3 days of manual QA work saved every two weeks through automated testing tools"
+  first_touch_topics: [regression testing]
+- name: Evinova
+  industry: healthcare
+  use_cases:
+  - bug triage
+  - documentation
+  summary: Used Devin to prepare regulated-development documentation and investigate bugs.
+  outreach_work: draft software requirements from its codebase and Jira tickets
+  url: https://devin.ai/customers/evinova
+- name: Compiled Health
+  industry: healthcare
+  use_cases:
+  - regression testing
+  - software delivery
+  summary: Translated clinical guidelines into executable logic and evaluated the results.
+  outreach_work: build automated checks for clinical decision logic
+  url: https://devin.ai/customers/compiledhealth
+- name: Latent Health
+  industry: healthcare
+  use_cases:
+  - workflow automation
+  summary: Applied background coding agents to engineering work for a healthcare automation platform.
+  url: https://devin.ai/customers/latent
+- name: GE Aerospace
+  industry: industrials
+  use_cases:
+  - engineering planning
+  summary: Turned requirements into user stories grounded in existing repositories.
+  outreach_work: turn feature requests into user stories grounded in its codebase
+  url: https://devin.ai/customers/geaerospace
+- name: Crosby
+  industry: legal
+  use_cases:
+  - bug triage
+  - workflow automation
+  summary: Delegated legal-workflow engineering tasks and initial investigation of bugs.
+  url: https://devin.ai/customers/crosby
+- name: Tavrn
+  industry: legal
+  use_cases:
+  - incident triage
+  - workflow automation
+  summary: Used background agents for engineering operations and incident investigation.
+  outreach_work: investigate production alerts
+  url: https://devin.ai/customers/tavrn
+- name: Litera
+  industry: legal
+  use_cases:
+  - regression testing
+  summary: Applied Devin to quality engineering and automated tests.
+  outreach_work: develop and run regression tests
+  url: https://devin.ai/customers/litera
+  first_touch_result: "40% Increased test coverage"
+  first_touch_topics: [regression testing]
+- name: Finch Legal
+  industry: legal
+  use_cases:
+  - software delivery
+  summary: Delegated product engineering work and merged agent-authored changes into its codebase.
+  url: https://devin.ai/customers/finch
+- name: Odyssey Logistics
+  industry: logistics
+  use_cases:
+  - migration
+  - software delivery
+  summary: Put AI-assisted software engineering into production with Cognizant.
+  outreach_work: migrate legacy shipment workflows to a new platform
+  url: https://news.cognizant.com/2026-09-23-Cognizant-and-Cognition-put-autonomous-AI-engineering-into-production-at-Odyssey-Logistics,-with-a-37-percent-net-cost-saving
+- name: The Citation Group
+  industry: professional services
+  use_cases:
+  - migration
+  - regression testing
+  - technical debt
+  summary: Delegated bounded engineering tasks and measured review effort and code quality.
+  outreach_work: modernize a legacy compliance application
+  url: https://devin.ai/customers/thecitationgroup
+- name: Gap Inc.
+  industry: retail
+  use_cases:
+  - incident triage
+  summary: Investigated e-commerce incidents and prepared fixes for human review.
+  url: https://devin.ai/customers/gap
+- name: Wayfair
+  industry: retail
+  use_cases:
+  - migration
+  - regression testing
+  summary: Used a stalled database migration and regression testing to evaluate Devin.
+  outreach_work: move a stalled database migration forward
+  url: https://devin.ai/customers/wayfair
+- name: Gumroad
+  industry: retail
+  use_cases:
+  - software delivery
+  - workflow automation
+  summary: Built support automation and used agents to prepare pull requests.
+  outreach_work: turn feature ideas into pull requests and investigate support bugs
+  url: https://devin.ai/customers/gumroad
+- name: Rohlik Group
+  industry: retail
+  use_cases:
+  - software delivery
+  - workflow automation
+  summary: Introduced coding agents across e-commerce engineering workflows.
+  outreach_work: review pull requests for its grocery platform
+  url: https://devin.ai/customers/rohlikgroup
+- name: Modal
+  industry: technology
+  use_cases:
+  - CI
+  - documentation
+  - incident triage
+  summary: Applied Devin to on-call first response, CI hardening and engineering documentation.
+  outreach_work: investigate production alerts and harden CI tests
+  url: https://devin.ai/customers/modal
+  first_touch_result: "80% Incidents where Devin produces a useful early investigation"
+  first_touch_topics: [incident triage]
+- name: Airbyte
+  industry: technology
+  use_cases:
+  - bug triage
+  - documentation
+  - integration
+  summary: Maintained connectors and APIs, investigated issues and updated documentation.
+  outreach_work: triage and fix data connector issues
+  url: https://devin.ai/customers/airbyte
+  first_touch_result: "700+ Integrations whose docs are kept up-to-date by Devin"
+  first_touch_topics: [integration]
+  first_touch_cues: [connectors, documentation]
+- name: Hamming
+  industry: technology
+  use_cases:
+  - bug triage
+  - regression testing
+  summary: Used Devin to improve workflows that evaluate and fix issues in voice agents.
+  url: https://devin.ai/customers/hamming
+- name: AHEAD
+  industry: technology
+  use_cases:
+  - documentation
+  - regression testing
+  summary: Generated Salesforce tests and documented MuleSoft integrations.
+  url: https://devin.ai/customers/ahead
+- name: Reducto
+  industry: technology
+  use_cases:
+  - incident triage
+  summary: Delegated initial on-call investigation to Devin.
+  url: https://devin.ai/customers/reducto
+- name: Linktree
+  industry: technology
+  use_cases:
+  - integration
+  - workflow automation
+  summary: Used the Devin API to automate engineering workflows and help ship integrations.
+  url: https://devin.ai/customers/linktree
+- name: The Access Group
+  industry: technology
+  use_cases:
+  - migration
+  summary: Rebuilt a long-running legacy application to work on the web.
+  url: https://devin.ai/customers/access-group
+- name: WPP Enterprise Solutions
+  industry: technology
+  use_cases:
+  - migration
+  - software delivery
+  summary: Used Devin to deliver modernization work on a client engagement for Halfords.
+  url: https://devin.ai/customers/wpp-enterprise-solutions
+- name: Comarch
+  industry: technology
+  use_cases:
+  - migration
+  - technical debt
+  summary: Modernized a mature codebase and reduced the manual work needed to update it.
+  outreach_work: modernize its legacy ERP codebase
+  url: https://devin.ai/customers/comarch
+- name: Eon
+  industry: technology
+  use_cases:
+  - regression testing
+  - software delivery
+  summary: Used background agents for feature development and tests on a cloud data product.
+  url: https://devin.ai/customers/eon
+- name: Exa
+  industry: technology
+  use_cases:
+  - regression testing
+  - software delivery
+  summary: Built and rolled out a testing contract across multiple services with Devin.
+  outreach_work: standardize testing across services
+  url: https://devin.ai/customers/exa
+- name: Gamma
+  industry: technology
+  use_cases:
+  - regression testing
+  - software delivery
+  summary: The customer index describes teaching Devin to reproduce slides pixel for pixel.
+  url: https://devin.ai/customers
+- name: Basis
+  industry: technology
+  use_cases:
+  - software delivery
+  summary: Ran engineering tasks in parallel with cloud agents at an accounting software company.
+  url: https://devin.ai/customers/basis
+- name: Cognizant
+  industry: technology
+  use_cases:
+  - software delivery
+  summary: Partnered with Cognition to introduce Devin into enterprise software delivery.
+  url: https://cognition.com/blog/cognizant-cognition
+- name: Endava
+  industry: technology
+  use_cases:
+  - software delivery
+  summary: Rolled out Devin to software delivery teams and their client projects.
+  url: https://devin.ai/customers/endava
+- name: Infosys
+  industry: technology
+  use_cases:
+  - software delivery
+  summary: Integrated Devin into enterprise delivery workflows through its Cognition partnership.
+  url: https://cognition.com/blog/infosys-cognition
+- name: Melius
+  industry: technology
+  use_cases:
+  - software delivery
+  summary: Used agents to take engineering tasks from assignment to pull request.
+  url: https://devin.ai/customers/melius
+- name: Mercor
+  industry: technology
+  use_cases:
+  - software delivery
+  summary: Used background agents to extend the hours during which engineering work moved forward.
+  url: https://devin.ai/customers/mercor

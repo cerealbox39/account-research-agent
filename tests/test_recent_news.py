@@ -1,7 +1,7 @@
 from agent.evidence_sources import recency_cutoff
 from datetime import date
 
-from agent.news import collect_recent_news, news_topic
+from agent.news import collect_preferred_news, collect_recent_news, news_topic
 from agent.report_facts import _select_why_now_rows, recent_news
 from agent.sources import Exa, MissingSnapshot
 
@@ -100,6 +100,75 @@ def test_exa_search_without_dates_keeps_existing_payload():
     exa.search("uob.com.sg company newsroom", category="company")
     _, payload = exa.snapshots.calls[0]
     assert "startPublishedDate" not in payload and "contents" not in payload
+
+
+def test_saved_serpapi_key_does_not_replace_exa_and_empty_opt_in_falls_back(monkeypatch):
+    monkeypatch.delenv("ACCOUNT_SEARCH_PROVIDER", raising=False)
+    monkeypatch.setenv("SERPAPI_API_KEY", "test-only")
+    exa = news_exa([])
+    google_calls = []
+
+    def empty_google(*args):
+        google_calls.append(args)
+        return {"status": "empty", "results": []}
+
+    monkeypatch.setattr(exa, "_google_search", empty_google)
+    exa.search("UOB latest news")
+    assert not google_calls
+    monkeypatch.setenv("ACCOUNT_SEARCH_PROVIDER", "serpapi")
+    exa.search("UOB latest news")
+    assert len(google_calls) == 1
+    assert len(exa.snapshots.calls) == 2
+
+
+def test_serpapi_search_filters_domains_and_retains_only_dated_readable_news(tmp_path, monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+    from agent import sources
+
+    monkeypatch.setenv("SERPAPI_API_KEY", "test-only")
+    monkeypatch.setenv("ACCOUNT_SEARCH_PROVIDER", "serpapi")
+    article = "https://techcrunch.com/airwallex"
+
+    def google(url):
+        params = parse_qs(urlsplit(url).query)
+        assert params["tbm"] == ["nws"]
+        assert "site:techcrunch.com" in params["q"][0]
+        return {"data": {"news_results": [
+            {"link": article, "title": "Airwallex funding", "date": "Jun 25, 2026"},
+            {"link": "https://example.com/news", "title": "Unrelated", "date": "Jun 25, 2026"},
+        ]}}
+
+    monkeypatch.setattr(sources, "json_request", google)
+    monkeypatch.setattr(sources.CompanySite, "fetch", lambda *args, **kwargs: {
+        "status": "ok", "text": "Airwallex raised $320 million in Series H funding.",
+    })
+    exa = Exa(sources.Snapshots(False, tmp_path), sources.Spend(1))
+    result = exa.search("Airwallex funding", category="news", start_published_date="2026-01-01",
+                        include_domains=["techcrunch.com"], text_chars=200)
+    assert result["results"] == [{
+        "url": article, "title": "Airwallex funding", "publishedDate": "2026-06-25",
+        "text": "Airwallex raised $320 million in Series H funding.",
+    }]
+    assert "test-only" not in (tmp_path / result["snapshot"]).read_text()
+
+
+def test_preferred_news_uses_publishers_and_labels_macro_publication_dates():
+    exa = news_exa([
+        {"url": "https://techcrunch.com/uob-funding", "title": "UOB issues covered bonds to fund regional growth",
+         "publishedDate": "2026-11-23"},
+        {"url": "https://techwireasia.com/apac-policy", "title": "Asia Pacific regulators introduce new rules for digital infrastructure",
+         "publishedDate": "2026-11-24"},
+        {"url": "https://unrelated.example/apac-policy", "title": "Asia Pacific regulators introduce new rules for digital infrastructure",
+         "publishedDate": "2026-11-24"},
+    ])
+    sources, facts = collect_preferred_news(trace(), "uob.com.sg", exa)
+    assert [payload["includeDomains"] for _, payload in exa.snapshots.calls] == [
+        ["techinasia.com"], ["techcrunch.com"], ["techcrunch.com"], ["links.sgx.com"],
+        ["businesstimes.com.sg", "techwireasia.com", "techday.asia"],
+    ]
+    assert [fact["topic"] for fact in facts] == ["funding_round", "macro_news"]
+    assert facts[1]["date_basis"] == "publication"
+    assert all("unrelated.example" not in source["url"] for source in sources)
 
 
 def test_recency_cutoff_handles_leap_day():

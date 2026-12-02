@@ -7,7 +7,8 @@ import yaml
 
 from agent import _keys, company, core, model, run, sources
 
-NAMES = ("GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY")
+NAMES = ("OPENAI_API_KEY", "GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SERPAPI_API_KEY",
+         "TAVILY_API_KEY", "OPENROUTER_API_KEY")
 
 
 @pytest.fixture
@@ -25,8 +26,10 @@ def test_local_keys_save_partial_updates_and_return_status_only(local_file, monk
     assert not local_file.exists()
     assert core.set_local_keys(GEMINI_API_KEY="fake-local-openai") is None
     assert core.set_local_keys(EXA_API_KEY="fake-local-exa", OPENAI_MODEL="gpt-4o-mini") is None
+    assert core.set_local_keys(TAVILY_API_KEY="fake-local-tavily", OPENROUTER_API_KEY="fake-local-openrouter") is None
     assert yaml.safe_load(local_file.read_text()) == {
         "GEMINI_API_KEY": "fake-local-openai", "EXA_API_KEY": "fake-local-exa", "OPENAI_MODEL": "gpt-4o-mini",
+        "TAVILY_API_KEY": "fake-local-tavily", "OPENROUTER_API_KEY": "fake-local-openrouter",
     }
     if os.name == "posix":
         assert stat.S_IMODE(local_file.stat().st_mode) == 0o600
@@ -34,12 +37,40 @@ def test_local_keys_save_partial_updates_and_return_status_only(local_file, monk
     monkeypatch.setenv("EXA_API_KEY", "")
     status = core.key_status()
     assert status == {
+        "OPENAI_API_KEY": {"present": False, "source": "missing", "local": False},
         "GEMINI_API_KEY": {"present": True, "source": "env", "local": True},
         "OPENAI_BASE_URL": {"present": False, "source": "missing", "local": False},
         "OPENAI_MODEL": {"present": True, "source": "local", "local": True},
         "EXA_API_KEY": {"present": True, "source": "local", "local": True},
+        "SERPAPI_API_KEY": {"present": False, "source": "missing", "local": False},
+        "TAVILY_API_KEY": {"present": True, "source": "local", "local": True},
+        "OPENROUTER_API_KEY": {"present": True, "source": "local", "local": True},
     }
     assert "fake-" not in json.dumps(status)
+
+
+def test_saved_serpapi_key_powers_live_search_without_echoing_the_key(local_file, monkeypatch):
+    monkeypatch.setenv("ACCOUNT_SEARCH_PROVIDER", "serpapi")
+    secret = "fake-local-serpapi"
+    calls = []
+
+    def request(url):
+        calls.append(url)
+        return {"status": "ok", "data": {"organic_results": [
+            {"link": "https://example.com/", "title": "Example"},
+        ]}}
+
+    monkeypatch.setattr(core, "json_request", request)
+    monkeypatch.setattr(sources, "json_request", request)
+    core.validate_provider_keys({"SERPAPI_API_KEY": secret})
+    core.set_local_keys(SERPAPI_API_KEY=secret)
+    client = sources.Exa(sources.Snapshots(False, local_file.parent.parent), sources.Spend(1))
+    result = client.search("Example")
+    assert result["provider"] == "serpapi"
+    assert all(secret in url for url in calls)
+    assert secret not in json.dumps(result)
+    assert secret not in json.dumps(core.key_status())
+    assert secret not in json.dumps(core.local_key_settings())
 
 
 def test_local_key_settings_prefill_only_saved_url_and_model(local_file, monkeypatch):
@@ -63,7 +94,7 @@ def test_local_key_settings_prefill_only_saved_url_and_model(local_file, monkeyp
 
 def test_live_provider_clients_use_local_settings_with_environment_override(local_file, monkeypatch):
     core.set_local_keys(
-        GEMINI_API_KEY="fake-local-openai", OPENAI_BASE_URL="https://models.example/v1",
+        OPENROUTER_API_KEY="fake-local-openai", OPENAI_BASE_URL="https://models.example/v1",
         OPENAI_MODEL="openai/gpt-4o-mini", EXA_API_KEY="fake-local-exa",
     )
     monkeypatch.setenv("EXA_API_KEY", "fake-environment-exa")
@@ -76,9 +107,9 @@ def test_live_provider_clients_use_local_settings_with_environment_override(loca
         return {"data": {"results": []}}
 
     def model_request(url, *, headers, payload):
-        assert url == "https://models.example/v1/chat/completions"
+        assert url == "https://openrouter.ai/api/v1/chat/completions"
         assert headers["Authorization"] == "Bearer fake-local-openai"
-        assert payload["model"] == "openai/gpt-4o-mini"
+        assert payload["model"] == "openrouter/free"
         return {"data": {"choices": [{"message": {"content": "{}"}}],
                          "usage": {"prompt_tokens": 1, "completion_tokens": 1}}}
 
@@ -89,18 +120,18 @@ def test_live_provider_clients_use_local_settings_with_environment_override(loca
 
 
 @pytest.mark.parametrize("use_env_key", [True, False])
-def test_openai_request_uses_only_settings_from_its_keys_source(local_file, monkeypatch, use_env_key):
+def test_openrouter_uses_environment_key_before_local(local_file, monkeypatch, use_env_key):
     core.set_local_keys(
-        GEMINI_API_KEY="fake-local-key", OPENAI_BASE_URL="https://local.example/v1",
+        OPENROUTER_API_KEY="fake-local-key", OPENAI_BASE_URL="https://local.example/v1",
         OPENAI_MODEL="openai/gpt-4o-mini",
     )
     if use_env_key:
-        monkeypatch.setenv("GEMINI_API_KEY", "fake-env-key")
-        expected = ("https://api.openai.com/v1/chat/completions", "Bearer fake-env-key", "gpt-4o-mini")
+        monkeypatch.setenv("OPENROUTER_API_KEY", "fake-env-key")
+        expected = ("https://openrouter.ai/api/v1/chat/completions", "Bearer fake-env-key", "openrouter/free")
     else:
         monkeypatch.setenv("OPENAI_BASE_URL", "https://env.example/v1")
         monkeypatch.setenv("OPENAI_MODEL", "gemini-3.1-flash-lite")
-        expected = ("https://local.example/v1/chat/completions", "Bearer fake-local-key", "openai/gpt-4o-mini")
+        expected = ("https://openrouter.ai/api/v1/chat/completions", "Bearer fake-local-key", "openrouter/free")
 
     def request(url, *, headers, payload):
         assert (url, headers["Authorization"], payload["model"]) == expected
@@ -124,15 +155,15 @@ def test_offline_replay_never_reads_keys(local_file, monkeypatch, tmp_path, with
     assert trace["pipeline_status"]["drafts"] == "complete"
 
 
-@pytest.mark.parametrize("keys,missing", [({}, "EXA_API_KEY, GEMINI_API_KEY"),
-                                          ({"EXA_API_KEY": "fake-exa"}, "GEMINI_API_KEY"),
-                                          ({"GEMINI_API_KEY": "fake-openai"}, "EXA_API_KEY")])
+@pytest.mark.parametrize("keys,missing", [({}, "TAVILY_API_KEY, OPENROUTER_API_KEY"),
+                                          ({"TAVILY_API_KEY": "fake-tavily"}, "OPENROUTER_API_KEY"),
+                                          ({"OPENROUTER_API_KEY": "fake-router"}, "TAVILY_API_KEY")])
 def test_live_research_error_lists_only_missing_required_keys(local_file, keys, missing):
     core.set_local_keys(**keys)
     with pytest.raises(sources.ResearchError) as error:
         company.research_company({"mode": "live"}, {"max_spend": 1})
     assert str(error.value) == (f"Missing keys for live mode: {missing}. "
-                                "Set them in the Settings UI, in config/local-keys.yml, or as environment variables.")
+                                "Set them in config/local-keys.yml or as environment variables.")
 
 
 def test_invalid_settings_errors_do_not_echo_contents(local_file):
@@ -161,7 +192,7 @@ def test_invalid_local_base_url_does_not_create_store(local_file, base_url):
     ("OPENAI_BASE_URL", "http://model.example/v1",
      "OPENAI_BASE_URL must be an absolute HTTPS URL without credentials or a fragment"),
     ("OPENAI_MODEL", "fake-unsupported-model",
-     "OPENAI_MODEL must be one of: gpt-4o-mini, openai/gpt-4o-mini, gemini-3.1-flash-lite"),
+     "OPENAI_MODEL must be one of: gpt-4o-mini, openai/gpt-4o-mini, gpt-6.1-terra, gemini-3.1-flash-lite"),
 ])
 def test_invalid_openai_override_leaves_existing_store_unchanged(local_file, invalid_key, invalid_value, message):
     core.set_local_keys(EXA_API_KEY="fake-saved-exa", OPENAI_MODEL="gemini-3.1-flash-lite")

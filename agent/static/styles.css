@@ -3982,3 +3982,51 @@ dialog .intro {
 .draft-toolbar button { min-width: var(--control-compact); min-height: var(--control-compact); border-radius: var(--radius-control); }
 .rich-body { min-height: 14rem; padding: var(--space-3); white-space: pre-wrap; overflow-wrap: anywhere; font-weight: var(--weight-normal); }
 .rich-body:focus-visible { outline: var(--focus-ring); border-radius: var(--radius-control); }
+
+.panel.feedback-queue {
+  display: grid;
+  gap: 16px;
+  padding: clamp(16px, 3vw, 24px);
+  background: #f4f6f7;
+}
+.feedback-log-heading, .feedback-entry-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.feedback-log-heading h2, .feedback-entry p, .feedback-queue .feedback-log-link {
+  margin: 0;
+}
+.feedback-entry {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  padding: 20px;
+  border-radius: var(--radius-card);
+  background: var(--canvas);
+  overflow-wrap: anywhere;
+}
+.feedback-entry-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.feedback-entry-tags .red { color: var(--red) }
+.feedback-entry-tags .amber { color: var(--amber) }
+.feedback-entry blockquote {
+  margin: 0;
+  padding-left: 12px;
+  border-left: 3px solid #b4bdc1;
+  font-size: var(--type-subheading);
+}
+.feedback-entry blockquote, .feedback-entry p { white-space: pre-wrap }
+.feedback-comment-label, .feedback-entry-footer code {
+  color: var(--muted);
+  font-size: var(--type-caption);
+}
+.feedback-comment-label { display: block; margin-bottom: 4px }
+.feedback-entry-footer .actions { margin: 0 0 0 auto; flex-wrap: wrap }
+.feedback-queue .feedback-log-link { color: var(--muted); padding-top: 4px }
+.feedback-log-link a { color: var(--link) }

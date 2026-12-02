@@ -510,7 +510,7 @@ def cmd_doctor(_args):
     try:
         trace = json.loads((demo / "trace.json").read_text(encoding="utf-8"))
         sequence = yaml.safe_load((demo / "sequence.yml").read_text(encoding="utf-8"))
-        found = bool(trace["contacts"] and trace["run_id"] == sequence["run_id"]
+        found = bool(trace["input"]["domain"] == "dbs.com" and trace["run_id"] == sequence["run_id"]
                      and all((demo / file).is_file() for file in ("linkedin.yml", "reviewed-outreach.yml")))
     except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError):
         found = False

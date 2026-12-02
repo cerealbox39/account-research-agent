@@ -103,9 +103,6 @@ const state = {
   outreachHistoryVersion: 0,
   outreachHistoryLoading: false,
   outreachHistoryError: '',
-  gmail: null,
-  gmailConnectionBusy: false,
-  gmailSync: null,
   gmailSyncError: '',
   report: 'summary',
   contact: null,
@@ -362,7 +359,6 @@ function resetRunState() {
   state.outreachHistoryVersion += 1;
   state.outreachHistoryLoading = false;
   state.outreachHistoryError = '';
-  state.gmailSync = null;
   state.gmailSyncError = '';
   state.approval = {};
   const review = state.review;
@@ -2560,30 +2556,6 @@ function renderOutreachDrafts() {
   }).join('') : '<p class="empty">Select at least one contact to build a plan.</p>'}<div class="actions"><button data-action="navigate" data-screen="contacts">Change contacts</button><button data-action="navigate" data-screen="feedback">Feedback & rules</button></div><details><summary>Sequence settings · Proof · Rules · Talk tracks · Focus signal</summary><div class="detail-body"><p>Choose a contact to edit its draft, focus signal and use of notes.</p>${renderLookalike()}<p>Active rules version: ${escape(state.view.rules?.version || trace().versions?.rules || 'Unknown')}</p><p>Talk tracks are grounded in each contact’s saved evidence.</p><pre>${escape(JSON.stringify(state.view.sequence || [],null,2))}</pre></div></details></section>`;
 }
 
-async function loadGmailConnection() {
-  try {
-    state.gmail = await api('/api/connections/gmail');
-  } catch {
-    state.gmail = null;
-  }
-  if (state.screen === 'settings') render();
-  return state.gmail;
-}
-
-async function changeGmailConnection(operation) {
-  state.gmailConnectionBusy = true;
-  render();
-  try {
-    state.gmail = await api('/api/connections/gmail', {method:'POST', data:{operation}});
-    state.gmailSync = null;
-    state.gmailSyncError = '';
-    notice(operation === 'connect' ? 'Gmail connected. Use Refresh in Sent & replies to check for replies.' : 'Gmail disconnected.');
-  } finally {
-    state.gmailConnectionBusy = false;
-    render();
-  }
-}
-
 async function loadOutreachHistory({sync = false} = {}) {
   const version = ++state.outreachHistoryVersion;
   const run = encodeURIComponent(runID());
@@ -2591,20 +2563,18 @@ async function loadOutreachHistory({sync = false} = {}) {
   state.outreachHistoryError = '';
   if (sync) state.gmailSyncError = '';
   try {
-    const result = await api(`/api/runs/${run}/outreach-history`);
-    if (version !== state.outreachHistoryVersion) return;
-    state.outreachHistory = result;
-    if (sync && !trace().demo_fixture && (await loadGmailConnection())?.connected && version === state.outreachHistoryVersion
-        && isRepliesPage(state.screen)) {
+    if (sync && !trace().demo_fixture && isRepliesPage(state.screen)) {
       try {
-        const synced = await api(`/api/runs/${run}/gmail-replies`, {method:'POST', data:{}});
-        if (version !== state.outreachHistoryVersion) return;
-        state.outreachHistory = synced;
-        state.gmailSync = synced.gmail_sync;
+        const history = await api(`/api/runs/${run}/gmail-replies`, {method:'POST', data:{}});
+        if (version === state.outreachHistoryVersion) state.outreachHistory = history;
+        return;
       } catch (error) {
-        if (version === state.outreachHistoryVersion) state.gmailSyncError = error.message;
+        if (version !== state.outreachHistoryVersion) return;
+        state.gmailSyncError = error.message;
       }
     }
+    const history = await api(`/api/runs/${run}/outreach-history`);
+    if (version === state.outreachHistoryVersion) state.outreachHistory = history;
   } catch (error) {
     if (version === state.outreachHistoryVersion) state.outreachHistoryError = error.message;
   } finally {
@@ -3824,12 +3794,6 @@ document.addEventListener('click', async event => {
       case 'refresh-gtm-engineer':
         await loadGtmEngineer();
         break;
-      case 'connect-gmail':
-        await changeGmailConnection('connect');
-        break;
-      case 'disconnect-gmail':
-        await changeGmailConnection('disconnect');
-        break;
       case 'refresh-outreach-history':
         await loadOutreachHistory({sync: isRepliesPage(state.screen)});
         break;
@@ -4478,23 +4442,6 @@ document.addEventListener('change', async event => {
   }
   if (control.id === 'view-as') {
     navigate(control.value);
-    return;
-  }
-  if (control.matches?.('[data-gmail-client]')) {
-    const file = control.files?.[0];
-    if (!file) return;
-    try {
-      if (file.size > 65536) throw new Error('Choose the small JSON file downloaded from Google Cloud.');
-      let data;
-      try { data = JSON.parse(await file.text()); }
-      catch { throw new Error('Choose a valid Google Desktop OAuth JSON file.'); }
-      state.gmail = await api('/api/connections/gmail/client', {method:'POST', data});
-      render();
-      notice('OAuth file saved. Click Connect Gmail to sign in.');
-    } catch (error) {
-      control.value = '';
-      notice(error.message);
-    }
     return;
   }
   if (control.id === 'gtm-account') {

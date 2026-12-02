@@ -3017,13 +3017,10 @@ test('Gmail only syncs on a connected Sent and replies visit or explicit refresh
     state.screen='outreach';
     api=async (path, options)=>{
       calls.push([path, options?.method]);
-      if(path==='/api/connections/gmail') return {connected:true,configured:true};
       return {entries:[],reply_tags:[],gmail_sync:{checked:1,imported:1,unmatched:0}};
     };`);
   await run('loadOutreachHistory({sync:true})');
   assert.deepEqual(calls.map(([path,method])=>[path,method]), [
-    ['/api/runs/run/outreach-history',undefined],
-    ['/api/connections/gmail',undefined],
     ['/api/runs/run/gmail-replies','POST'],
   ]);
   assert.doesNotMatch(run('renderOutreachHistory()'), /Gmail reply sync|Connect Gmail|Desktop app OAuth/);
@@ -3033,8 +3030,8 @@ test('Gmail only syncs on a connected Sent and replies visit or explicit refresh
   await run("state.screen='drafts'; loadOutreachHistory()");
   assert.deepEqual(calls.map(([path])=>path), ['/api/runs/run/outreach-history']);
   calls.length=0;
-  await run("state.screen='settings'; loadGmailConnection()");
-  assert.deepEqual(calls.map(([path])=>path), ['/api/connections/gmail']);
+  await run("state.screen='outreach'; trace().demo_fixture='dbs'; loadOutreachHistory({sync:true})");
+  assert.deepEqual(calls.map(([path])=>path), ['/api/runs/run/outreach-history']);
 });
 
 test('History groups runs by account and Accounts exposes the latest report and outreach', () => {

@@ -168,6 +168,8 @@ def sync_gmail(run_id):
     from .gmail import reply_service, reply_status
     from .gmail_replies import lookup_replies
 
+    if not reply_status()["connected"]:
+        return {**load_history(run_id), "gmail_sync": {"checked": 0, "imported": 0, "unmatched": 0}}
     entries, notes_by_run, seen = [], {}, set()
     for trace in _account_traces(run_id):
         rid = trace["run_id"]
@@ -185,7 +187,7 @@ def sync_gmail(run_id):
                             "match": notes.get(entry["id"], {}).get("gmail_match"),
                             "since": _millis(outbound.get("prepared_at") or trace.get("research_date")),
                             "message_id": outbound.get("gmail_message_id")})
-    if not reply_status()["connected"] or not entries:
+    if not entries:
         return {**load_history(run_id), "gmail_sync": {"checked": 0, "imported": 0, "unmatched": 0}}
 
     checked = imported = 0

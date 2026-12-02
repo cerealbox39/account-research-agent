@@ -1,18 +1,27 @@
-# account-research-agent
-Local account research agent for Cognition AEs — research, buying centres, evidence, drafts, dry-run send, feedback loop
+# Account Cracker
 
-## Account Cracker — local web interface
+Research accounts, identify contacts, draft outreach, and track replies in a local web app.
 
-See the [startup guide](STARTUP.md) for first-time setup, restart commands, state charts, and troubleshooting.
+## Run the DBS demo
 
-```sh
+On macOS or Linux, install Git and Python 3.10 or later with `venv` and `pip`. On Windows, use a Linux shell in WSL for these commands. The first install needs internet access. The demo then runs offline without provider keys, a database, or a frontend build.
+
+```bash
+git clone --branch landing-design-pilot https://github.com/cerealbox39/account-research-agent.git
+cd account-research-agent
+python3 -m venv .venv
+source .venv/bin/activate
 python -m pip install -e '.[serve]'
-agent serve --offline
+agent serve --offline --port 8173
 ```
 
-Open **http://127.0.0.1:8000** and select **Open DBS demo**. The same light-only, responsive interface works on desktop and phone widths. No login, database, cloud service, frontend build or API keys are needed for offline replay. The server binds only to `127.0.0.1` or `localhost`. Use `--port 8173` to choose another local port.
+Open [Account Cracker](http://127.0.0.1:8173). Select **Open DBS demo**, then **Draft outreach** and choose a contact. Select **Email** or **LinkedIn** to see their drafts. Each demo launch creates a fresh editable copy of the bundled DBS report, including its fictional CRM notes.
 
-On the home screen, **Demo** offers the bundled DBS Group example. Choose **Open DBS demo** for a fresh copy of saved DBS run `r_040128_e232`, including its research and empty outreach sequence, plus fictional CRM notes under Internal Data. Save **Tavily** and **OpenAI** under **API keys**, return to the home screen, and choose **Live**. Type a company name and select a suggested domain. An **Exa** key enables backup search and indexed text when Tavily has no usable results. For companies that web search providers miss, you can enter the official domain directly.
+To resume later, stop the server with Ctrl+C. From the same checkout, run `source .venv/bin/activate` and `agent serve --offline --port 8173` again. Open **Search history**, expand DBS, and select the saved run. Keep the checkout and its `runs/` directory. For updates and troubleshooting see the [startup guide](STARTUP.md).
+
+## Enable Live research
+
+From the activated environment, install the [Tavily research backend](#tavily-report-and-ai-overview). Start the app with `agent serve --port 8173`, open **API Keys**, and save a Tavily key plus either an OpenAI or OpenRouter key. Select **Live** and search for a company or enter its official domain. OpenAI enables the draft writing and review pass. OpenRouter supports research and template drafts, but a Live LinkedIn note needs OpenAI review before copying. Provider usage may incur charges.
 
 Use **Sources → Add source** to supply a public URL to a live run. You can also attach a public, text-based PDF up to 20 MB and use its public URL as the citation. The app starts a fresh run and keeps the original in History.
 
@@ -20,9 +29,9 @@ Use **UI editor** in the bottom right to select an element, describe a change, a
 
 The UI and CLI call `agent.core` and share the saved trace. The research header shows sourced industry, HQ, employee count and funding details; missing values stay **Unknown**. Research includes linked sources, buying centres and contact verification. Highlight a passage, then choose **Add note** for a pinned comment or **Send feedback** to flag outdated, wrong or missing information, or suggest a change. Corrections and source URLs are optional. **View comments** opens the timestamped list and jumps back to each passage. On phones, the round notebook button opens **My notes** in a bottom sheet; desktop keeps the sidebar. **Send feedback** routes research corrections, app bugs, and draft feedback to the in-app **GTM Engineer** inbox. The same view lets you filter requests and saved runs by account. Live research success is completed live runs divided by finished live runs, including partial and failed runs.
 
-Use **View history** on the landing page (or **History** after opening an account) to reopen saved research, newest first, without starting another run. The research summary shows private CRM notes when supplied and customer-profile similarity from Core. Similar Devin customers are labelled as a **similarity heuristic**, not evidence of an account relationship; private CRM notes are display-only and stay out of outreach and exports.
+Use **Search history** to reopen saved research, newest first, without starting another run. The research summary shows private CRM notes when supplied and customer-profile similarity from Core. Similar Devin customers are labelled as a **similarity heuristic**, not evidence of an account relationship; private CRM notes are display-only and stay out of outreach and exports.
 
-Choose **Draft outreach** on a contact to prepare an editable sequence. New and regenerated drafts use the [Devin outreach guide](config/devin-outreach.md). Start with a Day 1 email and LinkedIn note, then follow up by email on Days 4 and 7. **Add email** extends the sequence for that contact. **Introduction** has separate requests for a Cognition Partner and a Personal Connection. Review and approve email drafts before opening them in Gmail. Sending happens in Gmail. LinkedIn and introductions are copy-only. Earlier drafts and delivery records are accessible in saved runs.
+Choose **Draft outreach** on a contact to prepare an editable sequence. New and regenerated drafts use the [Devin outreach guide](config/devin-outreach.md). Start with a Day 0 email and LinkedIn note, then follow up by email on Days 3 and 7. **Introduction** has separate requests for a Cognition Partner and a Personal Connection. Review and approve email drafts before opening them in Gmail. Sending happens in Gmail. LinkedIn and introductions are copy-only. Earlier drafts and delivery records are accessible in saved runs.
 
 Use a disposable clone (including `.git`) for exploratory rule/settings tests: approving a rule makes a local Git commit, and settings update tracked files. If reusing an editable install, confirm `python -c 'import agent.core; print(agent.core.__file__)'` points to that clone before changing anything.
 
@@ -41,14 +50,14 @@ Run these commands from the Account Cracker repository root to install the pinne
 
 ```sh
 bash scripts/install-tavily-research.sh
-agent serve
+agent serve --port 8173
 ```
 
-Add **Tavily** and **OpenAI** keys under **API keys**, then start a fresh Live run. Detailed Report uses the upstream Company Research Agent for query planning, Tavily search, relevance filtering and text extraction. Account Cracker turns that evidence into cited bullets under **Company**, **Industry**, **Financial**, and **News**. The adapter runs up to three Tavily searches per category, followed by extraction of curated pages. Tavily credits are billed separately from OpenAI usage.
+Add Tavily plus OpenAI or OpenRouter under **API Keys**, then start a fresh Live run. Detailed Report uses the upstream Company Research Agent for query planning, Tavily search, relevance filtering and text extraction. Account Cracker turns that evidence into cited bullets under **Company**, **Industry**, **Financial**, and **News**. The adapter runs up to three Tavily searches per category, followed by extraction of curated pages. Tavily credits are billed separately from OpenAI usage.
 
 When an OpenAI key is set, GPT-6.1 Terra handles query planning, company facts, contacts, evidence, report writing, drafts, and feedback analysis. The app uses low reasoning effort, bounded output, and the run’s spend cap. With an OpenRouter key alone, the app uses `openrouter/free` or the `:free` model set in `ACCOUNT_REPORT_OPENROUTER_MODEL`. To reuse a compatible Company Research Agent checkout with its own `.venv`, set `ACCOUNT_TAVILY_RESEARCH_ROOT`.
 
-AI Overview uses the matching Imagine.ai profile for its eight-metric Snapshot, deployment details, leadership, reporting lines, AI Org Map, use cases, signals, and questions. Profile links point to the external references or named people's profiles supplied by the report. Snapshot displays values and context without links. Inferred reporting lines retain their qualification. When no profile is available and an OpenAI key is set, Terra uses cited web search for this section. Available Account Cracker findings fill any gaps. Recent Job Postings verifies individual listings on the company’s careers site or its recruiting platform. Key contacts show public LinkedIn profile links and role start months when sourced. **Send outreach** opens that contact’s drafts for review.
+AI Overview uses the matching Imagine.ai profile for its eight-metric Snapshot, deployment details, leadership, reporting lines, AI Org Map, use cases, signals, and questions. Profile links point to the external references or named people's profiles supplied by the report. Snapshot displays values and context without links. Inferred reporting lines retain their qualification. When no profile is available and an OpenAI key is set, Terra uses cited web search for this section. Available Account Cracker findings fill any gaps. Recent Job Postings verifies individual listings on the company’s careers site or its recruiting platform. Key contacts show public LinkedIn profile links and role start months when sourced. **Draft outreach** opens that contact’s drafts for review.
 
 The Summary starts with the recommended next step. With an OpenAI key, it uses the Detailed Report and AI Overview to infer engineering pressures and a bounded Devin pilot. Each Live run fetches official Devin product pages, model documentation, and release notes. Matching customer examples come from the local industry and use-case catalog in `data/devin_case_studies.yml`.
 
@@ -96,7 +105,7 @@ accounts:
 
 Notes are matched by exact account domain and shown only in the local company summary. They are not passed to the model, saved in run traces, or used as outreach evidence. The separate checked-in `data/crm.yml` contains confirmed public Devin customers and their official sources. The lookalike label is a similarity heuristic, not a claim about the researched account.
 
-A domain can be supplied with `--domain` if the name does not resolve uniquely. Install Poppler's `pdftotext` for direct PDF extraction; it is not needed for replay. Outbound email defaults to dry run.
+A domain can be supplied with `--domain` if the name does not resolve uniquely. PDF extraction uses Poppler’s `pdftotext` when available and falls back to the installed Python PDF reader. Outbound email defaults to dry run.
 
 ## Buying centres
 
@@ -125,7 +134,7 @@ In the interactive loop, choose a contact ID and touch number to review the draf
 
 The never-invent check treats generated and rep-edited text the same. Exempt non-claim copy must match the exact code-rendered wording for its template, such as `Hi <first name>,`, `Best,`, `Could we scope a pilot?`, or `Would you feel comfortable introducing me to <intro person>?`. The connector gets one email; the sourced, under-100-word passage to forward is enclosed by the exact standalone markers `--- Forwardable blurb ---` and `--- End forwardable blurb ---`. Indonesian and Vietnamese use fixed translations of the offer, CTA, and intro lines; the greeting and sign-off stay the same. The names must come from a sourced contact or warm-path record; a missing source blocks Send. If no permitted ask names the intro target, the intro step is marked blocked instead of saving incomplete copy.
 
-Eligible direct English migration emails introduce Devin and include a relevant public customer example when available. The first email uses a role-aware opener (omitting unconfirmed roles) and a conditional 15-minute intro ask. The final follow-up stays on the same migration, suggests a small Devin pilot, and prefers a different case study. The meeting duration is allowed only in the exact intro question.
+Eligible direct English migration emails introduce Devin and include a relevant public customer example when available. The first email uses a sourced, conversational opener and a role-specific question. For current guide sequences, Day 3 changes the angle and asks for 15 minutes this week. Day 7 closes with one short priority or referral question.
 
 Everything else—including an arbitrary question, “Thanks for reading,” or a P.S. attached to or following the sign-off—must match a fact with a source URL and event date. Unsupported text blocks Send; it is not a warning you can acknowledge. Pilot details and unverified case-study suggestions remain in draft metadata for review, not in sendable copy.
 

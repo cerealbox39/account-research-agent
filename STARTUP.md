@@ -23,7 +23,7 @@ Keep that terminal running. Open [Account Cracker on port 8173](http://127.0.0.1
 Stop the running app with **Ctrl+C** in its server terminal. Then run:
 
 ```bash
-git switch landing-design-pilot && git pull --ff-only origin landing-design-pilot
+git pull --ff-only
 ```
 
 After the pull succeeds, activate the environment and start the server:

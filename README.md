@@ -7,7 +7,7 @@ Research a company, choose a contact, and draft outreach in a local web app. Sta
 On macOS or Linux, install Git and Python 3.10 or later with `venv` and `pip`. On Windows, use a Linux shell in WSL for these commands. The first install needs internet access. The demo then runs offline without provider keys, a database, or a frontend build.
 
 ```bash
-git clone --branch landing-design-pilot https://github.com/cerealbox39/account-research-agent.git
+git clone https://github.com/cerealbox39/account-research-agent.git
 cd account-research-agent
 python3 -m venv .venv
 source .venv/bin/activate

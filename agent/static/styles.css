@@ -1315,35 +1315,99 @@ details[open]>summary::before {
 
 .gtm-columns {
   align-items: start;
+  padding: var(--space-3);
+  border-radius: var(--radius-card);
+  background: #c8d6db;
 }
 
 .gtm-columns > .panel {
   display: flex;
   flex-direction: column;
-  block-size: clamp(16rem, 50vh, 32rem);
+  block-size: clamp(18rem, 50vh, 32rem);
   min-inline-size: 0;
   margin: 0;
+  padding: var(--space-4);
+  border: 0;
+  background: #f4f6f7;
+  box-shadow: none;
 }
 
+.gtm-columns .panel-head { min-height: var(--control-compact); margin-bottom: var(--space-3) }
+.gtm-columns .panel-head h2 { margin: 0 }
 .gtm-columns > .panel[data-collapsed="true"] { block-size: auto; align-self: start }
 .gtm-columns [data-collapsed="true"] .collapse-toggle { transform: rotate(0deg) }
-.gtm-scroll { min-block-size: 0; overflow: auto; scrollbar-gutter: stable }
-
-.gtm-columns .row-body {
-  min-width: 0;
+.gtm-scroll { min-block-size: 0; overflow: auto }
+.gtm-table-wrap, .gtm-run {
+  background: var(--canvas);
+  border-radius: var(--radius-card);
   overflow-wrap: anywhere;
 }
 
-.gtm-columns .row-body p,
-.gtm-columns blockquote {
-  white-space: pre-wrap;
+.gtm-table-wrap { padding: 0 var(--space-3) }
+.gtm-requests { table-layout: fixed; font-size: var(--type-body) }
+.gtm-requests th {
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: var(--type-body);
 }
+.gtm-requests th:first-child { width: 33% }
+.gtm-requests th:last-child { width: 6.5rem }
+.gtm-requests td { min-width: 0; padding: var(--space-3) var(--space-2) var(--space-3) 0 }
+.gtm-requests td:last-child { padding-right: 0 }
+.gtm-requests td strong, .gtm-run-identity strong { display: block; margin-bottom: var(--space-1) }
+.gtm-requests small, .gtm-run small { display: block; color: var(--muted); font-size: var(--type-caption) }
+.gtm-requests .gtm-request-link { display: block; color: var(--ink); text-decoration: none; margin-bottom: var(--space-1) }
+.gtm-requests .gtm-request-link:is(:hover,:focus-visible) { color: var(--link); text-decoration: underline }
+.gtm-draft { background: #eeebff; color: #49379a }
+.gtm-columns .amber { color: var(--amber) }
+.gtm-columns .green { color: var(--green) }
+.gtm-evidence { margin-top: var(--space-2); padding: 0; border: 0 }
+.gtm-evidence blockquote { margin: var(--space-2) 0; white-space: pre-wrap }
+
+.gtm-run { margin: 0; padding: 0; border: 2px solid transparent }
+.gtm-run + .gtm-run { margin-top: var(--space-2) }
+.gtm-run[open] { border-color: var(--blue) }
+.gtm-run > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  color: var(--ink);
+  border-radius: var(--radius-card);
+}
+.gtm-run > summary::before, .gtm-run > summary::-webkit-details-marker { display: none }
+.gtm-run-identity { flex: 1; min-width: 0; font-size: var(--type-subheading) }
+.gtm-chevron {
+  display: grid;
+  place-items: center;
+  width: var(--control-compact);
+  height: var(--control-compact);
+  border-radius: 50%;
+  background: var(--soft);
+}
+.gtm-chevron::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.gtm-run[open] > summary .gtm-chevron::after { transform: translateY(2px) rotate(225deg) }
+.gtm-run-body { padding: 0 var(--space-3) var(--space-3) }
+.gtm-run-stats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--space-2); margin: 0 }
+.gtm-run-stats > div { background: var(--bg); border-radius: var(--radius-control); padding: var(--space-2) }
+.gtm-run-stats dd { margin: var(--space-1) 0 0; color: var(--ink); font-size: var(--type-body) }
+.gtm-open-run { margin-top: var(--space-3) }
 
 @media (max-width: 720px) {
   .detail-card-pair.gtm-columns,
-  .gtm-metrics {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  .gtm-metrics { grid-template-columns: minmax(0, 1fr) }
+  .gtm-columns > .panel { padding: var(--space-3) }
+}
+@media (max-width: 420px) {
+  .gtm-requests th:last-child { width: 4.8rem }
+  .gtm-requests .tag { white-space: normal; line-height: 1.25 }
 }
 
 .key-insight {

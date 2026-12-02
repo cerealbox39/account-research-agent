@@ -1661,7 +1661,7 @@ test('provider setup shows presence and source but never credential values', () 
   assert.doesNotMatch(html, /type="password"[^>]*\bvalue=/);
   assert.doesNotMatch(html, /Gemini|Exa API key|SerpAPI/);
   assert.ok(html.includes("API keys are required for Live mode to power research analysis and outreach drafts."));
-  assert.match(html, /<h1>Connections<\/h1>/);
+  assert.match(html, /<h1>API Keys<\/h1>/);
   assert.doesNotMatch(html, /start-live-research|draft-preferences-form/);
 });
 
@@ -3032,6 +3032,18 @@ test('Gmail only syncs on a connected Sent and replies visit or explicit refresh
   calls.length=0;
   await run("state.screen='outreach'; trace().demo_fixture='dbs'; loadOutreachHistory({sync:true})");
   assert.deepEqual(calls.map(([path])=>path), ['/api/runs/run/outreach-history']);
+});
+
+test('a Gmail sync error falls back to saved outreach history', async () => {
+  const run = browser();
+  run(`state.view={trace:{run_id:'run'}}; state.screen='outreach';
+    render=()=>{}; api=async path=>{
+      if(path.endsWith('/gmail-replies')) throw new Error('Mailbox unavailable');
+      return {entries:[{id:'saved'}],reply_tags:[]};
+    };`);
+  await run('loadOutreachHistory({sync:true})');
+  assert.equal(run('state.gmailSyncError'), 'Mailbox unavailable');
+  assert.equal(run('state.outreachHistory.entries[0].id'), 'saved');
 });
 
 test('History groups runs by account and Accounts exposes the latest report and outreach', () => {

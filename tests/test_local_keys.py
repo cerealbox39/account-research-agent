@@ -7,7 +7,7 @@ import yaml
 
 from agent import _keys, company, core, model, run, sources
 
-NAMES = ("GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SERPAPI_API_KEY",
+NAMES = ("OPENAI_API_KEY", "GEMINI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "EXA_API_KEY", "SERPAPI_API_KEY",
          "TAVILY_API_KEY", "OPENROUTER_API_KEY")
 
 
@@ -37,6 +37,7 @@ def test_local_keys_save_partial_updates_and_return_status_only(local_file, monk
     monkeypatch.setenv("EXA_API_KEY", "")
     status = core.key_status()
     assert status == {
+        "OPENAI_API_KEY": {"present": False, "source": "missing", "local": False},
         "GEMINI_API_KEY": {"present": True, "source": "env", "local": True},
         "OPENAI_BASE_URL": {"present": False, "source": "missing", "local": False},
         "OPENAI_MODEL": {"present": True, "source": "local", "local": True},
@@ -162,7 +163,7 @@ def test_live_research_error_lists_only_missing_required_keys(local_file, keys, 
     with pytest.raises(sources.ResearchError) as error:
         company.research_company({"mode": "live"}, {"max_spend": 1})
     assert str(error.value) == (f"Missing keys for live mode: {missing}. "
-                                "Set them in the Settings UI, in config/local-keys.yml, or as environment variables.")
+                                "Set them in config/local-keys.yml or as environment variables.")
 
 
 def test_invalid_settings_errors_do_not_echo_contents(local_file):
@@ -191,7 +192,7 @@ def test_invalid_local_base_url_does_not_create_store(local_file, base_url):
     ("OPENAI_BASE_URL", "http://model.example/v1",
      "OPENAI_BASE_URL must be an absolute HTTPS URL without credentials or a fragment"),
     ("OPENAI_MODEL", "fake-unsupported-model",
-     "OPENAI_MODEL must be one of: gpt-4o-mini, openai/gpt-4o-mini, gemini-3.1-flash-lite"),
+     "OPENAI_MODEL must be one of: gpt-4o-mini, openai/gpt-4o-mini, gpt-6.1-terra, gemini-3.1-flash-lite"),
 ])
 def test_invalid_openai_override_leaves_existing_store_unchanged(local_file, invalid_key, invalid_value, message):
     core.set_local_keys(EXA_API_KEY="fake-saved-exa", OPENAI_MODEL="gemini-3.1-flash-lite")

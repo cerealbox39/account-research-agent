@@ -3374,7 +3374,7 @@ function storedTone(value) {
 }
 
 function renderSettings() {
-  return `<section class="compact"><div class="heading"><h1>Connections</h1></div>
+  return `<section class="compact"><div class="heading"><h1>API Keys</h1></div>
     ${renderProviderSettings()}
   </section>`;
 }

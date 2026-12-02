@@ -81,13 +81,6 @@ class Core:
     def next_steps(self, run_id):
         return {}
 
-    def whatsapp_eligibility(self, run_id, contact_id):
-        return {"eligible": False, "reason": "No warm introduction."}
-
-    def prepare_whatsapp_draft(self, run_id, contact_id):
-        self.calls.append(("prepare-whatsapp", run_id, contact_id))
-        return {"id": "intro", "contact": contact_id, "touch": 1, "channel": "whatsapp"}
-
     def list_research_notes(self, run_id):
         raise NotImplementedError("Notes are not implemented")
 
@@ -158,18 +151,10 @@ def test_unknown_browser_fields_never_reach_send(backend):
     assert backend.core.calls == []
 
 
-def test_whatsapp_eligibility_and_preparation_are_owned_by_core(backend):
-    assert backend.get("r_demo")["whatsapp_eligibility"] == {
-        "linh": {"eligible": False, "reason": "No warm introduction."},
-    }
-    draft = backend.action("r_demo", "prepare-whatsapp", {"contact_id": "linh"})
-    assert draft["channel"] == "whatsapp"
-    assert backend.core.calls == [("prepare-whatsapp", "r_demo", "linh")]
-
-
-def test_missing_whatsapp_core_support_has_no_enabled_contacts(backend, monkeypatch):
-    monkeypatch.delattr(Core, "whatsapp_eligibility")
-    assert backend.get("r_demo")["whatsapp_eligibility"] == {}
+def test_retired_whatsapp_preparation_is_unavailable(backend):
+    assert "whatsapp_eligibility" not in backend.get("r_demo")
+    with pytest.raises(ValueError, match="Unknown action"):
+        backend.action("r_demo", "prepare-whatsapp", {"contact_id": "linh"})
 
 
 def test_send_keeps_core_default_and_does_not_swallow_block(backend):

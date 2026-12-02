@@ -1939,6 +1939,15 @@ for (const mode of ['offline', 'live']) test('Review step prepares and confirms 
     assert.equal(data.prefer_email, true);
   }
 
+  run(`notice=message=>{throw new Error(message)};state.review=null;
+    state.view.sequence=[{...draft,status:'sent'}];
+    state.view.pending_gmail_compose_ids=['prepared'];
+    trace().outcomes=[{id:'prepared',contact:'mei',touch:1,channel:'email',status:'sent',
+      to:'mei@uob.example',compose_url:'https://mail.google.com/mail/'}];`);
+  await click('retry-gmail');
+  assert.deepEqual(calls.filter(call=>call.name).slice(-5).map(call=>call.name),
+    ['open-tab','checks','send','navigate-gmail','checks']);
+
   const submit = source.indexOf("document.addEventListener('submit'");
   run(source.slice(submit, source.indexOf("\ndocument.addEventListener(", submit + 1)));
   run(`globalThis.FormData = class {};
@@ -1999,6 +2008,8 @@ test('reopening an unconfirmed email returns to review and reruns pre-send check
   assert.doesNotMatch(html, /Rules version|f_private_test/);
   assert.match(html, /data-action="approve-contact" *>Review step 2/);
   assert.match(html, /Gmail draft ready/);
+  assert.match(html, /data-action="retry-gmail">Send email/);
+  assert.doesNotMatch(html, /disabled title="Delivered drafts are read-only"/);
   assert.doesNotMatch(html, /Open in Gmail ↗/);
   assert.match(html, /use Review to mark it as sent/);
   assert.doesNotMatch(html, /su=Other/);

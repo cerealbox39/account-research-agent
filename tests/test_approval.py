@@ -1326,10 +1326,17 @@ def test_unconfirmed_email_can_repeat_review_until_marked_sent(compose_run, with
     scope = dict(contact_ids=["c_mei"], touch=1, prefer_email=True,
                  recipient_emails={"c_mei": "mei@uob.example"})
     send = dict(scope, approved=True, send_mode="gmail_compose")
+    trace = core.load_trace(compose_run)
+    draft = next(row for row in trace["drafts"] if row["id"] == "d_c_mei")
+    draft.update(offer="", original={"subject": draft["subject"], "text": draft["text"]})
+    core.save_trace(trace)
     prepared = core.send(compose_run, **send)["outcomes"][0]
     checks = core.run_checks(compose_run, **scope)
     assert next(row for row in checks if row["id"] == "sequence")["result"] == "pass"
-    assert core.send(compose_run, **send)["outcomes"][0]["id"] == prepared["id"]
+    core.edit_draft(compose_run, "c_mei", "email", 1, text=draft["text"], subject="Updated subject")
+    retry = core.send(compose_run, **send)
+    assert parse_qs(urlsplit(retry["compose"][0]["url"]).query)["su"] == ["Updated subject"]
+    assert retry["outcomes"][0]["id"] == prepared["id"]
     assert len(core.load_trace(compose_run)["outcomes"]) == 1
     update_history(compose_run, prepared["id"], operation="confirm")
     assert not core.send(compose_run, **send)["outcomes"]

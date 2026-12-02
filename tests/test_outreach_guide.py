@@ -495,3 +495,48 @@ def test_opening_touch_lints_the_first_sentence_after_the_greeting(kind, channel
     assert issue("DBS and Stripe are exploring agentic AI. I noticed your latest release.")
     assert not issue("I see that DBS and Stripe are exploring agentic AI.")
     assert not issue("DBS’s work with Stripe caught my eye.")
+
+
+def test_feedback_signal_count_and_length_with_sparse_research(warm_sequence, monkeypatch):
+    _, trace = warm_sequence()
+    trace.update(evidence=[], facts=[], drafts=[], research_date="2026-12-01")
+    trace["report_summary"] = {"why_now": [{"reason": "Example demonstrated payment integration tests.",
+        "url": "https://example.test/news", "event_date": "2026-11-25"}]}
+    prefs = dict(drafts.settings_for(), length="short", include_case_studies=False, email_signals=2)
+    monkeypatch.setattr(drafts, "settings_for", lambda: prefs)
+    short = drafts.research_drafts(trace, {}, contact_id="c_james")[0]
+    assert "fewer than two" in short["preference_notice"]
+    assert len(short["facts_used"]) == 1 and not short["proof"]
+    prefs["length"] = "standard"
+    standard = drafts.research_drafts(trace, {}, contact_id="c_james")[0]
+    assert standard["word_count"] > short["word_count"]
+
+
+def test_live_reviewer_cannot_approve_omitted_signal_or_unwanted_case(warm_sequence, monkeypatch):
+    from agent import outreach_writer
+
+    _, trace = warm_sequence()
+    trace.update(mode="live", evidence=[], facts=[], drafts=[], research_date="2026-12-01")
+    trace["report_summary"] = {"why_now": [
+        {"reason": "Example expanded payment testing across its platform.", "url": "https://example.test/pay", "event_date": "2026-11-22"},
+        {"reason": "Example introduced automated dispute reviews.", "url": "https://example.test/review", "event_date": "2026-11-20"}]}
+    prefs = dict(drafts.settings_for(), include_case_studies=False, email_signals=2)
+    monkeypatch.setattr(drafts, "settings_for", lambda: prefs)
+    monkeypatch.setattr(outreach_writer, "_live_keys", lambda *_: {"OPENAI_API_KEY": "test"})
+    attempts = []
+    def respond(snapshots, spend, key, prompt, payload):
+        assert payload["preferences"]["include_case_studies"] is False
+        if "proposals" in payload:
+            return {k: True for k in payload["proposals"]}
+        for ident, touch in payload["touches"].items():
+            if touch.get("required_account_signals"):
+                attempts.append(touch)
+                body = ("I see that Example expanded payment testing." if len(attempts) == 1 else
+                        "I see that Example expanded payment testing and introduced dispute reviews. EBANX uses Devin.")
+                return {ident: {"text": f"Hi James,\n\n{body}\n\nWould this be useful?\n\nBest,", "subject": "Testing"}}
+        return {}
+    monkeypatch.setattr(outreach_writer, "openai_json", respond)
+    first = drafts.research_drafts(trace, {}, contact_id="c_james")[0]
+    assert len(attempts) == 2 and all(len(t["required_account_signals"]) == 2 for t in attempts)
+    assert not first.get("writing_pass") and "EBANX" not in first["text"]
+    assert "dispute reviews" in first["text"] and "payment testing" in first["text"]

@@ -771,7 +771,10 @@ function render() {
   const back = canGoBack ? '<div class="page-back"><button type="button" data-action="go-back">← Back</button></div>' : '';
   $('#main').innerHTML = back + (screens[state.screen] || renderStart)();
   renderComments();
-  if (state.screen === 'research') attachCommentPins();
+  if (state.screen === 'research') {
+    markDisputedResearch();
+    attachCommentPins();
+  }
   updateSendGate();
 }
 
@@ -2859,11 +2862,12 @@ function renderSequence() {
     ${partner ? '' : tag(['confirmed','rep-confirmed'].includes(contact.role_status) ? '✓ ' + role : role)}${paused ? tag('Auto-paused', 'amber') : ''}</div></header>`
     + reachSelector(contact, active);
   if (intro) return header + `<section class="sequence-layout"><div class="sequence-main">${renderIntroduction(contact)}</div>${renderUsefulInformation(contact)}</section>`;
-  return header + `<section class="sequence-layout"><div class="sequence-main">${renderTimeline(steps.filter(item => !item.collapsed), draft)}${steps.some(item => item.collapsed) ? `<details class="cold-backup"><summary>Cold backup · fallback only</summary>${renderTimeline(steps.filter(item => item.collapsed), draft)}</details>` : ''}<article class="panel"><div class="panel-head"><h2>${draft ? `Step ${escape(draft.touch)} · ${escape(channelName(draft.channel))}` : 'Next-step draft'}</h2>${draft && !editing ? `<button class="icon" data-action="edit-draft" aria-label="Edit draft" ${['sent','opened','replied','bounced'].includes(step?.status) ? 'disabled title="Delivered drafts are read-only"' : ''}>✎</button>` : ''}</div>${editing ? renderEditDraft(draft) : `${draft ? `<div class="tags">${signalStrengthTag(draft)}</div>${draft.subject ? `<div class="subject">Subject: ${escape(draft.subject)}</div>` : ''}${draft.writing_notice && !draft.edit_diff ? `<p class="small">Awaiting AI approval · ${escape(draft.writing_notice)}</p>` : ''}<div class="draft">${needsLinkedInReview(draft) ? 'Regenerate this note for AI approval.' : draftBody(draft)}</div>${firstTouchContext(draft)}` : `<p class="empty">${unavailable('load_sequence') ? 'Drafting and sequences are awaiting the shared core.' : 'No draft for this contact yet.'}</p>`}<div class="actions"><button class="primary" data-action="approve-contact" ${!canReview ? 'disabled' : ''}>${draft?.channel === 'whatsapp' ? 'Review WhatsApp draft' : `Review step ${escape(draft?.touch || 1)}`}</button>${gmailCompose ? link(gmailCompose.compose_url, 'Open in Gmail ↗', 'secondary-link') : ''}${canRegenerate ? (needsLinkedInReview(draft) || (draft?.writing_notice && !draft.edit_diff && draft.channel === 'linkedin')
+  return header + `<section class="sequence-layout"><div class="sequence-main">${renderTimeline(steps.filter(item => !item.collapsed), draft)}${steps.some(item => item.collapsed) ? `<details class="cold-backup"><summary>Cold backup · fallback only</summary>${renderTimeline(steps.filter(item => item.collapsed), draft)}</details>` : ''}<article class="panel"><div class="panel-head"><h2>${draft ? `Step ${escape(draft.touch)} · ${escape(channelName(draft.channel))}` : 'Next-step draft'}</h2>${draft && !editing ? `<button class="icon" data-action="edit-draft" aria-label="Edit draft" ${['sent','opened','replied','bounced'].includes(step?.status) ? 'disabled title="Delivered drafts are read-only"' : ''}>✎</button>` : ''}</div>${editing ? renderEditDraft(draft) : `${draft ? `<div class="tags">${signalStrengthTag(draft)}</div>${draft.preference_notice ? `<p class="note-hint">${escape(draft.preference_notice)}</p>` : ''}${draft.subject ? `<div class="subject">Subject: ${escape(draft.subject)}</div>` : ''}${draft.writing_notice && !draft.edit_diff ? `<p class="small">Awaiting AI approval · ${escape(draft.writing_notice)}</p>` : ''}<div class="draft">${needsLinkedInReview(draft) ? 'Regenerate this note for AI approval.' : draftBody(draft)}</div>${firstTouchContext(draft)}` : `<p class="empty">${unavailable('load_sequence') ? 'Drafting and sequences are awaiting the shared core.' : 'No draft for this contact yet.'}</p>`}<div class="actions"><button class="primary" data-action="approve-contact" ${!canReview ? 'disabled' : ''}>${draft?.channel === 'whatsapp' ? 'Review WhatsApp draft' : `Review step ${escape(draft?.touch || 1)}`}</button>${gmailCompose ? link(gmailCompose.compose_url, 'Open in Gmail ↗', 'secondary-link') : ''}${canRegenerate ? (needsLinkedInReview(draft) || (draft?.writing_notice && !draft.edit_diff && draft.channel === 'linkedin')
     ? '<button data-action="retry-linkedin">Retry LinkedIn rewrite</button>' : '<button data-action="regenerate-contact">Regenerate</button>') : draft ? '' : '<button data-action="navigate" data-screen="contacts">Go to Draft outreach</button>'}${canCopyDraft(draft) ? '<button data-action="copy-draft">Copy</button>' : ''}${draft?.channel === 'linkedin' ? (recipientProfile ? link(recipientProfile,'Open profile ↗','secondary-link') : '<span class="small muted">Recipient profile not supplied.</span>') : ''}</div>${gmailCompose ? `<p class="note-hint">Send the email in Gmail, then use Review to mark it as sent.</p>` : ''}`}${paused ? '<p class="note-hint">Later steps stay paused after a reply. Nothing will be sent.</p>' : ''}${canRegenerate ? `<details><summary>Customise Draft</summary><form id="regenerate-form" class="detail-body"><label class="field">Focus signal<select name="focus_signal"><option value="">Use current focus</option>${evidence().map(card=>`<option value="${escape(card.id)}">${escape(label(card.signal))}</option>`).join('')}</select></label><label class="check-label" style="margin-top:15px"><input type="checkbox" name="use_notes">Use My notes when regenerating</label><div class="form-actions"><button type="submit">Regenerate with choices</button></div></form></details>` : ''}</article><article class="panel reply"><div class="panel-head"><h2>Latest reply</h2>${reply ? tag(label(reply.reply_tag || reply.status),'amber') : ''}</div>${reply ? `<p>${escape(reply.text || reply.reply || label(reply.reply_tag))}</p><p class="small muted" style="margin-top:13px">${escape(reply.next_action || 'Remaining steps are paused after a reply.')}</p>${reply.suggested_referral ? `<button style="margin-top:14px" data-action="open-contact" data-id="${escape(reply.suggested_referral)}">View ${escape(person(reply.suggested_referral)?.name || 'suggested referral')} ↗</button>` : ''}` : '<p class="empty">No reply recorded.</p>'}<details><summary>Record an outcome · Simulate a reply</summary><form id="outcome-form" class="detail-body"><div class="form-row"><label class="field">Outcome<select name="status"><option value="replied">Replied</option><option value="sent">Sent</option><option value="bounced">Bounced</option></select></label><label class="field">Reply tag<select name="reply_tag"><option value="Interested">Interested</option><option value="Not now">Not now</option><option value="Wrong person">Wrong person</option><option value="Unsubscribe">Unsubscribe</option></select></label></div><p class="note-hint">Save an outcome manually, or use <button type="button" data-action="navigate" data-screen="outreach">Outreach results</button> to sync Gmail replies.</p><div class="form-actions"><button type="submit" ${!draft ? 'disabled' : ''}>Save outcome</button></div></form></details></article></div>${renderUsefulInformation(contact)}</section>`;
 }
 
 const checkNames = {
+  disputed_fact: 'Flagged research in this draft',
   sourced_claims: 'Every claim has a source',
   verified_numbers: 'Numbers verified',
   domain_match: 'Company and email domain',
@@ -2880,10 +2884,10 @@ function checkDetail(check) {
     ? 'Substantive claims need a source; safe boilerplate is exempt. ' + detail : detail;
 }
 const approvalCheckCategories = [
-  ['Claims & facts sourced', ['sourced_claims', 'verified_numbers', 'swap_the_name']],
+  ['Claims & facts sourced', ['disputed_fact', 'sourced_claims', 'verified_numbers', 'swap_the_name']],
   ['Right person & company', ['domain_match', 'role_status']],
 ];
-const composeBlockingChecks = new Set(['hard_rules', 'length', 'whatsapp_warm', 'warm_path_checked', 'route_current', 'sequence']);
+const composeBlockingChecks = new Set(['disputed_fact', 'hard_rules', 'length', 'whatsapp_warm', 'warm_path_checked', 'route_current', 'sequence']);
 
 function groupApprovalChecks(checks) {
   return approvalCheckCategories.flatMap(([name, ids]) => {
@@ -3208,7 +3212,7 @@ function renderFeedbackForm() {
     </div>
     <div data-feedback-fields="research"${category === 'research' ? '' : ' hidden'}>
       <p class="note-hint">${excerpt ? 'Add a correction if needed.' : 'Describe what should change.'}</p>
-      ${excerpt ? `<blockquote>“${escape(excerpt.quote)}”</blockquote>` : ''}
+      ${excerpt ? `<blockquote>“${escape(excerpt.quote)}”</blockquote>` : '<label class="field">Passage to flag · optional<textarea name="quote" rows="2" placeholder="Paste the wording from the report"></textarea></label>'}
       <fieldset class="type-chips" aria-label="Research issue">${['outdated', 'wrong', 'missing', 'suggestion'].map(kind => `<label><input type="radio" name="kind" value="${kind}" ${kind === 'outdated' ? 'checked' : ''}><span>${escape(label(kind))}</span></label>`).join('')}</fieldset>
       <label class="field">Source URL · optional<input name="source_url" type="url" placeholder="https://"${category === 'research' ? '' : ' disabled'}></label>
     </div>
@@ -3247,7 +3251,7 @@ async function submitFeedback(data) {
     case 'research': {
       const sourceUrl = data.get('source_url');
       await action('research-feedback', {
-        ...(state.feedbackExcerpt || {section: 'General research'}),
+        ...(state.feedbackExcerpt || {section: 'General research', ...(data.get('quote') ? {quote: data.get('quote')} : {})}),
         kind: data.get('kind'),
         text,
         ...(sourceUrl ? {source_url: sourceUrl} : {})
@@ -3285,7 +3289,7 @@ function renderFeedback() {
   }).join('');
   return `${accountHeading()}<section class="compact"><div class="heading"><div><h1>Feedback & rules</h1><p class="subtitle">Candidates need your approval before they affect drafts.</p></div><div class="spacer"></div>${tag(`Version ${rules.version || trace().versions?.rules || 'Unknown'}`)}</div><section class="panel">${renderFeedbackForm()}${candidateRows ? `<details><summary>Review suggested rules</summary>${candidateRows}</details>` : ''}<details><summary>Saved draft edits</summary><div class="detail-body">${(trace().drafts || []).filter(draft=>draft.diff || draft.edit_diff).map(draft=>`<h3>${escape(person(contactId(draft))?.name || contactId(draft))}</h3><pre>${escape(typeof (draft.diff || draft.edit_diff) === 'string' ? draft.diff || draft.edit_diff : JSON.stringify(draft.diff || draft.edit_diff,null,2))}</pre>`).join('') || '<p>No saved draft edits.</p>'}</div></details></section>
     ${renderDraftPreferences()}
-    ${activeRulesEditor(rules.rules ? rules : state.settings.active_rules)}<section class="panel feedback-queue"><h2>Research & app feedback queue</h2>${(state.view.research_feedback || []).map(item=>`<article class="row"><div class="row-body"><h3>${escape(item.section)} · ${escape(item.kind)}</h3><p>${escape(item.text || item.quote)}</p><div class="meta">${escape(item.status)}</div>${item.status !== 'approved' && item.section !== 'Application bug' ? `<div class="actions" style="margin-top:10px"><button data-action="approve-research-feedback" data-id="${escape(item.id)}">Approve review</button>${item.source_url ? `<button data-action="refresh-research-source" data-id="${escape(item.id)}">Approve & refresh source</button>` : ''}</div>` : ''}</div></article>`).join('') || '<p class="empty">No queued reviews.</p>'}<p class="note-hint">View requests across accounts in the GTM Engineer inbox.</p></section></section>`;
+    ${activeRulesEditor(rules.rules ? rules : state.settings.active_rules)}<section class="panel feedback-queue"><h2>Research & app feedback queue</h2>${(state.view.research_feedback || []).map(item=>`<article class="row"><div class="row-body"><h3>${escape(item.section)} · ${escape(item.kind)}</h3>${item.quote ? `<blockquote>${escape(item.quote)}</blockquote>` : ''}<p>${escape(item.text || '')}</p>${['wrong','outdated'].includes(item.kind) && (item.quote || item.fact_id) ? tag('Excluded from outreach', 'amber') : ''}<div class="meta">${escape(item.status)}</div>${item.status !== 'approved' && item.section !== 'Application bug' ? `<div class="actions" style="margin-top:10px"><button data-action="approve-research-feedback" data-id="${escape(item.id)}">Approve review</button>${item.source_url ? `<button data-action="refresh-research-source" data-id="${escape(item.id)}">Approve & refresh source</button>` : ''}</div>` : ''}</div></article>`).join('') || '<p class="empty">No queued reviews.</p>'}<p class="note-hint">View requests across accounts in the GTM Engineer inbox.</p></section></section>`;
 }
 
 function sourcesTable(inReport = false) {
@@ -3391,10 +3395,14 @@ function renderDraftPreferences() {
           <label class="field">Language<select name="language">${Object.entries({en:'English',id:'Indonesian',vi:'Vietnamese'}).map(([value,text])=>`<option value="${value}" ${drafts.language === value ? 'selected' : ''}>${text}</option>`).join('')}</select></label>
           <label class="field">Subject lines<select name="subject_mode"><option value="ai" ${drafts.subject_mode === 'ai' ? 'selected' : ''}>Generate</option><option value="templated" ${drafts.subject_mode === 'templated' ? 'selected' : ''}>Use template</option></select></label>
         </div>
+        <div class="form-row">
+          <label class="field">Signals in opening email<select name="email_signals">${[1,2].map(n=>`<option value="${n}" ${(drafts.email_signals || 1) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+          <label class="field">Customer case studies<select name="include_case_studies"><option value="yes">Include when relevant</option><option value="no" ${drafts.include_case_studies === false ? 'selected' : ''}>Omit from outreach</option></select></label>
+        </div>
         <details><summary>Per-step instructions</summary><div class="detail-body">
           ${[[1,0],[3,3],[4,7]].map(([touch,day])=>`<label class="field">Day ${day} email<textarea name="instruction-${touch}" maxlength="5000">${escape(drafts.instructions?.[String(touch)] || '')}</textarea></label>`).join('')}
         </div></details>
-        <p class="note-hint">Saved preferences apply when you regenerate drafts.</p>
+        <p class="note-hint">Preferences apply to new drafts. Regenerate an existing draft to use them.</p>
         <div class="form-actions"><button class="primary" type="submit">Save preferences</button></div>
       </form>
     </article>`;
@@ -3561,6 +3569,18 @@ function quoteRange(element, quote) {
   range.setStart(first.node, first.offset);
   range.setEnd(last.node, last.offset + 1);
   return range;
+}
+
+function markDisputedResearch() {
+  const exclusions = state.view?.outreach_exclusions;
+  if (!exclusions?.fact_ids?.length && !exclusions?.quotes?.length) return;
+  for (const node of $$('[data-commentable]')) {
+    const words = (node.textContent || '').toLowerCase().match(/[\p{L}\p{N}_]+/gu) || [];
+    const passage = ` ${words.join(' ')} `;
+    if (exclusions.fact_ids.includes(node.dataset.factId) || exclusions.quotes.some(q => passage.includes(` ${q} `))) {
+      node.insertAdjacentHTML('beforeend', tag('Excluded from outreach', 'amber'));
+    }
+  }
 }
 
 function anchorFor(note) {
@@ -4326,9 +4346,10 @@ document.addEventListener('submit', async event => {
         }
         await setting({section:'drafts',changes:{
           tone:storedTone(data.get('tone')), length:data.get('length'), language:data.get('language'),
-          subject_mode:data.get('subject_mode'),
+          subject_mode:data.get('subject_mode'), email_signals:Number(data.get('email_signals')), include_case_studies:data.get('include_case_studies') === 'yes',
           instructions,
         }});
+        if (runID()) await loadRun();
         render();
         notice('Draft preferences saved. Regenerate to apply them.');
         break;

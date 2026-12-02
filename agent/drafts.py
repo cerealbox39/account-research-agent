@@ -7,6 +7,8 @@ import yaml
 from .cold_email import STYLE as FIRST_TOUCH_STYLE, compose_first_touch, role_angle
 from .draft_format import draft_bodies
 from . import outreach_guide, outreach_writer
+from .outreach_feedback import disputed, disputed_research
+from .trace import atomic_text
 from .company import evidence_date
 from .config import ROOT, document_version, load_yaml
 from .contact_research import add_source
@@ -91,12 +93,19 @@ def cold_template_kind(slot, first_followup_email, *, settings, is_pilot, object
     return None
 
 
-def settings_for(drafts=None):
-    settings = load_yaml("config/drafts.yml")
+def settings_for(drafts=None, *, root=None):
+    settings = {"email_signals": 1, "include_case_studies": True, **load_yaml("config/drafts.yml")}
+    local = (root or ROOT) / "config" / "drafts.local.yml"
+    if local.is_file():
+        settings.update(yaml.safe_load(local.read_text()) or {})
     if drafts:
         if set(drafts) - settings.keys():
             raise ValueError("Unknown draft setting")
         settings.update(drafts)
+    if type(settings["email_signals"]) is not int or settings["email_signals"] not in (1, 2):
+        raise ValueError("Choose one or two opening email signals")
+    if not isinstance(settings["include_case_studies"], bool):
+        raise ValueError("Choose whether to include case studies")
     days = settings["days"]
     if days not in ([0, 0, 3, 7], [1, 1, 4, 7]) and (not isinstance(days, list) or not 1 <= len(days) <= 3 or any(type(day) is not int or day < 0 for day in days)
             or days[0] != 0 or days != sorted(set(days))):
@@ -110,9 +119,10 @@ def settings_for(drafts=None):
     return redact(settings)
 
 
-def write_draft_settings(changes, *, root=ROOT):
-    settings = settings_for(changes)
-    (root / "config" / "drafts.yml").write_text(yaml.safe_dump(settings, sort_keys=False, allow_unicode=True), encoding="utf-8")
+def write_draft_settings(changes, *, root=None):
+    root = root or ROOT
+    settings = settings_for(changes, root=root)
+    atomic_text(root / "config" / "drafts.local.yml", yaml.safe_dump(settings, sort_keys=False, allow_unicode=True))
     return settings
 
 
@@ -889,6 +899,9 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
     existing.update((row["contact"], row["focus_signal"]) for row in previous_steps if row["status"] == "blocked")
     failed_writes = {r["id"]: r.get("writing_attempt", 1) for r in trace["drafts"] if r.get("writing_notice")}
     add_report_outreach_facts(trace)
+    prefs = settings_for()
+    holds = disputed_research(trace)
+    stamp = outreach_guide.preference_stamp(prefs)
     new = []
     for subject in selected:
         focus = next((card for card in cards if card["id"] == (focus_signal or existing.get(subject["id"]))), None)
@@ -905,7 +918,8 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
         strength, signal_label, angle = draft_signal_metadata(
             evidence, focus, has_facts=bool(ordered), target_name=subject["name"], facts=facts)
         match = match_customer(trace, [focus] if focus else [], for_outreach=True)
-        context, proof = outreach_guide.select_context(trace, subject, ordered, facts)
+        facts = {k: v for k, v in facts.items() if not disputed(holds, k, v["claim"])}
+        context, proof = outreach_guide.select_context(trace, subject, ordered, facts, prefs=prefs, holds=holds)
         plan = []
         for touch, (day, channel, kind, block) in enumerate([*outreach_guide.TOUCHES, *extras], 1):
             row = {"id": f"d_{subject['id']}_{touch:02}", "contact": subject["id"], "recipient": subject["name"],
@@ -920,11 +934,19 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
                 next_topic = context["followup_topic"]
                 row["guide"].update(topic=next_topic, trigger="")
                 row["proof"] = None
-                if block == outreach_guide.DAY3:
+                if block == outreach_guide.DAY3 and prefs["include_case_studies"]:
                     case = outreach_guide.matched_proof(trace, next_topic, subject.get("title", ""))
                     if case:
                         row["proof"] = outreach_guide.proof_record(case)
                         outreach_guide.register_proof(trace, row["proof"])
+            if row["proof"] and disputed(holds, row["proof"]["fact_id"], row["proof"]["published_metric"]):
+                row["proof"] = None
+            if stamp:
+                row["preference_stamp"] = stamp
+            if kind == "first_email" and prefs["email_signals"] == 2 and not context.get("second_signal"):
+                row["preference_notice"] = "Two signals requested. The research has fewer than two distinct, current signals."
+            if kind != "first_email":
+                row["guide"].pop("second_signal", None)
             if subject.get("given_name"):
                 row["given_name"] = subject["given_name"]
             plan.append(row)
@@ -935,7 +957,7 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
             if row["id"] in failed_writes:
                 row["writing_attempt"] = failed_writes[row["id"]] + 1
             proof = row.get("proof")
-            row["facts_used"] = [key for key in (row["guide"]["trigger"], proof and proof["fact_id"]) if key]
+            row["facts_used"] = [key for key in (row["guide"]["trigger"], row["guide"].get("second_signal"), proof and proof["fact_id"]) if key]
             title, text = outreach_guide.render(trace, row, facts)
             if row["kind"] == "first_email" and proof and len(text.split()) > hard_limits(rules)[0]:
                 row["proof"] = None
@@ -945,7 +967,7 @@ def research_drafts(trace, config, max_spend=None, *, contact_id=None, focus_sig
                 row["proof"] = None
                 row["facts_used"].remove(proof["fact_id"])
             row.update(subject=title, text=text)
-        outreach_writer.polish(trace, pending, facts, settings_for(), rules,
+        outreach_writer.polish(trace, pending, facts, prefs, rules,
                                config.get("max_spend", 5) if max_spend is None else max_spend, earlier=new)
         opening_subject = next((r["subject"] for r in [*pending, *trace.get("drafts", [])]
                                 if r.get("contact") == subject["id"] and r["kind"] == "first_email" and r.get("subject")), "")

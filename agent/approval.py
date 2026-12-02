@@ -7,6 +7,7 @@ from textwrap import shorten
 import yaml
 
 from . import outreach_guide, outreach_writer
+from .outreach_feedback import disputed, disputed_research
 from .cold_email import STYLE as FIRST_TOUCH_STYLE, first_touch_lines, verified_proof, role_angle, sponsor_impact_issue
 from .config import ROOT
 from .contacts import name_key
@@ -237,6 +238,8 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
     recipient_ids = contacts.keys() | {
         cid for draft in drafts if (cid := warm_intro_recipient_id(trace, draft))
     }
+    holds = disputed_research(trace)
+    disputed_ids = []
     all_facts = evidence_facts(trace)
     facts = {key: fact for key, fact in all_facts.items()
              if public_url(fact["url"]) and (iso_day(fact["event_date"]) or verified_proof(key, fact))}
@@ -253,6 +256,8 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
     limit = min((value for rule in hard_rules if (value := word_limit(rule)) is not None and value > 0), default=None)
     banned = [phrase.casefold() for rule in hard_rules for phrase in banned_phrases(rule)]
     for row in drafts:
+        if disputed(holds, None, row["text"]) or any(disputed(holds, k, all_facts.get(k, {}).get("claim")) for k in row["facts_used"]):
+            disputed_ids.append(row["id"])
         if (trace.get("mode") == "live" or row.get("guide")) and outreach_writer.duplicate_recipient_copy(row, row["text"], trace["drafts"]):
             duplicate_ids.append(row["id"])
         if outreach_writer.needs_linkedin_review(trace, row, all_facts):
@@ -415,6 +420,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
         missing_specificity += " for " + ", ".join(untailored)
     recipient_issue = domain_issue(trace, facts, recipient_emails, recipient_ids, aliases)
     return drafts, [
+        *([result("disputed_fact", "fail", with_drafts("A source was flagged as wrong or outdated. Regenerate this draft.", disputed_ids))] if disputed_ids else []),
         *([result("linkedin_review", "fail", with_drafts("LinkedIn copy needs OpenAI approval", pending_notes))] if pending_notes else []),
         result("sourced_claims", "fail" if claim_errors else "pass",
                with_drafts("Follow-up needs a verified customer result and its case-study link", missing_case_ids) if missing_case_ids else

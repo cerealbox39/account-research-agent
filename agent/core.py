@@ -627,7 +627,7 @@ def send(
     acknowledged = set(acknowledged_warnings)
     result = {"send_mode": send_mode, "checks": checks, "outcomes": [], "exports": {}}
     if gmail_compose:
-        blocking_checks = {"hard_rules", "length", "whatsapp_warm", "warm_path_checked", "route_current", "sequence"}
+        blocking_checks = {"disputed_fact", "hard_rules", "length", "whatsapp_warm", "warm_path_checked", "route_current", "sequence"}
         blocked = any(row["id"] in blocking_checks and row["result"] == "fail" for row in checks)
     else:
         blocked = any(row["result"] == "fail" or row["result"] == "warn" and row["id"] not in acknowledged

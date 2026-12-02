@@ -1,10 +1,11 @@
 """Polish one contact's outreach touches together, retaining the source-backed fallback."""
 import re
 
+from .outreach_feedback import disputed, disputed_research, text_key
 from .outreach_guide import DBS_EMAIL_REVISION
 from .config import load_yaml
 from .contacts import greeting_name
-from .cold_email import ANGLE_COPY, SPONSOR_IMPACT_RULE, role_angle, sponsor_impact_issue
+from .cold_email import ANGLE_COPY, SPONSOR_IMPACT_RULE, proof_catalog, role_angle, sponsor_impact_issue
 from .model import openai_json
 from .sources import ResearchError, Snapshots, Spend, _live_keys, public_url, stable_key
 
@@ -18,7 +19,9 @@ For each email, choose a consequence and a question specific to this person's fu
 care about operational capacity, a chief data and transformation officer about rollout and adoption,
 and a chief risk officer about evidence a reviewer needs. A generic title such as CRO needs remit evidence.
 Use other_recipient_emails to avoid recycling another recipient's argument, even with different wording.
-A name substitution alone fails review."""
+A name substitution alone fails review. Include each required_account_signal with a distinct, identifiable
+detail when supplied. Reject a proposal that omits either signal. When include_case_studies is false,
+omit peer names, peer outcomes and case links even if previous messages used them."""
 
 
 CLIENT_READY = """Read the draft aloud as the rep. The opening should give this recipient a reason to
@@ -106,9 +109,24 @@ def duplicate_recipient_copy(row, text, peers):
                and normalized(peer["text"], peer) == body for peer in peers)
 
 
+def missing_signal(row, text, facts):
+    guide = row.get("guide") or {}
+    if not guide.get("second_signal"):
+        return False
+    first, second = (set(text_key(facts[guide[key]]["claim"]).split()) for key in ("trigger", "second_signal"))
+    words = set(text_key(text).split())
+    stop = {"with", "this", "that", "said", "reported", "from", "into", "have", "their", "more", "about"}
+    for distinctive in (first - second, second - first):
+        anchors = {w for w in distinctive - stop if len(w) >= 4 or w.isdigit()}
+        if anchors and not anchors & words:
+            return True
+    return False
+
+
 def polish(trace, rows, facts, settings, rules, cap, earlier=()):
     if trace["mode"] != "live":
         if trace.get("demo_fixture") == "dbs" and trace.get("source_run_id") == "r_040128_e232":
+            holds = disputed_research(trace)
             copies = load_yaml("data/demos/dbs/reviewed-outreach.yml")
             for row in rows:
                 if row.get("channel") not in {"email", "linkedin"}:
@@ -118,7 +136,7 @@ def polish(trace, rows, facts, settings, rules, cap, earlier=()):
                     row["guide"]["dbs_email_revision"] = DBS_EMAIL_REVISION
                 else:
                     row["guide"]["dbs_linkedin_revision"] = 1
-                if copy:
+                if copy and not disputed(holds, None, copy["text"]):
                     row.update(subject=copy["subject"], text=copy["text"],
                                writing_pass={**copy, "source_signature": signature(row, facts)})
         return
@@ -132,9 +150,16 @@ def _polish_channel(trace, touches, facts, settings, rules, cap, channel, earlie
     from .drafts import NUMBERS, hard_limits, validate_copy
 
     write, review = (LINKEDIN_WRITE, LINKEDIN_REVIEW) if channel == "linkedin" else (PROMPT, VERIFY)
-    peers = [*trace.get("drafts", []), *earlier]
+    holds = disputed_research(trace)
+    peers = [r for r in [*trace.get("drafts", []), *earlier]
+             if not disputed(holds, None, r.get("text")) and not any(
+                 disputed(holds, k, facts.get(k, {}).get("claim")) for k in r.get("facts_used", []))]
     spend = Spend(cap)
     spend.add(trace["totals"])
+    omitted_peers = []
+    if settings.get("include_case_studies") is False:
+        account = trace["input"]["name"].casefold()
+        omitted_peers = [c["name"] for c in proof_catalog() if c["name"].casefold() not in account]
     pending = touches
     fallback = "OpenAI review did not approve a rewrite."
     try:
@@ -142,7 +167,7 @@ def _polish_channel(trace, touches, facts, settings, rules, cap, channel, earlie
         if not key:
             fallback = "Connect OpenAI to polish this draft."
             return
-        prefs = {k: settings[k] for k in ("tone", "length", "language", "subject_mode")}
+        prefs = {k: settings[k] for k in ("tone", "length", "language", "subject_mode", "email_signals", "include_case_studies") if k in settings}
         contact = next((c for c in trace.get("contacts", []) if c["id"] == touches[0].get("contact")), {})
         angle = role_angle(contact) if contact.get("title") else None
         if angle == "budget_owner":
@@ -163,7 +188,7 @@ def _polish_channel(trace, touches, facts, settings, rules, cap, channel, earlie
         pains = (trace.get("report_summary") or {}).get("pain_points") or []
         payload["possible_pain_points"] = [
             {"hypothesis": p.get("inference") or p["claim"], "source": p["url"]} for p in pains
-            if public_url(p.get("url")) and (p.get("inference") or p.get("claim")) and p.get("devin_relevance") != "no"
+            if not disputed(holds, None, p.get("claim"), p.get("inference")) and public_url(p.get("url")) and (p.get("inference") or p.get("claim")) and p.get("devin_relevance") != "no"
         ][:3]
         for r in touches:
             payload["touches"][r["id"]] = {"channel": r["channel"], "day": r.get("day"), "subject": r["subject"], "text": r["text"],
@@ -171,6 +196,8 @@ def _polish_channel(trace, touches, facts, settings, rules, cap, channel, earlie
                 "facts": [facts[k] for k in r["facts_used"]], "proof": r.get("proof")}
             if r["kind"] in {"first_email", "linkedin_note"} and r["guide"].get("starter"):
                 payload["touches"][r["id"]]["required_starter"] = r["guide"]["starter"]
+            if secondary := r["guide"].get("second_signal"):
+                payload["touches"][r["id"]]["required_account_signals"] = [facts[k]["claim"] for k in (r["guide"]["trigger"], secondary)]
             if r.get("writing_attempt"):
                 payload["touches"][r["id"]]["writing_attempt"] = r["writing_attempt"]
         if channel == "email":
@@ -187,6 +214,15 @@ def _polish_channel(trace, touches, facts, settings, rules, cap, channel, earlie
                 if not isinstance(candidate, dict):
                     continue
                 text, subject = candidate.get("text"), candidate.get("subject")
+                if isinstance(text, str) and missing_signal(row, text, facts):
+                    issues[row["id"]] = "Include a recognisable detail from each selected account signal."
+                    continue
+                if isinstance(text, str) and any(re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text, re.I) for name in omitted_peers):
+                    issues[row["id"]] = "Omit the customer case study as requested."
+                    continue
+                if isinstance(text, str) and disputed(holds, None, text):
+                    issues[row["id"]] = "Remove the disputed account statement."
+                    continue
                 if angle == "budget_owner" and isinstance(text, str) and sponsor_impact_issue(text):
                     issues[row["id"]] = SPONSOR_IMPACT_RULE
                     continue

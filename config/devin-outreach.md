@@ -226,3 +226,7 @@ Hi [Name],
 Is [specific engineering task] a priority this year, or should I leave it here?
 
 Best,
+
+## Saved rep preferences
+
+Use the signal count selected in Feedback for the opening email. When two are requested, include two distinct, current, sourced account developments if available. Keep the follow-up cadence. When the rep omits case studies, leave customer proof and case links out of email and LinkedIn. Exclude evidence flagged as wrong or outdated from draft facts and review.

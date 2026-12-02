@@ -10,6 +10,7 @@ from threading import RLock
 from uuid import uuid4
 
 
+from .outreach_feedback import disputed_research
 from .outreach_guide import stale_openers, templates as outreach_templates
 from .account_names import dbs_demo_candidate, rerun_target
 from .evidence import evidence_facts
@@ -274,7 +275,9 @@ class CoreBackend:
             delivered = {s["id"] for s in steps if s.get("status") in {"sent", "opened", "replied", "bounced"}}
             notes = [r for r in trace.get("drafts", []) if r.get("channel") == "linkedin" and r["id"] not in delivered]
             facts = evidence_facts(trace) if notes and trace.get("mode") == "live" else {}
+            disputed_ids, disputed_quotes = disputed_research(trace)
             return {
+                "outreach_exclusions": {"fact_ids": sorted(disputed_ids), "quotes": sorted(disputed_quotes)},
                 "pending_linkedin_review": [r["id"] for r in notes if needs_linkedin_review(trace, r, facts)],
                 "pending_gmail_compose_ids": pending_gmail_compose_ids(trace),
                 "trace": trace,

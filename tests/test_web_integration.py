@@ -620,3 +620,46 @@ def test_saved_dbs_opener_refreshes_on_reopen_and_regenerate(tmp_path, monkeypat
         refreshed = next(d for d in saved["trace"]["drafts"] if d["id"] == opener["id"])
         assert refreshed["text"].startswith("Hi Derrick,\n\nI see that DBS and Stripe")
         assert contact not in saved["stale_openers"]
+
+
+def test_feedback_preferences_and_disputed_facts_reach_next_dbs_draft(tmp_path, monkeypatch):
+    from agent import drafts, outreach_feedback, outreach_writer
+
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    monkeypatch.setattr(outreach_feedback, "ROOT", tmp_path)
+    for folder in ("config", "knowledge", "rules"):
+        (tmp_path / folder).mkdir()
+    for file in ("knowledge/positioning.md", "rules/rep-rules.md"):
+        shutil.copy(drafts.ROOT / file, tmp_path / file)
+    monkeypatch.setattr(drafts, "ROOT", tmp_path)
+    monkeypatch.setattr(core, "ROOT", tmp_path)
+    updates = {"section": "drafts", "changes": {"email_signals": 2, "include_case_studies": False, "length": "standard"}}
+    with TestClient(create_app(offline=True), base_url="http://localhost") as client:
+        view = client.post("/api/runs", json={"company": "DBS", "domain": "dbs.com"}).json()
+        rid = view["trace"]["run_id"]
+        cid = next(c["id"] for c in view["trace"]["contacts"] if c["name"] == "Derrick Goh")
+        rows = post(client, view, "regenerate", contact_id=cid)
+        assert rows[0]["proof"]
+        assert client.post("/api/settings", json={"data": updates}).is_success
+    with TestClient(create_app(offline=True), base_url="http://localhost") as client:
+        settings = client.get("/api/settings").json()["drafts"]
+        assert all(settings[k] == v for k, v in updates["changes"].items())
+        rows = post(client, view, "regenerate", contact_id=cid, only_if_missing=True)
+        first = rows[0]
+        assert "Stripe" in first["text"] and "credit memo" in first["text"]
+        assert all(not r["proof"] and "EBANX" not in r["text"] and "devin.ai/customers" not in r["text"] for r in rows)
+        facts = drafts.evidence_facts(core.load_trace(rid))
+        assert not outreach_writer.missing_signal(first, first["text"], facts)
+        assert outreach_writer.missing_signal(first, "I noticed your Stripe agreement.", facts)
+        key = first["guide"]["trigger"]
+        review = core.submit_research_feedback(rid, kind="wrong", section="Why now", fact_id=key, text="This report was withdrawn.")
+        assert review["quote"] and review["status"] == "pending"
+        checks = core.run_checks(rid, contact_ids=[cid], touch=1)
+        assert any(c["id"] == "disputed_fact" and c["result"] == "fail" for c in checks)
+        refreshed = post(client, view, "regenerate", contact_id=cid, only_if_missing=True)
+        assert all(key not in r["facts_used"] and "Stripe" not in r["text"] for r in refreshed)
+        core.approve_research_feedback(rid, review["id"])
+        second = client.post("/api/runs", json={"company": "DBS", "domain": "dbs.com"}).json()
+        fresh = post(client, second, "regenerate", contact_id=cid)
+        assert all(key not in r["facts_used"] and "Stripe" not in r["text"] for r in fresh)
+        assert not outreach_feedback.disputed_research({"input": {"domain": "other.test"}})[0]

@@ -3,10 +3,11 @@ import calendar
 import re
 
 from .cold_email import ANGLE_COPY, role_angle, TOPICS, matched_proof, proof_record, register_proof, verified_proof
+from .outreach_feedback import disputed, disputed_research, text_key
 from .contacts import greeting_name, incorrect_greeting
 from .config import ROOT
 from .evidence_sources import iso_day, recorded_research_date, signal_recency
-from .sources import public_url
+from .sources import public_url, stable_key
 from .report_facts import why_now
 from .outreach_copy import draftable_fact
 
@@ -38,11 +39,24 @@ def bare_news_opener(row, text):
     ) and not first.endswith("?")
 
 
+def preference_stamp(prefs):
+    defaults = {"email_signals": 1, "include_case_studies": True, "tone": "conversational",
+                "length": "short", "language": "en", "subject_mode": "ai", "instructions": {}}
+    overrides = {k: prefs[k] for k, v in defaults.items() if prefs.get(k, v) != v}
+    return stable_key(overrides) if overrides else None
+
+
 def stale_openers(trace, steps, *, retry_note=None):
     """Only untouched, unsent opening touches from a previous guide are safe to replace on open."""
     dbs_demo = trace.get("demo_fixture") == "dbs" and trace.get("source_run_id") == "r_040128_e232"
     if (trace.get("mode") != "live" and not dbs_demo) or (trace.get("input") or {}).get("view") == "abm":
         return {}
+    if not trace.get("drafts"):
+        return {}
+    from .drafts import settings_for
+    stamp = preference_stamp(settings_for())
+    holds = disputed_research(trace)
+    facts = {r["id"]: r.get("claim") for r in trace.get("facts", [])}
     statuses = {s.get("id"): s.get("status") for s in steps}
     replied = {o.get("contact") for o in trace.get("outcomes", []) if o.get("status") == "replied"}
     result = {}
@@ -62,6 +76,9 @@ def stale_openers(trace, steps, *, retry_note=None):
                                   and guide["dbs_email_revision"] < DBS_EMAIL_REVISION)))
             if guide and row.get("kind") == "linkedin_note":
                 outdated = not guide.get("dbs_linkedin_revision")
+        if guide and (row.get("preference_stamp") != stamp or disputed(holds, None, row.get("text"))
+                      or any(disputed(holds, k, facts.get(k)) for k in row.get("facts_used", []))):
+            outdated = True
         if (row.get("route") == "direct"
                 and ((guide and wrong_name or outdated or bare_news_opener(row, row.get("text") or "")) if retry_note is None else
                                row["id"] == retry_note and row["kind"] == "linkedin_note")
@@ -134,13 +151,14 @@ def event_starter(event, claim, company, contact):
     return re.sub(r"\[([^]]+)\]", lambda m: values[m[1]], starter) + "!"
 
 
-def select_context(trace, contact, ordered, facts):
+def select_context(trace, contact, ordered, facts, *, prefs=None, holds=((), ())):
+    prefs = prefs or {}
     reference = recorded_research_date(trace)
     why = {(public_url(r.get("url")), iso_day(r.get("event_date"))) for r in why_now_rows(trace)}
     candidates = [(key, claim) for key, claim in ordered if key in facts and public_url(facts[key]["url"])
                   and reference and signal_recency(iso_day(facts[key]["event_date"]), reference) == "current"
                   and draftable_fact(facts[key]["claim"]) and not key.startswith("f_outreach_case_")]
-    personal = recipient_evidence(trace, contact)
+    personal = [r for r in recipient_evidence(trace, contact) if not disputed(holds, None, r["claim"])]
     remit_sources = {item["url"] for item in personal}
     triggers = []
     for key, claim in candidates:
@@ -157,9 +175,9 @@ def select_context(trace, contact, ordered, facts):
         # On the same event day, prefer a specific template, then a Why Now finding.
         _, _, _, _, key, claim, event = max(triggers, key=lambda trigger: trigger[:4])
     pilot = (trace.get("report_summary") or {}).get("devin_use_case") or {}
-    context = claim + " " + (pilot.get("claim", "") if public_url(pilot.get("url")) else "")
+    context = claim + " " + (pilot.get("claim", "") if public_url(pilot.get("url")) and not disputed(holds, None, pilot.get("claim")) else "")
     pains = (trace.get("report_summary") or {}).get("pain_points") or []
-    context += " " + " ".join(p.get("inference") or p.get("claim") or "" for p in pains if public_url(p.get("url")) and p.get("devin_relevance") != "no")
+    context += " " + " ".join(p.get("inference") or p.get("claim") or "" for p in pains if public_url(p.get("url")) and not disputed(holds, None, p.get("inference"), p.get("claim")) and p.get("devin_relevance") != "no")
     if not any(pattern and re.search(pattern, context, re.I) for _, _, pattern in TOPICS.values()):
         context += " " + " ".join(c for k, c in candidates if k != key)
     remit = contact.get("title", "") + " " + " ".join(r["claim"] for r in personal)
@@ -171,15 +189,40 @@ def select_context(trace, contact, ordered, facts):
     followup_topic = next((key for key, (_, _, pattern) in TOPICS.items()
                            if key != topic and pattern and re.search(pattern, remit + " " + context, re.I)),
                           "incident triage" if topic == "migration" else "migration")
-    case = matched_proof(trace, topic, context, industry_fallback=True)
+    case = matched_proof(trace, topic, context, industry_fallback=True) if prefs.get("include_case_studies", True) else None
     sponsor = role_angle(contact) == "budget_owner"
     if sponsor and case and case.get("sponsor_result"):
         case = {**case, "first_touch_result": case["sponsor_result"]}
     proof = proof_record(case) if case else None
     if proof:
         register_proof(trace, proof)
-    return {"starter": event_starter(event, claim, trace["input"]["name"], contact), "followup_topic": followup_topic, "sponsor": sponsor, "event": event, "trigger": key, "topic": topic, "work": TOPICS[topic][1],
-            "role_question": ANGLE_COPY[role_angle(contact)][3], "recipient_evidence": personal}, proof
+    options = {}
+    if prefs.get("email_signals") == 2 and key:
+        used = set(text_key(claim).split())
+        for _, _, _, _, other, detail, _ in sorted(triggers, key=lambda item: item[:4], reverse=True):
+            words = set(text_key(detail).split())
+            if other != key and len(used & words) < .7 * min(len(used), len(words)):
+                options["second_signal"] = other
+                break
+    if prefs.get("length") == "standard":
+        options["length"] = "standard"
+    if not prefs.get("include_case_studies", True):
+        options["omit_cases"] = True
+    question = ANGLE_COPY[role_angle(contact)][3]
+    if options:
+        title = contact.get("title", "")
+        for pattern, ask, priority in (
+            (r"chief operating|\bcoo\b", "Where could Devin free up capacity for operational changes?", "handoffs between operations and engineering"),
+            (r"chief information|\bcio\b", "Which technology priority could move faster with more engineering capacity?", "capacity for platform modernisation"),
+            (r"risk|\bcro\b", "What review evidence would your team need for a change built with Devin?", "review controls for engineering changes"),
+            (r"transformation", "Which transformation initiative could benefit most from extra engineering capacity?", "adoption of changes across teams"),
+        ):
+            if re.search(pattern, title, re.I):
+                question = ask
+                options["role_priority"] = priority
+                break
+    return {**options, "starter": event_starter(event, claim, trace["input"]["name"], contact), "followup_topic": followup_topic, "sponsor": sponsor, "event": event, "trigger": key, "topic": topic, "work": TOPICS[topic][1],
+            "role_question": question, "recipient_evidence": personal}, proof
 
 
 def proof_sentence(name, result, guide):
@@ -342,6 +385,23 @@ def render(trace, row, facts):
         return re.sub(r"\[([^]]+)\]", value, paragraph).strip()
 
     subject = fill(guide[event]["Day 0 · Email 1" if current else "Day 1 · Email 1"].splitlines()[0].removeprefix("**Subject — ").removesuffix("**"))
+    if priority := spec.get("role_priority"):
+        if block == DAY7:
+            return spec.get("thread_subject") or subject, f"Hi {name},\n\nIs {priority} a priority this year, or is someone else closer to it?\n\nBest,"
+        if block == DAY3 and not case:
+            return spec.get("thread_subject") or subject, (
+                f"Hi {name},\n\nIf {work} is competing with roadmap work, Devin could help free up capacity.\n\n"
+                f"Would you have 15 minutes this week to discuss {priority}?\n\nBest,")
+    if row["kind"] == "first_email" and (spec.get("second_signal") or spec.get("length") or spec.get("omit_cases")):
+        opener = spec.get("starter") or news
+        secondary = outreach_news(facts.get(spec.get("second_signal"), {}).get("claim", ""))
+        question = spec["role_question"]
+        detail = ""
+        if spec.get("length") == "standard":
+            detail = f"Devin could help with {work} while your engineers review the changes."
+        elif not proof and "Devin" not in question:
+            detail = f"Devin could help with {work}."
+        return subject, "\n\n".join(filter(None, (f"Hi {name},", opener, secondary, detail, proof, question, "Best,")))
     if spec.get("starter") and row["kind"] in {"first_email", "linkedin_note"}:
         opening = spec["starter"]
         # Keep an explicitly attributed funding plan, without repeating the date and valuation.

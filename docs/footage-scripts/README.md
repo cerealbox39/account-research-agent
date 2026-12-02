@@ -1,6 +1,6 @@
 # Record a single demo shot
 
-These scripts document the original Loom takes, not the current UOB-only replay. They require a historical checkout with the original fixtures.
+These scripts reproduce the original Loom recordings and require a historical checkout with the original fixtures.
 
 From the repository root, use a virtual environment and install the app and the capture-only dependencies. FFmpeg must be on PATH.
 

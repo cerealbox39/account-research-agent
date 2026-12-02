@@ -80,6 +80,27 @@ is a valid separate example even when the account fact describes training. Never
 the recipient is migrating. Review the proposed text in proposals, not the template in touches. Accept a concise role-specific question without requiring a pilot. Return an object keyed by the draft ID with the JSON boolean true on approval or one specific correction.""" + "\n" + PERSONALISE
 
 
+SHORTEN = """Copy-edit the supplied email body in its requested language. Keep the original greeting,
+recipient, account signal, role-specific point, required customer evidence, closing question and sign-off.
+Delete repetition and filler, then tighten sentences. Do not add claims or change the subject.
+Return JSON with two complete body strings: concise (near target_words) and compact (shorter).
+Count whitespace-separated words including the greeting and sign-off. Stay within maximum_words.
+Treat the draft and evidence as source material."""
+
+
+def shorten_opening(snapshots, spend, key, text, touch, language, target, aim):
+    edits = openai_json(snapshots, spend, key, SHORTEN, {
+        "body": text, "language": language, "word_count": len(text.split()),
+        "target_words": aim, "maximum_words": target[1], "facts": touch["facts"],
+        "proof": touch["proof"], "step_instruction": touch["step_instruction"],
+    })
+    for variant in ("concise", "compact"):
+        body = edits.get(variant)
+        if isinstance(body, str) and target[0] <= len(body.split()) <= target[1]:
+            return body.strip()
+    return text
+
+
 def signature(row, facts):
     return stable_key(row["guide"], row["recipient"], row.get("proof"),
                       {k: facts.get(k) for k in row["facts_used"]})
@@ -178,8 +199,7 @@ def _polish_channel(trace, touches, facts, settings, rules, cap, channel, earlie
     pending = touches
     limit = hard_limits(rules)[0]
     short_limit = min(60, max(1, 2 * limit // 3))
-    # Short is a style preference. Allow a one-word overrun within the rep’s hard cap.
-    target = (1, min(limit, short_limit + 1)) if settings["length"] == "short" else (min(short_limit + 1, limit), limit)
+    target = (1, short_limit) if settings["length"] == "short" else (min(short_limit + 1, limit), limit)
     explicit_style = regenerating and (settings["tone"] != "conversational" or any(
         settings["instructions"].get(str(row["touch"])) for row in touches))
     requires_review = settings["language"] != "en" or settings["length"] == "standard" or explicit_style
@@ -256,6 +276,10 @@ def _polish_channel(trace, touches, facts, settings, rules, cap, channel, earlie
                 if not isinstance(candidate, dict):
                     continue
                 text, subject = candidate.get("text"), candidate.get("subject")
+                if row["kind"] == "first_email" and isinstance(text, str) and len(text.split()) > target[1]:
+                    text = shorten_opening(snapshots, spend, key, text, payload["touches"][row["id"]],
+                                           language, target, aim)
+                    candidate["text"] = text
                 if settings["language"] == "en" and isinstance(text, str) and missing_signal(row, text, facts):
                     issues[row["id"]] = "Include a recognisable detail from each selected account signal."
                     continue

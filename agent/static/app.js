@@ -817,14 +817,21 @@ function demoAccountExamples(screen) {
   const accounts = demoAccounts.filter(account => screen === 'accounts' ? account.tracked :
     (account.name + ' ' + account.domain).toLowerCase().includes(state.historyQuery.trim().toLowerCase()));
   if (!accounts.length) return '';
-  return `<section class="panel history-list"><h2>Demo examples</h2>${accounts.map(account =>
-    `<article class="tracked-account"><div class="panel-head"><h3>${escape(account.name)}</h3>
-      ${tag(screen === 'accounts' ? 'Tracked · example' : 'Example')}</div>
-      <p class="small muted">${escape(account.domain)}</p>
+  const tracked = screen === 'accounts';
+  const cards = accounts.map(account =>
+    `<article class="${tracked ? 'panel tracked-account' : 'tracked-account'}">${tracked ?
+      `<div class="panel-head demo-account-head"><div><h2>${escape(account.name)}</h2>
+        <p class="small muted">${escape(account.domain)}</p></div>
+        <button type="button" class="tag" popovertarget="example-${escape(account.domain)}">Example</button>
+        <div popover id="example-${escape(account.domain)}">This account and its saved runs are fictional demo data.</div></div>
+        <p class="small muted">Latest activity · <time datetime="${account.searches[0].date}">${account.searches[0].date}</time></p>` :
+      `<div class="panel-head"><h3>${escape(account.name)}</h3>${tag('Example')}</div>
+        <p class="small muted">${escape(account.domain)}</p>`}
       <details><summary>${account.searches.length} saved ${account.searches.length === 1 ? 'run' : 'runs'}</summary>
       ${account.searches.map(row => `<div class="row"><div class="row-body">
         <time datetime="${row.date}">${escape(row.date)}</time><p>${escape(row.note)}</p></div></div>`).join('')}
-      </details></article>`).join('')}</section>`;
+      </details></article>`).join('');
+  return tracked ? cards : `<section class="panel history-list"><h2>Demo examples</h2>${cards}</section>`;
 }
 
 const demoOutreachResults = [

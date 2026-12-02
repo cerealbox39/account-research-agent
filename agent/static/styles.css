@@ -3188,6 +3188,11 @@ body:has(#pin-root) .mobile-notes-button:not([hidden]) {
   border-radius: var(--radius-control);
   background: var(--paper, #fafafa);
 }
+.key-instructions a {
+  font: inherit;
+  font-weight: var(--weight-strong);
+  color: var(--link);
+}
 .key-instructions h3 {
   margin: 8px 0 4px;
   font-size: var(--type-caption);

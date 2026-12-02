@@ -3371,9 +3371,9 @@ function renderProviderSettings() {
   }
   return `<article class="panel provider-setup"><div class="panel-head"><h2>Research tools</h2><button type="button" class="key-instructions-toggle" data-action="toggle-key-instructions" aria-expanded="${state.keyInstructionsOpen ? 'true' : 'false'}">How to get your keys</button></div>
     ${state.keyInstructionsOpen ? `<div class="key-instructions">
-      <p>Create keys in ${link('https://app.tavily.com', 'Tavily', 'source')} and
-      ${link('https://platform.openai.com/api-keys', 'OpenAI', 'source')}. Paste both keys below.</p>
-      <p>You can use ${link('https://openrouter.ai/keys', 'OpenRouter', 'source')} if you do not have an OpenAI key.</p>
+      <p>Create keys in ${link('https://app.tavily.com', 'Tavily')} and
+      ${link('https://platform.openai.com/api-keys', 'OpenAI')}. Paste both keys below.</p>
+      <p>You can use ${link('https://openrouter.ai/keys', 'OpenRouter')}’s free models if you don’t have an OpenAI key. Do note that this can significantly reduce the quality of the research output.</p>
     </div>` : ''}
     <p class="small muted">Keys are saved on this computer.</p>
     ${state.settings.offline ? '<p class="note-hint">This session is using the offline demo.</p>' : ''}

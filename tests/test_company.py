@@ -1045,3 +1045,20 @@ def test_parent_and_bank_history_and_tracking_stay_separate(tmp_path, monkeypatc
     assert {row.get("account_key", row["domain"]): row["company"] for row in run.list_runs()} == {
         "dbs.com": "DBS Group Holdings Ltd (DBS)", "dbs.com/dbs-bank": "DBS Bank Ltd",
     }
+
+
+def test_saved_snapshot_reference_survives_fixture_move_and_local_refresh(tmp_path):
+    key = sources.stable_key("example")
+    relative = f"snapshots/model/{key}.json"
+    fixture = tmp_path / "tests" / "fixtures" / "offline-replay" / "model" / f"{key}.json"
+    fixture.parent.mkdir(parents=True)
+    fixture.write_text('{"value": "bundled"}')
+    replay = sources.Snapshots(True, tmp_path)
+    recorded = replay.call("model", ["example"], lambda: pytest.fail("offline replay accessed a provider"))
+    assert recorded["snapshot"] == relative
+    assert replay.read_source(relative)["value"] == "bundled"
+    assert not (tmp_path / "snapshots").exists()
+    live = sources.Snapshots(False, tmp_path)
+    assert live.call("model", ["example"], lambda: {"value": "local"}, reuse=True)["value"] == "local"
+    assert replay.read_source(relative)["value"] == "local"
+    assert json.loads(fixture.read_text())["value"] == "bundled"

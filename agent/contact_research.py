@@ -30,7 +30,7 @@ LIVE_PROMPT = (
     "technology or transformation. Keep CISO and technology risk contacts as support."
 )
 CONTACT_SEARCHES = (
-    ("ai_leadership", "AI officer"),
+    ("ai_leadership", "Key AI & Digital Leaders"),
     ("developer_productivity", "internal AI coding agents software development engineering director developer productivity engineering team interview"),
     ("sponsors", "current Chief Information Officer (CIO) Chief Technology Officer (CTO) "
      "Group Head Technology and Operations Enterprise Technologies Applications Group Strategy and Transformation "

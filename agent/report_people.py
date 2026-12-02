@@ -823,8 +823,11 @@ def enrich_people_and_jobs(trace, site, keys, spend, company):
                 continue
             current = {"name": row["name"], "title": matches[0]["title"]}
             role = title_role(current["title"], rules)
-            if (title_key(current["title"]) == title_key(row["title"]) or not role
-                    or role["centre"] not in {"engineering_platform", "modernisation_programme"}):
+            if title_key(current["title"]) == title_key(row["title"]) or not role:
+                continue
+            digital_sponsor = role["centre"] == "executive_sponsor" and re.search(
+                r"\b(?:digital|data|AI|artificial intelligence)\b", current["title"], re.I)
+            if role["centre"] not in {"engineering_platform", "modernisation_programme"} and not digital_sponsor:
                 continue
             if link := matched_profile(current, profiles, employers):
                 accepted.append({**current, "url": link, "linkedin": link, "verified_linkedin": True})

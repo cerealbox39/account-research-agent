@@ -251,6 +251,26 @@ def test_contact_enrichment_rejects_changed_titles_and_employers_and_includes_cu
                for source in trace["sources"])
 
 
+def test_current_linkedin_digital_sponsor_title_replaces_older_role(monkeypatch):
+    from types import SimpleNamespace
+    from agent import report_people
+    from agent.contacts import contact_record, hierarchy
+
+    company = "Acme"
+    profile = "https://www.linkedin.com/in/alex-example"
+    person = contact_record("Alex Example", "Engineering Director", "predicted",
+                            "Old role clue", "https://acme.example/team", config=hierarchy(live=True))
+    trace = {"input": {"name": company, "domain": "acme.example"}, "contacts": [person],
+             "ai_overview": {}, "sources": []}
+    result = {"profiles": [{"name": person["name"], "title": "Chief Digital Officer",
+                            "employer": company, "url": profile, "snippet": "Chief Digital Officer at Acme"}]}
+    monkeypatch.setattr(report_people, "search_people_and_jobs", lambda *a: (result, {profile}, ""))
+    monkeypatch.setattr(report_people, "find_open_jobs", lambda *a: [])
+    report_people.enrich_people_and_jobs(trace, SimpleNamespace(snapshots=None), {"OPENAI_API_KEY": "mock"}, None, company)
+    contact, = trace["contacts"]
+    assert (contact["title"], contact["linkedin_url"]) == ("Chief Digital Officer", profile)
+
+
 def test_job_research_shows_only_live_individual_openings_with_engineering_work():
     from datetime import date
     from types import SimpleNamespace

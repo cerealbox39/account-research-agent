@@ -735,3 +735,50 @@ def test_reported_contacts_available_for_drafts_on_saved_run(tmp_path, monkeypat
     people = [row for rows in groups.values() for row in rows]
     assert sorted(row["name"] for row in people) == ["Eugene Huang", "Rae Tan"]
     assert all(row["role_status"] == "predicted" and not row["include_in_plan"] for row in people)
+
+
+def test_account_roster_survives_misses_title_changes_and_departures(monkeypatch):
+    from copy import deepcopy
+    from agent import report_people, run
+
+    domain = "acme.example"
+    link = "https://www.linkedin.com/in/lee-example"
+    contact = {"id": "c_lee", "name": "Lee Example", "title": "Engineering Director", "centre": "engineering_platform",
+               "role_status": "confirmed", "rank": 1, "linkedin_url": link, "role_source": link}
+    prior = {"contacts": [contact], "research_date": "2026-11-30", "research_execution": {"state": "complete"}}
+    records = [({"run_id": "first", "domain": domain, "mode": "live"}, prior)]
+    monkeypatch.setattr(run, "iter_run_records", lambda: iter(records))
+    empty = {"run_id": "new", "mode": "live", "input": {"domain": domain}, "contacts": []}
+    profile = {"url": link, "title": "Chief Technology Officer", "employer": "Acme", "past": False}
+
+    missed = deepcopy(empty)
+    report_people.reconcile_contact_history(missed)
+    assert missed["contacts"][0]["id"] == "c_lee"
+    assert missed["contacts"][0]["last_seen_role_date"] == "2026-11-30"
+
+    changed = deepcopy(empty)
+    report_people.reconcile_contact_history(changed, {"lee example": [profile]}, {"acme"})
+    assert changed["contacts"][0]["id"] == "c_lee"
+    assert changed["contacts"][0]["title"] == "Chief Technology Officer"
+
+    left = deepcopy(empty)
+    report_people.reconcile_contact_history(left, {"lee example": [{**profile, "employer": "Other"}]}, {"acme"})
+    assert left["contacts"] == []
+    records.insert(0, ({"run_id": "departure", "domain": domain, "mode": "live"},
+                       {**left, "research_execution": {"state": "complete"}}))
+    later = deepcopy(empty)
+    report_people.reconcile_contact_history(later)
+    assert later["contacts"] == []
+
+
+def test_legacy_departure_uses_only_the_matched_public_bio(monkeypatch):
+    from agent import report_people
+
+    url = "https://x.com/former_employee"
+    monkeypatch.setattr(report_people.Snapshots, "read_source", lambda *_: {"results": [
+        {"url": url, "title": "Lee Example (@former_employee)"},
+        {"url": "https://x.com/other", "title": "Alex Example (@other)"},
+    ]})
+    assert report_people.legacy_departure_names({"sources": [
+        {"type": "former_contact_bio", "url": url, "snapshot": "example"},
+    ]}) == {"lee example"}

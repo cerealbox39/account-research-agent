@@ -23,7 +23,7 @@ from .model import (
 )
 from .evidence_sources import company_careers_url, iso_day, recorded_research_date, recency_cutoff, report_job_links, signal_recency
 from .openai_research import search_overview
-from .report_people import enrich_people_and_jobs, report_contact_groups
+from .report_people import reconcile_contact_history, enrich_people_and_jobs, report_contact_groups
 from .research_execution import EXECUTION, STAGE, call_purpose, overview_findings
 from .report_synthesis import PUBLISHER_PROMPT, current_devin_product, publisher_hosts, publisher_names, summarize_account
 from .sources import PageParser, ResearchError, ResearchSearch, ResearchSite, Snapshots, Spend, _live_keys, json_request, prefetch_pages, public_url, redact, scope
@@ -1173,7 +1173,9 @@ def research_report_sections(trace, *, spend, only=None):
                     trace["business_report"] = {**report, "sections": sections}
             else:
                 if not only or section_state(branch, "ai_overview") == "ready" or not trace.get("ai_overview"):
-                    for field in ("ai_overview", "contacts", "group_contact_priority", "account_partners", "report_jobs"):
+                    if "departed_contacts" not in branch:
+                        reconcile_contact_history(branch)
+                    for field in ("account_roster_version", "departed_contacts", "ai_overview", "contacts", "group_contact_priority", "account_partners", "report_jobs"):
                         if field in branch:
                             trace[field] = branch[field]
             if execution:

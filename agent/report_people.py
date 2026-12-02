@@ -15,7 +15,7 @@ from .model import ModelUnavailable, openai_json
 from .openai_research import clean_text, list_field, web_result, web_search_request
 from .report_synthesis import work_matches
 from .research_execution import EXECUTION
-from .sources import ResearchError, ResearchSearch, Spend, host, prefetch_pages, profile_url, public_url, redact, scope
+from .sources import ResearchError, ResearchSearch, Snapshots, Spend, host, prefetch_pages, profile_url, public_url, redact, scope
 
 FIELDS = {name: {"type": "string"} for name in (
     "name", "title", "url", "quote", "since", "event_date", "use_case", "manager", "reporting_quote",
@@ -192,7 +192,7 @@ def indexed_current_roles(snapshots, company, names):
         return matches
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        pending = {name_key(name): pool.submit(copy_context().run, lookup, name) for name in names[:12]}
+        pending = {name_key(name): pool.submit(copy_context().run, lookup, name) for name in names}
         return {person: matches for person, task in pending.items() if (matches := task.result())}
 
 
@@ -483,6 +483,101 @@ def recover_cited_leaders(trace, site, spend, reference):
             for row in contacts if row["role_status"] == "confirmed" and row["centre"] != "security_risk"]
 
 
+def legacy_departure_names(prior):
+    # Older runs saved the matched public bio as evidence without a separate name field.
+    names = set()
+    for source in prior.get("sources", ()):
+        if source.get("type") != "former_contact_bio" or not source.get("snapshot"):
+            continue
+        try:
+            record = Snapshots(True).read_source(source["snapshot"])
+        except (OSError, ResearchError):
+            continue
+        for hit in record.get("results", ()):
+            if hit.get("url") == source.get("url"):
+                name = re.split(r"\s*\(@", hit.get("title") or "", maxsplit=1)[0]
+                if len(name_key(name).split()) >= 2:
+                    names.add(name_key(name))
+    return names
+
+
+def listed_account_contacts(trace):
+    from .run import iter_run_records
+
+    domain = trace.get("input", {}).get("domain")
+    if trace.get("mode") != "live" or not domain or not trace.get("run_id"):
+        return {}, set()
+    roster = {}
+    removed = set(trace.get("departed_contacts", ()))
+    for summary, prior in iter_run_records():
+        if (summary["run_id"] == trace["run_id"] or summary["mode"] != "live" or summary["domain"] != domain
+                or prior.get("research_execution", {}).get("state") != "complete"):
+            continue
+        removed.update(prior.get("departed_contacts", ()))
+        if not prior.get("account_roster_version"):
+            removed.update(legacy_departure_names(prior))
+        for row in prior.get("contacts", ()):
+            person = name_key(row["name"])
+            if person not in removed and row.get("centre") != "connector":
+                roster.setdefault(person, {**row, "research_date": prior.get("research_date")})
+        if prior.get("account_roster_version") == 1:
+            break
+
+    return roster, removed
+
+
+def reconcile_contact_history(trace, profiles=None, employers=(), departures=(), history=None):
+    """Carry account members forward until positive evidence supersedes their last listed role."""
+    if trace.get("mode") != "live" or not trace.get("input", {}).get("domain"):
+        return
+    roster, removed = history if history is not None else listed_account_contacts(trace)
+    config = hierarchy(live=True)
+    current = {name_key(row["name"]): row for row in trace.get("contacts", ()) if row["centre"] != "connector"}
+    removed.update(departures)
+    for person, old in roster.items():
+        if person in departures:
+            continue
+        row = current.get(person)
+        link = linkedin_profile(old.get("linkedin_url") or old.get("profile_url"))
+        matches = (profiles or {}).get(person, [])
+        if link:
+            matches = [match for match in matches if match["url"] == link]
+        internal = [m for m in matches if employer_key(EMPLOYER_SUFFIX.sub("", m["employer"])) in employers]
+        current_roles = [m for m in internal if not m.get("past")]
+        outside = [m for m in matches if m not in internal and not m.get("past")]
+        former_employer = any(
+            re.search(r"\b(?:ex[-–—]|formerly (?:at|with) |previously (?:at|with) )"
+                      r"(?:[\w &/-]{1,45}? (?:at|@) )?" + re.escape(m["employer"]) + r"\b",
+                      m.get("snippet", ""), re.I) for m in internal if m.get("past")
+        )
+        if not current_roles and ((link and outside) or (former_employer and len({m["url"] for m in matches}) == 1)):
+            removed.add(person)
+            continue
+        if person in removed:
+            continue
+        if row is None:
+            row = {key: old[key] for key in ("id", "name", "title", "centre", "role_status", "profile_url",
+                                             "linkedin_url", "role_source", "rank") if key in old}
+            last_seen = old.get("last_seen_role_date") or old.get("research_date")
+            row.update(reports_to=None, include_in_plan=False, role_status="predicted", last_seen_role_date=last_seen,
+                       reason="Previously listed at this account. Current role awaits reconfirmation.")
+            current[person] = row
+        if len({(m["url"], m["title"]) for m in current_roles}) == 1:
+            match = current_roles[0]
+            role = title_role(match["title"], config) or {}
+            row.update(title=match["title"], centre=role.get("centre", row["centre"]), linkedin_url=match["url"],
+                       role_source=match["url"], linkedin_role_checked=True, role_status="confirmed",
+                       reason="Current role matched against the public LinkedIn profile.")
+            row.pop("last_seen_role_date", None)
+    trace["account_roster_version"] = 1
+    trace["departed_contacts"] = sorted(removed)
+    connectors = [row for row in trace.get("contacts", ()) if row["centre"] == "connector"]
+    trace["contacts"] = rank_contacts(connectors + [row for person, row in current.items() if person not in removed],
+                                     config, live=True)
+    overview = trace.setdefault("ai_overview", {})
+    overview.update(report_contact_groups(trace, overview, config))
+
+
 def prior_contact_names(trace, known):
     from .run import iter_run_records
 
@@ -623,18 +718,20 @@ def enrich_people_and_jobs(trace, site, keys, spend, company):
             for name, matches in match_google_profiles(site, google_key, key, spend, company, unresolved).items():
                 profiles.setdefault(name, []).extend(matches)
     if domain:
+        history = listed_account_contacts(trace)
         excluded = set()
         if keys.get("TAVILY_API_KEY"):
             unresolved_names = list(dict.fromkeys(
-                name for name in [*(row["name"] for row in candidates), *previous_names]
+                name for name in [*(row["name"] for row in candidates), *previous_names, *(row["name"] for row in history[0].values())]
                 if name_key(name) not in profiles))
             names = dict.fromkeys(
                 row["name"] for row in candidates
                 if (url := public_url(row.get("url"))) and scope(url, domain)
             )
+            names.update(dict.fromkeys(row["name"] for row in history[0].values()))
             with ThreadPoolExecutor(max_workers=1) as pool:
                 indexed = pool.submit(copy_context().run, indexed_current_roles, site.snapshots, company, unresolved_names)
-                excluded = check_reported_departures(trace, site.snapshots, company, list(names)[:8])
+                excluded = check_reported_departures(trace, site.snapshots, company, list(names))
                 profiles.update(indexed.result())
         overview["excluded_profile_names"] = sorted({
             row["name"].strip().lower() for row in seeds
@@ -698,4 +795,5 @@ def enrich_people_and_jobs(trace, site, keys, spend, company):
     else:
         add_leaders(trace, candidates, reference)
         include_reported_contacts(trace)
+    reconcile_contact_history(trace, profiles, employers, excluded if domain else (), history if domain else None)
     trace["report_jobs"] = find_open_jobs(trace, site, jobs, reference, company)

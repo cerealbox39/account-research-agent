@@ -1130,6 +1130,28 @@ def research_report_sections(trace, *, spend, only=None):
             execution.parts[part] = "running"
         execution.checkpoint(trace, "creating_summary" if only == "summary" else "building_reports")
 
+    saved = trace.get("ai_overview") or {}
+    if only == "ai_overview" and keys.get("TAVILY_API_KEY") and not saved.get("imagine_url"):
+        # A saved run already has contacts and a summary. Try official evidence
+        # before paying for profile discovery, people enrichment and synthesis again.
+        from .company import account_display_name
+
+        with execution.stage("ai_overview") if execution else nullcontext():
+            try:
+                rows = official_ai_findings(trace, ResearchSite(snapshots, spend).search, account_display_name(trace))
+            except (ResearchError, OSError):
+                rows = []
+        if rows:
+            section_rows = saved.setdefault("sections", {}).setdefault("deploy", [])
+            existing = {(row.get("url"), row.get("claim")) for row in section_rows}
+            section_rows.extend(row for row in rows if (row["url"], row["claim"]) not in existing)
+            saved.pop("status", None)
+            trace["ai_overview"] = saved
+            if execution:
+                execution.parts["ai_overview"] = section_state(trace, "ai_overview")
+                execution.checkpoint(trace)
+            return
+
     def publish_section(section, rows, sources):
         if rows:
             updates.put(("section", (section, rows, sources)))

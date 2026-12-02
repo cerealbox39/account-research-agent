@@ -3413,8 +3413,12 @@ function renderFeedbackLog(items) {
 }
 
 function renderFeedback() {
+  const runRules = state.view?.rules;
+  const ruleBook = Array.isArray(runRules?.rules) && runRules.version != null
+    ? runRules : state.settings.active_rules || runRules;
+  const editor = activeRulesEditor(ruleBook);
   if (!state.view) return `<section class="compact"><div class="heading"><h1>Feedback & rules</h1></div>
-    ${renderDraftPreferences()}${activeRulesEditor(state.settings.active_rules)}<p class="note-hint">Open a research run to give feedback on its drafts.</p></section>`;
+    ${renderDraftPreferences()}${editor}<p class="note-hint">Open a research run to give feedback on its drafts.</p></section>`;
   const rules = state.view.rules || {};
   const candidateRows = (rules.candidates || trace().rule_candidates || []).filter(rule => rule.status === 'pending').map(rule => {
     return `<article class="row rule-row"><div class="row-body"><p>${escape(rule.text)}</p>
@@ -3424,7 +3428,7 @@ function renderFeedback() {
   }).join('');
   return `${accountHeading()}<section class="compact"><div class="heading"><div><h1>Feedback & rules</h1><p class="subtitle">Candidates need your approval before they affect drafts.</p></div><div class="spacer"></div>${tag(`Version ${rules.version || trace().versions?.rules || 'Unknown'}`)}</div><section class="panel">${renderFeedbackForm()}${candidateRows ? `<details><summary>Review suggested rules</summary>${candidateRows}</details>` : ''}<details><summary>Saved draft edits</summary><div class="detail-body">${(trace().drafts || []).filter(draft=>draft.diff || draft.edit_diff).map(draft=>`<h3>${escape(person(contactId(draft))?.name || contactId(draft))}</h3><pre>${escape(typeof (draft.diff || draft.edit_diff) === 'string' ? draft.diff || draft.edit_diff : JSON.stringify(draft.diff || draft.edit_diff,null,2))}</pre>`).join('') || '<p>No saved draft edits.</p>'}</div></details></section>
     ${renderDraftPreferences()}
-    ${activeRulesEditor(rules.rules ? rules : state.settings.active_rules)}${renderFeedbackLog(state.view.research_feedback || [])}</section>`;
+    ${editor}${renderFeedbackLog(state.view.research_feedback || [])}</section>`;
 }
 
 function sourcesTable(inReport = false) {

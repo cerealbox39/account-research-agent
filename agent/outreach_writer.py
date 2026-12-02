@@ -12,7 +12,7 @@ PERSONALISE = """Use recipient_evidence as sourced professional context. Connect
 person's documented team, product or responsibilities. Choose a distinct task and question. If evidence
 is thin, frame a priority as a question based on the title. Never invent ownership or private motivations.
 For an opening touch with required_starter, keep that specific first sentence after any greeting.
-The next sentence connects the event to the recipient. For general news, open with what happened in conversational language. Omit the exact calendar date of the event from the opening email and LinkedIn note. Keep dates in evidence for recency.
+The next sentence connects the event to the recipient. For first emails about general news, introduce the sourced fact as a personal observation (for example, “I see that …” or “I noticed …”). Never follow the greeting with a bare company announcement. Attribute the work to the company unless the evidence identifies the recipient personally. Omit the exact calendar date of the event from the opening email and LinkedIn note. Keep dates in evidence for recency.
 Do not echo the announcement date, amount and valuation just to restate the event. Never invent a use of funds.
 For each email, choose a consequence and a question specific to this person's function. The COO may
 care about operational capacity, a chief data and transformation officer about rollout and adoption,

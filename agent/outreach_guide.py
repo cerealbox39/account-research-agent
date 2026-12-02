@@ -24,6 +24,20 @@ TOUCHES = ((0, "email", "first_email", "Day 0 · Email 1"),
 NEWS = "5. Recent Why Now news"
 
 
+def bare_news_opener(row, text):
+    guide = row.get("guide") or {}
+    if row.get("kind") != "first_email" or not guide.get("trigger") or guide.get("starter"):
+        return False
+    name = greeting_name(row["recipient"], row.get("given_name"))
+    body = re.sub(rf"^Hi {re.escape(name)},\s*", "", text.strip(), flags=re.I)
+    first = re.split(r"(?<=[.!?])(?:\s|$)|\n", body, maxsplit=1)[0]
+    return not re.search(
+        r"^(?:I(?:’ve|'ve)? (?:see|seen|saw|noticed|read|heard|was reading|came across)\b|"
+        r"(?:Seeing|Reading|Hearing) about\b)|\b(?:caught my (?:eye|attention)|made me (?:think|wonder))\b",
+        first, re.I,
+    ) and not first.endswith("?")
+
+
 def stale_openers(trace, steps, *, retry_note=None):
     """Only untouched, unsent opening touches from a previous guide are safe to replace on open."""
     dbs_demo = trace.get("demo_fixture") == "dbs" and trace.get("source_run_id") == "r_040128_e232"
@@ -47,7 +61,7 @@ def stale_openers(trace, steps, *, retry_note=None):
                                  (row.get("recipient") == "Derrick Goh" and row.get("kind") == "first_email"
                                   and guide["dbs_email_revision"] < DBS_EMAIL_REVISION)))
         if (row.get("route") == "direct"
-                and ((guide and wrong_name or outdated) if retry_note is None else
+                and ((guide and wrong_name or outdated or bare_news_opener(row, row.get("text") or "")) if retry_note is None else
                                row["id"] == retry_note and row["kind"] == "linkedin_note")
                 and statuses.get(row["id"]) in {"draft", "scheduled"} and row["contact"] not in replied
                 and (retry_note or (original and not row.get("edit_diff") and not row.get("formatting")
@@ -221,6 +235,8 @@ def numeric_claim_text(row, text):
 
 def cadence_issue(row, text):
     spec = row.get("guide") or {}
+    if bare_news_opener(row, text):
+        return "After the greeting, introduce the news as a personal observation, such as ‘I see that …’."
     if spec.get("revision", 0) >= 14 and row.get("kind") in {"first_email", "linkedin_note"} and _EVENT_DATE.search(text):
         return "Describe the event without its exact calendar date."
     if spec.get("revision", 0) >= 13 and row.get("kind") in {"first_email", "linkedin_note"}:
@@ -312,6 +328,10 @@ def render(trace, row, facts):
         "proof":proof, "news":news,
         "customer result and case study": case_example,
     }
+    if event == NEWS and row["kind"] == "first_email" and news:
+        # Preserve company names and acronyms when embedding the sourced statement.
+        clause = re.sub(r"^(The|A|An|Its|It|They|In|During|At)\b", lambda m: m[0].lower(), news)
+        values["news"] = f"I see that {clause}"
     values["Series B"] = values["round"]
     def fill(paragraph):
         def value(match):

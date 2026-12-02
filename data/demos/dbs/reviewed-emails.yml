@@ -24,7 +24,7 @@ eee3f42c34194f378a40f31ecc293f6bed146e9a61af92d96be431f040591301:
   text: |-
     Hi Kian Tiong,
 
-    DBS and Stripe are exploring agentic AI for customers. As those capabilities develop, clear approval evidence could help DBS manage risk while serving customers.
+    I noticed that DBS and Stripe are exploring agentic AI for customers. As those capabilities develop, clear approval evidence could help DBS manage risk while serving customers.
 
     At EBANX, Devin authored 92% of merged PRs. If an integration changed how a payment was handled, what evidence would a DBS reviewer need alongside the change?
 
@@ -52,7 +52,7 @@ aa4da050ba7ec0cf6a39a72b4237eb060155cd8d9aaf4211016b554f57cd13e5:
   text: |-
     Hi Nimish,
 
-    DBS is exploring customer-facing agentic AI with Stripe. As those capabilities develop, rollout and adoption across teams could become a transformation priority.
+    I saw that DBS is exploring customer-facing agentic AI with Stripe. As those capabilities develop, rollout and adoption across teams could become a transformation priority.
 
     At EBANX, Devin authored 92% of merged PRs. A possible pilot at DBS could use Devin to write regression tests that teams can reuse before release.
 

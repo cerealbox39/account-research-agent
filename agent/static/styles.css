@@ -1604,6 +1604,11 @@ body:has(#main > .start) > footer {
   color: var(--ink);
   background: var(--surface)
 }
+.start-workspace .search-form + p {
+  margin: var(--space-4) 0 0;
+  text-align: start;
+}
+
 .start-workspace :is(button, input, p, .candidate strong, .candidate .small, .avatar) {
   font-size: inherit
 }

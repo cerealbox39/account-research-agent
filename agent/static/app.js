@@ -3135,7 +3135,7 @@ function emailReviewHTML(draft, recipients) {
     <div id="email-check-badges" aria-label="Pre-send checks" aria-live="polite">${emailCheckBadges()}</div>
     <section class="email-sheet" aria-label="Email draft">
       ${recipients.map(row => `<label class="email-envelope-row"><span>To</span><input type="email" aria-label="Recipient email · ${escape(row.name)}" data-recipient="${escape(row.id)}" value="${escape(state.recipients[row.id] || '')}" placeholder="${canAddressInGmail() ? 'Add in Gmail (optional)' : 'Enter email address'}"${canAddressInGmail() ? '' : ' required'}></label>`).join('')}
-      <div class="email-envelope-row"><span>Subject</span><strong>${escape(draft.subject)}</strong></div>
+      <div class="email-envelope-row"><span>Subject</span><div>${escape(draft.subject)}</div></div>
       <div class="draft">${draftBody(draft)}</div>
     </section>
     <div id="approval-blockers" role="status">${approvalBlockersHTML(state.checks || [], false)}</div>

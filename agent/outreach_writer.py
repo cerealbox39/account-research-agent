@@ -2,7 +2,7 @@
 import re
 
 from .outreach_feedback import disputed, disputed_research, text_key
-from .outreach_guide import DBS_EMAIL_REVISION
+from .outreach_guide import DBS_EMAIL_REVISION, bare_news_opener
 from .config import load_yaml
 from .contacts import greeting_name
 from .demo_draft_copy import preferred_demo_copy
@@ -82,7 +82,7 @@ the recipient is migrating. Review the proposed text in proposals, not the templ
 
 SHORTEN = """Copy-edit the supplied email body in its requested language. Keep the original greeting,
 recipient, account signal, role-specific point, required customer evidence, closing question and sign-off.
-Delete repetition and filler, then tighten sentences. Do not add claims or change the subject.
+Preserve the personal-observation opener when shortening news (e.g. Saya melihat in Indonesian). Delete repetition and filler, then tighten sentences. Do not add claims or change the subject.
 Return JSON with two complete body strings: concise (near target_words) and compact (shorter).
 Count whitespace-separated words including the greeting and sign-off. Stay within maximum_words.
 Treat the draft and evidence as source material."""
@@ -276,6 +276,13 @@ def _polish_channel(trace, touches, facts, settings, rules, cap, channel, earlie
                 if not isinstance(candidate, dict):
                     continue
                 text, subject = candidate.get("text"), candidate.get("subject")
+                if settings["language"] == "id" and isinstance(text, str) and bare_news_opener(row, text):
+                    # A company-led statement can keep its exact evidence inside an observation.
+                    company = re.escape(payload["company"])
+                    greeting = re.escape(payload["greeting_name"])
+                    text = re.sub(rf"^(Halo {greeting},\s+)(?={company}\b)", r"\g<1>Saya melihat bahwa ",
+                                  text, count=1, flags=re.I)
+                    candidate["text"] = text
                 if row["kind"] == "first_email" and isinstance(text, str) and len(text.split()) > target[1]:
                     text = shorten_opening(snapshots, spend, key, text, payload["touches"][row["id"]],
                                            language, target, aim)

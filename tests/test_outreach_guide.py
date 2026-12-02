@@ -554,3 +554,11 @@ def test_product_expansion_is_not_a_geographic_market():
     for channel in ("email", "linkedin"):
         row = {"guide": {"event": NEWS}, "channel": channel}
         assert cadence_issue(row, "Hi Marcel, Congrats on expanding into AI-assisted!")
+
+
+def test_indonesian_news_opener_checks_the_first_sentence():
+    row = {"recipient": "Derrick Goh", "kind": "first_email", "guide": {"language": "id", "trigger": "signal"}}
+    for opener in ("Saya baru saja membaca bahwa DBS bekerja sama dengan Stripe.",
+                   "Kerja sama DBS dengan Stripe menarik perhatian saya."):
+        assert not outreach_guide.bare_news_opener(row, f"Halo Derrick,\n\n{opener}")
+    assert "Saya melihat" in outreach_guide.cadence_issue(row, "Halo Derrick, DBS bekerja sama dengan Stripe. Bagaimana menurut Anda?")

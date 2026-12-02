@@ -1,4 +1,4 @@
-# OpenAI-written and reviewed demo emails, keyed by the source signature before threading.
+# Reviewed demo copy, keyed by its recipient, guide and sourced evidence.
 7dd458f9470630603ae5857912059cec092603a62ee69ff6a4297df8d05626f4:
   subject: Capacity for operational changes
   text: |-
@@ -114,3 +114,19 @@ aad229b5319b27fde047f688e24a47c75e029d1f79a70157c5e335f647d60127:
     Is freeing up engineering capacity for platform modernisation on your agenda, or is it a lower priority right now?
 
     Best,
+4e97be91e648ae7662f1373225195c8d48f27c4665bf44b8989fad9b7d6f0988:
+  subject: ""
+  text: |-
+    Hi Derrick, I see that DBS and Stripe are exploring agentic AI for customers. At EBANX, Devin authored 92% of merged PRs. Where could extra engineering capacity ease handoffs between operations and technology?
+3314909df7231803138ab77dc10fc1f9acb73d136b4d1a3431b51a74ea1e4fc6:
+  subject: ""
+  text: |-
+    Hi Eugene, DBS’s work with Stripe on agentic AI caught my eye. Devin authored 92% of merged PRs at EBANX. Would automating integration tests free up time for your platform roadmap?
+a9f5ce802a7f01d5dade5891e6fdd3917523f3788f8ea9b4c5266646a954c0f6:
+  subject: ""
+  text: |-
+    Hi Nimish, I saw that DBS and Stripe are exploring customer-facing agentic AI. At EBANX, Devin authored 92% of merged PRs. What would a team need to demonstrate before you backed a wider rollout?
+74af66bd56e07f11807fb02e473ca2bf4d2d0a3dbbb293d5edb1047af0859074:
+  subject: ""
+  text: |-
+    Hi Kian Tiong, I noticed DBS’s work with Stripe on agentic AI. EBANX reports that Devin authored 92% of its merged PRs. What evidence would give a risk reviewer confidence in an AI-assisted change to a payment workflow?

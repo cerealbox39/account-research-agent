@@ -60,6 +60,8 @@ def stale_openers(trace, steps, *, retry_note=None):
                             and (not guide.get("dbs_email_revision") or
                                  (row.get("recipient") == "Derrick Goh" and row.get("kind") == "first_email"
                                   and guide["dbs_email_revision"] < DBS_EMAIL_REVISION)))
+            if guide and row.get("kind") == "linkedin_note":
+                outdated = not guide.get("dbs_linkedin_revision")
         if (row.get("route") == "direct"
                 and ((guide and wrong_name or outdated or bare_news_opener(row, row.get("text") or "")) if retry_note is None else
                                row["id"] == retry_note and row["kind"] == "linkedin_note")

@@ -253,7 +253,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
     limit = min((value for rule in hard_rules if (value := word_limit(rule)) is not None and value > 0), default=None)
     banned = [phrase.casefold() for rule in hard_rules for phrase in banned_phrases(rule)]
     for row in drafts:
-        if trace.get("mode") == "live" and outreach_writer.duplicate_recipient_copy(row, row["text"], trace["drafts"]):
+        if (trace.get("mode") == "live" or row.get("guide")) and outreach_writer.duplicate_recipient_copy(row, row["text"], trace["drafts"]):
             duplicate_ids.append(row["id"])
         if outreach_writer.needs_linkedin_review(trace, row, all_facts):
             pending_notes.append(row["id"])
@@ -335,7 +335,8 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
                                    outreach_guide.event_for(facts[trigger]["claim"], row["recipient"]) == guide["event"])
         saved_proof = (row.get("proof") or {}).get("fact_id")
         missing_proof = first_touch and saved_proof in row["facts_used"] and fixed.get("proof_line") not in body
-        if (trace.get("mode") == "live" and guide and guide.get("revision", 0) >= 9
+        if (guide and guide.get("revision", 0) >= 9
+                and (trace.get("mode") == "live" or guide["revision"] >= 12)
                 and guide.get("block") in outreach_guide.FOLLOWUP_BLOCKS
                 and (guide["revision"] < 12 or guide["block"] == outreach_guide.DAY3 and saved_proof)):
             case = outreach_guide.verified_proof(saved_proof, facts[saved_proof]) if saved_proof in facts else None

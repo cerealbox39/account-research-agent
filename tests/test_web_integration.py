@@ -570,9 +570,14 @@ def test_dbs_demo_replays_the_same_account_in_two_clean_workspaces(tmp_path, mon
             assert len(generated) == 4
             assert all(row["text"].startswith("Hi Kian Tiong,") for row in generated)
             bodies = {0: set(), 3: set(), 7: set()}
+            notes = set()
             for name, contact in roster.items():
                 recipient = contact_id if name == "Soh Kian Tiong" else contact["id"]
                 drafts = post(client, view, "regenerate", contact_id=recipient, only_if_missing=True)
+                note = next(row for row in drafts if row["channel"] == "linkedin")
+                body = note["text"].split(", ", 1)[1]
+                assert body not in notes and len(note["text"]) <= 300
+                notes.add(body)
                 emails = [row for row in drafts if row["channel"] == "email"]
                 assert [row["day"] for row in emails] == [0, 3, 7]
                 assert all(row["writing_pass"]["text"] == row["text"] for row in emails)

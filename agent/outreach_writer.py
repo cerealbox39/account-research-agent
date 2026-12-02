@@ -109,12 +109,15 @@ def duplicate_recipient_copy(row, text, peers):
 def polish(trace, rows, facts, settings, rules, cap, earlier=()):
     if trace["mode"] != "live":
         if trace.get("demo_fixture") == "dbs" and trace.get("source_run_id") == "r_040128_e232":
-            copies = load_yaml("data/demos/dbs/reviewed-emails.yml")
+            copies = load_yaml("data/demos/dbs/reviewed-outreach.yml")
             for row in rows:
-                if row.get("channel") != "email":
+                if row.get("channel") not in {"email", "linkedin"}:
                     continue
                 copy = copies.get(signature(row, facts))
-                row["guide"]["dbs_email_revision"] = DBS_EMAIL_REVISION
+                if row["channel"] == "email":
+                    row["guide"]["dbs_email_revision"] = DBS_EMAIL_REVISION
+                else:
+                    row["guide"]["dbs_linkedin_revision"] = 1
                 if copy:
                     row.update(subject=copy["subject"], text=copy["text"],
                                writing_pass={**copy, "source_signature": signature(row, facts)})

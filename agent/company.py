@@ -642,6 +642,9 @@ def collect_company_sources(domain, snapshots, exa, resolution, *, manual_source
             count=6, include_domains=profile_publishers,
         )
         record("exa_company_profile_search", "https://api.exa.ai/search", profile)
+        prefetch_pages(exa, [url for hit in profile.get("results", [])
+                             if (url := public_url(hit.get("url"))) and url not in visited
+                             and any(scope(url, publisher) for publisher in profile_publishers)])
         for hit in profile.get("results", []):
             url = public_url(hit.get("url"))
             if not url or not any(scope(url, publisher) for publisher in profile_publishers):
@@ -808,7 +811,7 @@ def account_detail_value(section, value, quote, *, account_name=None, aliases=()
 
 
 def extract_company_facts(domain, pages, snapshots, spend, model, *, account_name=None, publication_dates=None,
-                          versions=None):
+                          versions=None, requested_sections=()):
     if not pages:
         return []
     inputs = {"account": domain, "pages": [{"url": url, "text": text} for url, (_, text) in pages.items()]}
@@ -817,6 +820,8 @@ def extract_company_facts(domain, pages, snapshots, spend, model, *, account_nam
     live = snapshots is not None and not snapshots.offline
     if live:
         prompt += LIVE_COMPANY_PROMPT
+        if requested_sections:
+            prompt += " Return only missing sections: " + ", ".join(requested_sections) + ". Select the strongest sourced fact for each."
     if publication_dates:
         enriched = {**inputs, "pages": [
             {**page, "published_date": publication_dates[page["url"]]} if page["url"] in publication_dates else page
@@ -1054,6 +1059,7 @@ def enrich_missing_company_fields(trace, pages, publication_dates, snapshots, ex
         facts = extract_company_facts(
             domain, profile_pages, snapshots, spend, model, account_name=company_name,
             publication_dates=publication_dates,
+            requested_sections=tuple("build" if field == "description" else field for field in queries if field != "revenue"),
         )
         existing = {row["id"] for row in trace["facts"]}
         allowed = {"build", "founded", "services", "employees", "hq", "funding"}
@@ -1069,7 +1075,7 @@ def early_company_news(identity, execution):
     domain = identity["input"]["domain"]
     with execution.stage("company_news"):
         search = ResearchSearch(Snapshots(False), Spend(0))
-        return domain, collect_recent_news(identity, domain, search)
+        return domain, collect_recent_news(identity, domain, search, parallel=True)
 
 
 def company_news_results(trace, domain, search):

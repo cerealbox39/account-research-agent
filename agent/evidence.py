@@ -189,7 +189,11 @@ def evidence_searches(name, domain, reference):
 
 def prefetch_evidence_searches(name, domain, reference):
     with EXECUTION.get().stage("evidence_search"):
-        return fetch_evidence_searches(ResearchSearch(Snapshots(False), Spend(0)), name, domain, reference)
+        search = ResearchSearch(Snapshots(False), Spend(0))
+        results = fetch_evidence_searches(search, name, domain, reference)
+        prefetch_pages(search, (url for _, result in results for hit in result.get("results", [])[:4]
+                                if (url := public_url(hit.get("url")))))
+        return results
 
 
 def fetch_evidence_searches(exa, name, domain, reference):

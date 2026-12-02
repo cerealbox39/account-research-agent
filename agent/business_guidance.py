@@ -1,4 +1,5 @@
 """Search and synthesis guidance for the four Detailed Report sections."""
+import re
 from urllib.parse import urlsplit
 
 
@@ -32,3 +33,21 @@ def report_source_priority(url, domain):
     if host in {"sgx.com", "links.sgx.com", "sec.gov", "hkexnews.hk", "asx.com.au", "mas.gov.sg"}:
         return 2
     return 0 if host.endswith(".wikipedia.org") else 1
+
+
+def report_excerpt(text, category):
+    """Keep numeric results and their surrounding context in long financial disclosures."""
+    if category != "financial" or len(text) <= 10000:
+        return text[:16000]
+    metric = re.compile(r"\b(?:revenue|income|profit|EBIT(?:DA(?:aL)?)?|NPAT|dividend|earnings)\b", re.I)
+    amount = re.compile(r"(?:[$€£]\s*\d|\d[.,\d]*\s*(?:%|million|billion|cents))", re.I)
+    excerpts = [text[:1700]]
+    end = 1700
+    for match in metric.finditer(text):
+        if match.start() < end or not amount.search(text[match.start():match.end() + 110]):
+            continue
+        excerpts.append(text[max(end, match.start() - 350):match.end() + 1050])
+        end = match.end() + 1050
+        if len(excerpts) >= 6:
+            break
+    return "\n\n".join(excerpts) if len(excerpts) > 1 else text[:10000]

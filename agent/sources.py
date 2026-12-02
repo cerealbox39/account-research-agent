@@ -79,7 +79,7 @@ def _check_required_live_keys(keys, *names):
 def redact(value):
     if isinstance(value, str):
         text = unquote(value) if re.search(r"%(?:40|2b|20|28|29)", value, re.I) else value
-        clean = EMAIL.sub("[redacted]", text)
+        clean = EMAIL.sub("[redacted]", text) if "@" in text else text
         clean = re.sub(r"\btel:\+?[\d ().-]+", "[redacted]", clean, flags=re.I)
         clean = PHONE.sub(
             lambda m: m[0] if DATE_OR_YEARS.fullmatch(m[0]) else "[redacted]",

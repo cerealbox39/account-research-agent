@@ -1,5 +1,7 @@
 """Deterministic rules for dated company news and regional coverage."""
 import re
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import date
 
 from .evidence_sources import iso_day, recency_cutoff, recorded_research_date, signal_recency
@@ -160,7 +162,7 @@ def collect_recent_news(trace, domain, exa, *, query=None, publishers=(), topics
     return sources, list(facts.values())
 
 
-def collect_preferred_news(trace, domain, exa):
+def collect_preferred_news(trace, domain, exa, *, parallel=False):
     name = trace["input"].get("name") or domain
     industry = (trace.get("forbes_profile", {}).get("industry") or {}).get("value") or ""
     searches = (
@@ -172,17 +174,24 @@ def collect_preferred_news(trace, domain, exa):
         (f"Asia Pacific {industry or name} industry economic policy regulation and technology trends",
          ("businesstimes.com.sg", "techwireasia.com", "techday.asia"), (("macro_news", (MACRO,), MACRO),), True),
     )
+    def search(spec):
+        query, publishers, topics, macro = spec
+        return collect_recent_news(trace, domain, exa, query=query, publishers=publishers, topics=topics, macro=macro)
+
+    if parallel:
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            tasks = [pool.submit(copy_context().run, search, spec) for spec in searches]
+            results = [task.result() for task in tasks]
+    else:
+        results = map(search, searches)
     sources, facts = [], []
-    for query, publishers, topics, macro in searches:
-        found_sources, found_facts = collect_recent_news(
-            trace, domain, exa, query=query, publishers=publishers, topics=topics, macro=macro,
-        )
+    for found_sources, found_facts in results:
         sources.extend(found_sources)
         facts.extend(found_facts)
     return sources, facts
 
 
-def collect_report_news(trace, domain, exa):
-    preferred_sources, preferred_facts = collect_preferred_news(trace, domain, exa)
+def collect_report_news(trace, domain, exa, *, parallel=False):
+    preferred_sources, preferred_facts = collect_preferred_news(trace, domain, exa, parallel=parallel)
     sources, facts = collect_recent_news(trace, domain, exa)
     return preferred_sources + sources, preferred_facts + facts

@@ -869,12 +869,14 @@ def extract_why_now(pages, sources, *, publication_dates=None, reference=None, c
             or bool(re.search(r"career|vacanc|/job(?:s|/)", urlparse(url).path, re.I))
         )
         for raw_sentence in _split_sentences(text):
-            if len(raw_sentence) > 360 or raw_sentence != redact(raw_sentence):
-                continue
-            if not _belongs_to_company(raw_sentence, company_name=company_name, domain=domain, url=url, first_party=first_party):
+            if len(raw_sentence) > 360:
                 continue
             trigger = _classify_why_now_trigger(raw_sentence)
             if not trigger or (is_job_page and trigger != "legacy_migration_hiring"):
+                continue
+            if raw_sentence != redact(raw_sentence) or not _belongs_to_company(
+                raw_sentence, company_name=company_name, domain=domain, url=url, first_party=first_party,
+            ):
                 continue
             sentence_days = _extract_days(raw_sentence)
             day = sentence_days[0] if len(sentence_days) == 1 else default_day

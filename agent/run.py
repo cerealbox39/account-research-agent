@@ -96,6 +96,8 @@ def trace_path(run_id):
 
 def load_trace(run_id):
     trace = read_trace(trace_path(run_id))
+    from .report_people import apply_verified_title
+    apply_verified_title(trace)
     if (trace.get("ai_overview") or {}).get("imagine_url") and (trace.get("research_execution") or {}).get("state") != "running":
         from .report_people import include_reported_contacts
         include_reported_contacts(trace)

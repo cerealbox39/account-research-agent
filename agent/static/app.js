@@ -2093,7 +2093,7 @@ function renderAIOrgMap(overview, sections) {
     <div class="org-map-columns"><section class="org-map-block"><h4>How engineering is organised</h4>
       ${reportBullets(organisation, 'ai-org', 'No sourced organisation details.')}</section>
     ${chart ? `<section class="org-map-block"><div class="reporting-lines-heading"><h4>Reporting lines</h4><button class="primary" type="button" data-action="navigate" data-screen="contacts">Draft outreach</button></div>
-      <p class="small muted">Dashed lines show inferred reporting relationships.${rows.some(row => row.profileReported) ? ' Additional roles are reported by ' + link(overview.imagine_url, 'Imagine.ai') + ' and await current-role verification.' : ''}</p>${chart}</section>` : ''}</div>
+      <p class="small muted">${rows.some(row => row.reports_to || row.possible_reports_to) ? 'Dashed lines show inferred reporting relationships.' : 'No reporting relationship was established between the listed contacts.'}${rows.some(row => row.profileReported) ? ' Additional roles are reported by ' + link(overview.imagine_url, 'Imagine.ai') + ' and await current-role verification.' : ''}</p>${chart}</section>` : ''}</div>
     </section>`;
 }
 

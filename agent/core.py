@@ -19,7 +19,7 @@ from .approval import (
 from .company import company_account_details, early_company_news, candidate_page_name, company_summary, normalize_domain, research_company, search_company_candidates
 from .config import ROOT, load_run_config, load_yaml, positioning_version, rules_version
 from .contact_report import contact_summary
-from .contact_research import research_contacts
+from .contact_research import prefetch_contact_sources, research_contacts
 from .contacts import add_contact, deprioritise_contact, name_key, rank_contact, restore_contact, set_included, verify_contact
 from .draft_format import draft_bodies
 from .drafts import (
@@ -144,7 +144,7 @@ def start_run(
         elif on_ready:
             on_ready(run_id)
         if execution and trace["input"].get("domain") and _resolve_keys("TAVILY_API_KEY")["TAVILY_API_KEY"][0]:
-            with ThreadPoolExecutor(max_workers=6) as pool:
+            with ThreadPoolExecutor(max_workers=7) as pool:
                 execution.prefetch_pool = pool
                 execution.overview_discovery = pool.submit(copy_context().run, early_profile_discovery,
                                                            dict(trace["input"]), execution)
@@ -159,32 +159,33 @@ def start_run(
                 if not _resolve_keys("EXA_API_KEY")["EXA_API_KEY"][0]:
                     # Tavily news needs only the selected identity and research date.
                     if not generate_drafts:
+                        execution.contact_sources = pool.submit(copy_context().run, prefetch_contact_sources, identity, execution)
                         inputs = (trace["input"]["name"], trace["input"]["domain"], recorded_research_date(trace))
                         execution.evidence_search = (inputs, pool.submit(
                             copy_context().run, prefetch_evidence_searches, *inputs,
                         ))
                     execution.company_news = pool.submit(copy_context().run, early_company_news, identity, execution)
                 if not generate_drafts and key and execution.early_ai and not manual_sources:
+                    planning = deepcopy(trace)
+                    known_profile = None
                     for summary, prior in iter_run_records():
-                        if (summary["domain"] != trace["input"]["domain"] or summary["mode"] != "live"
-                                or prior.get("research_execution", {}).get("state") != "complete"):
-                            continue
-                        # Reuse identity hints for query planning. All findings are retrieved afresh.
-                        hints = company_account_details(prior)
-                        planning = deepcopy(trace)
-                        planning["company_brief"] = {"details": {field: hints[field] for field in
-                            ("industry", "hq_location") if hints.get(field)}}
-                        allowance = (cap - reservation) * 0.25
-                        if allowance >= reservation:
-                            execution.early_detailed_spend = Spend(allowance)
-                            execution.early_detailed = pool.submit(copy_context().run, retrieve_detailed_report,
-                                planning, execution.early_detailed_spend)
-                        people_budget = search_reservation(6)
-                        if not prior.get("ai_overview", {}).get("imagine_url") and people_budget <= cap * 0.1:
-                            execution.early_people_spend = Spend(people_budget)
-                            execution.early_people = pool.submit(copy_context().run, early_people_search,
-                                deepcopy(trace), key, execution.early_people_spend)
-                        break
+                        if (summary["domain"] == trace["input"]["domain"] and summary["mode"] == "live"
+                                and prior.get("research_execution", {}).get("state") == "complete"):
+                            hints = company_account_details(prior)
+                            planning["company_brief"] = {"details": {field: hints[field] for field in
+                                ("industry", "hq_location") if hints.get(field)}}
+                            known_profile = prior.get("ai_overview", {}).get("imagine_url")
+                            break
+                    allowance = (cap - reservation) * 0.25
+                    if allowance >= reservation:
+                        execution.early_detailed_spend = Spend(allowance)
+                        execution.early_detailed = pool.submit(copy_context().run, retrieve_detailed_report,
+                            planning, execution.early_detailed_spend)
+                    people_budget = search_reservation(6)
+                    if not known_profile and people_budget <= cap * 0.1:
+                        execution.early_people_spend = Spend(people_budget)
+                        execution.early_people = pool.submit(copy_context().run, early_people_search,
+                            deepcopy(trace), key, execution.early_people_spend)
                 return _finish_run(trace, config, max_spend, generate_drafts, execution)
         return _finish_run(trace, config, max_spend, generate_drafts, execution)
     except Exception:

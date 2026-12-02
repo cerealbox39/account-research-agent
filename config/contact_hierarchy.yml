@@ -5,6 +5,11 @@ live_roles:
     centre: security_risk
     priority: 90
     reports_to: []
+  - id: group_technology_owner
+    pattern: '\bgroup executive\b[ ,:–—-]+(?:network|product|technology)\b.{0,60}\btechnology\b|\bgroup executive[ ,:–—-]+technology\b|\bnetwork,? product and technology group executive\b'
+    centre: executive_sponsor
+    priority: 12
+    reports_to: []
   - id: budget_owner
     exclude_pattern: '\b(?:deputy|applications?|enterprise technolog(?:y|ies)|platform engineering|developer experience|developer productivity)\b'
     pattern: '\b(?:group (?:cio|cto)|chief (?:information|technology|digital|data (?:and|&) ai|operating) officer|coo|cio|cto)\b|\b(?:head|managing director)\b.*\b(?:group technology|technology (?:and|&) operations)\b'
@@ -18,7 +23,7 @@ live_roles:
     priority: 10
     reports_to: [budget_owner]
   - id: ai_owner
-    pattern: '\bchief ai officer\b|\b(?:head|director|vice president|vp|svp|general manager)\b.*\b(?:ai|genai|artificial intelligence|machine learning)\b'
+    pattern: '\b(?:data (?:and|&) )?ai executive\b|\bexecutive[ ,:–—-]+(?:data (?:and|&) )?(?:ai|artificial intelligence)\b|\bchief ai officer\b|\b(?:head|director|vice president|vp|svp|general manager)\b.*\b(?:ai|genai|artificial intelligence|machine learning)\b'
     centre: modernisation_programme
     priority: 24
     reports_to: [budget_owner]

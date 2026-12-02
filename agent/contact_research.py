@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 from .contacts import clean_text, contact_record, hierarchy, name_key, rank_contacts, title_role
 from .model import model_json
+from .research_execution import EXECUTION
 from .sources import (
     ResearchSearch, ResearchSite, MissingSnapshot, ResearchError, Snapshots, Spend, _live_keys,
     prefetch_pages, public_url, research_source, scope, stable_key,
@@ -29,6 +30,7 @@ LIVE_PROMPT = (
     "technology or transformation. Keep CISO and technology risk contacts as support."
 )
 CONTACT_SEARCHES = (
+    ("ai_leadership", "AI officer"),
     ("developer_productivity", "internal AI coding agents software development engineering director developer productivity engineering team interview"),
     ("sponsors", "current Chief Information Officer (CIO) Chief Technology Officer (CTO) "
      "Group Head Technology and Operations Enterprise Technologies Applications Group Strategy and Transformation "
@@ -57,7 +59,7 @@ LEADERSHIP_PAGE = re.compile(r"leadership|management[-_/ ]committee|executive[-_
 EMPLOYER_SUFFIX = re.compile(r"(?:,?\s+(?:limited|ltd\.?|incorporated|inc\.?|plc|llc|corporation|corp\.?))+$", re.I)
 ROLE_TEXT = re.compile(
     r"\b(?:chief information officer|chief technology officer|chief digital officer|chief information security officer"
-    r"|engineering director|chief of staff|CIO|CTO|CISO|reports? to|head of|director of|vice president|leadership|moderni[sz]ation lead)\b", re.I,
+    r"|(?:data (?:and |& )?)?AI (?:officer|executive)|executive,? (?:data and )?AI|engineering director|chief of staff|CIO|CTO|CISO|reports? to|head of|director of|vice president|leadership|moderni[sz]ation lead)\b", re.I,
 )
 REPORTS = re.compile(r"\b(?:reports?|reporting) to\s+(?:the\s+)?([^.;,]{2,100}?)(?=\s+(?:and|who)\b|[.;,]|$)", re.I)
 DATES = re.compile(
@@ -135,7 +137,7 @@ def contact_page_searches(trace, search, *, targeted):
         trace["group_contact_priority"] = True
         name = trace["input"]["name"]
         return [(f"exa_contact_{kind}_search", search.search(f'"{name}" {terms}',
-                 count=4, include_domains=[domain])) for kind, terms in CONTACT_SEARCHES]
+                 count=4, include_domains=[] if kind == "ai_leadership" else [domain])) for kind, terms in CONTACT_SEARCHES]
     try:
         result = search.search(
             f"Who currently leads engineering and technology at {trace['input']['name']} ({domain})? "
@@ -168,7 +170,7 @@ def collect_sources(trace, snapshots, spend):
     for kind, result in contact_page_searches(trace, exa, targeted=targeted):
         add_source(trace, kind, "https://api.exa.ai/search", result)
         urls.extend(url for hit in result.get("results", [])
-                    if (url := public_url(hit.get("url"))) and (not targeted or scope(url, domain)))
+                    if (url := public_url(hit.get("url"))) and (not targeted or scope(url, domain) or kind == "exa_contact_ai_leadership_search"))
     prefetch_pages(exa, (url for url in urls if url not in existing
                          and (not scope(url, "sec.gov") or "/archives/" in urlsplit(url).path.lower())))
     for url in urls:
@@ -236,6 +238,13 @@ def collect_sources(trace, snapshots, spend):
     return digest_pages(trace["sources"], snapshots, include_site_name=True), hits
 
 
+def prefetch_contact_sources(identity, execution):
+    with execution.stage("contact_sources"):
+        branch = {**identity, "sources": []}
+        _, hits = collect_sources(branch, Snapshots(False), Spend(0))
+        return branch, hits
+
+
 def contact_excerpt(text):
     windows = [(0, min(900, len(text)))]
     for match in ROLE_TEXT.finditer(text):
@@ -277,6 +286,8 @@ def metadata_contact(hit, account_keys, clues, config):
     headline = clean_text(hit.get("title"))
     headline = re.sub(r"\s*\|\s*LinkedIn\s*$", "", headline, flags=re.I)
     matched = re.match(r"^(.+?)\s+[-–—]\s+(.+?)(?:\s+at\s+|\s+\|\s+)(.+)$", headline, re.I)
+    if not matched:
+        matched = re.match(r"^(.+?)\s+[-–—]\s+(.+),\s*([^,|]+)$", headline)
     if not matched or not {
         employer_key(matched[3]), employer_key(EMPLOYER_SUFFIX.sub("", matched[3].strip())),
     }.intersection(account_keys):
@@ -289,7 +300,7 @@ def metadata_contact(hit, account_keys, clues, config):
     if role and (clue := clues.get(role["id"])):
         clue_title, url, day = clue
         reason += f" Job posting reports to {clue_title} [{url} · {day}]."
-    return contact_record(matched[1], title, "predicted", reason, hit.get("url"), config=config)
+    return contact_record(re.sub(r"[,]?\s+OAM$", "", matched[1]), title, "predicted", reason, hit.get("url"), config=config)
 
 
 def role_claim_date(text, start, end):
@@ -374,7 +385,15 @@ def research_contacts(trace, config, max_spend=None, *, root=None):
     spend = Spend(config["max_spend"] if max_spend is None else max_spend)
     spend.add(trace["totals"])
     try:
-        pages, hits = collect_sources(trace, snapshots, spend)
+        execution = EXECUTION.get()
+        if execution and execution.contact_sources:
+            branch, hits = execution.contact_sources.result()
+            seen = {source["id"] for source in trace["sources"]}
+            trace["sources"].extend(row for row in branch["sources"] if row["id"] not in seen)
+            trace["group_contact_priority"] = branch.get("group_contact_priority", False)
+            pages = digest_pages(trace["sources"], snapshots, include_site_name=True)
+        else:
+            pages, hits = collect_sources(trace, snapshots, spend)
         account_keys = contact_employer_keys(trace, pages)
         if trace.get("group_contact_priority"):
             rules = hierarchy(live=True)

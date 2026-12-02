@@ -69,6 +69,7 @@ class ResearchExecution:
         self.overview_discovery = None
         self.company_news = None
         self.evidence_search = None
+        self.contact_sources = None
         self.call_timings = defaultdict(list)
         self.retries = defaultdict(Counter)
         self.cache_hits = Counter()
@@ -202,7 +203,7 @@ def provider_activity(url, *, retry=False):
 def time_overview_call(url, payload):
     execution, stage = EXECUTION.get(), STAGE.get()
     provider = PROVIDERS.get(urlsplit(url).hostname)
-    if not execution or stage not in {"ai_overview", "overview_discovery", "early_ai"} or not provider:
+    if not execution or stage not in {"ai_overview", "overview_discovery", "early_ai", "company", "company_news", "contacts", "people_and_job_search"} or not provider:
         yield
         return
     purpose = urlsplit(url).path.rstrip("/").split("/")[-1]

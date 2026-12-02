@@ -523,7 +523,11 @@ def retrieve_detailed_report(trace, spend, *, openrouter_unavailable=False):
     token = FALLBACK.set(ModelFallback(openrouter_unavailable=openrouter_unavailable, report_spend=spend))
     try:
         with EXECUTION.get().stage("detailed_retrieval"):
-            return run_tavily(trace, keys, live_model(keys))
+            model = live_model(keys)
+            retrieved = run_tavily(trace, keys, model)
+            initial = len(trace["sources"])
+            report = business_report(trace, Snapshots(False), keys, model, retrieved=retrieved)
+            return report, trace["sources"][initial:]
     finally:
         FALLBACK.reset(token)
 
@@ -553,7 +557,7 @@ REPORT_REFERENCE = re.compile(r"\[(\d+)\](?:\([^\n)]+\))?")
 REPORT_BULLET = re.compile(r"^\s*(?:[-*+•]|\d+[.)])\s+(\S.*)")
 REPORT_NUMBERS = re.compile(r"(?<!\d)\d+(?:[,.]\d+)*(?!\d)")
 FINANCIAL_METRIC = re.compile(
-    r"\b(?:income|revenues?|profits?|earnings|ebitda|loss(?:es)?|dividends?|assets|cash flow|deposits|"
+    r"\b(?:income|revenues?|profits?|earnings|ebit(?:da(?:al)?)?|npat|loss(?:es)?|dividends?|assets|cash flow|deposits|"
     r"operating expenses|computerisation expenses|valuation|funding|raised|capital ratio|net interest margin|arr)\b", re.I)
 INDUSTRY_CONTEXT = re.compile(
     r"\b(?:industr(?:y|ies)|sectors?|markets?|compet\w+|peers?|regulat\w+|rivals?|market share|"
@@ -622,14 +626,20 @@ def cited_business_rows(markdown, references, pools, domain, reference, category
     return sections
 
 
-def business_report(trace, snapshots, keys, model, *, search=None, category=None, on_section=None):
+def business_report(trace, snapshots, keys, model, *, search=None, category=None, on_section=None, retrieved=None):
     from .report_facts import _page_default_day
 
     source_only = bool(trace.get("research_model_unavailable"))
     categories = (category,) if category else BUSINESS_SECTIONS
     execution = EXECUTION.get()
-    early = execution.early_detailed if execution and not category else None
-    raw, status = early.result() if early else run_tavily(
+    if retrieved is None and execution and execution.early_detailed and not category:
+        report, sources = execution.early_detailed.result()
+        merge_sources(trace, {"sources": sources})
+        if on_section:
+            for section, rows in report["sections"].items():
+                on_section(section, rows, sources)
+        return report
+    raw, status = retrieved if retrieved is not None else run_tavily(
         trace, keys, model, **({"category": category} if category else {}),
     )
     search = search if search is not None else ResearchSearch(snapshots, Spend(0))

@@ -55,7 +55,8 @@ def test_targeted_contact_searches_and_verified_employer_aliases(fixture_page_tr
     queries = []
 
     def search(_, query, **options):
-        assert options == {"count": 4, "include_domains": ["dbs.com"]}
+        domains = [] if query == '"DBS" AI officer' else ["dbs.com"]
+        assert options == {"count": 4, "include_domains": domains}
         queries.append(query)
         return {"status": "ok", "results": [{"url": roster}]}
 
@@ -71,6 +72,7 @@ def test_targeted_contact_searches_and_verified_employer_aliases(fixture_page_tr
     monkeypatch.setattr(sources.ResearchSearch, "people", lambda *args: {"status": "empty"})
     monkeypatch.setattr(sources, "request", request)
     pages, _ = contact_research.collect_sources(trace, sources.Snapshots(False, tmp_path), sources.Spend(1))
+    assert queries.pop(0) == '"DBS" AI officer'
     assert len(queries) == 3
     assert "developer productivity" in queries[0]
     assert "Chief Information Officer" in queries[1] and "Group Strategy and Transformation" in queries[1]

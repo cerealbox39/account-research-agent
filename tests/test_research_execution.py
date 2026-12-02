@@ -206,7 +206,7 @@ def test_profile_discovery_overlaps_company_research_once(tmp_path, monkeypatch)
     news_started = Event()
     news_calls = []
 
-    def news(trace, domain, search):
+    def news(trace, domain, search, *, parallel=False):
         news_started.set()
         news_calls.append(domain)
         assert company_started.wait(2)
@@ -306,11 +306,13 @@ def test_detailed_retrieval_overlaps_contacts_and_charges_once(tmp_path, monkeyp
     monkeypatch.setattr(report, "current_devin_product", lambda *_: [])
     monkeypatch.setattr(report, "summarize_account", lambda *_: {})
     monkeypatch.setattr(sources.ResearchSearch, "search", lambda *_, **__: {"results": []})
+    monkeypatch.setattr(core, "prefetch_contact_sources", lambda *_: None)
+    monkeypatch.setattr(core, "early_people_search", lambda *_: None)
     retrieval_started, contacts_started = Event(), Event()
     retrieved = []
 
     def retrieve(trace, keys, model):
-        assert trace["pipeline_status"]["company"] == "complete"
+        assert not trace.get("pipeline_status")
         retrieval_started.set()
         assert contacts_started.wait(2)
         FALLBACK.get().report_spend.add({"cost_usd": 0.04})
@@ -319,7 +321,9 @@ def test_detailed_retrieval_overlaps_contacts_and_charges_once(tmp_path, monkeyp
 
     def contacts(trace, config, cap):
         assert retrieval_started.wait(2)
-        assert cap + EXECUTION.get().early_ai_spend.maximum + EXECUTION.get().early_detailed_spend.maximum == 5
+        execution = EXECUTION.get()
+        assert cap + sum(s.maximum for s in (execution.early_ai_spend, execution.early_detailed_spend,
+                                             execution.early_people_spend)) == 5
         contacts_started.set()
 
     monkeypatch.setattr(report, "run_tavily", retrieve)

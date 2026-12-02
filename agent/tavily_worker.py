@@ -10,10 +10,10 @@ import sys
 from urllib.parse import urlsplit, urlunsplit
 
 if __package__:
-    from .business_guidance import SECTION_GUIDANCE, TOPICS, report_source_priority
+    from .business_guidance import SECTION_GUIDANCE, TOPICS, report_excerpt, report_source_priority
     from .openai_pricing import OPENAI_REASONING_EFFORT, terra_cost, terra_reserve
 else:
-    from business_guidance import SECTION_GUIDANCE, TOPICS, report_source_priority
+    from business_guidance import SECTION_GUIDANCE, TOPICS, report_excerpt, report_source_priority
     from openai_pricing import OPENAI_REASONING_EFFORT, terra_cost, terra_reserve
 
 
@@ -224,7 +224,7 @@ async def collect(payload):
                 return await search(*args, **kwargs)
 
             analyst.tavily_client.search = counted_search
-            generate = None if payload.get("retrieval_only") else analyst.generate_queries
+            generate = None if payload.get("retrieval_only") or payload.get("summarize_in_parent") else analyst.generate_queries
             analyst.generate_queries = resilient_planner(generate, category)
             process = analyst._process_search_result
 
@@ -305,7 +305,7 @@ async def collect(payload):
     report = {
         "categories": {
             category: [{"url": url, "title": doc.get("title", ""),
-                        "text": (doc.get("raw_content") or doc.get("content") or "")[:16000],
+                        "text": report_excerpt(doc.get("raw_content") or doc.get("content") or "", category),
                         "event_date": doc.get("published_date"),
                         "full_text": bool(doc.get("raw_content"))}
                        for url, doc in state.get(f"curated_{category}_data", {}).items()]

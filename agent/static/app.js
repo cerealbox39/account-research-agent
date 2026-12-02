@@ -804,11 +804,11 @@ function renderCandidates() {
 // Illustrative activity is rendered only in Demo and never posted to a history or delivery API.
 const demoAccounts = [
   {name: 'Meridian Bank', domain: 'meridian.example', tracked: true, searches: [
-    {date: '2026-11-27', note: 'Reviewed the platform team’s payments migration and identified the engineering sponsor.'},
-    {date: '2026-11-24', note: 'Researched the bank’s technology priorities before the account review.'},
+    {date: '2026-11-27', updated_at: '2026-11-27T06:20:00Z', signal_count: 3, contact_count: 4, draft_count: 3, deal_band: 'enterprise', route: 'cold outreach', note: 'Reviewed the platform team’s payments migration and identified the engineering sponsor.'},
+    {date: '2026-11-24', updated_at: '2026-11-24T02:45:00Z', signal_count: 1, contact_count: 2, draft_count: 1, deal_band: 'enterprise', route: 'cold outreach', note: 'Researched the bank’s technology priorities before the account review.'},
   ]},
   {name: 'Harbour Systems', domain: 'harbour.example', tracked: true, searches: [
-    {date: '2026-11-25', note: 'Identified a platform lead and a possible introduction through the account owner.'},
+    {date: '2026-11-25', updated_at: '2026-11-25T07:10:00Z', signal_count: 2, contact_count: 3, draft_count: 2, deal_band: 'enterprise', route: 'warm introduction', note: 'Identified a platform lead and a possible introduction through the account owner.'},
   ]},
 ];
 
@@ -817,21 +817,15 @@ function demoAccountExamples(screen) {
   const accounts = demoAccounts.filter(account => screen === 'accounts' ? account.tracked :
     (account.name + ' ' + account.domain).toLowerCase().includes(state.historyQuery.trim().toLowerCase()));
   if (!accounts.length) return '';
-  const tracked = screen === 'accounts';
+  if (screen === 'accounts') return accounts.map(account => renderTrackedCard(account, account.domain, account.searches, true)).join('');
   const cards = accounts.map(account =>
-    `<article class="${tracked ? 'panel tracked-account' : 'tracked-account'}">${tracked ?
-      `<div class="panel-head demo-account-head"><div><h2>${escape(account.name)}</h2>
-        <p class="small muted">${escape(account.domain)}</p></div>
-        <button type="button" class="tag" popovertarget="example-${escape(account.domain)}">Example</button>
-        <div popover id="example-${escape(account.domain)}">This account and its saved runs are fictional demo data.</div></div>
-        <p class="small muted">Latest activity · <time datetime="${account.searches[0].date}">${account.searches[0].date}</time></p>` :
-      `<div class="panel-head"><h3>${escape(account.name)}</h3>${tag('Example')}</div>
-        <p class="small muted">${escape(account.domain)}</p>`}
+    `<article class="tracked-account"><div class="panel-head"><h3>${escape(account.name)}</h3>${tag('Example')}</div>
+      <p class="small muted">${escape(account.domain)}</p>
       <details><summary>${account.searches.length} saved ${account.searches.length === 1 ? 'run' : 'runs'}</summary>
       ${account.searches.map(row => `<div class="row"><div class="row-body">
         <time datetime="${row.date}">${escape(row.date)}</time><p>${escape(row.note)}</p></div></div>`).join('')}
       </details></article>`).join('');
-  return tracked ? cards : `<section class="panel history-list"><h2>Demo examples</h2>${cards}</section>`;
+  return `<section class="panel history-list"><h2>Demo examples</h2>${cards}</section>`;
 }
 
 const demoOutreachResults = [
@@ -857,7 +851,7 @@ function groupedRuns(rows) {
 }
 
 function historyRun(row) {
-  return `<button class="row history-run" data-action="open-run" data-id="${escape(row.run_id)}">
+  return `<button class="row history-run" ${row.example ? 'disabled' : `data-action="open-run" data-id="${escape(row.run_id)}"`}>
     <span class="row-body"><strong>${escape(row.mode === 'offline' ? 'Demo run' : 'Live run')} · ${escape(label(row.view || 'ae'))}</strong>
       <span class="small muted">${escape(row.signal_count || 0)} signals · ${escape(row.contact_count || 0)} contacts · ${escape(row.draft_count || 0)} drafts</span>
       <span class="small muted">${escape(label(row.deal_band || 'Unknown'))} deal band · ${escape(label(row.route || 'Not routed'))}</span>
@@ -908,25 +902,26 @@ function renderHistory() {
     <section class="panel history-list" id="history-results" aria-label="Saved research" aria-busy="${state.historyLoading}">${renderHistoryGroups()}</section></section>`;
 }
 
+function renderTrackedCard(account, key, runs, example = false) {
+  const latest = runs[0];
+  const button = (screen, title) => latest ? `<button ${example ? 'disabled' : `data-action="open-run" data-id="${escape(latest.run_id)}" data-screen="${screen}"`}>${title}</button>` : '';
+  return `<article class="panel tracked-account"><div class="panel-head"><div><h2>${escape(account.name || account.domain)}</h2>
+    ${account.domain ? `<p class="small muted">${escape(account.domain)}</p>` : ''}
+    ${latest ? `<p class="small muted">Latest activity · ${escape(timestamp(latest.updated_at))}</p>
+      <p class="small">${escape(latest.contact_count || 0)} contacts · ${escape(latest.draft_count || 0)} saved drafts</p>` : ''}</div>
+    ${example ? `<div class="example-track-controls">${tag('Example')}<button class="primary" disabled>Untrack account</button></div>` : trackButton(latest?.run_id || account.run_id, key)}</div>
+    ${latest ? `<div class="actions">${button('research','Open latest report')}${button('contacts','Draft outreach')}${button('drafts','Drafts')}${button('outreach','Outreach results')}</div>
+      <details><summary>Saved runs (${runs.length})</summary>${runs.map(row => historyRun(example ? {...row, example:true, mode:'offline'} : row)).join('')}</details>` : '<p class="small muted">No saved runs are available for this account.</p>'}
+  </article>`;
+}
+
 function renderAccounts() {
   const grouped = groupedRuns(state.runs);
   const tracked = Object.entries(state.trackedAccounts || {}).sort(([a], [b]) => {
     const recent = key => grouped.get(key)?.runs[0]?.updated_at || '';
     return recent(b).localeCompare(recent(a));
   });
-  const content = tracked.map(([key, account]) => {
-    const runs = grouped.get(key)?.runs || [];
-    const latest = runs[0];
-    const button = (screen, title) => latest ? `<button data-action="open-run" data-id="${escape(latest.run_id)}" data-screen="${screen}">${title}</button>` : '';
-    return `<article class="panel tracked-account"><div class="panel-head"><div><h2>${escape(account.name || account.domain)}</h2>
-      ${account.domain ? `<p class="small muted">${escape(account.domain)}</p>` : ''}
-      ${latest ? `<p class="small muted">Latest activity · ${escape(timestamp(latest.updated_at))}</p>
-        <p class="small">${escape(latest.contact_count || 0)} contacts · ${escape(latest.draft_count || 0)} saved drafts</p>` : ''}</div>
-      ${trackButton(latest?.run_id || account.run_id, key)}</div>
-      ${latest ? `<div class="actions">${button('research','Open latest report')}${button('contacts','Draft outreach')}${button('drafts','Drafts')}${button('outreach','Outreach results')}</div>
-        <details><summary>Saved runs (${runs.length})</summary>${runs.map(historyRun).join('')}</details>` : '<p class="small muted">No saved runs are available for this account.</p>'}
-    </article>`;
-  }).join('');
+  const content = tracked.map(([key, account]) => renderTrackedCard(account, key, grouped.get(key)?.runs || [])).join('');
   return `<section class="compact"><div class="heading"><h1>Tracked accounts</h1></div>
     ${state.historyError ? `<p role="alert">${escape(state.historyError)}</p><button data-action="refresh-history">Try again</button>` : ''}
     ${state.historyLoading ? '<p role="status">Loading accounts…</p>' : content + demoAccountExamples('accounts') ||

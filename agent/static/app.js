@@ -2924,7 +2924,7 @@ function renderSequence() {
     ${partner ? '' : tag(['confirmed','rep-confirmed'].includes(contact.role_status) ? '✓ ' + role : role)}${paused ? tag('Auto-paused', 'amber') : ''}</div></header>`
     + reachSelector(contact, active);
   if (intro) return header + `<section class="sequence-layout"><div class="sequence-main">${renderIntroduction(contact)}</div>${renderUsefulInformation(contact)}</section>`;
-  return header + `<section class="sequence-layout"><div class="sequence-main">${renderTimeline(steps.filter(item => !item.collapsed), draft)}${steps.some(item => item.collapsed) ? `<details class="cold-backup"><summary>Cold backup · fallback only</summary>${renderTimeline(steps.filter(item => item.collapsed), draft)}</details>` : ''}<article class="panel"><div class="panel-head"><h2>${draft ? `Step ${escape(draft.touch)} · ${escape(channelName(draft.channel))}` : 'Next-step draft'}</h2>${draft && !editing ? `<button class="icon" data-action="edit-draft" aria-label="Edit draft" ${['sent','opened','replied','bounced'].includes(step?.status) ? 'disabled title="Delivered drafts are read-only"' : ''}>✎</button>` : ''}</div>${editing ? renderEditDraft(draft) : `${draft ? `<div class="tags">${signalStrengthTag(draft)}</div>${draft.preference_notice ? `<p class="note-hint">${escape(draft.preference_notice)}</p>` : ''}${draft.subject ? `<div class="subject">Subject: ${escape(draft.subject)}</div>` : ''}${draft.writing_notice && !draft.edit_diff ? `<p class="small">Awaiting AI approval · ${escape(draft.writing_notice)}</p>` : ''}<div class="draft">${needsLinkedInReview(draft) ? 'Regenerate this note for AI approval.' : draftBody(draft)}</div>${firstTouchContext(draft)}` : `<p class="empty">${unavailable('load_sequence') ? 'Drafting and sequences are awaiting the shared core.' : 'No draft for this contact yet.'}</p>`}<div class="actions"><button class="primary" data-action="approve-contact" ${!canReview ? 'disabled' : ''}>${draft?.channel === 'whatsapp' ? 'Review WhatsApp draft' : `Review step ${escape(draft?.touch || 1)}`}</button>${gmailCompose ? link(gmailCompose.compose_url, 'Open in Gmail ↗', 'secondary-link') : ''}${canRegenerate ? (needsLinkedInReview(draft) || (draft?.writing_notice && !draft.edit_diff && draft.channel === 'linkedin')
+  return header + `<section class="sequence-layout"><div class="sequence-main">${renderTimeline(steps.filter(item => !item.collapsed), draft)}${steps.some(item => item.collapsed) ? `<details class="cold-backup"><summary>Cold backup · fallback only</summary>${renderTimeline(steps.filter(item => item.collapsed), draft)}</details>` : ''}<article class="panel"><div class="panel-head"><h2>${draft ? `Step ${escape(draft.touch)} · ${escape(channelName(draft.channel))}` : 'Next-step draft'}</h2>${draft && !editing ? `<button class="icon" data-action="edit-draft" aria-label="Edit draft" ${['sent','opened','replied','bounced'].includes(step?.status) ? 'disabled title="Delivered drafts are read-only"' : ''}>✎</button>` : ''}</div>${editing ? renderEditDraft(draft) : `${draft ? `<div class="tags">${signalStrengthTag(draft)}</div>${draft.preference_notice ? `<p class="note-hint">${escape(draft.preference_notice)}</p>` : ''}${draft.subject ? `<div class="subject">Subject: ${escape(draft.subject)}</div>` : ''}${draft.writing_notice && !draft.edit_diff ? `<p class="small">Awaiting AI approval · ${escape(draft.writing_notice)}</p>` : ''}<div class="draft">${needsLinkedInReview(draft) ? 'Regenerate this note for AI approval.' : draftBody(draft)}</div>${firstTouchContext(draft)}` : `<p class="empty">${unavailable('load_sequence') ? 'Drafting and sequences are awaiting the shared core.' : 'No draft for this contact yet.'}</p>`}<div class="actions"><button class="primary" data-action="approve-contact" ${!canReview ? 'disabled' : ''}>${draft?.channel === 'whatsapp' ? 'Review WhatsApp draft' : `Review step ${escape(draft?.touch || 1)}`}</button>${canRegenerate ? (needsLinkedInReview(draft) || (draft?.writing_notice && !draft.edit_diff && draft.channel === 'linkedin')
     ? '<button data-action="retry-linkedin">Retry LinkedIn rewrite</button>' : '<button data-action="regenerate-contact">Regenerate</button>') : draft ? '' : '<button data-action="navigate" data-screen="contacts">Go to Draft outreach</button>'}${canCopyDraft(draft) ? '<button data-action="copy-draft">Copy</button>' : ''}${draft?.channel === 'linkedin' ? (recipientProfile ? link(recipientProfile,'Open profile ↗','secondary-link') : '<span class="small muted">Recipient profile not supplied.</span>') : ''}</div>${gmailCompose ? `<p class="note-hint">Send the email in Gmail, then use Review to mark it as sent.</p>` : ''}`}${paused ? '<p class="note-hint">Later steps stay paused after a reply. Nothing will be sent.</p>' : ''}${canRegenerate ? `<details><summary>Customise Draft</summary><form id="regenerate-form" class="detail-body"><label class="field">Focus signal<select name="focus_signal"><option value="">Use current focus</option>${evidence().map(card=>`<option value="${escape(card.id)}">${escape(label(card.signal))}</option>`).join('')}</select></label><label class="check-label" style="margin-top:15px"><input type="checkbox" name="use_notes">Use My notes when regenerating</label><div class="form-actions"><button type="submit">Regenerate with choices</button></div></form></details>` : ''}</article><article class="panel reply"><div class="panel-head"><h2>Latest reply</h2>${reply ? tag(label(reply.reply_tag || reply.status),'amber') : ''}</div>${reply ? `<p>${escape(reply.text || reply.reply || label(reply.reply_tag))}</p><p class="small muted" style="margin-top:13px">${escape(reply.next_action || 'Remaining steps are paused after a reply.')}</p>${reply.suggested_referral ? `<button style="margin-top:14px" data-action="open-contact" data-id="${escape(reply.suggested_referral)}">View ${escape(person(reply.suggested_referral)?.name || 'suggested referral')} ↗</button>` : ''}` : '<p class="empty">No reply recorded.</p>'}<details><summary>Record an outcome · Simulate a reply</summary><form id="outcome-form" class="detail-body"><div class="form-row"><label class="field">Outcome<select name="status"><option value="replied">Replied</option><option value="sent">Sent</option><option value="bounced">Bounced</option></select></label><label class="field">Reply tag<select name="reply_tag"><option value="Interested">Interested</option><option value="Not now">Not now</option><option value="Wrong person">Wrong person</option><option value="Unsubscribe">Unsubscribe</option></select></label></div><p class="note-hint">Save an outcome manually, or use <button type="button" data-action="navigate" data-screen="outreach">Outreach results</button> to sync Gmail replies.</p><div class="form-actions"><button type="submit" ${!draft ? 'disabled' : ''}>Save outcome</button></div></form></details></article></div>${renderUsefulInformation(contact)}</section>`;
 }
 
@@ -3019,8 +3019,6 @@ function updateSendGate() {
   const button = $('#send-button');
   if (!button) return;
   button.disabled = !canSend();
-  const edit = $('#edit-in-gmail');
-  if (edit) edit.disabled = button.disabled;
   const hint = $('#review-send-hint');
   if (!hint || !state.review) return;
   let message = '';
@@ -3135,13 +3133,14 @@ function emailReviewHTML(draft, recipients) {
     <div id="email-check-badges" aria-label="Pre-send checks" aria-live="polite">${emailCheckBadges()}</div>
     <section class="email-sheet" aria-label="Email draft">
       ${recipients.map(row => `<label class="email-envelope-row"><span>To</span><input type="email" aria-label="Recipient email · ${escape(row.name)}" data-recipient="${escape(row.id)}" value="${escape(state.recipients[row.id] || '')}" placeholder="${canAddressInGmail() ? 'Add in Gmail (optional)' : 'Enter email address'}"${canAddressInGmail() ? '' : ' required'}></label>`).join('')}
-      <div class="email-envelope-row"><span>Subject</span><strong>${escape(draft.subject)}</strong></div>
+      <div class="email-envelope-row"><span>Subject</span><div>${escape(draft.subject)}</div></div>
       <div class="draft">${draftBody(draft)}</div>
     </section>
     <div id="approval-blockers" role="status">${approvalBlockersHTML(state.checks || [], false)}</div>
     <p class="small muted" id="review-send-hint" role="status" hidden></p>
     <div class="email-review-actions"><span>Sending confirms you reviewed the draft.</span>
-      <button id="edit-in-gmail" data-action="edit-in-gmail" disabled>Edit in Gmail</button>
+      ${state.review?.composeOutcome && draft.formatting?.length ? '<button type="button" data-action="copy-review">Copy formatted draft</button>' : ''}
+      ${state.review?.composeOutcome ? '<form id="confirm-review-sent"><button type="submit">Mark as sent</button></form>' : ''}
       <button id="send-button" class="primary" data-action="send" aria-describedby="review-send-hint" disabled>Send email</button></div></div>`;
 }
 
@@ -3181,18 +3180,16 @@ async function openReviewDialog(id, touch, {via} = {}) {
   state.checks = null;
   state.approved = false;
   state.recipients = {};
-  const review = {draft, run: runID()};
+  const review = {draft, run: runID(), composeOutcome: pending?.id};
   state.review = review;
+  const [addressField] = approvalRecipientFields(approvalScope());
+  if (pending?.to && addressField) state.recipients[addressField.id] = pending.to;
   if (via) {
     const recipient = approvalRecipientFields(approvalScope()).find(row => row.id === via);
     const email = (person(via)?.email || connectorPath(id, via)?.email || '').trim();
     if (recipient && email) state.recipients[recipient.id] = email;
   }
   openDialog(`${draft.channel === 'email' ? 'Step' : 'Review Step'} ${draft.touch} · ${draft.recipient || contact.name}`, reviewDialogHTML(review), true);
-  if (pending) {
-    showReviewResult(review, {compose: [{id:draft.id, to:pending.to, url:pending.compose_url}], outcomes: [pending]});
-    return;
-  }
   await runChecks();
 }
 
@@ -3559,6 +3556,16 @@ function openDialog(title, body, wide = false, selection = false) {
   if (selection) positionSelectionDialog();
 }
 
+async function resumeEmailReview(afterSend = false) {
+  const review = state.review;
+  delete review.result;
+
+  state.checks = null;
+  openDialog(`Step ${review.draft.touch} · ${review.draft.recipient || person(contactId(review.draft))?.name}`,
+    reviewDialogHTML(review), true);
+  await runChecks(++checksVersion, afterSend);
+}
+
 function closeDialog() {
   $('#dialog').close();
 }
@@ -3908,7 +3915,8 @@ document.addEventListener('click', async event => {
         $('#notice').hidden = true;
         break;
       case 'close-dialog':
-        closeDialog();
+        if (state.review?.result?.compose?.length) await resumeEmailReview();
+        else closeDialog();
         break;
       case 'start-live-research':
       case 'start-demo-research':
@@ -4207,20 +4215,11 @@ document.addEventListener('click', async event => {
         updateSendGate();
         break;
       case 'copy-review':
-        if (state.review?.result) await copyDraft(state.review.draft);
+        if (state.review?.result || state.review?.composeOutcome) await copyDraft(state.review.draft);
         break;
       case 'retry-email-checks':
         await runChecks();
         break;
-      case 'edit-in-gmail': {
-        if (state.review?.draft.channel !== 'email' || !canSend()) break;
-        const draft = state.review.draft;
-        const [recipient] = approvalRecipientFields(approvalScope());
-        const query = new URLSearchParams({view:'cm', fs:'1', to:state.recipients[recipient.id] || '',
-          su:draft.subject || '', body:draft.text || draft.body || ''});
-        window.open('https://mail.google.com/mail/?' + query, '_blank', 'noopener');
-        break;
-      }
       case 'send': {
         if (!canSend(true)) return;
         const approval = state.approval;
@@ -4265,7 +4264,10 @@ document.addEventListener('click', async event => {
         state.checks = Object.keys(result.exports || {}).length ? null : result.checks || null;
         render();
         if (review) {
-          if (!showReviewResult(review, result)) {
+          if (gmailOpened && result.outcomes?.length) {
+            review.composeOutcome = result.outcomes.find(row => row.compose_url && contactId(row) === contactId(review.draft) && Number(row.touch) === Number(review.draft.touch))?.id;
+            await resumeEmailReview(true);
+          } else if (!showReviewResult(review, result)) {
             if ($('#human-approval')) $('#human-approval').checked = false;
             updateApprovalChecks();
             notice('Preparation blocked. See the reasons by the send button.', 'error', true);
@@ -4409,7 +4411,7 @@ document.addEventListener('submit', async event => {
         if (!review?.composeOutcome || review.run !== runID()) break;
         await updateOutreachHistory(review.run, review.composeOutcome, {operation:'confirm'});
         if (state.review === review) closeDialog();
-        notice('Marked sent in outreach history.');
+        notice('Email sent');
         break;
       }
       case 'search-form':
@@ -4656,6 +4658,12 @@ $('#dialog').addEventListener('click', event => {
   const rect = dialog.getBoundingClientRect();
   if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom)
     closeDialog();
+});
+$('#dialog').addEventListener('cancel', event => {
+  if (state.review?.result?.compose?.length) {
+    event.preventDefault();
+    resumeEmailReview();
+  }
 });
 $('#dialog').addEventListener('close', () => {
   if ($('#dialog').open) return;

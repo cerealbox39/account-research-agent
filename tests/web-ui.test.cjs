@@ -1912,11 +1912,10 @@ for (const mode of ['offline', 'live']) test('Review step prepares and confirms 
   assert.equal(run('state.screen'), 'sequence');
   assert.equal(calls[0].title, 'Step 1 · Mei Tan');
   const html = calls[0].html;
-  assert.match(html, /data-recipient="mei"[\s\S]*Subject[\s\S]*Original[\s\S]*Draft copy[\s\S]*Edit in Gmail[\s\S]*Send email/);
+  assert.match(html, /data-recipient="mei"[\s\S]*Subject[\s\S]*Original[\s\S]*Draft copy[\s\S]*Send email/);
   assert.doesNotMatch(html, /Wei Lim|id="later"/);
   assert.doesNotMatch(html, /id="human-approval"/);
-  await click('edit-in-gmail');
-  assert.match(calls.pop().url,/mail.google.com.*body=Draft/);
+  assert.doesNotMatch(html, /Edit in Gmail/);
   assert.equal(run('canSend()'), true);
   run("state.recipients.mei='not-an-email'");
   assert.equal(run('canSend()'), false);
@@ -1924,19 +1923,16 @@ for (const mode of ['offline', 'live']) test('Review step prepares and confirms 
   assert.equal(run('canSend()'), true);
   assert.doesNotMatch(html, /name="subject"|contenteditable|format-draft/);
   await click('send');
-  assert.equal(elements['#dialog'].className, 'gmail-handoff');
-  assert.equal(elements['#dialog-title'].textContent, 'Step 1 · Mei Tan');
-  const handoff = elements['#review-draft'].innerHTML;
-  assert.match(handoff, /To mei@uob\.example/);
-  assert.match(handoff, /Send the email in Gmail, then mark it as sent here/);
-  assert.match(handoff, />Send later<\/button>[\s\S]*type="submit">Mark as sent<\/button>[\s\S]*target="_blank"[^>]*>Open in Gmail ↗/);
-  assert.doesNotMatch(handoff, /type="checkbox"|Save confirmation/);
+  const refreshed = calls.filter(call => call.html).at(-1).html;
+  assert.match(refreshed, /Mark as sent/);
+  assert.match(refreshed, /Send email/);
+  assert.doesNotMatch(refreshed, /gmail-handoff/);
   assert.equal(run('state.review.composeOutcome'), 'prepared');
   assert.equal(tab.opener, null);
-  assert.deepEqual(calls.at(-3), {name:'open-tab',url:'about:blank',target:'_blank'});
-  assert.equal(calls.at(-1).url, 'https://mail.google.com/mail/?view=cm&fs=1&to=mei%40uob.example&su=Edited');
-  assert.equal(run('canSend()'), false);
-  assert.deepEqual(calls.slice(1).map(call=>call.name), ['checks','open-tab','send','navigate-gmail']);
+  assert.deepEqual(calls.find(call=>call.name==='open-tab'), {name:'open-tab',url:'about:blank',target:'_blank'});
+  assert.equal(calls.find(call=>call.name==='navigate-gmail').url, 'https://mail.google.com/mail/?view=cm&fs=1&to=mei%40uob.example&su=Edited');
+  assert.equal(run('canSend()'), true);
+  assert.deepEqual(calls.filter(call=>call.name).map(call=>call.name), ['checks','open-tab','send','navigate-gmail','checks']);
   for (const {data} of calls.filter(call=>['checks','send'].includes(call.name))) {
     assert.deepEqual(Array.from(data.contact_ids), ['mei']);
     assert.equal(data.touch, 1);
@@ -1951,14 +1947,14 @@ for (const mode of ['offline', 'live']) test('Review step prepares and confirms 
     updateOutreachHistory=async (id,outcome,data)=>calls.push({name:'confirm',id,outcome,...data});`);
   const form = {id:'confirm-review-sent',querySelector:()=>null};
   await handlers.submit({target:form,preventDefault(){}});
-  assert.equal(calls.at(-1).name, 'navigate-gmail');
+  assert.equal(calls.at(-1).name, 'checks');
   run("state.review.run='review-run'");
   await handlers.submit({target:form,preventDefault(){}});
   assert.deepEqual({...calls.at(-1)}, {name:'confirm',id:'review-run',outcome:'prepared',operation:'confirm'});
   assert.equal(run('state.review'), null);
 });
 
-test('closing a prepared review leaves its saved Gmail link on the sequence step', async () => {
+test('reopening an unconfirmed email returns to review and reruns pre-send checks', async () => {
   const handlers = {};
   const dialog = {
     open:false,
@@ -2003,15 +1999,15 @@ test('closing a prepared review leaves its saved Gmail link on the sequence step
   assert.doesNotMatch(html, /Rules version|f_private_test/);
   assert.match(html, /data-action="approve-contact" *>Review step 2/);
   assert.match(html, /Gmail draft ready/);
-  assert.match(html, /href="https:\/\/mail\.google\.com\/mail\/\?view=cm&amp;fs=1&amp;to=mei%40uob\.example"[^>]*>Open in Gmail ↗/);
+  assert.doesNotMatch(html, /Open in Gmail ↗/);
   assert.match(html, /use Review to mark it as sent/);
   assert.doesNotMatch(html, /su=Other/);
   assert.doesNotMatch(run("state.touch=1; renderSequence()"), /Open in Gmail ↗/);
   run('state.touch=2; requests=0;');
   await run("openReviewDialog('mei',2)");
-  assert.match(elements['#review-draft'].innerHTML, /Mark as sent/);
-  assert.equal(run('state.review.composeOutcome'), 'prepared');
-  assert.equal(run('requests'), 0);
+  assert.equal(run('state.review.result'), undefined);
+  assert.equal(run('requests'), 1);
+  assert.match(elements['#dialog'].innerHTML, /Send email/);
   run('closeDialog(); state.view.pending_gmail_compose_ids=[];');
   const confirmed = run('renderSequence()');
   assert.match(confirmed, /data-action="approve-contact" disabled>Review step 2/);

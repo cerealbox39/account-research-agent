@@ -1318,3 +1318,18 @@ def test_manual_compose_can_be_addressed_in_gmail_after_formatting(compose_run, 
     assert query["to"] == [""]
     assert query["body"] == [draft["text"]]
     assert "delivery" not in result
+
+
+def test_unconfirmed_email_can_repeat_review_until_marked_sent(compose_run, without_gmail_api):
+    from agent.outreach_history import update_history
+
+    scope = dict(contact_ids=["c_mei"], touch=1, prefer_email=True,
+                 recipient_emails={"c_mei": "mei@uob.example"})
+    send = dict(scope, approved=True, send_mode="gmail_compose")
+    prepared = core.send(compose_run, **send)["outcomes"][0]
+    checks = core.run_checks(compose_run, **scope)
+    assert next(row for row in checks if row["id"] == "sequence")["result"] == "pass"
+    assert core.send(compose_run, **send)["outcomes"][0]["id"] == prepared["id"]
+    assert len(core.load_trace(compose_run)["outcomes"]) == 1
+    update_history(compose_run, prepared["id"], operation="confirm")
+    assert not core.send(compose_run, **send)["outcomes"]

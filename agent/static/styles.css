@@ -2330,6 +2330,99 @@ dialog.wide-dialog {
   width: min(760px, calc(100vw - 32px))
 }
 
+dialog.gmail-handoff {
+  --handoff-frame: clamp(var(--space-2), 3vw, var(--space-5));
+  width: min(640px, calc(100vw - 2 * var(--space-4)));
+  padding: clamp(var(--space-4), 4vw, var(--space-8));
+  border: var(--handoff-frame) solid color-mix(in srgb, var(--muted) 42%, var(--canvas));
+  border-radius: calc(var(--radius-card) + var(--handoff-frame));
+  background: var(--canvas);
+  background-clip: padding-box;
+}
+
+dialog.gmail-handoff > .panel-head {
+  margin-bottom: var(--space-2);
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.gmail-handoff h2 {
+  font-size: var(--type-section);
+  overflow-wrap: anywhere;
+}
+
+.gmail-handoff .panel-head button {
+  flex: none;
+  width: var(--control-compact);
+  font-size: var(--type-section);
+}
+
+.gmail-handoff .review-draft {
+  gap: var(--space-5);
+}
+
+.gmail-handoff-recipient {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.gmail-handoff .gmail-handoff-actions {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+
+.gmail-handoff-actions button,
+.gmail-handoff-open {
+  min-height: var(--control-default);
+  font-size: var(--type-body);
+}
+
+.gmail-handoff-actions .gmail-handoff-later {
+  margin-inline-end: auto;
+  padding-inline: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+.gmail-handoff-later:hover {
+  text-decoration: underline;
+}
+
+.gmail-handoff-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  padding: var(--space-2) var(--space-5);
+  background: var(--blue);
+  color: var(--canvas);
+  font-weight: var(--weight-medium);
+}
+
+.gmail-handoff-open:hover {
+  background: var(--action-hover);
+  text-decoration: none;
+}
+
+@media (max-width: 480px) {
+  .gmail-handoff .gmail-handoff-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .gmail-handoff-actions button,
+  .gmail-handoff-open {
+    min-height: var(--control-touch);
+  }
+
+  .gmail-handoff .panel-head button {
+    width: var(--control-touch);
+    min-height: var(--control-touch);
+  }
+}
+
 .review-draft {
   display: grid;
   gap: var(--space-3)

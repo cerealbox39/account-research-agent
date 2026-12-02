@@ -1872,11 +1872,13 @@ test('approval shows only Open in Gmail for email and removes manual review acti
   assert.doesNotMatch(compose, /Open in Gmail ↗/);
 });
 
-test('Review step opens a single email dialog and saves edits before rechecking and preparing', async () => {
+for (const mode of ['offline', 'live']) test('Review step prepares and confirms a single Gmail handoff in ' + mode, async () => {
   const handlers = {};
   const calls = [];
   const tab = {location:{replace:url=>calls.push({name:'navigate-gmail',url})},close:()=>assert.fail('Closed the Gmail tab')};
   const elements = {
+    '#dialog': {},
+    '#dialog-title': {},
     '#human-approval': {checked:false},
     '#dialog-notice': {},
     '#review-draft': {},
@@ -1904,6 +1906,7 @@ test('Review step opens a single email dialog and saves edits before rechecking 
       return [{id:'sequence',result:'pass'}];};`);
   const click = (action, control = {}) => handlers.click({target:{closest:s=>
     s === '[data-action]' ? {dataset:{action},...control} : null}});
+  run('trace().mode=' + JSON.stringify(mode) + '; trace().run_id="review-run"');
   await click('approve-contact');
   assert.equal(run('state.screen'), 'sequence');
   assert.equal(calls[0].title, 'Review Step 1 · Mei Tan');
@@ -1926,9 +1929,13 @@ test('Review step opens a single email dialog and saves edits before rechecking 
   await click('human-approval', elements['#human-approval']);
   assert.equal(run('canSend()'), true);
   await click('send');
-  assert.match(elements['#review-draft'].innerHTML, /target="_blank"[^>]*>Open in Gmail ↗/);
-  assert.match(elements['#review-draft'].innerHTML, /can't confirm delivery/);
-  assert.match(elements['#review-draft'].innerHTML, /type="checkbox" required>Confirm sent[\s\S]*>Send later</);
+  assert.equal(elements['#dialog'].className, 'gmail-handoff');
+  assert.equal(elements['#dialog-title'].textContent, 'Step 1 · Mei Tan');
+  const handoff = elements['#review-draft'].innerHTML;
+  assert.match(handoff, /To mei@uob\.example/);
+  assert.match(handoff, /Send the email in Gmail, then mark it as sent here/);
+  assert.match(handoff, />Send later<\/button>[\s\S]*type="submit">Mark as sent<\/button>[\s\S]*target="_blank"[^>]*>Open in Gmail ↗/);
+  assert.doesNotMatch(handoff, /type="checkbox"|Save confirmation/);
   assert.equal(run('state.review.composeOutcome'), 'prepared');
   assert.equal(tab.opener, null);
   assert.deepEqual(calls.at(-3), {name:'open-tab',url:'about:blank',target:'_blank'});
@@ -1945,15 +1952,15 @@ test('Review step opens a single email dialog and saves edits before rechecking 
   const submit = source.indexOf("document.addEventListener('submit'");
   run(source.slice(submit, source.indexOf("\ndocument.addEventListener(", submit + 1)));
   run(`globalThis.FormData = class {};
-    state.review.run='demo';
+    state.review.run='stale-run';
     closeDialog=()=>{state.review=null;};notice=()=>{};
     updateOutreachHistory=async (id,outcome,data)=>calls.push({name:'confirm',id,outcome,...data});`);
-  const form = {id:'confirm-review-sent',querySelector:()=>null,reportValidity:()=>false};
+  const form = {id:'confirm-review-sent',querySelector:()=>null};
   await handlers.submit({target:form,preventDefault(){}});
   assert.equal(calls.at(-1).name, 'navigate-gmail');
-  form.reportValidity = () => true;
+  run("state.review.run='review-run'");
   await handlers.submit({target:form,preventDefault(){}});
-  assert.deepEqual({...calls.at(-1)}, {name:'confirm',id:'demo',outcome:'prepared',operation:'confirm'});
+  assert.deepEqual({...calls.at(-1)}, {name:'confirm',id:'review-run',outcome:'prepared',operation:'confirm'});
   assert.equal(run('state.review'), null);
 });
 
@@ -1966,7 +1973,7 @@ test('closing a prepared review leaves its saved Gmail link on the sequence step
     classList:{contains:()=>false},
     addEventListener:(type,handler)=>{handlers[type]=handler;},
   };
-  const elements = {'#dialog':dialog,'#review-draft':{},'#dialog-notice':{}};
+  const elements = {'#dialog':dialog,'#dialog-title':{},'#review-draft':{},'#dialog-notice':{}};
   const run = browser({document:{
     addEventListener:(type,handler)=>{handlers[type]=handler;},
     querySelector:selector=>elements[selector],

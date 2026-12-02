@@ -3108,14 +3108,25 @@ function showReviewResult(review, result) {
     contactId(row) === contactId(review.draft) && Number(row.touch) === Number(review.draft.touch));
   review.composeOutcome = outcome?.id;
   $('#dialog-notice').hidden = true;
+  const editor = $('#review-draft');
+  if (compose) {
+    $('#dialog').className = 'gmail-handoff';
+    const recipient = review.draft.recipient || person(contactId(review.draft))?.name;
+    $('#dialog-title').textContent = `Step ${review.draft.touch}${recipient ? ` · ${recipient}` : ''}`;
+    editor.innerHTML = `<p class="gmail-handoff-recipient">To ${escape(compose.to)}</p>
+      <p class="gmail-handoff-instruction">${outcome?.id ? 'Send the email in Gmail, then mark it as sent here.' : 'Send the email in Gmail.'}</p>
+      ${review.draft.formatting?.length ? '<div><p>Paste the formatted draft into Gmail to keep its styling.</p><button type="button" data-action="copy-review">Copy formatted draft</button></div>' : ''}
+      <form id="confirm-review-sent" class="form-actions gmail-handoff-actions">
+        <button class="gmail-handoff-later" type="button" data-action="close-dialog">Send later</button>
+        ${outcome?.id ? '<button type="submit">Mark as sent</button>' : ''}
+        ${link(compose.url, 'Open in Gmail ↗', 'gmail-handoff-open')}
+      </form>`;
+    $('#review-draft a.gmail-handoff-open')?.focus();
+    return true;
+  }
   const recipient = contacts().find(row => row.name === review.draft.recipient);
   const profile = contactLinkedIn(recipient);
-  $('#review-draft').innerHTML = compose
-    ? `<p>Ready for ${escape(compose.to)}.</p>${review.draft.formatting ? '<p>Paste the formatted draft into Gmail to keep its styling.</p><button data-action="copy-review">Copy formatted draft</button>' : ''}<p class="note-hint">Click Send in Gmail. The app can't confirm delivery.</p>
-      ${outcome?.id ? `<form id="confirm-review-sent"><label class="check-label"><input type="checkbox" required>Confirm sent</label>
-      <div class="form-actions">${link(compose.url, 'Open in Gmail ↗', 'secondary-link')}<button type="button" data-action="close-dialog">Send later</button><button type="submit" class="primary">Save confirmation</button></div></form>` :
-      `<div class="form-actions">${link(compose.url, 'Open in Gmail ↗', 'secondary-link')}<button data-action="close-dialog">Done</button></div>`}`
-    : `<p class="note-hint">Copy the approved draft. Nothing was delivered.</p>
+  editor.innerHTML = `<p class="note-hint">Copy the approved draft. Nothing was delivered.</p>
       <label class="field">Draft<textarea rows="8" readonly>${escape(review.text)}</textarea></label>
       <div class="form-actions"><button data-action="copy-review">Copy</button>${review.draft.channel === 'linkedin' && profile ? link(profile, 'Open profile ↗', 'secondary-link') : ''}<button data-action="close-dialog">Done</button></div>`;
   $('#review-draft .form-actions a, #review-draft .form-actions button')?.focus();
@@ -4230,7 +4241,7 @@ document.addEventListener('submit', async event => {
       }
       case 'confirm-review-sent': {
         const review = state.review;
-        if (!review?.composeOutcome || !form.reportValidity()) break;
+        if (!review?.composeOutcome || review.run !== runID()) break;
         await updateOutreachHistory(review.run, review.composeOutcome, {operation:'confirm'});
         if (state.review === review) closeDialog();
         notice('Marked sent in outreach history.');

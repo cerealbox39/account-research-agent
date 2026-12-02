@@ -715,6 +715,8 @@ def test_live_regeneration_validates_saved_language_and_length(tmp_path, monkeyp
             elif touch["channel"] == "linkedin":
                 text = "Halo Derrick, saya melihat DBS dan Stripe menjajaki AI untuk nasabah. Di mana Devin bisa membantu tim Anda?"
             elif payload["preferences"]["length"] == "standard" and "revision_notes" in payload:
+                assert "opening email has" in payload["revision_notes"][ident]["fix"]
+                assert "Add about" in payload["revision_notes"][ident]["fix"]
                 text = text.replace("Di mana", "Jika perubahan pada satu layanan memerlukan pengujian ulang di beberapa tim, Devin bisa membantu menyiapkan pengujian yang dapat dipakai bersama. Dengan begitu, para insinyur bisa memeriksa perubahan sebelum peluncuran dan tetap punya waktu untuk pekerjaan lain. Saya ingin memahami apakah pendekatan ini akan berguna bagi tim operasi Anda. Di mana")
             result[ident] = {"subject": "Kapasitas tim", "text": text}
         responses.append(payload)

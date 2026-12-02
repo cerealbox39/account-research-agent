@@ -3210,3 +3210,17 @@ test('clearing a company or all history affects the requested runs even while fi
   assert.deepEqual(requests, ['a','b']);
   assert.match(run('renderHistoryGroups()'), /No search history yet/);
 });
+
+test('Demo examples populate account lists and outreach results without delivery controls', () => {
+  const run = browser();
+  run("state.settings.offline = true; state.view = {trace:{demo_fixture:'dbs',input:{name:'DBS'}}}");
+  assert.match(run('renderAccounts()'), /Meridian Bank/);
+  assert.match(run('renderHistoryGroups()'), /Harbour Systems/);
+  assert.doesNotMatch(run("state.historyQuery='meridian'; renderHistoryGroups()"), /Harbour Systems/);
+  const results = run('renderOutreachHistory()');
+  assert.match(results, /Jamie Lin/);
+  assert.match(results, /show us the test diff/);
+  assert.doesNotMatch(results, /data-action="(?:log-history-reply|confirm-history-sent)"/);
+  run("state.settings.offline=false; delete state.view.trace.demo_fixture");
+  assert.doesNotMatch(run('renderAccounts()+renderHistoryGroups()+renderOutreachHistory()'), /Meridian Bank|Harbour Systems|Jamie Lin/);
+});

@@ -801,6 +801,43 @@ function renderCandidates() {
     ).join('');
 }
 
+// Illustrative activity is rendered only in Demo and never posted to a history or delivery API.
+const demoAccounts = [
+  {name: 'Meridian Bank', domain: 'meridian.example', tracked: true, searches: [
+    {date: '2026-11-27', note: 'Reviewed the platform team’s payments migration and identified the engineering sponsor.'},
+    {date: '2026-11-24', note: 'Researched the bank’s technology priorities before the account review.'},
+  ]},
+  {name: 'Harbour Systems', domain: 'harbour.example', tracked: true, searches: [
+    {date: '2026-11-25', note: 'Identified a platform lead and a possible introduction through the account owner.'},
+  ]},
+];
+
+function demoAccountExamples(screen) {
+  if (!state.settings.offline) return '';
+  const accounts = demoAccounts.filter(account => screen === 'accounts' ? account.tracked :
+    (account.name + ' ' + account.domain).toLowerCase().includes(state.historyQuery.trim().toLowerCase()));
+  if (!accounts.length) return '';
+  return `<section class="panel history-list"><h2>Demo examples</h2>${accounts.map(account =>
+    `<article class="tracked-account"><div class="panel-head"><h3>${escape(account.name)}</h3>
+      ${tag(screen === 'accounts' ? 'Tracked · example' : 'Example')}</div>
+      <p class="small muted">${escape(account.domain)}</p>
+      <details><summary>${account.searches.length} saved ${account.searches.length === 1 ? 'run' : 'runs'}</summary>
+      ${account.searches.map(row => `<div class="row"><div class="row-body">
+        <time datetime="${row.date}">${escape(row.date)}</time><p>${escape(row.note)}</p></div></div>`).join('')}
+      </details></article>`).join('')}</section>`;
+}
+
+const demoOutreachResults = [
+  {sample: true, recipient: 'Jamie Lin (demo)', channel: 'email', touch: 1, status: 'manual_sent',
+   to: 'jamie@example.com', subject: 'Regression tests for a payments change',
+   body: 'Hi Jamie, would it help to walk through a sample payment API change and the regression tests your team would review?',
+   confirmed_at: '2026-11-25T02:00:00Z', replies: [{tag: 'Interested', received_at: '2026-11-26T03:00:00Z',
+     text: 'Yes, please bring the sample API change and show us the test diff.'}]},
+  {sample: true, recipient: 'Morgan Teo (demo)', channel: 'linkedin', touch: 2, status: 'manual_sent',
+   body: 'Hi Morgan, would you be the right person to include in the platform walkthrough?',
+   confirmed_at: '2026-11-24T04:00:00Z', replies: []},
+];
+
 function groupedRuns(rows) {
   const groups = new Map();
   for (const row of rows) {
@@ -842,7 +879,9 @@ function renderHistoryGroups() {
   if (state.historyLoading) return '<p class="empty" role="status">Loading saved research…</p>';
   if (state.historyError) return `<p role="alert">${escape(state.historyError)}</p><button data-action="refresh-history">Try again</button>`;
   const historyRuns = visibleHistoryRuns();
-  if (!historyRuns.length) return '<p class="empty">No search history yet. Search for a company to get started.</p>';
+  const examples = demoAccountExamples('history');
+  if (!historyRuns.length && state.settings.offline && !examples) return '<p class="empty">No saved companies match this search.</p>';
+  if (!historyRuns.length) return examples || '<p class="empty">No search history yet. Search for a company to get started.</p>';
   const query = state.historyQuery.trim().toLowerCase();
   const groups = [...groupedRuns(historyRuns).values()].filter(group => group.runs.some(row =>
     [row.company, row.domain].some(value => value?.toLowerCase().includes(query))) || !query);
@@ -852,7 +891,7 @@ function renderHistoryGroups() {
         <button class="icon" type="button" data-action="clear-history" data-key="${escape(key)}" aria-label="Clear search history for ${escape(name)}" title="Clear history"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg></button></div></div>
     <details data-history-company="${escape(key)}"${state.expandedHistoryCompanies.has(key) ? ' open' : ''}>
       <summary aria-label="Saved runs for ${escape(name)}">${runs.length} saved ${runs.length === 1 ? 'run' : 'runs'}</summary>
-      ${runs.map(historyRun).join('')}</details></article>`).join('') ||
+      ${runs.map(historyRun).join('')}</details></article>`).join('') + examples ||
     '<p class="empty">No saved companies match this search.</p>';
 }
 
@@ -883,7 +922,7 @@ function renderAccounts() {
   }).join('');
   return `<section class="compact"><div class="heading"><h1>Tracked accounts</h1></div>
     ${state.historyError ? `<p role="alert">${escape(state.historyError)}</p><button data-action="refresh-history">Try again</button>` : ''}
-    ${state.historyLoading ? '<p role="status">Loading accounts…</p>' : content ||
+    ${state.historyLoading ? '<p role="status">Loading accounts…</p>' : content + demoAccountExamples('accounts') ||
       '<p class="empty">No tracked accounts yet. Choose Track account in Search history or on a research report.</p>'}</section>`;
 }
 
@@ -2613,7 +2652,7 @@ function renderOutreachHistoryEntry(entry) {
     unverified: ['Delivery unverified', 'amber'], manual_sent: ['Manually marked sent', 'green'],
   };
   const actionData = `data-history-run="${escape(entry.run_id)}" data-history-id="${escape(entry.id)}"`;
-  const confirmation = entry.confirmed_at ? ` · Confirmed <time datetime="${escape(entry.confirmed_at)}">${escape(timestamp(entry.confirmed_at))}</time>` : '';
+  const confirmation = entry.confirmed_at ? ` · <time datetime="${escape(entry.confirmed_at)}">${escape(timestamp(entry.confirmed_at))}</time>` : '';
   const gmailSent = entry.gmail_sent_at;
   const replies = entry.replies.map(reply => `<div class="history-reply">
     <strong>${reply.source === 'gmail' ? 'Gmail reply' : reply.text ? 'Reply' : 'Reply outcome only'}</strong> ${reply.tag ? tag(reply.tag) : ''}
@@ -2625,7 +2664,7 @@ function renderOutreachHistoryEntry(entry) {
     <div class="panel-head"><h3>${escape(channelName(entry.channel))} · Step ${escape(entry.touch)}</h3>${tag(...(statuses[entry.status] || statuses.unverified))}</div>
     ${entry.to ? `<p class="small muted">To: ${escape(entry.to)}</p>` :
       entry.channel === 'email' ? '<p class="small muted">Recipient address not recorded.</p>' : ''}
-    ${gmailSent ? `<p class="small muted">Confirmed in Gmail · <time datetime="${escape(gmailSent)}">${escape(timestamp(gmailSent))}</time></p>` : confirmation ? `<p class="small muted">Marked sent by you${confirmation}</p>` : ''}
+    ${gmailSent ? `<p class="small muted">Confirmed in Gmail · <time datetime="${escape(gmailSent)}">${escape(timestamp(gmailSent))}</time></p>` : confirmation ? `<p class="small muted">${entry.sample ? 'Example send' : 'Marked sent by you'}${confirmation}</p>` : ''}
     <details><summary>${entry.subject ? escape(entry.subject) : 'Message text'}</summary>
       ${entry.prepared_copy ? '<p class="small muted">Original compose text. Edits made in Gmail aren’t captured.</p>' : ''}
       <p class="detail-body history-message">${entry.body == null ? 'Message text was not saved.' : escape(entry.body)}</p>
@@ -2639,7 +2678,9 @@ function renderOutreachHistoryEntry(entry) {
 function renderOutreachHistory() {
   const account = trace().input || {};
   const groups = new Map();
-  for (const entry of state.outreachHistory.entries) {
+  const entries = trace().demo_fixture === 'dbs'
+    ? [...state.outreachHistory.entries, ...demoOutreachResults] : state.outreachHistory.entries;
+  for (const entry of entries) {
     if (!['sent', 'manual_sent'].includes(entry.status) && !entry.replies?.length) continue;
     if (!groups.has(entry.recipient)) groups.set(entry.recipient, []);
     groups.get(entry.recipient).push(entry);
@@ -2653,7 +2694,7 @@ function renderOutreachHistory() {
     </article>`).join('');
   return `<section class="compact outreach-history">
     <div class="heading"><div><div class="eyebrow">${escape(account.name || account.domain || 'Account')}</div>
-      <h1>Outreach results</h1><p class="subtitle">${trace().demo_fixture ? 'Outreach recorded in this demo run.' : 'Review outreach and replies for this account.'}</p></div>
+      <h1>Outreach results</h1><p class="subtitle">${trace().demo_fixture ? 'Includes fictional outreach examples and activity recorded in this demo run.' : 'Review outreach and replies for this account.'}</p></div>
       <button type="button" data-action="refresh-outreach-history" ${state.outreachHistoryLoading ? 'disabled' : ''}>Refresh</button></div>
     ${state.gmailSyncError ? `<p role="alert">${escape(state.gmailSyncError)}</p>` : ''}
     ${state.outreachHistoryLoading ? '<p class="empty" role="status">Loading outreach history…</p>' :

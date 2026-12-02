@@ -269,7 +269,10 @@ def request(url, *, headers=None, payload=None, public_only=False):
             context.load_verify_locations(cafile=certifi.where())
         except ImportError:
             pass
-        with build_opener(NoRedirect(), HTTPSHandler(context=context)).open(req, timeout=60 if payload is not None else 15) as reply:
+        timeout = 60 if payload is not None else 15
+        if url == "https://api.openai.com/v1/responses" and (payload or {}).get("text", {}).get("format", {}).get("name") == "company_ai_overview":
+            timeout = 30  # Leave time for cited first-party retrieval if the model stalls.
+        with build_opener(NoRedirect(), HTTPSHandler(context=context)).open(req, timeout=timeout) as reply:
             return reply.status, reply.headers, reply.read(MAX_BYTES + 1)
     except HTTPError as exc:
         return exc.code, exc.headers, b""

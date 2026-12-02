@@ -65,6 +65,8 @@ def stale_openers(trace, steps, *, retry_note=None):
         wrong_name = incorrect_greeting(row.get("text") or "", row.get("recipient"), row.get("given_name"))
         is_opener = row.get("kind") in {"first_email", "linkedin_note"}
         outdated = is_opener and (guide.get("revision", 0) < DRAFT_REVISION if guide else bool(row.get("first_touch")))
+        if is_opener and guide and guide.get("event") == "4. New market expansion" and not expansion_market(facts.get(guide.get("trigger")) or ""):
+            outdated = True
         if not guide and row.get("template_id") in LEGACY_FOLLOWUPS and row.get("kind") == "follow_up" and row.get("channel") == "email":
             outdated = True
         if guide and guide.get("block") in FOLLOWUP_BLOCKS:
@@ -98,6 +100,21 @@ def templates(path=None):
     return chapters
 
 
+def expansion_market(claim):
+    match = re.search(
+        r"(?i:\b(?:expand(?:ed|s|ing)|expansion)\s+(?:its [^.!?]{1,35}? )?(?:into|in|to) |\benter(?:ed|s) )(?:the )?"
+        r"([A-Z][a-z]+(?: [A-Z][a-z]+){0,2}|[A-Z]{2,4})(?![\w-])", claim)
+    if not match:
+        return None
+    place = match[1]
+    if (place in {"Singapore", "Malaysia", "Indonesia", "Vietnam", "Thailand", "Philippines", "India",
+                  "Japan", "China", "Hong Kong", "Australia", "New Zealand", "US", "UK", "Europe",
+                  "United States", "United Kingdom", "Canada", "Germany", "France", "APAC", "Asia"}
+            or re.match(r" market\b", claim[match.end():], re.I)):
+        return place
+    return None
+
+
 def event_for(claim, name):
     person = rf"(?<!\w){re.escape(name)}(?!\w)"
     if name and re.search(rf"{person}\s+(?:(?:has|recently)\s+)*(?:joined|became|(?:was |has been )(?:appointed|named|promoted))\b|"
@@ -105,7 +122,7 @@ def event_for(claim, name):
         return "1. New role"
     if re.search(r"\b(raised|secured|closed|announced)\b.{0,90}\b(funding|financing|series [a-z]|investment round)\b", claim, re.I):
         return "2. Funding round"
-    if re.search(r"\b(?:expand(?:ed|s|ing)|expansion)\s+(?:its .{1,35} )?(?:into|in|to)\b|\benter(?:ed|s) (?:the )?[A-Z][a-z]+ market", claim, re.I):
+    if expansion_market(claim):
         return "4. New market expansion"
     if (re.search(r"\b(launched|launches|unveiled|released)\b", claim, re.I)
             and not re.search(r"\b(earnings|results|report|investigation|lawsuit|campaign)\b", claim, re.I)):
@@ -139,15 +156,15 @@ def event_starter(event, claim, company, contact):
     starter = next(line.partition("!")[0] for line in template.splitlines() if line.startswith("Congrats"))
     funding = re.search(r"\bseries\s+([a-z]\d?)\b", claim, re.I)
     product = re.search(r"(?i:\b(?:launched|launches|released|unveiled)\s+)([A-Z][\w-]*(?: [A-Z][\w-]*){0,2})", claim)
-    market = re.search(r"(?i:\b(?:expand(?:ed|s|ing)|expansion) (?:its .{1,35} )?(?:into|in|to) |\benter(?:ed|s) (?:the )?)([A-Z][\w-]*(?: [A-Z][\w-]*){0,2})", claim)
+    market = expansion_market(claim)
     if event == "1. New role" and not contact.get("title"):
         return "Congrats on your new role!"
     if event == "3. New product launch" and not product:
         return "Congrats on the product launch!"
     if event == "4. New market expansion" and not market:
-        return "Congrats on the expansion!"
+        return ""
     values = {"Company": company, "Role": contact.get("title"), "round": "Series " + funding[1].upper() if funding else "the funding round",
-              "Product": product[1] if product else "", "Market": market[1] if market else ""}
+              "Product": product[1] if product else "", "Market": market or ""}
     return re.sub(r"\[([^]]+)\]", lambda m: values[m[1]], starter) + "!"
 
 
@@ -280,6 +297,11 @@ def numeric_claim_text(row, text):
 
 def cadence_issue(row, text):
     spec = row.get("guide") or {}
+    if re.search(r"Congrats on expanding into ", text, re.I) and (
+            spec.get("event") != "4. New market expansion" or not spec.get("starter") or spec["starter"] not in text):
+        return "Only congratulate a sourced, named market expansion."
+    if re.search(r"Congrats on expanding into [^!?.]*-(?:assisted|powered|based|enabled)[!?.]", text, re.I):
+        return "Describe the complete product development in a conversational sentence."
     if bare_news_opener(row, text):
         return "After the greeting, introduce the news as a personal observation, such as ‘I see that …’."
     if spec.get("revision", 0) >= 14 and row.get("kind") in {"first_email", "linkedin_note"} and _EVENT_DATE.search(text):
@@ -314,6 +336,21 @@ def cadence_issue(row, text):
 
 
 def render(trace, row, facts):
+    subject, text = render_template(trace, row, facts)
+    spec = row["guide"]
+    if spec.get("demo_alternate_ask"):
+        priority = spec.get("role_priority") or spec["work"]
+        if spec["block"] == DAY3:
+            ask = f"Free for 15 minutes this week to discuss {priority}?"
+        elif spec["block"] == DAY7:
+            ask = f"Is {priority} a priority for your team?"
+        else:
+            ask = f"Where does {priority} fit on your roadmap?"
+        text = re.sub(r"[^.!?\n]+\?(?=\s*(?:Best,)?\s*$)", lambda m: (" " if m[0].startswith(" ") else "") + ask, text)
+    return subject, text
+
+
+def render_template(trace, row, facts):
     spec = row["guide"]
     current = spec.get("revision", 0) >= 12
     archived = "outreach-v12.md" if current else "outreach-through-v11.md"

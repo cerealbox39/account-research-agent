@@ -594,6 +594,12 @@ def test_dbs_demo_replays_the_same_account_in_two_clean_workspaces(tmp_path, mon
                     body = row["text"].split("\n", 1)[1].strip()
                     assert body not in bodies[row["day"]]
                     bodies[row["day"]].add(body)
+                changed = post(client, view, "regenerate", contact_id=recipient)
+                original = {r["id"]: r["text"] for r in drafts}
+                assert len(changed) == 4
+                assert all(r["text"] != original[r["id"]] for r in changed)
+                reopened = post(client, view, "regenerate", contact_id=recipient, only_if_missing=True)
+                assert [r["text"] for r in changed] == [r["text"] for r in reopened]
             snapshots.append(json.dumps([view, history], sort_keys=True).replace(rid, "RUN"))
     assert snapshots[0] == snapshots[1]
 

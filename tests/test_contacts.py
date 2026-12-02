@@ -251,3 +251,18 @@ def test_indexed_profile_publisher_suffix_preserves_employer(monkeypatch, suffix
     assert roles["dayle stevens"][0]["employer"] == "Telstra"
     assert "dayle stevens" not in report_people.indexed_current_roles(None, "Different Company", ["Dayle Stevens"])
     assert contact_research.metadata_contact(hit, {"telstra"}, {}, hierarchy(live=True))["name"] == "Dayle Stevens"
+
+
+def test_indexed_current_job_survives_concurrent_board_seat(monkeypatch):
+    from agent import report_people
+
+    hit = {"title": "Avery Example - AI Executive, Acme - LinkedIn",
+           "url": "https://www.linkedin.com/in/avery-example",
+           "text": "Executive AI Strategy at Acme (2026 - present)\nNon Executive Director at Charity (2024 - present)"}
+    monkeypatch.setattr(sources.ResearchSearch, "indexed_people", lambda *args: {"results": [hit]})
+    roles = report_people.indexed_current_roles(None, "Acme", ["Avery Example"])
+    candidate = {"name": "Avery Example", "title": "Executive AI Strategy"}
+    assert report_people.matched_profile(candidate, roles, {"acme"}) == hit["url"]
+    hit["text"] += "\nChief Technology Officer at Otherco (2026 - present)"
+    roles = report_people.indexed_current_roles(None, "Acme", ["Avery Example"])
+    assert report_people.matched_profile(candidate, roles, {"acme"}) is None

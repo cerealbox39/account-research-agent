@@ -48,7 +48,7 @@ def apply_verified_title(trace):
         return
     for row in trace.get("contacts", []):
         if (name_key(row.get("name", "")) not in {"dayle stevens", "dayle stevens oam"}
-                or name_key(row.get("title", "")) not in {"ai executive", "executive ai"}
+                or name_key(row.get("title", "")) not in {"ai executive", "executive ai", "executive ai engagement advancement"}
                 or row.get("rep_added") or row.get("role_status") == "rep-confirmed"):
             continue
         row.update(title="Executive, AI Engagement & Advancement",
@@ -209,6 +209,16 @@ def indexed_current_roles(snapshots, company, names):
                     r" *(?:to|[-–—]) *present\)[. ]*", line.strip(), re.I)
                 if entry:
                     matches.append({"title": entry[1], "employer": entry[2], "url": url, "past": False})
+        # A person's board seat can coexist with a current operating role.
+        # Prefer the dated current job over a generic headline on that same profile.
+        expected = employer_key(EMPLOYER_SUFFIX.sub("", company))
+        internal = [m for m in matches if employer_key(EMPLOYER_SUFFIX.sub("", m["employer"])) == expected]
+        external = [m for m in matches if m not in internal]
+        current_jobs = [m for m in internal if "snippet" not in m]
+        if (len({m["url"] for m in matches}) == 1 and internal
+                and all(re.search(r"\b(?:non[- ]executive director|board member|ambassador)\b", m["title"], re.I)
+                        for m in external)):
+            return current_jobs or internal
         return matches
 
     with ThreadPoolExecutor(max_workers=4) as pool:

@@ -608,6 +608,8 @@ def reconcile_contact_history(trace, profiles=None, employers=(), departures=(),
     domain = trace["input"]["domain"]
     reviewed = load_yaml("data/reviewed_account_evidence.yml").get(domain, {})
     reference = recorded_research_date(trace) if reviewed else None
+    if reference and iso_day(reviewed.get("reviewed")) and reference >= iso_day(reviewed["reviewed"]):
+        removed.update(name_key(name) for name in reviewed.get("departed_contacts", ()))
     if reference and signal_recency(iso_day(reviewed.get("reviewed")), reference) == "current":
         for leader in reviewed.get("leaders", []):
             person = name_key(leader["name"])

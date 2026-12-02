@@ -1,6 +1,8 @@
 ocbc.com:
   reviewed: '2026-12-02'
   client_url: https://cognition.com/blog/singapore
+  departed_contacts:
+    - Carlos Queiroz
   leaders:
     - name: Tan Teck Long
       title: Group Chief Executive Officer
@@ -18,7 +20,10 @@ ocbc.com:
       title: Managing Director and Head of Data Science
       centre: modernisation_programme
       url: https://www.iss.nus.edu.sg/show-me-your-agents
-    - name: Carlos Queiroz
-      title: Managing Director, Technology Architecture
-      centre: engineering_platform
-      url: https://www.sutd.edu.sg/events-listing/gen-ai-agentic-ai-and-the-new-technical-reality-for-data-scientists-carlos-queiroz
+dbs.com:
+  reviewed: '2026-12-02'
+  leaders:
+    - name: Soh Kian Tiong
+      title: Chief Risk Officer
+      centre: executive_sponsor
+      url: https://www.dbs.com/Bod/gmc-soh-kian-tiong

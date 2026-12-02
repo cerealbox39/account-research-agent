@@ -206,11 +206,11 @@ def _polish_channel(trace, touches, facts, settings, rules, cap, channel, earlie
         if settings["language"] != "en":
             style += ("Translate the English starter and meeting ask naturally. In Indonesian start with 'Halo NAME,' and end emails with 'Salam,'. Use 'Saya melihat' for a news opener. "
                       "In Vietnamese start with 'Chào NAME,' and end emails with 'Trân trọng,'. Use 'Tôi thấy' for a news opener. ")
-        style += ("For short opening emails, aim for 45–60 words and keep the role implication concise. "
-                  if settings["length"] == "short" else
-                  "For standard opening emails, aim for 70–90 words within the rep limit and add a concrete sentence explaining how Devin could help this recipient. ")
-        style += f" Opening emails must have {target[0]}–{target[1]} words, counting greeting and sign-off."
-
+        aim = (target[0] + target[1]) // 2 if settings["length"] == "standard" else max(1, short_limit * 4 // 5)
+        style += (f"For the opening email aim for {aim} words including greeting and sign-off "
+                  f"(allowed {target[0]}–{target[1]}). Exclude the subject from the count. ")
+        style += ("Keep the role implication concise." if settings["length"] == "short" else
+                  "Explain how Devin could help with one concrete task relevant to this recipient.")
         if angle == "budget_owner":
             write += "\n" + SPONSOR_IMPACT_RULE
             review += "\n" + SPONSOR_IMPACT_RULE
@@ -277,7 +277,12 @@ def _polish_channel(trace, touches, facts, settings, rules, cap, channel, earlie
                 if not isinstance(text, str) or not isinstance(subject, str) or (row["channel"] == "email" and not subject.strip()) or "\n" in subject:
                     continue
                 if row["kind"] == "first_email" and not target[0] <= len(text.split()) <= target[1]:
-                    issues[row["id"]] = style
+                    count = len(text.split())
+                    adjustment = (f"Add about {aim - count} words explaining a relevant Devin task using the supplied evidence."
+                                  if count < target[0] else
+                                  f"Cut about {count - aim} words by removing repetition while keeping the evidence and ask.")
+                    issues[row["id"]] = (f"The opening email has {count} words. The allowed range is "
+                                         f"{target[0]}–{target[1]}. {adjustment}")
                     continue
                 if row["channel"] == "linkedin":
                     # Ignore punctuation and casing so cosmetic edits cannot pass as a rewrite.

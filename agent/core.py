@@ -483,7 +483,7 @@ def edit_draft(
     subject: str | None = None, facts_used: Iterable[str] | None = None, formatting: list | None = None,
 ) -> Record:
     trace = load_trace(run_id)
-    steps = load_sequence(run_id)
+    steps = review_steps(trace, load_sequence(run_id), [contact_id], touch, channel == "email")
     if any((row["contact"], row["channel"], row["touch"]) == (contact_id, channel, touch)
            and row["status"] in DELIVERED_STATES for row in steps):
         raise ValueError("Cannot edit a delivered sequence step; choose an unsent step")

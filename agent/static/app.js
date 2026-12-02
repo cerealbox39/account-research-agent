@@ -1735,7 +1735,10 @@ function renderAccountNextStep(task, useSavedPilot) {
   const conditionalPilot = !pilot && evidence().find(card => card.devin_relevance !== 'no' && card.suggested_pilot)?.suggested_pilot;
   const route = state.view?.company?.route_display;
   const warm = route?.category === 'warm_intro' && route.detail?.startsWith('via ');
-  const action = pilot && owner
+  const clientSource = trace().client_evidence_url;
+  const company = trace().input?.name || state.view?.company?.display_name || 'This account';
+  const action = clientSource ? `${company} is an existing client. Check the CRM for account details before reaching out.`
+    : pilot && owner
     ? `${warm ? `Ask for an introduction to ${owner.name} ${route.detail}` : `Contact ${owner.name}`} about the proposed pilot.`
     : owner ? `Confirm engineering priority with ${owner.name}`
       : pilot ? 'Identify the owner of the proposed pilot before drafting outreach.'
@@ -1743,7 +1746,7 @@ function renderAccountNextStep(task, useSavedPilot) {
   const citation = task?.url ? source(task.url, task.event_date)
     : signal?.sources?.[0]?.url ? source(signal.sources[0].url, signal.sources[0].event_date) : '';
   return `<section class="detail-card summary-next-step" data-commentable data-section="next-action">
-    <div><h3 class="next-step-label">Next step</h3><p class="next-step-action">${escape(action)}</p></div>
+    <div><h3 class="next-step-label">Next step</h3><p class="next-step-action">${escape(action)}</p>${clientSource ? link(clientSource, 'Client evidence', 'source') : ''}</div>
     ${owner ? outreachButton(owner, 'primary next-step-cta') : ''}
     <div class="next-step-use-case">
         ${pilot || conditionalPilot ? renderUseCase(pilot || conditionalPilot, citation) : renderKeyInsight()}
@@ -1837,7 +1840,6 @@ function renderResearch() {
   try {
     return `${accountHeading({showRoute:true, showRerun:true, displayName:state.view?.company?.display_name,
       action:trackButton(runID(), trace().company_identity?.account_key || accountKey(trace().input?.name, trace().input?.domain))})}<div class="layout">${railHTML()}<section id="research-content">
-    ${trace().client_evidence_url ? `<p><strong>Existing Cognition client</strong> · ${link(trace().client_evidence_url, 'Source')}</p>` : ''}
     ${draftFailureNotice()}
     ${trace().synthesis_status ? `<div class="research-part-status"><p class="muted">${escape(trace().synthesis_status)}</p>${researchPartStatus('summary', 'Summary')}</div>` : ''}
     ${renderSummarySection()}

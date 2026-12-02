@@ -541,7 +541,6 @@ function navigate(screen, contact = state.contact, {feedbackExcerpt = null} = {}
   lastHash = `#${params}`;
   history.pushState({accountCrackerDepth: (history.state?.accountCrackerDepth || 0) + 1}, '', lastHash);
   if (showsOutreachHistory(screen)) void loadOutreachHistory({sync: isRepliesPage(screen)});
-  if (screen === 'settings') void loadGmailConnection();
   render();
   if (accountScreens.includes(screen)) void loadRunHistory();
   if (accountScreens.includes(screen) || screen === 'research') void loadTrackedAccounts();
@@ -2621,19 +2620,6 @@ async function loadOutreachHistory({sync = false} = {}) {
   }
 }
 
-function gmailConnectionControls() {
-  const connected = state.gmail?.connected;
-  if (state.gmail?.configured === false && !connected) {
-    return `<p>Download your Desktop app OAuth client JSON from <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Google Cloud</a>, then choose it here.</p>
-      <label>Google Desktop OAuth file <input type="file" accept=".json,application/json" data-gmail-client></label>`;
-  }
-  return `<div class="actions">
-    <button type="button" data-action="connect-gmail" ${state.gmailConnectionBusy ? 'disabled' : ''}>${state.gmailConnectionBusy ? 'Waiting for Gmail…' : connected ? 'Reconnect Gmail' : 'Connect Gmail'}</button>
-    ${connected ? `<button type="button" data-action="disconnect-gmail" ${state.gmailConnectionBusy || state.outreachHistoryLoading ? 'disabled' : ''}>Disconnect</button>` : ''}
-  </div>
-  ${state.gmail?.configured === false && !connected ? '<p class="note-hint">Set up a Google Desktop OAuth client on this computer to connect Gmail.</p>' : ''}`;
-}
-
 async function updateOutreachHistory(run, id, data) {
   await api(`/api/runs/${encodeURIComponent(run)}/outreach-history/${encodeURIComponent(id)}`, {
     method: 'POST', data
@@ -3363,7 +3349,7 @@ function connectorFields() {
 
 function providerKeys(data) {
   return Object.fromEntries([...data.entries()].filter(([name, value]) =>
-    ['TAVILY_API_KEY', 'OPENROUTER_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'EXA_API_KEY', 'SERPAPI_API_KEY'].includes(name) && String(value).trim()));
+    ['TAVILY_API_KEY', 'OPENROUTER_API_KEY', 'OPENAI_API_KEY'].includes(name) && String(value).trim()));
 }
 
 function providerField(name, text, placeholder) {
@@ -3387,19 +3373,15 @@ function renderProviderSettings() {
     ${state.keyInstructionsOpen ? `<div class="key-instructions">
       <p>Create keys in ${link('https://app.tavily.com', 'Tavily', 'source')} and
       ${link('https://platform.openai.com/api-keys', 'OpenAI', 'source')}. Paste both keys below.</p>
-      <p>For optional backup search, create a key in the ${link('https://dashboard.exa.ai/api-keys', 'Exa dashboard', 'source')}.</p>
       <p>You can use ${link('https://openrouter.ai/keys', 'OpenRouter', 'source')} if you do not have an OpenAI key.</p>
     </div>` : ''}
-    <p class="small muted">Add your keys for live account research. They’re saved on this computer.</p>
+    <p class="small muted">Keys are saved on this computer.</p>
     ${state.settings.offline ? '<p class="note-hint">This session is using the offline demo.</p>' : ''}
     <form id="provider-keys-form" class="detail-body">
       ${providerField('TAVILY_API_KEY', 'Tavily API key', 'Paste your Tavily key')}
       ${providerField('OPENAI_API_KEY', 'OpenAI API key (primary model)', 'Paste your OpenAI key')}
       ${providerField('OPENROUTER_API_KEY', 'OpenRouter API key (alternative)', 'Paste your OpenRouter key')}
-      ${providerField('GEMINI_API_KEY', 'Gemini API key (optional fallback)', 'Paste your Gemini key')}
-      ${providerField('EXA_API_KEY', 'Exa API key (optional backup)', 'Paste your Exa API key')}
-      ${providerField('SERPAPI_API_KEY', 'SerpAPI key (optional Google profile search)', 'Paste your SerpAPI key')}
-      <p class="note-hint">OpenAI powers research analysis and drafts when its key is set. It also searches the web for the AI Overview if there’s no Imagine.ai profile. Exa can back up Tavily search.</p>
+      <p class="note-hint">API keys are required for Live mode to power research analysis and outreach drafts.</p>
       <div class="form-actions"><button class="primary" type="submit">Save keys</button></div>
     </form></article>`;
 }
@@ -3411,7 +3393,6 @@ function storedTone(value) {
 
 function renderSettings() {
   return `<section class="compact"><div class="heading"><h1>Connections</h1></div>
-    <article class="panel"><h2>Gmail reply sync</h2><p class="note-hint">Read-only access for Outreach results.</p>${gmailConnectionControls()}</article>
     ${renderProviderSettings()}
   </section>`;
 }
@@ -4658,7 +4639,6 @@ async function readRoute() {
     return;
   }
   render();
-  if (state.screen === 'settings') await loadGmailConnection();
   if (accountScreens.includes(state.screen)) await Promise.all([loadRunHistory(), loadTrackedAccounts()]);
   if (state.screen === 'research') await loadTrackedAccounts();
   if (state.screen === 'gtm-engineer') await loadGtmEngineer();

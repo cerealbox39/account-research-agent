@@ -1659,7 +1659,8 @@ test('provider setup shows presence and source but never credential values', () 
   assert.match(html, /name="TAVILY_API_KEY" type="password"[^>]+disabled/);
   assert.match(html, /No replacement is saved here/);
   assert.doesNotMatch(html, /type="password"[^>]*\bvalue=/);
-  assert.match(html, /Exa API key \(optional backup\)/);
+  assert.doesNotMatch(html, /Gemini|Exa API key|SerpAPI/);
+  assert.ok(html.includes("API keys are required for Live mode to power research analysis and outreach drafts."));
   assert.match(html, /<h1>Connections<\/h1>/);
   assert.doesNotMatch(html, /start-live-research|draft-preferences-form/);
 });
@@ -1690,10 +1691,10 @@ test('first-run setup is optional and disappears once both required keys are pre
 test('provider form posts only new active credentials', () => {
   const run = browser();
   assert.equal(run(`JSON.stringify(providerKeys(new Map([
-    ['TAVILY_API_KEY','test-key'],['EXA_API_KEY',''],['OPENAI_MODEL','legacy-model']
+    ['TAVILY_API_KEY','test-key'],['EXA_API_KEY','hidden-key'],['OPENAI_MODEL','legacy-model']
   ])))`), '{"TAVILY_API_KEY":"test-key"}');
   assert.doesNotMatch(run('renderProviderSettings()'), /name="OPENAI_MODEL"/);
-  assert.match(run('renderProviderSettings()'), /name="SERPAPI_API_KEY"/);
+  assert.doesNotMatch(run('renderProviderSettings()'), /name="SERPAPI_API_KEY"/);
 });
 
 test('all dynamic choice labels are capitalized without changing stored values', () => {
@@ -2460,7 +2461,7 @@ test('evidence headlines and related signals use the same plain sentences', () =
   }
 });
 
-test('key instructions show Tavily, OpenRouter, and optional Exa links', () => {
+test('key instructions show links for the visible providers', () => {
   const run = browser();
   run(`state.settings = {connectors:{connectors:[{}]},key_status:{}};`);
   const closed = run('renderSettings()');
@@ -2471,9 +2472,9 @@ test('key instructions show Tavily, OpenRouter, and optional Exa links', () => {
   for (const snippet of [
     'href="https://app.tavily.com/"',
     'href="https://openrouter.ai/keys"',
-    'href="https://dashboard.exa.ai/api-keys"',
+    'href="https://platform.openai.com/api-keys"',
     'Tavily API key',
-    'Exa API key',
+    'OpenAI API key',
   ]) assert.ok(open.includes(snippet), snippet);
 });
 
@@ -3026,7 +3027,7 @@ test('Gmail only syncs on a connected Sent and replies visit or explicit refresh
   ]);
   assert.doesNotMatch(run('renderOutreachHistory()'), /Gmail reply sync|Connect Gmail|Desktop app OAuth/);
   assert.match(run('renderOutreachHistory()'), /data-action="refresh-outreach-history"/);
-  assert.match(run('renderSettings()'), /Connections[\s\S]*Gmail reply sync[\s\S]*Reconnect Gmail/);
+  assert.doesNotMatch(run('renderSettings()'), /Gmail reply sync|Reconnect Gmail|Disconnect/);
   calls.length=0;
   await run("state.screen='drafts'; loadOutreachHistory()");
   assert.deepEqual(calls.map(([path])=>path), ['/api/runs/run/outreach-history']);

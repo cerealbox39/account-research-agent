@@ -591,3 +591,27 @@ def test_dbs_demo_replays_the_same_account_in_two_clean_workspaces(tmp_path, mon
                     bodies[row["day"]].add(body)
             snapshots.append(json.dumps([view, history], sort_keys=True).replace(rid, "RUN"))
     assert snapshots[0] == snapshots[1]
+
+
+def test_saved_dbs_opener_refreshes_on_reopen_and_regenerate(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "ROOT", tmp_path)
+    from agent.web_core import CoreBackend
+    backend = CoreBackend(offline=True)
+    view = backend.start("DBS", domain="dbs.com")
+    rid = view["trace"]["run_id"]
+    contact = next(c["id"] for c in view["trace"]["contacts"] if c["name"] == "Derrick Goh")
+    backend.action(rid, "regenerate", {"contact_id": contact})
+    for reopen in (True, False):
+        trace = run.load_trace(rid)
+        opener = next(d for d in trace["drafts"] if d["kind"] == "first_email")
+        assert opener["text"].startswith("Hi Derrick,\n\nI see that DBS and Stripe")
+        old = opener["text"].replace("I see that DBS", "DBS", 1)
+        opener["text"] = opener["original"]["text"] = opener["writing_pass"]["text"] = old
+        opener["guide"]["dbs_email_revision"] = 1
+        run.save_trace(trace)
+        assert backend.get(rid)["stale_openers"][contact] == [opener["id"]]
+        backend.action(rid, "regenerate", {"contact_id": contact, "only_if_missing": reopen})
+        saved = backend.get(rid)
+        refreshed = next(d for d in saved["trace"]["drafts"] if d["id"] == opener["id"])
+        assert refreshed["text"].startswith("Hi Derrick,\n\nI see that DBS and Stripe")
+        assert contact not in saved["stale_openers"]

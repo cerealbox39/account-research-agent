@@ -2717,6 +2717,18 @@ function activeDraft() {
     .channel)) || drafts.find(draft => !draft.collapsed) || drafts[0];
 }
 
+async function regenerateContactDraft(contact, choices = {}) {
+  const before = activeDraft();
+  await action('regenerate', {contact_id: contact, ...choices});
+  stopEditingDraftFor(contact);
+  render();
+  const after = activeDraft();
+  if (!after) notice('No draft is available for this step.');
+  else if (before?.subject === after.subject && before?.text === after.text)
+    notice('The wording of this draft is unchanged.');
+  else notice('Draft regenerated.');
+}
+
 function needsLinkedInReview(draft) {
   return draft?.channel === 'linkedin' && state.view?.pending_linkedin_review?.includes(draft.id);
 }
@@ -2867,8 +2879,8 @@ function renderSequence() {
   const canReview = draft && !paused && !needsLinkedInReview(draft) &&
     (gmailCompose || !step || ['draft', 'scheduled'].includes(step.status));
   const editing = Boolean(draft) && state.editingDraft === draftKey(draft);
-  const canRegenerate = draft || steps.some(item => item.status === 'blocked') ||
-    (state.outreachPath === 'direct' && trace().input?.view !== 'abm' && !contact.deprioritised_reason);
+  const canRegenerate = !['sent', 'opened', 'replied', 'bounced'].includes(step?.status) && (draft || steps.some(item => item.status === 'blocked') ||
+    (state.outreachPath === 'direct' && trace().input?.view !== 'abm' && !contact.deprioritised_reason));
   const intro = Boolean(partner) || (state.outreachPath === 'introduction' && contact.centre !== 'connector');
   const role = label(contact.role_status);
   const active = intro ? 'introduction' : draft?.channel === 'linkedin' ? 'linkedin' : 'email';
@@ -2878,7 +2890,7 @@ function renderSequence() {
     + reachSelector(contact, active);
   if (intro) return header + `<section class="sequence-layout"><div class="sequence-main">${renderIntroduction(contact)}</div>${renderUsefulInformation(contact)}</section>`;
   return header + `<section class="sequence-layout"><div class="sequence-main">${renderTimeline(steps.filter(item => !item.collapsed), draft)}${steps.some(item => item.collapsed) ? `<details class="cold-backup"><summary>Cold backup · fallback only</summary>${renderTimeline(steps.filter(item => item.collapsed), draft)}</details>` : ''}<article class="panel"><div class="panel-head"><h2>${draft ? `Step ${escape(draft.touch)} · ${escape(channelName(draft.channel))}` : 'Next-step draft'}</h2>${draft && !editing ? `<button class="icon" data-action="edit-draft" aria-label="Edit draft" ${['sent','opened','replied','bounced'].includes(step?.status) ? 'disabled title="Delivered drafts are read-only"' : ''}>✎</button>` : ''}</div>${editing ? renderEditDraft(draft) : `${draft ? `<div class="tags">${signalStrengthTag(draft)}</div>${draft.subject ? `<div class="subject">Subject: ${escape(draft.subject)}</div>` : ''}${draft.writing_notice && !draft.edit_diff ? `<p class="small">Awaiting AI approval · ${escape(draft.writing_notice)}</p>` : ''}<div class="draft">${needsLinkedInReview(draft) ? 'Regenerate this note for AI approval.' : draftBody(draft)}</div>${firstTouchContext(draft)}` : `<p class="empty">${unavailable('load_sequence') ? 'Drafting and sequences are awaiting the shared core.' : 'No draft for this contact yet.'}</p>`}<div class="actions"><button class="primary" data-action="approve-contact" ${!canReview ? 'disabled' : ''}>${draft?.channel === 'whatsapp' ? 'Review WhatsApp draft' : `Review step ${escape(draft?.touch || 1)}`}</button>${gmailCompose ? link(gmailCompose.compose_url, 'Open in Gmail ↗', 'secondary-link') : ''}${canRegenerate ? (needsLinkedInReview(draft) || (draft?.writing_notice && !draft.edit_diff && draft.channel === 'linkedin')
-    ? '<button data-action="retry-linkedin">Retry LinkedIn rewrite</button>' : '<button data-action="regenerate-contact">Regenerate</button>') : '<button data-action="navigate" data-screen="contacts">Go to Draft outreach</button>'}${canCopyDraft(draft) ? '<button data-action="copy-draft">Copy</button>' : ''}${draft?.channel === 'linkedin' ? (recipientProfile ? link(recipientProfile,'Open profile ↗','secondary-link') : '<span class="small muted">Recipient profile not supplied.</span>') : ''}</div>${gmailCompose ? `<p class="note-hint">Send the email in Gmail, then use Review to mark it as sent.</p>` : ''}`}${paused ? '<p class="note-hint">Later steps stay paused after a reply. Nothing will be sent.</p>' : ''}${canRegenerate ? `<details><summary>Customise Draft</summary><form id="regenerate-form" class="detail-body"><label class="field">Focus signal<select name="focus_signal"><option value="">Use current focus</option>${evidence().map(card=>`<option value="${escape(card.id)}">${escape(label(card.signal))}</option>`).join('')}</select></label><label class="check-label" style="margin-top:15px"><input type="checkbox" name="use_notes">Use My notes when regenerating</label><div class="form-actions"><button type="submit">Regenerate with choices</button></div></form></details>` : ''}</article><article class="panel reply"><div class="panel-head"><h2>Latest reply</h2>${reply ? tag(label(reply.reply_tag || reply.status),'amber') : ''}</div>${reply ? `<p>${escape(reply.text || reply.reply || label(reply.reply_tag))}</p><p class="small muted" style="margin-top:13px">${escape(reply.next_action || 'Remaining steps are paused after a reply.')}</p>${reply.suggested_referral ? `<button style="margin-top:14px" data-action="open-contact" data-id="${escape(reply.suggested_referral)}">View ${escape(person(reply.suggested_referral)?.name || 'suggested referral')} ↗</button>` : ''}` : '<p class="empty">No reply recorded.</p>'}<details><summary>Record an outcome · Simulate a reply</summary><form id="outcome-form" class="detail-body"><div class="form-row"><label class="field">Outcome<select name="status"><option value="replied">Replied</option><option value="sent">Sent</option><option value="bounced">Bounced</option></select></label><label class="field">Reply tag<select name="reply_tag"><option value="Interested">Interested</option><option value="Not now">Not now</option><option value="Wrong person">Wrong person</option><option value="Unsubscribe">Unsubscribe</option></select></label></div><p class="note-hint">Save an outcome manually, or use <button type="button" data-action="navigate" data-screen="outreach">Outreach results</button> to sync Gmail replies.</p><div class="form-actions"><button type="submit" ${!draft ? 'disabled' : ''}>Save outcome</button></div></form></details></article></div>${renderUsefulInformation(contact)}</section>`;
+    ? '<button data-action="retry-linkedin">Retry LinkedIn rewrite</button>' : '<button data-action="regenerate-contact">Regenerate</button>') : draft ? '' : '<button data-action="navigate" data-screen="contacts">Go to Draft outreach</button>'}${canCopyDraft(draft) ? '<button data-action="copy-draft">Copy</button>' : ''}${draft?.channel === 'linkedin' ? (recipientProfile ? link(recipientProfile,'Open profile ↗','secondary-link') : '<span class="small muted">Recipient profile not supplied.</span>') : ''}</div>${gmailCompose ? `<p class="note-hint">Send the email in Gmail, then use Review to mark it as sent.</p>` : ''}`}${paused ? '<p class="note-hint">Later steps stay paused after a reply. Nothing will be sent.</p>' : ''}${canRegenerate ? `<details><summary>Customise Draft</summary><form id="regenerate-form" class="detail-body"><label class="field">Focus signal<select name="focus_signal"><option value="">Use current focus</option>${evidence().map(card=>`<option value="${escape(card.id)}">${escape(label(card.signal))}</option>`).join('')}</select></label><label class="check-label" style="margin-top:15px"><input type="checkbox" name="use_notes">Use My notes when regenerating</label><div class="form-actions"><button type="submit">Regenerate with choices</button></div></form></details>` : ''}</article><article class="panel reply"><div class="panel-head"><h2>Latest reply</h2>${reply ? tag(label(reply.reply_tag || reply.status),'amber') : ''}</div>${reply ? `<p>${escape(reply.text || reply.reply || label(reply.reply_tag))}</p><p class="small muted" style="margin-top:13px">${escape(reply.next_action || 'Remaining steps are paused after a reply.')}</p>${reply.suggested_referral ? `<button style="margin-top:14px" data-action="open-contact" data-id="${escape(reply.suggested_referral)}">View ${escape(person(reply.suggested_referral)?.name || 'suggested referral')} ↗</button>` : ''}` : '<p class="empty">No reply recorded.</p>'}<details><summary>Record an outcome · Simulate a reply</summary><form id="outcome-form" class="detail-body"><div class="form-row"><label class="field">Outcome<select name="status"><option value="replied">Replied</option><option value="sent">Sent</option><option value="bounced">Bounced</option></select></label><label class="field">Reply tag<select name="reply_tag"><option value="Interested">Interested</option><option value="Not now">Not now</option><option value="Wrong person">Wrong person</option><option value="Unsubscribe">Unsubscribe</option></select></label></div><p class="note-hint">Save an outcome manually, or use <button type="button" data-action="navigate" data-screen="outreach">Outreach results</button> to sync Gmail replies.</p><div class="form-actions"><button type="submit" ${!draft ? 'disabled' : ''}>Save outcome</button></div></form></details></article></div>${renderUsefulInformation(contact)}</section>`;
 }
 
 const checkNames = {
@@ -3988,12 +4000,7 @@ document.addEventListener('click', async event => {
         render();
         break;
       case 'regenerate-contact':
-        await action('regenerate', {
-          contact_id: state.contact
-        });
-        stopEditingDraftFor(state.contact);
-        render();
-        notice('Draft regenerated.');
+        await regenerateContactDraft(state.contact);
         break;
       case 'open-contact': {
         const step = nextStep(control.dataset.id);
@@ -4317,14 +4324,10 @@ document.addEventListener('submit', async event => {
       }
       case 'regenerate-form': {
         const contact = contactId(activeDraft()) || person(state.contact)?.linked_intro?.target_contact_id || state.contact;
-        await action('regenerate', {
-          contact_id: contact,
+        await regenerateContactDraft(contact, {
           focus_signal: data.get('focus_signal') || null,
           use_notes: data.has('use_notes')
         });
-        stopEditingDraftFor(contact);
-        render();
-        notice('Draft regenerated.');
         break;
       }
       case 'outcome-form':

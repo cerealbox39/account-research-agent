@@ -10,6 +10,7 @@ from .sources import public_url
 from .report_facts import why_now
 from .outreach_copy import draftable_fact
 
+DBS_EMAIL_REVISION = 2
 DRAFT_REVISION = 14
 DAY3 = "Day 3 · Email 2"
 DAY7 = "Day 7 · Email 3"
@@ -42,7 +43,9 @@ def stale_openers(trace, steps, *, retry_note=None):
             outdated = guide.get("revision", 0) < 12
         if dbs_demo:
             outdated = bool(guide and row.get("channel") == "email" and row.get("template_id") == "guide_sequence"
-                            and not guide.get("dbs_email_revision"))
+                            and (not guide.get("dbs_email_revision") or
+                                 (row.get("recipient") == "Derrick Goh" and row.get("kind") == "first_email"
+                                  and guide["dbs_email_revision"] < DBS_EMAIL_REVISION)))
         if (row.get("route") == "direct"
                 and ((guide and wrong_name or outdated) if retry_note is None else
                                row["id"] == retry_note and row["kind"] == "linkedin_note")

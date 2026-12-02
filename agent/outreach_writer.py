@@ -1,6 +1,7 @@
 """Polish one contact's outreach touches together, retaining the source-backed fallback."""
 import re
 
+from .outreach_guide import DBS_EMAIL_REVISION
 from .config import load_yaml
 from .contacts import greeting_name
 from .cold_email import ANGLE_COPY, SPONSOR_IMPACT_RULE, role_angle, sponsor_impact_issue
@@ -121,7 +122,7 @@ def polish(trace, rows, facts, settings, rules, cap, earlier=()):
                 if row.get("channel") != "email":
                     continue
                 copy = copies.get(signature(row, facts))
-                row["guide"]["dbs_email_revision"] = 1
+                row["guide"]["dbs_email_revision"] = DBS_EMAIL_REVISION
                 if copy:
                     row.update(subject=copy["subject"], text=copy["text"],
                                writing_pass={**copy, "source_signature": signature(row, facts)})

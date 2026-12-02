@@ -1995,6 +1995,7 @@ test('closing a prepared review leaves its saved Gmail link on the sequence step
   run('closeDialog()');
   assert.equal(run('state.screen'), 'sequence');
   await run("openReviewDialog('mei',2)");
+  assert.match(run('renderSequence()'), /<summary>Customise Draft<\/summary>[\s\S]*Regenerate with choices/);
   run(`step.status='sent';
     state.view.pending_gmail_compose_ids=['prepared'];
     trace().outcomes.push({id:'prepared',contact:'mei',touch:2,channel:'email',status:'sent',send_mode:'gmail_compose',compose_url:url,to:'mei@uob.example'},
@@ -2005,7 +2006,7 @@ test('closing a prepared review leaves its saved Gmail link on the sequence step
   assert.equal(run('state.contact'), 'mei');
   assert.equal(run('state.review'), null);
   const html = run('renderSequence()');
-  assert.match(html, /<summary>Customise Draft<\/summary>[\s\S]*Regenerate with choices/);
+  assert.doesNotMatch(html, /regenerate-contact|Regenerate with choices/);
   assert.doesNotMatch(html, /Rules version|f_private_test/);
   assert.match(html, /data-action="approve-contact" *>Review step 2/);
   assert.match(html, /Gmail draft ready/);

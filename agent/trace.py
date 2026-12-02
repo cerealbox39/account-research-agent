@@ -31,13 +31,13 @@ def sort_key(item):
     return json.dumps(item, sort_keys=True, default=str)
 
 
-def canonicalize(obj):
+def canonicalize(obj, *, keep_order=False):
     """Recursively sort lists of dicts by id and dict keys, for stable output."""
     if isinstance(obj, dict):
-        return {k: canonicalize(obj[k]) for k in sorted(obj)}
+        return {k: canonicalize(obj[k], keep_order=k == "formatting") for k in sorted(obj)}
     if isinstance(obj, list):
         canon = [canonicalize(x) for x in obj]
-        if all(isinstance(x, dict) for x in canon):
+        if not keep_order and all(isinstance(x, dict) for x in canon):
             return sorted(canon, key=sort_key)
         return canon
     return obj
@@ -91,4 +91,10 @@ def atomic_text(path, text):
 
 def read_trace(path):
     with open(path) as f:
-        return json.load(f)
+        trace = json.load(f)
+    # Older writers sorted formatting runs. The saved plain body retains the original order.
+    from .draft_format import draft_bodies
+    for draft in trace.get("drafts") or ():
+        if draft.get("formatting") and draft_bodies(draft["formatting"])[0] != draft.get("text"):
+            draft.pop("formatting")
+    return trace

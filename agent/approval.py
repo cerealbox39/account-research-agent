@@ -369,8 +369,8 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
             narrow_sponsor_ids.append(row["id"])
         if issue := outreach_guide.cadence_issue(row, text):
             cadence_errors.append(issue)
-        role_used, used_facts = draft_specificity(row, contact, quotes, fixed, grounded)
-        if approved == (subject, row["text"]) and row["route"] == "direct" and row["recipient"] == contact["name"]:
+        role_used, used_facts = draft_specificity({**row, "text": text}, contact, quotes, fixed, grounded)
+        if approved == (subject, text) and row["route"] == "direct" and row["recipient"] == contact["name"]:
             # The writing review already checks role fit and grounded paraphrases for this exact copy.
             role_used = True
         if first_touch:

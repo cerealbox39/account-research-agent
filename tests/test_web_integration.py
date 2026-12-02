@@ -576,6 +576,15 @@ def test_dbs_demo_replays_the_same_account_in_two_clean_workspaces(tmp_path, mon
                 emails = [row for row in drafts if row["channel"] == "email"]
                 assert [row["day"] for row in emails] == [0, 3, 7]
                 assert all(row["writing_pass"]["text"] == row["text"] for row in emails)
+                if name == "Eugene Huang":
+                    scope = {"contact_ids": [recipient], "touch": 1, "prefer_email": True}
+                    checks = {row["id"]: row for row in post(client, view, "checks", **scope)}
+                    assert all(checks[key]["result"] == "pass" for key in
+                               ("sourced_claims", "verified_numbers", "swap_the_name", "domain_match", "role_status"))
+                    checks = {row["id"]: row for row in post(client, view, "checks", **scope,
+                                                           recipient_emails={recipient: "test@example.org"})}
+                    assert checks["domain_match"]["result"] == "fail"
+                    assert "differs from dbs.com" in checks["domain_match"]["detail"]
                 for row in emails:
                     body = row["text"].split("\n", 1)[1].strip()
                     assert body not in bodies[row["day"]]

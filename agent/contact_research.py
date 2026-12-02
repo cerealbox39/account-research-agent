@@ -3,6 +3,7 @@ import re
 from datetime import date, datetime
 from urllib.parse import urlsplit
 
+from .config import load_yaml
 from .contacts import clean_text, contact_record, hierarchy, name_key, rank_contacts, title_role
 from .model import model_json
 from .research_execution import EXECUTION
@@ -57,7 +58,7 @@ COO_TITLE = re.compile(r"\b(?:chief operating officer|coo)\b", re.I)
 DIGITAL_STRATEGY_TITLE = re.compile(r"\bdigital strategy\b", re.I)
 INFORMATION_SECURITY_LEAD = re.compile(r"\b(?:CISO|chief information security officer|head of information security)\b", re.I)
 CAREERS = re.compile(r"career|(?:^|/)jobs?(?:/|$)|greenhouse|lever\.co|ashby", re.I)
-LEADERSHIP_PAGE = re.compile(r"leadership|management[-_/ ]committee|executive[-_/ ](?:team|committee)|our[-_/ ]leaders", re.I)
+LEADERSHIP_PAGE = re.compile(r"leadership|management[-_/ ]committee|executive[-_/ ](?:team|committee)|our[-_/ ]leaders|/bod/gmc-", re.I)
 EMPLOYER_SUFFIX = re.compile(r"(?:,?\s+(?:limited|ltd\.?|incorporated|inc\.?|plc|llc|corporation|corp\.?))+$", re.I)
 ROLE_TEXT = re.compile(
     r"\b(?:chief information officer|chief technology officer|chief digital officer|chief risk officer|chief information security officer"
@@ -90,6 +91,8 @@ def employer_key(value):
 def contact_employer_keys(trace, pages):
     domain = trace["input"]["domain"]
     names = {domain.split(".")[0], trace["input"]["name"]}
+    reviewed = load_yaml("data/reviewed_account_evidence.yml").get(domain, {})
+    names.update(reviewed.get("employer_aliases", ()))
     identity = trace.get("company_identity", {})
     identity_url = public_url(identity.get("legal_name_url"))
     if identity_url and scope(identity_url, domain):

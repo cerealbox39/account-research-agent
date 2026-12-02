@@ -2881,7 +2881,7 @@ function renderSequence() {
 const checkNames = {
   sourced_claims: 'Every claim has a source',
   verified_numbers: 'Numbers verified',
-  domain_match: 'Company and recipient match',
+  domain_match: 'Company and email domain',
   role_status: 'Contact roles verified',
   swap_the_name: 'Recipient-specific message',
 };
@@ -2906,7 +2906,9 @@ function groupApprovalChecks(checks) {
     if (!rows.length) return [];
     const details = rows.filter(check => check.result !== 'pass');
     const result = details.some(check => check.result === 'fail') ? 'fail' : details.length ? 'warn' : 'pass';
-    return [{name, result, details: rows.filter(check => check.result !== 'pass' || check.id === 'swap_the_name')}];
+    const needsPersonalisation = details.some(check => check.id === 'swap_the_name' && check.result === 'warn');
+    return [{name, result, details: rows.filter(check => check.result !== 'pass' || check.id === 'swap_the_name'
+      || (needsPersonalisation && check.id === 'sourced_claims'))}];
   });
 }
 
@@ -2933,8 +2935,12 @@ function approvalChecksHTML(groups, whatsappOnly, unavailable = false) {
   }
   return groups.map(group => {
     const blocks = group.details.some(check => checkBlocksSend(check, whatsappOnly));
+    const issues = group.details.filter(check => check.result !== 'pass');
+    const reviewLabel = issues.length === 1
+      ? ({swap_the_name:'Review personalisation', domain_match:'Check email domain', role_status:'Check role'}[issues[0].id] || 'Look over')
+      : 'Look over';
     return `<div class="row"><div class="row-body"><h3>${escape(group.name)}</h3>${group.details.map(check =>
-      `<p>${escape(checkName(check))}: ${escape(check.id === 'role_status' && check.result === 'warn' ? 'Some contact roles are predicted.' : checkDetail(check))}</p>`).join('')}</div>${blocks ? tag('Blocked','red') : group.result === 'pass' ? tag('Passed','green') : tag('Look over','amber')}</div>`;
+      `<p>${escape(checkName(check))}: ${escape(check.id === 'role_status' && check.result === 'warn' ? 'Some contact roles are predicted.' : checkDetail(check))}</p>`).join('')}</div>${blocks ? tag('Blocked','red') : group.result === 'pass' ? tag('Passed','green') : tag(reviewLabel,'amber')}</div>`;
   }).join('');
 }
 

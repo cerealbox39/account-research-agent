@@ -251,7 +251,8 @@ def test_contact_enrichment_rejects_changed_titles_and_employers_and_includes_cu
                for source in trace["sources"])
 
 
-def test_current_linkedin_digital_sponsor_title_replaces_older_role(monkeypatch):
+@pytest.mark.parametrize("title", ["Chief Digital Officer", "Chief Information Officer", "CTO"])
+def test_current_linkedin_technology_sponsor_title_replaces_older_role(monkeypatch, title):
     from types import SimpleNamespace
     from agent import report_people
     from agent.contacts import contact_record, hierarchy
@@ -262,13 +263,13 @@ def test_current_linkedin_digital_sponsor_title_replaces_older_role(monkeypatch)
                             "Old role clue", "https://acme.example/team", config=hierarchy(live=True))
     trace = {"input": {"name": company, "domain": "acme.example"}, "contacts": [person],
              "ai_overview": {}, "sources": []}
-    result = {"profiles": [{"name": person["name"], "title": "Chief Digital Officer",
-                            "employer": company, "url": profile, "snippet": "Chief Digital Officer at Acme"}]}
+    result = {"profiles": [{"name": person["name"], "title": title,
+                            "employer": company, "url": profile, "snippet": f"{title} at Acme"}]}
     monkeypatch.setattr(report_people, "search_people_and_jobs", lambda *a: (result, {profile}, ""))
     monkeypatch.setattr(report_people, "find_open_jobs", lambda *a: [])
     report_people.enrich_people_and_jobs(trace, SimpleNamespace(snapshots=None), {"OPENAI_API_KEY": "mock"}, None, company)
     contact, = trace["contacts"]
-    assert (contact["title"], contact["linkedin_url"]) == ("Chief Digital Officer", profile)
+    assert (contact["title"], contact["linkedin_url"]) == (title, profile)
 
 
 def test_job_research_shows_only_live_individual_openings_with_engineering_work():
@@ -617,7 +618,8 @@ def test_ex_employee_profile_blocks_official_fallback():
         assert not matched_profile(person, matches, {"airwallex"})
 
 
-def test_contact_timeout_recovers_leader_from_cited_company_article(monkeypatch):
+@pytest.mark.parametrize("risk_sponsor_found", [False, True])
+def test_missing_technology_lead_recovers_leader_from_cited_company_article(monkeypatch, risk_sponsor_found):
     from types import SimpleNamespace
 
     from agent import contact_research, report_people
@@ -647,7 +649,13 @@ def test_contact_timeout_recovers_leader_from_cited_company_article(monkeypatch)
         ]}
 
     monkeypatch.setattr(contact_research, "model_json", extract)
-    monkeypatch.setattr(report_people, "web_search_request", lambda *a, **kw: ({}, "Request failed or timed out"))
+    if risk_sponsor_found:
+        sponsor = {"name": "Kai Chief", "title": "Chief Risk Officer", "url": "https://acme.example/leadership",
+                   "type": "leader", "quote": "Kai Chief is Chief Risk Officer."}
+        monkeypatch.setattr(report_people, "search_people_and_jobs",
+                            lambda *a: ({"results": [sponsor]}, {sponsor["url"]}, ""))
+    else:
+        monkeypatch.setattr(report_people, "web_search_request", lambda *a, **kw: ({}, "Request failed or timed out"))
     monkeypatch.setattr(report_people, "check_reported_departures", lambda *a: set())
     monkeypatch.setattr(report_people, "find_open_jobs", lambda *a: [])
     monkeypatch.setattr(report_people, "indexed_current_roles", lambda *a: {})
@@ -656,10 +664,13 @@ def test_contact_timeout_recovers_leader_from_cited_company_article(monkeypatch)
     report_people.enrich_people_and_jobs(trace, site, {"TAVILY_API_KEY": "mock", "OPENAI_API_KEY": "mock"}, Spend(1), "Acme")
 
     assert fetched == [blog]
-    contact, = trace["contacts"]
+    contact = next(row for row in trace["contacts"] if row["name"] == "Maya Chen")
     assert contact["name"] == "Maya Chen" and contact["role_source"] == blog
     assert contact["linkedin_check_inconclusive"]
-    assert trace["ai_overview"]["contact_verification_error"] == "Request failed or timed out"
+    if risk_sponsor_found:
+        assert any(row["name"] == "Kai Chief" for row in trace["contacts"])
+    else:
+        assert trace["ai_overview"]["contact_verification_error"] == "Request failed or timed out"
 
 def test_indexed_roles_require_a_named_personal_profile_and_current_experience(monkeypatch):
     from agent import report_people

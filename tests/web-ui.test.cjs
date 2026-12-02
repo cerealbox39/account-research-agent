@@ -2219,6 +2219,12 @@ test('bulk and single-draft review show account-specific detail while loading an
     assert.match(run(view), /class="tag amber">Look over<\/span>/);
     run(`state.checks=[{id:'swap_the_name',result:'warn',detail:'No account-specific detail found'}];`);
     assert.match(run(view), /Recipient-specific message: No account-specific detail found/);
+    assert.match(run(view), /class="tag amber">Review personalisation<\/span>/);
+    run(`state.checks.push({id:'sourced_claims',result:'pass',detail:'Claims mapped to verified sources'},
+      {id:'domain_match',result:'fail',detail:'The recipient’s email domain differs from dbs.com'});`);
+    assert.match(run(view), /Every claim has a source: Claims mapped to verified sources/);
+    assert.match(run(view), /Company and email domain: The recipient’s email domain differs from dbs.com/);
+    assert.match(run(view), /class="tag amber">Check email domain<\/span>/);
     assert.doesNotMatch(run(view), /Generic sentences to review/);
   }
   assert.match(run('approvalChecksHTML([], false, true)'), /Recipient-specific message: Unavailable/);

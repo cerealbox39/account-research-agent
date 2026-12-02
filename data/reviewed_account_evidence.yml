@@ -22,7 +22,16 @@ ocbc.com:
       url: https://www.iss.nus.edu.sg/show-me-your-agents
 dbs.com:
   reviewed: '2026-12-02'
+  employer_aliases:
+    - DBS Bank
+  departed_contacts:
+    # Appointed Chief Data and AI Officer at Lloyds Banking Group in 2026.
+    - Sameer Gupta
   leaders:
+    - name: Eugene Huang
+      title: Chief Information Officer
+      centre: executive_sponsor
+      url: https://www.dbs.com/Bod/gmc-eugene-huang
     - name: Soh Kian Tiong
       title: Chief Risk Officer
       centre: executive_sponsor

@@ -159,11 +159,11 @@ def canonical_domain(value):
     return value.strip().casefold().rstrip(".").removeprefix("www.")
 
 
-def matching_domain(trace, facts, emails, recipient_ids, aliases):
+def domain_issue(trace, facts, emails, recipient_ids, aliases):
     account = trace["input"]
     domain = canonical_domain(account.get("domain") or "")
     if not domain or account.get("domain_source") not in {"resolved", "given", "picked"}:
-        return False
+        return "Choose the company’s website so its domain can be verified."
     known = any(scope(row["url"], domain) for row in facts.values())
     name = " ".join(re.findall(r"\w+", account.get("name", "").casefold()))
     names = {" ".join(re.findall(r"\w+", row["claim"].casefold()))
@@ -172,10 +172,21 @@ def matching_domain(trace, facts, emails, recipient_ids, aliases):
              or any(name and f" {name} " in f" {value} " for value in names)
              or any(canonical_domain(row["domain"]) == domain and row["name"].casefold() == account.get("name", "").casefold()
                     for row in account.get("candidates", [])))
+    identity = trace.get("company_identity") or {}
+    official_identity = (public_url(identity.get("legal_name_url")) and scope(identity["legal_name_url"], domain)
+                         and name in {name_key(identity.get(field) or "") for field in
+                                      ("legal_name", "abbreviation", "display_name")} - {""})
+    if not ((known and match) or official_identity):
+        return f"The research does not verify {domain} as the company’s website."
     allowed = {domain, *(canonical_domain(value) for value in aliases)}
-    return known and match and all(key in recipient_ids and isinstance(value, str)
-                                   and (email := EMAIL.fullmatch(value.strip()))
-                                   and canonical_domain(email[1]) in allowed for key, value in emails.items())
+    for key, address in emails.items():
+        if key not in recipient_ids:
+            return "The email address is associated with a contact outside this draft."
+        email = EMAIL.fullmatch(address.strip()) if isinstance(address, str) else None
+        if not email:
+            return "Enter a valid email address for the recipient."
+        if canonical_domain(email[1]) not in allowed:
+            return f"The recipient’s email domain differs from {domain} and its configured aliases."
 
 
 def warm_connectors(trace, contact_id):
@@ -269,6 +280,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
         intro_asks = {variant[key] for variant in [fixed, *translated]
                       for key in ("intro_ask", "intro_ask_short") if key in variant}
         guide = row.get("guide")
+        approved = None
         guide_ask = None
         if guide:
             expected_subject, expected = outreach_guide.render(trace, row, facts)
@@ -352,12 +364,16 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
         if issue := outreach_guide.cadence_issue(row, text):
             cadence_errors.append(issue)
         role_used, used_facts = draft_specificity(row, contact, quotes, fixed, grounded)
+        if approved == (subject, row["text"]) and row["route"] == "direct" and row["recipient"] == contact["name"]:
+            # The writing review already checks role fit and grounded paraphrases for this exact copy.
+            role_used = True
         if first_touch:
             role_used = fixed["work_line"] in body
             if fixed.get("trigger_line") in body:
                 used_facts.add(first_touch["trigger_id"])
         claims = [plain_fact_opener(facts[key], company_name).rstrip(".!?")
-                  for key in sorted(used_facts) if key in facts and not key.startswith("f_proof_")]
+                  for key in sorted(used_facts) if key in facts and not key.startswith("f_proof_")
+                  and not verified_proof(key, facts[key])]
         claims = list(filter(None, claims))
         if not role_used and not claims:
             recipient = redact(row["recipient"] or contact["name"])
@@ -396,6 +412,7 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
     missing_specificity = "No account-specific detail found"
     if len(drafts) > 1 and untailored:
         missing_specificity += " for " + ", ".join(untailored)
+    recipient_issue = domain_issue(trace, facts, recipient_emails, recipient_ids, aliases)
     return drafts, [
         *([result("linkedin_review", "fail", with_drafts("LinkedIn copy needs OpenAI approval", pending_notes))] if pending_notes else []),
         result("sourced_claims", "fail" if claim_errors else "pass",
@@ -403,8 +420,9 @@ def check_plan(trace, steps, contact_ids, touch, recipient_emails, aliases, *, p
                with_drafts("Missing or unsupported claims", claim_errors) if claim_errors else "Claims mapped to verified sources"),
         result("verified_numbers", "fail" if number_errors else "pass",
                with_drafts("Unverified figures", number_errors) if number_errors else "Figures come from verified sources"),
-        result("domain_match", "pass" if matching_domain(trace, facts, recipient_emails, recipient_ids, aliases) else "fail",
-               "Company identity and any supplied email domains must match the researched account or an alias"),
+        result("domain_match", "fail" if recipient_issue else "pass",
+               recipient_issue or ("Recipient email domain matches the researched account"
+                                   if recipient_emails else "Company domain verified")),
         result("role_status", "fail" if any(value not in {"confirmed", "rep-confirmed", "predicted"} for value in role)
                else "warn" if "predicted" in role else "pass", "Acknowledge any predicted roles before Send"),
         result("whatsapp_warm", "fail" if any(row["channel"] == "whatsapp"

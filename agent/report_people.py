@@ -488,7 +488,7 @@ def discover_job_listings(search, domain, company):
 
 
 def recover_cited_leaders(trace, site, spend, reference):
-    """Extract roles from recent first-party leadership citations when verification yielded no leads."""
+    """Extract roles from current management pages and recent first-party leadership citations."""
     domain = trace["input"]["domain"]
     model = trace.get("versions", {}).get("model")
     if not model or not domain:
@@ -497,7 +497,10 @@ def recover_cited_leaders(trace, site, spend, reference):
     dates = {}
     for finding in (overview.get("sections") or {}).get("leadership", []):
         url, day = public_url(finding.get("url")), iso_day(finding.get("event_date"))
-        if url and scope(url, domain) and signal_recency(day, reference) == "current":
+        if url and scope(url, domain) and (
+            signal_recency(day, reference) == "current"
+            or (day is None and LEADERSHIP_PAGE.search(urlsplit(url).path))
+        ):
             dates.setdefault(url, day)
     pages = {}
     prefetch_pages(site.search, list(dates)[:4])
@@ -629,6 +632,12 @@ def reconcile_contact_history(trace, profiles=None, employers=(), departures=(),
                                      config, live=True)
     apply_verified_title(trace)
     overview = trace.setdefault("ai_overview", {})
+    confirmed = {name_key(row["name"]) for row in trace["contacts"]
+                 if row["role_status"] in {"confirmed", "rep-confirmed"}}
+    if "excluded_profile_names" in overview:
+        overview["excluded_profile_names"] = [
+            name for name in overview["excluded_profile_names"] if name_key(name) not in confirmed
+        ]
     overview.update(report_contact_groups(trace, overview, config))
 
 
@@ -768,12 +777,15 @@ def enrich_people_and_jobs(trace, site, keys, spend, company):
             overview["contact_verification_error"] = error
         if domain and keys.get("TAVILY_API_KEY"):
             config = hierarchy(live=True)
-            company_leads = any(
+            company_technology_leads = any(
                 (url := public_url(row.get("url"))) and scope(url, domain)
-                and (role := title_role(row["title"], config)) and role["centre"] != "security_risk"
+                and (role := title_role(row["title"], config))
+                and (role["centre"] in {"engineering_platform", "modernisation_programme"}
+                     or (role["centre"] == "executive_sponsor" and role["id"] != "risk_sponsor"
+                         and not re.search(r"\b(?:COO|Chief Operating Officer)\b", row["title"], re.I)))
                 for row in candidates
             )
-            if not company_leads:
+            if not company_technology_leads:
                 candidates.extend(recover_cited_leaders(trace, site, spend, reference))
     candidates.extend({"name": row["name"], "title": row["title"],
                        "url": row.get("role_source") or row.get("profile_url")} for row in contacts)
@@ -853,10 +865,11 @@ def enrich_people_and_jobs(trace, site, keys, spend, company):
             role = title_role(current["title"], rules)
             if title_key(current["title"]) == title_key(row["title"]) or not role:
                 continue
-            digital_sponsor = role["centre"] == "executive_sponsor" and re.search(
-                r"\b(?:digital|data|AI|artificial intelligence)\b", current["title"], re.I)
+            technology_sponsor = role["centre"] == "executive_sponsor" and re.search(
+                r"\b(?:CIO|CTO|digital|data|AI|artificial intelligence|chief (?:information|technology) officer)\b",
+                current["title"], re.I)
             if (role["centre"] not in {"engineering_platform", "modernisation_programme"}
-                    and not digital_sponsor and role.get("id") != "risk_sponsor"):
+                    and not technology_sponsor and role.get("id") != "risk_sponsor"):
                 continue
             if link := matched_profile(current, profiles, employers):
                 accepted.append({**current, "url": link, "linkedin": link, "verified_linkedin": True})

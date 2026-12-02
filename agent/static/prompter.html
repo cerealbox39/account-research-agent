@@ -1,0 +1,107 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Brie’s DBS walkthrough · Speaker notes</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101820;color:#f2f6f8;font:18px/1.55 system-ui,sans-serif}header{position:sticky;top:0;background:#16232d;padding:12px clamp(12px,4vw,48px);z-index:1;border-bottom:1px solid #40515c}nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}button,select{font:inherit;font-size:15px;border:0;border-radius:8px;padding:9px;color:#12222b;background:#e2eaef;max-width:100%}button{cursor:pointer}#voice{background:#aee3ff}#status{font-size:14px;margin:6px 0 0;color:#bdd3df}main{max-width:760px;margin:auto;padding:20px 5vw 75vh}h2{font-size:20px;color:#aee3ff}i{display:block;color:#abc3d0;font-size:16px}p.line{font-size:clamp(22px,3vw,32px);color:#c1cbd2;margin:1em 0}.line.active{color:white;border-inline-start:3px solid #79cfff;padding-inline-start:12px}section{margin-bottom:3rem}
+</style>
+<header><nav aria-label="Prompter controls"><select id="sections" aria-label="Jump to section"></select><button id="voice">Follow my voice</button><button id="timer">Timed scroll</button><button id="pause">Pause</button></nav><p id="status" role="status">Ready. Voice mode uses your browser’s speech service. Timed mode needs no microphone.</p></header>
+<main id="script"><section><h2>0:00 · Approach</h2><i>Start on the landing page with Demo selected.</i>
+<p>Hi, I’m Brie. I built Account Cracker around a question I’d ask a good rep on my team: If DBS landed on your desk this morning, how would you crack the account?</p>
+<p>In twenty minutes, I could find a DBS announcement and the name of its CIO. The harder part is deciding whether that announcement gives me a reason to reach out, and whether the CIO is even the right person.</p>
+<p>So I worked backwards from three decisions a rep has to make. Why this account now? Who should I talk to? And what’s my best way in?</p>
+<p>That shaped what I built. I wanted recent evidence I could check, room for what our own team already knows, and a draft I could change. Let me open DBS and show you where each of those decisions comes in.</p></section>
+<section><h2>0:55 · Research summary</h2><i>Open DBS. Show Next step, Top Devin use case, then Summary → Why now.</i>
+<p>The first thing I see is the recommended next step. I put that at the top because, between calls, I want to know what I should actually do. Right below it is the top Devin use case. That’s a hypothesis I can take into a conversation. I still need someone at DBS to tell me whether it matters.</p>
+<p>The snapshot gives me the scale of the account. Then, in Summary, under Why now, there’s something more specific. DBS reported rolling out an AI tool for credit memos to about 1,500 employees. I can open the source and check the date.</p>
+<p>That gives me a question I could actually ask: “When the credit memo tool changes, how do you test it before the next release?” I don’t know if testing is painful for DBS. The research gives me a reason to ask.</p></section>
+<section><h2>1:45 · Company and AI overviews</h2><i>Scroll to Company Overview and AI Overview. Pause on the reporting lines.</i>
+<p>I’ve got a reason to pay attention. Now I want to understand where that work sits in the bank. Company Overview brings together the business, its financial context and recent news. I can see whether this is a one-off announcement or part of a wider priority. That’s why I asked the agent to favour things like company announcements, annual reports and job postings, and to show where each finding came from.</p>
+<p>AI Overview gets me closer to the people. I can look at where DBS is using AI, which partners are involved, and how the work is organised. The reporting lines help me separate the person who might feel a problem from the executive who could sponsor it. Where a relationship is inferred, the chart says so.</p>
+<p>Derrick Goh is the Group COO. For him, I’d want to understand what it takes to roll out a change across operations. With a technology leader, I’d ask about engineering capacity and testing. Same announcement, different conversation. A title gives me a starting point. It doesn’t tell me who owns the budget.</p></section>
+<section><h2>2:50 · Internal Data</h2><i>Pause on Crystal Lim’s CRM note and existing contacts.</i>
+<p>Before I write to either of them, I want to know whether someone on our side has already had that conversation. That’s why I built the CRM view. Public research can tell me what DBS announced. It can’t tell me what DBS asked our AE to bring to the next meeting.</p>
+<p>The CRM records here are fictional and only included in Demo. Crystal Lim, the AE, has a note that the platform team spends a day updating regression tests when a payment API changes. They’ve also asked to see a sample API change and the test diff an engineer would review.</p>
+<p>That changes my approach. I came in with a question about testing. Now I have a concrete walkthrough to prepare and a colleague to speak to before I contact the customer.</p></section>
+<section><h2>3:40 · Buying centre</h2><i>Open Draft outreach. Show executive cards, CRM contacts and the partner contact.</i>
+<p>With Crystal’s note in mind, I’ll open Draft outreach. Here I can see the potential sponsors and key contacts, check the evidence behind their roles, and open a LinkedIn profile where one was found. If a role is missing or still needs verification, I want the rep to see that before they use somebody’s name.</p>
+<p>For this account, I’d ping Crystal first. She might introduce me, invite me into the existing conversation, or tell me somebody else owns the work.</p>
+<p>If our own team can’t make the introduction, then I’d look at the partner route. In the demo there’s a Microsoft Copilot lead we could ask for an intro. I added warm routing because finding the right executive is only half the job. On a larger account, who introduces you can change whether you get a conversation.</p></section>
+<section><h2>4:35 · Draft, review and send</h2><i>Open Derrick’s Email, Customise Draft and LinkedIn. Show the Gmail handoff.</i>
+<p>Let’s say Crystal and I agree I should write to Derrick. I’ll open his email. What I’m looking for is whether he can tell why I’m writing to him. For a COO, I’d lead with the operational impact. I’d keep the test diff for the technical walkthrough. And if I use a published Devin case study, I want its result and link close enough that Derrick can judge the comparison himself.</p>
+<p>Under Customise Draft, I can change the signal or bring in my notes and regenerate. There’s also a LinkedIn draft for the same person. I’d use that when a short connection request makes more sense.</p>
+<p>Now I’m ready to send. I review the step, open the email in Gmail, and mark it as sent here after I’ve sent it. I deliberately kept sending manual in v1. Reps sign these messages with their own names, some prefer to keep their accounts unlinked, and LinkedIn integration had practical limits. A Gmail handoff and a LinkedIn profile link let the rep finish the job today.</p></section>
+<section><h2>5:50 · Results and feedback</h2><i>Show Outreach results, save a preference, regenerate, then glance at Tracked accounts.</i>
+<p>Once I’ve reached out, Outreach results gives me somewhere to record what happened. The demo has sample activity so you can see that part of the loop. Inbox tracking is outside this version.</p>
+<p>The other outcome I care about is what the rep learned. Say I decide this first email would be stronger without a case study. I can save that preference in Feedback and generate the next draft. The thing to look for is the change in the email itself. If a rep has to give the same instruction every time, saving it hasn’t done them much good.</p>
+<p>I can also flag an inaccurate finding and identify the claim that needs checking. And I’ll keep DBS in Tracked accounts so I can come back to the report, drafts and saved runs before my next call.</p></section>
+<section><h2>6:45 · GTM Engineer and pilot</h2><i>Show Request inbox and expand an account-history card.</i>
+<p>That feedback has another reader: the person maintaining the tool. Here’s the build from my side. Live research gathers evidence, organises it around the account and its people, and uses that context and the rep’s preferences to draft outreach. Demo replays a saved DBS snapshot so someone can walk through the same flow locally without credentials.</p>
+<p>In GTM Engineer, I can review a questionable source or a bug in the request inbox. Beside it, account history shows whether a run completed, where it had gaps and how long it took. If someone says a search felt slow, I can open that run and see which stage took the time.</p>
+<p>I’d pilot this with a small group of AEs in our priority markets, using accounts they already know. They’ll spot a missing executive or a weak local source quickly. I’d use that feedback to decide where local databases or translation would help. Before a wider rollout, I’d connect the CRM and add optional Gmail and LinkedIn automation.</p>
+<p>Longer term, I’d like this to be the research part of a broader GTM tool, accessible from the app or Slack, with context from CRM records, Slack threads and Zoom calls. But the first test is simpler: did the rep find a better way into DBS than they would have found in twenty minutes on their own?</p></section></main>
+<script>
+const get=id=>document.getElementById(id);
+const sections=[...document.querySelectorAll('main section')];
+const lines=[...document.querySelectorAll('main p')];
+const words=text=>text.toLowerCase().replace(/[’']/g,'').match(/[a-z0-9]+/g)||[];
+const tokens=lines.map(p=>words(p.textContent));
+const say=text=>get('status').textContent=text;
+let current=0, timeout, mic;
+function show(index){
+  lines[current].classList.remove('active');
+  current=index;
+  const line=lines[index];
+  line.classList.add('active');
+  get('sections').selectedIndex=sections.indexOf(line.parentElement);
+  const target=line.previousElementSibling.tagName==='I'?line.parentElement:line;
+  const offset=document.querySelector('header').offsetHeight+16;
+  window.scrollBy({top:target.getBoundingClientRect().top-offset,behavior:'instant'});
+}
+function stop(){
+  clearTimeout(timeout);
+  const old=mic;
+  mic=null;
+  if(old)old.abort();
+}
+sections.forEach((section,i)=>get('sections').add(new Option(section.querySelector('h2').textContent,i)));
+lines.forEach(line=>line.classList.add('line'));
+lines[0].classList.add('active');
+get('sections').onchange=()=>{stop();show(lines.indexOf(sections[get('sections').selectedIndex].querySelector('p')));say('Ready at this section.');};
+get('pause').onclick=()=>{stop();say('Paused.');};
+get('timer').onclick=()=>{
+  stop();
+  say('Timed scrolling · 140 words per minute');
+  function advance(){
+    show(current);
+    timeout=setTimeout(()=>{
+      if(current+1<lines.length){current++; lines[current-1].classList.remove('active');advance();}
+      else say('Walkthrough complete.');
+    },tokens[current].length*60000/140);
+  }
+  advance();
+};
+const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+get('voice').onclick=()=>{
+  stop();
+  if(!Recognition){say('Voice recognition is unavailable in this browser. Choose Timed scroll.');return;}
+  const session=new Recognition();
+  mic=session;session.lang='en-SG';session.interimResults=true;session.continuous=true;
+  session.onresult=e=>{
+    if(mic!==session)return;
+    const heard=words(e.results[e.results.length-1][0].transcript).slice(-12);
+    // Prefer a nearby passage with a matching phrase at the end of the utterance.
+    for(let size=Math.min(6,heard.length);size>=3;size--){
+      const phrase=' '+heard.slice(-size).join(' ')+' ';
+      for(let i=current;i<Math.min(current+4,lines.length);i++){
+        if((' '+tokens[i].join(' ')+' ').includes(phrase)){
+          if(i!==current)show(i);
+          return;
+        }
+      }
+    }
+  };
+  session.onerror=e=>{if(mic===session && e.error!=='no-speech'){stop();say('Voice unavailable ('+e.error+'). Choose Timed scroll or retry.');}};
+  function listen(){try{session.start();}catch{stop();say('Could not start the microphone. Choose Timed scroll.');}}
+  session.onend=()=>{if(mic===session)listen();};
+  show(current);say('Listening. Read naturally. Scrolling pauses when you do.');listen();
+};
+</script></html>

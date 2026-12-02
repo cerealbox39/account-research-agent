@@ -3163,6 +3163,14 @@ test('the case study opens from the customer name in the result sentence', () =>
   assert.match(html, /href="https:\/\/devin\.ai\/customers\/ebanx"[^>]*>EBANX<\/a> reports 92%\./);
 });
 
+test('review accepts saved formatting with reordered properties and still detects changed links', () => {
+  const run = browser();
+  run(`const saved = {text:'Example', formatting:[{text:'Example',bold:true,href:'https://example.org/'}]};
+    const review = {draft:saved, text:saved.text, subject:'', formatting:[{href:'https://example.org/',bold:true,text:'Example'}]};`);
+  assert.equal(run('reviewHasEdits(review)'), false);
+  assert.equal(run("review.formatting[0].href='https://other.example/'; reviewHasEdits(review)"), true);
+});
+
 test('formatting part of a link keeps one destination in rich and plain copies', () => {
   const run = browser();
   run(`const runs = [{text:'Read '},{text:'the ',href:'https://example.org/story'},

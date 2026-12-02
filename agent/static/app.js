@@ -2997,6 +2997,11 @@ function approvalChecksHTML(groups, whatsappOnly, unavailable = false) {
 
 const validRecipientEmail = value => /^[^\s@]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i.test(value || '');
 
+function canAddressInGmail() {
+  const draft = state.review?.draft;
+  return draft?.channel === 'email' && draft.kind !== 'intro_note';
+}
+
 function canSend(ignorePending = false) {
   const scope = approvalScope();
   const whatsappOnly = isWhatsAppApproval(scope);
@@ -3007,7 +3012,7 @@ function canSend(ignorePending = false) {
       (review.draft.channel !== 'email' || recipients.length === 1))) &&
     (!whatsappOnly || Boolean(state.checks)) &&
     !state.checks?.some(check => checkBlocksSend(check, whatsappOnly)) &&
-    recipients.every(({id}) => validRecipientEmail(state.recipients[id]));
+    recipients.every(({id}) => validRecipientEmail(state.recipients[id]) || (canAddressInGmail() && !state.recipients[id]));
 }
 
 function updateSendGate() {
@@ -3020,7 +3025,7 @@ function updateSendGate() {
   if (button.disabled) {
     const recipients = approvalRecipientFields(approvalScope());
     if (state.review.draft.channel === 'email' && recipients.length !== 1) message = 'Check the recipient on this draft.';
-    else if (recipients.some(({id}) => !validRecipientEmail(state.recipients[id]))) message = 'Enter a valid recipient email address.';
+    else if (recipients.some(({id}) => !validRecipientEmail(state.recipients[id]) && (state.recipients[id] || !canAddressInGmail()))) message = 'Enter a valid recipient email address.';
     else if (state.review.error) message = state.review.error;
     else if (!$('#human-approval')?.checked) message = 'Select “I’ve reviewed the draft”.';
     else if (state.checks?.some(check => checkBlocksSend(check, isWhatsAppApproval(approvalScope())))) message = 'Resolve the flagged pre-send checks below.';
@@ -3108,11 +3113,11 @@ function reviewDialogHTML(review) {
   const whatsappOnly = isWhatsAppApproval(scope);
   const recipients = approvalRecipientFields(scope, whatsappOnly);
   const groups = groupApprovalChecks(state.checks || []);
-  const fields = recipients.map(contact => `<label class="field">Recipient email · ${escape(contact.name)}<input type="email" data-recipient="${escape(contact.id)}" value="${escape(state.recipients[contact.id] || '')}" autocomplete="off" placeholder="Enter email address" required></label>`).join('');
+  const fields = recipients.map(contact => `<label class="field">Recipient email · ${escape(contact.name)}<input type="email" data-recipient="${escape(contact.id)}" value="${escape(state.recipients[contact.id] || '')}" autocomplete="off" placeholder="${canAddressInGmail() ? 'Optional — add in Gmail' : 'Enter email address'}"${canAddressInGmail() ? '' : ' required'}></label>`).join('');
   const action = whatsappOnly ? 'Prepare WhatsApp copy' : draft.channel === 'linkedin' ? 'Prepare LinkedIn copy' : 'Send via email';
   return `<div id="review-draft" class="review-draft">
     ${fields || (draft.channel === 'email' ? '<p class="note-hint">This draft has no available recipient. Check its route before preparing it.</p>' : '')}
-    ${draft.channel === 'email' ? `<div class="field"><span>Subject</span><strong>${escape(draft.subject)}</strong></div>` : ''}
+    ${draft.channel === 'email' ? `<div class="field"><div>Subject</div><strong>${escape(draft.subject)}</strong></div>` : ''}
     <div class="field"><span>Draft</span><div class="draft">${draftBody(draft)}</div></div>
     <label class="check-label"><input id="human-approval" type="checkbox" data-action="human-approval">I've reviewed the draft</label>
     <details open><summary>Pre-send checks · <span id="approval-check-summary" aria-live="polite">${escape(approvalCheckSummary(groups, whatsappOnly))}</span></summary><div id="approval-checks" class="detail-body">${approvalChecksHTML(groups, whatsappOnly)}</div></details>
@@ -3181,7 +3186,7 @@ function showReviewResult(review, result) {
     $('#dialog').className = 'gmail-handoff';
     const recipient = review.draft.recipient || person(contactId(review.draft))?.name;
     $('#dialog-title').textContent = `Step ${review.draft.touch}${recipient ? ` · ${recipient}` : ''}`;
-    editor.innerHTML = `<p class="gmail-handoff-recipient">To ${escape(compose.to)}</p>
+    editor.innerHTML = `<p class="gmail-handoff-recipient">${compose.to ? 'To ' + escape(compose.to) : 'Enter the recipient address in Gmail.'}</p>
       <p class="gmail-handoff-instruction">${outcome?.id ? 'Send the email in Gmail, then mark it as sent here.' : 'Send the email in Gmail.'}</p>
       ${review.draft.formatting?.length ? '<div><p>Paste the formatted draft into Gmail to keep its styling.</p><button type="button" data-action="copy-review">Copy formatted draft</button></div>' : ''}
       <form id="confirm-review-sent" class="form-actions gmail-handoff-actions">
@@ -4174,6 +4179,7 @@ document.addEventListener('click', async event => {
         const data = {
           ...approvalPayload(),
           send_mode: whatsappOnly ? 'dry_run' : 'gmail_compose',
+          ...(canAddressInGmail() && !Object.keys(approvalRecipientPayload()).length ? {address_in_gmail:true} : {}),
           approved: state.approved,
           ...(whatsappOnly ? {acknowledged_warnings: state.checks.filter(check => check.result === 'warn').map(check => check.id)} : {})
         };

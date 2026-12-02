@@ -254,7 +254,6 @@ def discover_profile(account, search):
 @call_purpose("Discover and retrieve AI profile")
 def early_profile_discovery(account, execution):
     with execution.stage("overview_discovery"):
-        # A speculative search may use Tavily. The normal lane owns the Exa backup budget.
         search = ResearchSearch(Snapshots(False), Spend(0))
         result = discover_profile(account, search)
         candidates = [hit["url"] for hit in result.get("results", [])
@@ -1115,7 +1114,7 @@ def research_report_sections(trace, *, spend, only=None):
     if trace.get("mode") == "offline":
         return
     snapshots = Snapshots(False)
-    keys = _live_keys("TAVILY_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "SERPAPI_API_KEY")
+    keys = _live_keys("TAVILY_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY")
     model = live_model(keys)
     execution = EXECUTION.get()
     fallback = FALLBACK.get()

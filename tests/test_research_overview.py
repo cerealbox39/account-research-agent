@@ -476,7 +476,7 @@ DBS builds its platforms in-house.
     assert trace["sources"][0]["type"] == "tavily_imagine_search"
 
 
-def test_exa_is_used_only_after_tavily_has_no_results(tmp_path, monkeypatch):
+def test_live_search_stays_on_tavily_even_with_legacy_credentials(tmp_path, monkeypatch):
     from agent import sources
 
     monkeypatch.setenv("TAVILY_API_KEY", "test-only")
@@ -487,20 +487,15 @@ def test_exa_is_used_only_after_tavily_has_no_results(tmp_path, monkeypatch):
 
     def request(endpoint, **kwargs):
         calls.append(endpoint)
-        if endpoint == "https://api.tavily.com/search":
-            return {"data": {"results": []}}
-        assert endpoint == "https://api.exa.ai/search"
-        return {"data": {"results": [{"url": "https://dbs.com", "title": "DBS"}]}}
+        assert endpoint.startswith("https://api.tavily.com/")
+        return {"data": {"results": []}}
 
     monkeypatch.setattr(sources, "json_request", request)
     provider = sources.ResearchSearch(Snapshots(False, tmp_path), sources.Spend(1))
-    assert provider.search("DBS")["results"][0]["url"] == "https://dbs.com"
-    assert calls == ["https://api.tavily.com/search", "https://api.exa.ai/search"]
-    monkeypatch.delenv("EXA_API_KEY")
-    monkeypatch.setattr(sources, "_live_keys", lambda *names: {name: None if name == "EXA_API_KEY" else "test-only"
-                                                              for name in names})
     assert provider.search("DBS")["results"] == []
-    assert calls[-1] == "https://api.tavily.com/search"
+    assert provider.people("DBS")["results"] == []
+    assert provider.contents("https://dbs.com/")["results"] == []
+    assert calls == ["https://api.tavily.com/search"] * 2 + ["https://api.tavily.com/extract"]
 
 
 def test_markdown_outline_preserves_hierarchy_original_links_and_inference():

@@ -307,12 +307,6 @@ def search_company_candidates(name, exa):
         retry = exa.search(f'"{exact_name}" corporate homepage about contact', category="company", count=8)
         if rows := company_candidates_from_results(name, exa, retry):
             return rows, retry
-        if all(result.get("provider") == "tavily" for result in (search, retry)) and (
-            search.get("results") or retry.get("results")
-        ):
-            backup = exa.backup_company_search(name, count=8)
-            if rows := company_candidates_from_results(name, exa, backup):
-                return rows, backup
     if len(compact_name(exact_name)) >= 3 and (key := _live_keys("OPENAI_API_KEY")["OPENAI_API_KEY"]):
         fallback = company_homepage_search(name, key, exa.spend)
         if rows := company_candidates_from_results(name, exa, fallback):
@@ -1012,8 +1006,7 @@ def enrich_missing_company_fields(trace, pages, publication_dates, snapshots, ex
         options = {"include_domains": [domain]} if field == "industry" else {}
         return exa.search(f"{company_name} {domain} {terms}", count=3, **options)
 
-    # Exa backup has a shared spend cap. Keep its check-and-charge sequence serial.
-    if len(queries) > 1 and not _live_keys("EXA_API_KEY")["EXA_API_KEY"]:
+    if len(queries) > 1:
         with ThreadPoolExecutor(max_workers=min(3, len(queries))) as pool:
             tasks = {field: pool.submit(copy_context().run, search_field, field) for field in queries}
             results = {field: task.result() for field, task in tasks.items()}

@@ -3277,6 +3277,26 @@ function activeRulesEditor(book) {
     </form></details>`;
 }
 
+function renderFeedbackLog(items) {
+  const entries = items.map(item => {
+    const flagged = ['wrong', 'outdated'].includes(item.kind);
+    const canApprove = item.status !== 'approved' && item.section !== 'Application bug';
+    return `<article class="feedback-entry">
+      <div class="feedback-entry-tags">${tag(label(item.status))}${tag(flagged ? 'Marked ' + item.kind : label(item.kind), item.kind === 'wrong' ? 'red' : '')}
+        ${flagged && (item.quote || item.fact_id) ? tag('Excluded from outreach', 'amber') : ''}</div>
+      ${item.quote ? `<blockquote>“${escape(item.quote)}”</blockquote>` : ''}
+      ${item.text ? `<div><span class="feedback-comment-label">Reviewer comment</span><p>${escape(item.text)}</p></div>` : ''}
+      <div class="feedback-entry-footer"><code>${escape(item.section)}</code>
+        ${canApprove ? `<div class="actions">${item.source_url ? `<button data-action="refresh-research-source" data-id="${escape(item.id)}">Approve &amp; refresh source</button>` : ''}
+          <button class="primary" data-action="approve-research-feedback" data-id="${escape(item.id)}">Approve review</button></div>` : ''}</div>
+    </article>`;
+  }).join('');
+  return `<section class="panel feedback-queue"><div class="feedback-log-heading"><h2>Research and app feedback</h2>
+    ${tag(items.length + (items.length === 1 ? ' item' : ' items'))}</div>
+    ${entries || '<p class="empty">No queued reviews.</p>'}
+    <p class="feedback-log-link">See requests across all accounts in the <a href="#screen=gtm-engineer">GTM Engineer inbox ↗</a></p></section>`;
+}
+
 function renderFeedback() {
   if (!state.view) return `<section class="compact"><div class="heading"><h1>Feedback & rules</h1></div>
     ${renderDraftPreferences()}${activeRulesEditor(state.settings.active_rules)}<p class="note-hint">Open a research run to give feedback on its drafts.</p></section>`;
@@ -3289,7 +3309,7 @@ function renderFeedback() {
   }).join('');
   return `${accountHeading()}<section class="compact"><div class="heading"><div><h1>Feedback & rules</h1><p class="subtitle">Candidates need your approval before they affect drafts.</p></div><div class="spacer"></div>${tag(`Version ${rules.version || trace().versions?.rules || 'Unknown'}`)}</div><section class="panel">${renderFeedbackForm()}${candidateRows ? `<details><summary>Review suggested rules</summary>${candidateRows}</details>` : ''}<details><summary>Saved draft edits</summary><div class="detail-body">${(trace().drafts || []).filter(draft=>draft.diff || draft.edit_diff).map(draft=>`<h3>${escape(person(contactId(draft))?.name || contactId(draft))}</h3><pre>${escape(typeof (draft.diff || draft.edit_diff) === 'string' ? draft.diff || draft.edit_diff : JSON.stringify(draft.diff || draft.edit_diff,null,2))}</pre>`).join('') || '<p>No saved draft edits.</p>'}</div></details></section>
     ${renderDraftPreferences()}
-    ${activeRulesEditor(rules.rules ? rules : state.settings.active_rules)}<section class="panel feedback-queue"><h2>Research & app feedback queue</h2>${(state.view.research_feedback || []).map(item=>`<article class="row"><div class="row-body"><h3>${escape(item.section)} · ${escape(item.kind)}</h3>${item.quote ? `<blockquote>${escape(item.quote)}</blockquote>` : ''}<p>${escape(item.text || '')}</p>${['wrong','outdated'].includes(item.kind) && (item.quote || item.fact_id) ? tag('Excluded from outreach', 'amber') : ''}<div class="meta">${escape(item.status)}</div>${item.status !== 'approved' && item.section !== 'Application bug' ? `<div class="actions" style="margin-top:10px"><button data-action="approve-research-feedback" data-id="${escape(item.id)}">Approve review</button>${item.source_url ? `<button data-action="refresh-research-source" data-id="${escape(item.id)}">Approve & refresh source</button>` : ''}</div>` : ''}</div></article>`).join('') || '<p class="empty">No queued reviews.</p>'}<p class="note-hint">View requests across accounts in the GTM Engineer inbox.</p></section></section>`;
+    ${activeRulesEditor(rules.rules ? rules : state.settings.active_rules)}${renderFeedbackLog(state.view.research_feedback || [])}</section>`;
 }
 
 function sourcesTable(inReport = false) {

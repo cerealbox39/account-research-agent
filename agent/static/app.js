@@ -972,26 +972,45 @@ function renderGtmEngineer() {
   const rate = finished ? `${Math.round(100 * outcomes.success / finished)}%` : '—';
   const usableRate = finished ? `${Math.round(100 * (outcomes.success + outcomes.partial) / finished)}%` : '—';
   const statusLabels = {success:'Completed', partial:'Usable with gaps', failed:'Failed', unfinished:'Unfinished'};
-  const feedbackLabels = {draft:'Draft feedback', research:'Research feedback', bug:'App bug'};
+  const pending = inbox.filter(item => item.status !== 'approved').length;
+  const categoryLabels = {draft:'Draft', research:'Research', bug:'App bug'};
   const inboxHTML = inbox.map(item => {
-    const context = [item.company || item.domain, feedbackLabels[item.category], item.contact, item.section].filter(Boolean).join(' · ');
     const run = new URLSearchParams({screen:'feedback', run:item.run_id});
-    return `<article class="row"><div class="row-body">
-      <h3>${escape(context)}</h3>
-      <p>${escape(item.text || (item.tags || []).join(', ') || 'Feedback on a saved edit.')}</p>
-      ${item.quote ? `<blockquote>${escape(item.quote)}</blockquote>` : ''}
-      <div class="meta">${item.timestamp ? `<time datetime="${escape(item.timestamp)}">${escape(timestamp(item.timestamp))}</time>` : ''}
-        ${item.kind ? escape(label(item.kind)) : ''} ${tag(item.status === 'approved' ? 'Reviewed' : 'Needs review')}</div>
-      <div class="actions"><a class="secondary-link" href="#${escape(run.toString())}">Open feedback</a>
-        ${item.source_url ? source(item.source_url) : ''}</div>
-    </div></article>`;
+    const text = item.text || (item.tags || []).join(', ') || 'Feedback on a saved edit';
+    const context = [item.contact, item.kind === 'wrong' ? 'Marked wrong' : label(item.kind), item.section]
+      .filter(Boolean).map(escape);
+    if (item.timestamp) context.push(`<time datetime="${escape(item.timestamp)}">${escape(timestamp(item.timestamp))}</time>`);
+    const reviewed = item.status === 'approved';
+    return `<tr><td><strong>${escape(item.company || item.domain || 'Unnamed account')}</strong>
+        ${tag(categoryLabels[item.category] || 'Feedback', {research:'blue', draft:'gtm-draft'}[item.category])}</td>
+      <td><a class="gtm-request-link" href="#${escape(run.toString())}">${escape(text)}</a>
+        <small>${context.join(' · ')}</small>
+        ${item.quote || item.source_url ? `<details class="gtm-evidence"><summary>Evidence</summary>
+          ${item.quote ? `<blockquote>${escape(item.quote)}</blockquote>` : ''}${item.source_url ? source(item.source_url) : ''}</details>` : ''}</td>
+      <td>${tag(reviewed ? 'Reviewed' : 'Needs review', reviewed ? 'green' : 'amber')}</td></tr>`;
   }).join('');
-  const historyHTML = historyRows.map(row => `<div class="history-entry"><button class="row history-run" type="button" data-action="open-run" data-id="${escape(row.run_id)}">
-    <span class="row-body"><strong>${escape(row.company || row.domain || 'Unnamed account')}</strong>
-      <span class="small muted">${escape(row.domain || 'Domain unknown')} · ${row.mode === 'offline' ? 'Demo' : 'Live'}</span>
-      <span class="small">${escape(row.mode === 'offline' ? 'Demo run' : (statusLabels[row.status] || 'Unfinished'))}${row.status_detail ? ` · ${escape(row.status_detail)}` : ''}</span>
-      <time class="small muted" datetime="${escape(row.updated_at)}">Updated ${escape(timestamp(row.updated_at))}</time>
-    </span><span aria-hidden="true">↗</span></button>${renderResearchTiming(row.timing)}</div>`).join('');
+  const historyHTML = historyRows.map(row => {
+    const demo = row.mode === 'offline';
+    const timing = row.timing || {};
+    const sections = Object.entries(timing.sections || {});
+    const gaps = sections.filter(([, status]) => status === 'gap').map(([section]) => stageNames[section] || label(section));
+    const reportedGaps = row.status_detail?.match(/^Research did not find supported findings for (.+?)\.?$/i)?.[1];
+    const missingSections = new Set([...(reportedGaps?.split(', ') || []), ...gaps]);
+    const missing = [...missingSections].join(', ') || (sections.length && sections.every(([, status]) => status === 'ready') ? 'None' : '—');
+    const runtime = timing.settled_ms ?? timing.full_report_ms;
+    return `<details class="gtm-run"><summary><span class="gtm-run-identity">
+        <strong>${escape(row.company || row.domain || 'Unnamed account')}</strong>
+        <small>${escape(row.domain || 'Domain unknown')}${row.updated_at ? ` · Updated <time datetime="${escape(row.updated_at)}">${escape(timestamp(row.updated_at))}</time>` : ''}</small></span>
+        ${tag(demo ? 'Demo' : 'Live', demo ? '' : 'green')}<span class="gtm-chevron" aria-hidden="true"></span></summary>
+      <div class="gtm-run-body"><dl class="gtm-run-stats">
+        <div><dt>Result</dt><dd>${escape(demo ? 'Demo run' : statusLabels[row.status] || 'Unfinished')}</dd></div>
+        <div><dt>Missing</dt><dd>${escape(missing)}</dd></div>
+        <div><dt>Run time</dt><dd>${Number.isFinite(runtime) ? `${Math.round(runtime / 1000)} s` : '—'}</dd></div></dl>
+        ${row.status_detail && !reportedGaps ? `<p class="small">${escape(row.status_detail)}</p>` : ''}
+        ${renderResearchTiming(row.timing)}
+        <button type="button" class="gtm-open-run" data-action="open-run" data-id="${escape(row.run_id)}">Open report ↗</button>
+      </div></details>`;
+  }).join('');
   return `<section class="gtm-engineer">
     <div class="heading"><div><h1>GTM Engineer</h1><p class="subtitle">Feedback requests and research history</p></div>
       <div class="spacer"></div><button data-action="refresh-gtm-engineer" ${state.gtmLoading ? 'disabled' : ''}>Refresh</button></div>
@@ -1008,11 +1027,12 @@ function renderGtmEngineer() {
         <p>${outcomes.partial} usable with gaps · ${outcomes.failed} failed</p>
         <p>${outcomes.unfinished} unfinished · ${historyRows.length - live.length} demo</p></div>
       <div class="metric"><div class="eyebrow">Feedback requests</div><strong>${inbox.length}</strong>
-        <p>${inbox.filter(item => item.status !== 'approved').length} need review</p></div>
+        <p>${pending} need review</p></div>
     </div>
     <div class="detail-card-pair gtm-columns">
-      <section class="panel" aria-busy="${state.gtmLoading}"><h2>Request inbox</h2>
-        <div class="gtm-scroll" role="region" aria-label="Feedback requests" tabindex="0">${inboxHTML ||
+      <section class="panel" aria-busy="${state.gtmLoading}"><div class="panel-head"><h2>Request inbox</h2>${tag(`${pending} new`)}</div>
+        <div class="gtm-scroll" role="region" aria-label="Feedback requests" tabindex="0">${inboxHTML ?
+          `<div class="gtm-table-wrap"><table class="gtm-requests" aria-label="Request inbox"><thead><tr><th scope="col">Account</th><th scope="col">Feedback</th><th scope="col">Status</th></tr></thead><tbody>${inboxHTML}</tbody></table></div>` :
           `<p class="empty">${state.gtmLoading ? 'Loading feedback…' : 'No feedback requests for this view.'}</p>`}</div></section>
       <section class="panel history-list" data-collapsed="${state.gtmHistoryCollapsed}" aria-busy="${state.gtmLoading}">
         <div class="panel-head"><h2>Account history</h2><button class="icon collapse-toggle" data-action="toggle-gtm-history"

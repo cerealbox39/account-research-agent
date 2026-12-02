@@ -780,10 +780,10 @@ function render() {
 
 function renderStart() {
   const demo = Boolean(state.settings.offline);
-  const needsSetup = !demo && !liveResearchReady();
   const research = demo
     ? `<div class="demo-actions"><strong>DBS Group Holdings (DBS)</strong><button type="button" class="primary" data-action="open-dbs-demo">Open DBS demo</button></div>`
     : `<form id="search-form" class="search-form" role="search"><input id="company-search" name="query" type="search" aria-label="Company name or domain" autocomplete="off" maxlength="300" placeholder="Company or website, e.g. DBS" value="${escape(state.query)}" required><button class="primary" type="submit">Search</button></form>
+      <p class="small muted">Go to '<a href="#screen=settings">API Keys</a>' page to submit your keys for a live run</p>
       <div id="search-results" class="search-results" aria-live="polite">${renderCandidates()}</div>`;
   return `<section class="start">
     <div class="start-heading"><h1>Crack your next account</h1><p class="intro">Research an account, draft outreach and send it.</p></div>
@@ -791,7 +791,6 @@ function renderStart() {
       <div class="start-toolbar"><div class="research-mode" role="group" aria-label="Research mode"><button type="button" data-action="start-demo-research" aria-pressed="${demo}">Demo</button><button type="button" data-action="start-live-research" aria-pressed="${!demo}">Live</button></div>
       <button class="start-history" type="button" data-action="navigate" data-screen="history">Search history</button></div>
       ${research}
-      ${needsSetup ? `<aside class="first-run-setup"><p>Add keys for live research.</p><button type="button" data-action="navigate" data-screen="settings">Connect keys</button></aside>` : ''}
     </div></section>`;
 }
 

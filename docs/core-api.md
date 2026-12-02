@@ -178,13 +178,10 @@ The exact intro ask's 15 minutes is a proposed duration, not an account metric, 
 | `update_settings(section, changes)` | Writable: `connectors` (replace rep rows while preserving weights, then call `reroute`); `drafts` (`days`, `tone`, `length`, `language`, `subject_mode`, `instructions`; apply on regenerate); `rep_prefs` (`panel_order`). Other sections are read-only through this API. Returns updated settings. | **Implemented** · 05, 06, 08 |
 | `load_panel_order()` | Return the ordered section IDs from `config/rep_prefs.yml`: `section_nav`, `my_notes`, `source_health`. | **Implemented** · 01 (loads config) |
 | `save_panel_order(panel_order)`, `reset_panel_order()` | Save an explicit ordering of all section IDs or restore their default order, returning the persisted order in either case. | **Implemented** · 08 |
-| `set_local_keys(**keys: str) -> None` | Save supplied keyword values to `config/local-keys.yml`, leaving omitted entries unchanged. Accepts only `GEMINI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`, and `EXA_API_KEY`. Invalid OpenAI options raise `ValueError` before anything is written. Returns `None`; never returns saved values. | **Implemented** |
+| `set_local_keys(**keys: str) -> None` | Save supplied keyword values to `config/local-keys.yml`, leaving omitted entries unchanged. Invalid OpenAI options raise `ValueError` before anything is written. Returns `None`; never returns saved values. | **Implemented** |
 | `key_status() -> dict[str, KeyStatus]` | Returns all five names keyed to `{"present": bool, "source": "env" \| "local" \| "missing", "local": bool}`. Environment values take precedence over local values. `present` is `false` exactly when `source` is `"missing"`. `local` is `true` when the local store holds a nonempty value, even if the environment shadows it. Never returns key values. | **Implemented** |
 | `local_key_settings() -> dict[str, str \| None]` | Returns exactly `{"OPENAI_BASE_URL": str \| None, "OPENAI_MODEL": str \| None}` from the local store only. Missing or empty values are `None`. Never includes API keys. | **Implemented** |
 
 Status describes each field independently. For live OpenAI calls, the API key selects the source for the base URL and for the model override on new runs. An environment key uses only environment settings; a local key uses only local settings. If that source omits either option, the normal default applies rather than borrowing from the other source.
 
-`set_local_keys` applies the same validation as live OpenAI calls. Passing `""` clears either optional override; omitting it keeps the saved value. The exact `ValueError` messages for invalid overrides are:
-
-- `OPENAI_BASE_URL must be an absolute HTTPS URL without credentials or a fragment`
-- `OPENAI_MODEL must be one of: gpt-4o-mini, openai/gpt-4o-mini, gemini-3.1-flash-lite`
+`set_local_keys` applies the same validation as live OpenAI calls. Passing `""` clears either optional override; omitting it keeps the saved value. The base URL must use HTTPS, and the model must be supported by the installed version.

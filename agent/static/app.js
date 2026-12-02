@@ -3139,6 +3139,8 @@ function emailReviewHTML(draft, recipients) {
     <div id="approval-blockers" role="status">${approvalBlockersHTML(state.checks || [], false)}</div>
     <p class="small muted" id="review-send-hint" role="status" hidden></p>
     <div class="email-review-actions"><span>Sending confirms you reviewed the draft.</span>
+      ${state.review?.composeOutcome && draft.formatting?.length ? '<button type="button" data-action="copy-review">Copy formatted draft</button>' : ''}
+      ${state.review?.composeOutcome ? '<form id="confirm-review-sent"><button type="submit">Mark as sent</button></form>' : ''}
       <button id="send-button" class="primary" data-action="send" aria-describedby="review-send-hint" disabled>Send email</button></div></div>`;
 }
 
@@ -3178,18 +3180,16 @@ async function openReviewDialog(id, touch, {via} = {}) {
   state.checks = null;
   state.approved = false;
   state.recipients = {};
-  const review = {draft, run: runID()};
+  const review = {draft, run: runID(), composeOutcome: pending?.id};
   state.review = review;
+  const [addressField] = approvalRecipientFields(approvalScope());
+  if (pending?.to && addressField) state.recipients[addressField.id] = pending.to;
   if (via) {
     const recipient = approvalRecipientFields(approvalScope()).find(row => row.id === via);
     const email = (person(via)?.email || connectorPath(id, via)?.email || '').trim();
     if (recipient && email) state.recipients[recipient.id] = email;
   }
   openDialog(`${draft.channel === 'email' ? 'Step' : 'Review Step'} ${draft.touch} · ${draft.recipient || contact.name}`, reviewDialogHTML(review), true);
-  if (pending) {
-    showReviewResult(review, {compose: [{id:draft.id, to:pending.to, url:pending.compose_url}], outcomes: [pending]});
-    return;
-  }
   await runChecks();
 }
 
@@ -3556,6 +3556,16 @@ function openDialog(title, body, wide = false, selection = false) {
   if (selection) positionSelectionDialog();
 }
 
+async function resumeEmailReview(afterSend = false) {
+  const review = state.review;
+  delete review.result;
+
+  state.checks = null;
+  openDialog(`Step ${review.draft.touch} · ${review.draft.recipient || person(contactId(review.draft))?.name}`,
+    reviewDialogHTML(review), true);
+  await runChecks(++checksVersion, afterSend);
+}
+
 function closeDialog() {
   $('#dialog').close();
 }
@@ -3905,7 +3915,8 @@ document.addEventListener('click', async event => {
         $('#notice').hidden = true;
         break;
       case 'close-dialog':
-        closeDialog();
+        if (state.review?.result?.compose?.length) await resumeEmailReview();
+        else closeDialog();
         break;
       case 'start-live-research':
       case 'start-demo-research':
@@ -4204,7 +4215,7 @@ document.addEventListener('click', async event => {
         updateSendGate();
         break;
       case 'copy-review':
-        if (state.review?.result) await copyDraft(state.review.draft);
+        if (state.review?.result || state.review?.composeOutcome) await copyDraft(state.review.draft);
         break;
       case 'retry-email-checks':
         await runChecks();
@@ -4253,7 +4264,10 @@ document.addEventListener('click', async event => {
         state.checks = Object.keys(result.exports || {}).length ? null : result.checks || null;
         render();
         if (review) {
-          if (!showReviewResult(review, result)) {
+          if (gmailOpened && result.outcomes?.length) {
+            review.composeOutcome = result.outcomes.find(row => row.compose_url && contactId(row) === contactId(review.draft) && Number(row.touch) === Number(review.draft.touch))?.id;
+            await resumeEmailReview(true);
+          } else if (!showReviewResult(review, result)) {
             if ($('#human-approval')) $('#human-approval').checked = false;
             updateApprovalChecks();
             notice('Preparation blocked. See the reasons by the send button.', 'error', true);
@@ -4397,7 +4411,7 @@ document.addEventListener('submit', async event => {
         if (!review?.composeOutcome || review.run !== runID()) break;
         await updateOutreachHistory(review.run, review.composeOutcome, {operation:'confirm'});
         if (state.review === review) closeDialog();
-        notice('Marked sent in outreach history.');
+        notice('Email sent');
         break;
       }
       case 'search-form':
@@ -4644,6 +4658,12 @@ $('#dialog').addEventListener('click', event => {
   const rect = dialog.getBoundingClientRect();
   if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom)
     closeDialog();
+});
+$('#dialog').addEventListener('cancel', event => {
+  if (state.review?.result?.compose?.length) {
+    event.preventDefault();
+    resumeEmailReview();
+  }
 });
 $('#dialog').addEventListener('close', () => {
   if ($('#dialog').open) return;

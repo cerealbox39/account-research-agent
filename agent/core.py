@@ -563,12 +563,26 @@ def approve_positioning(proposal_id: str) -> Record:
     return apply_positioning(proposal_id)
 
 
+def review_steps(trace, steps, contact_ids, touch, prefer_email):
+    """Treat one unconfirmed Gmail composition as open during an explicit review."""
+    if not prefer_email or touch is None or not contact_ids or len(contact_ids) != 1:
+        return steps
+    from .outreach_history import pending_gmail_compose_ids
+    pending = set(pending_gmail_compose_ids(trace))
+    keys = {(row["contact"], row["touch"]) for row in trace.get("outcomes", []) if row["id"] in pending}
+    return [dict(step, status="draft") if step["channel"] == "email" and step["status"] == "sent"
+            and step["contact"] == contact_ids[0] and step["touch"] == touch
+            and (step["contact"], touch) in keys else step for step in steps]
+
+
 def run_checks(
     run_id: str, *, contact_ids: Iterable[str] | None = None, touch: int | None = None,
     recipient_emails: dict[str, str] | None = None, prefer_email: bool = False,
 ) -> list[Record]:
     trace = load_trace(run_id)
-    _, trace["checks"] = check_plan(trace, load_sequence(run_id), None if contact_ids is None else tuple(contact_ids),
+    scope = None if contact_ids is None else tuple(contact_ids)
+    steps = review_steps(trace, load_sequence(run_id), scope, touch, prefer_email)
+    _, trace["checks"] = check_plan(trace, steps, scope,
                                    touch, recipient_emails or {}, account_aliases(trace), prefer_email=prefer_email)
     trace["pipeline_status"]["checks"] = "complete"
     save_trace(trace)
@@ -620,7 +634,9 @@ def send(
     trace = load_trace(run_id)
     path = trace_path(run_id)
     steps = load_sequence(run_id)
-    drafts, checks = check_plan(trace, steps, None if contact_ids is None else tuple(contact_ids), touch,
+    scope = None if contact_ids is None else tuple(contact_ids)
+    checked_steps = review_steps(trace, steps, scope, touch, gmail_compose and prefer_email)
+    drafts, checks = check_plan(trace, checked_steps, scope, touch,
                                 recipient_emails or {}, account_aliases(trace), prefer_email=gmail_compose and prefer_email)
     trace["checks"] = checks
     trace["pipeline_status"]["checks"] = "complete"
@@ -658,6 +674,17 @@ def send(
                 raise ValueError(f"{gmail_action} needs a recipient email for this draft")
             raise ValueError(f"{gmail_action} needs a recipient email for every email draft; missing: "
                              + ", ".join(sorted(missing)))
+    if any(original is not checked for original, checked in zip(steps, checked_steps)):
+        from .gmail import compose_url
+        draft, = drafts
+        record = next(row for row in reversed(trace["outcomes"]) if row["contact"] == draft["contact"]
+                      and row["touch"] == touch and row["channel"] == "email" and row["status"] == "sent")
+        address = recipients[draft["id"]]
+        url = compose_url(address, draft["subject"], draft["text"])
+        record.update(to=address, compose_url=url)
+        result.update(compose=[{"id": draft["id"], "to": address, "url": url}], outcomes=[record])
+        save_trace(trace)
+        return result
     event = f"send-{len(trace['approvals']) + 1:03}"
     result["exports"] = write_dry_run(path.parents[2] / "outbox" / run_id / event, drafts, contacts)
     copies = {row["id"] for row in drafts if row["channel"] != "email"}

@@ -1,0 +1,23 @@
+# Banned words and phrases. Enforced by lint (case-insensitive).
+# Source: Brie's Account Cracker spec, section 2.4 item 8 (starter list), adopted 3 Dec 2026.
+# A single word also matches its inflections (leverage, leveraging, leveraged).
+# No exclamation marks anywhere in a draft or subject. That check is separate (lint/drafting.py).
+# The rep adds more with Apply Rep Feedback (saved in state/preferences.yml banned_extra
+# or as a banned-phrase rule in state/rules.yml).
+words:
+  - revolutionise
+  - revolutionize
+  - unlock
+  - leverage
+  - game-changer
+  - game changer
+  - seamless
+  - empower
+  - robust
+  - cutting-edge
+  - synergy
+  - circling back
+  - just bumping
+  - touch base
+  - hop on a call
+  - I noticed you're hiring

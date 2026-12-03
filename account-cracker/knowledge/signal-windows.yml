@@ -1,0 +1,22 @@
+# Windows copied from config/signals.yml on landing-design-pilot, with Brie's 3 Dec 2026 decisions.
+# The hiring-clause blank is the Job Posting Language Signal pattern (30 days).
+# It does not replace the repo's evidence windows. See knowledge/design-references.md.
+source: config/signals.yml + Brie 2026-12-03
+new_leader:
+  titles: [CTO, CIO, CISO]
+  full_days: 60
+  half_every_days: 30
+  zero_after_days: 180
+  weights: {"0-60": 1.0, "61-90": 0.5, "91-120": 0.25, "121-150": 0.125, "151-180": 0.0625, "181+": 0}
+  basis: effective_start_then_announcement
+  note: A verified new CTO, CIO, or CISO is a timing trigger. Full weight for 60 days from the effective start, then half weight every 30 days, zero after 180. It can lead only when an accepted initiative links their remit to an engineering workflow. Never infer budget or buying intent.
+job_posting:
+  copy_clause_fresh_days: 30
+  evidence_decay_days: 90
+  note: eng_hiring decay in config/signals.yml is 90 days. The copy-ready hiring clause blanks at 30 days.
+initiative:
+  current_days: 365
+  note: Matches signal_recency in agent/evidence_sources.py. One year before the research date is the current window.
+recheck_days: 30
+top_tier_independent_sources: 2
+security: supporting_only_never_the_opener

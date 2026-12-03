@@ -1,0 +1,76 @@
+# FALLBACK ONLY: verify before use.
+# Customer proof is fetched live every run (Brie, 3 Dec 2026): https://devin.ai/customers,
+# each linked case-study page, and a web search for "Devin <prospect company>".
+# The live fetch becomes a customer_proof claim on the account record with
+# source_label fetched (or snippet) and date_checked = the run date. Lint fails a draft
+# whose proof has no live fact from this run.
+# This file only says which customers exist and which work they did, so the matcher
+# can pick one (industry + use case, then use case, then industry). Quote figures
+# from the live page, not from here. Pick the figure that matches the contact's work.
+# Copied from data/devin_case_studies.yml on landing-design-pilot (2026-12-02).
+# EBANX and Itau rows were re-checked live on 2026-12-03.
+label: verify before use
+checked: 2026-12-02
+live_refresh: partial (EBANX, Itau on 2026-12-03)
+examples:
+  - name: EBANX
+    industry: finance
+    use_cases: [integration, software delivery, api modernisation]
+    cues: [payment, payments, payment provider, integration]
+    result: "92% Share of merged PRs authored by Devin"
+    prose: "EBANX reports that 92% of merged PRs in its core payments platform are created with Devin."
+    scope: "Merged PRs in EBANX's core payments platform (the page body). Not all EBANX PRs, and not a result for any other company."
+    results:
+      - text: "92% Share of merged PRs authored by Devin"
+        prose: "EBANX reports that 92% of merged PRs in its core payments platform are created with Devin."
+        fits: [software delivery, code review, engineering capacity]
+      - text: "Time to complete a key engineering workstream that was estimated at six weeks: 12 hours"
+        prose: "EBANX had Devin deliver a payment provider integration scoped at six weeks in about 12 hours."
+        page_says: "The project, scoped for six weeks, was delivered by Devin in about twelve hours."
+        fits: [integration, payment provider integration]
+        scope: "One payment provider integration at EBANX. Do not call it typical."
+    url: https://devin.ai/customers/ebanx
+    verified_on: 2026-12-03
+  - name: Itaú
+    industry: finance
+    subsector: banking
+    use_cases: [migration]
+    cues: [.NET, Java, core banking, legacy]
+    result: "6x faster .NET -> Java migration of 59 services"
+    prose: "Itaú reports a 6x faster .NET to Java migration of 59 services with Devin."
+    scope: "59 Itaú services migrated from .NET to Java. Not a result for any other bank."
+    url: https://devin.ai/customers/itau
+    verified_on: 2026-12-03
+  - name: Nubank
+    industry: finance
+    subsector: banking
+    use_cases: [data engineering, migration]
+    cues: [ETL, data pipeline, data platform]
+    result: "8x engineering time efficiency gain"
+    prose: "Nubank reports an 8x engineering time efficiency gain with Devin on ETL work."
+    scope: "Nubank's published efficiency figure for decomposing ETL jobs. Not a result for any other company."
+    url: https://devin.ai/customers/nubank
+  - name: Ripple Treasury
+    industry: finance
+    use_cases: [bug triage, regression testing]
+    cues: [bug, Windows]
+    result: "75% Reduction in untriaged bug backlog"
+    prose: "Ripple Treasury reports a 75% reduction in its untriaged bug backlog with Devin."
+    scope: "Ripple Treasury's untriaged bug backlog. Not a result for any other company."
+    url: https://devin.ai/customers/ripple
+  - name: FE fundinfo
+    industry: finance
+    use_cases: [regression testing, technical debt]
+    cues: [test, QA]
+    result: "3 days of manual QA work saved every two weeks through automated testing tools"
+    prose: "FE fundinfo reports that automated testing tools saved 3 days of manual QA work every two weeks."
+    scope: "FE fundinfo QA time. Not a result for any other company."
+    url: https://devin.ai/customers/fefundinfo
+  - name: AngelList
+    industry: finance
+    use_cases: [migration]
+    cues: [Redshift, Snowflake, data warehouse]
+    result: "5.2x faster Redshift → Snowflake migration"
+    prose: "AngelList reports a 5.2x faster Redshift to Snowflake migration with Devin."
+    scope: "AngelList's Redshift to Snowflake migration. Not a result for any other company."
+    url: https://devin.ai/customers/angellist

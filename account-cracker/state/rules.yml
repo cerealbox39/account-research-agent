@@ -1,0 +1,30 @@
+# Standing rules. The first-email word cap now lives in preferences.yml lengths (Brie, 3 Dec 2026).
+# A rep word-cap rule added here still applies when lower, and a later lengths change supersedes it.
+rules:
+- id: r_sourced
+  text: Every claim in a draft must map to a sourced fact id.
+  kind: hard
+  enabled: true
+  origin: starter
+- id: r_numbers
+  text: Do not include unverified numbers.
+  kind: hard
+  enabled: true
+  origin: starter
+- id: r_security
+  text: Do not lead with security or regulation.
+  kind: soft
+  enabled: true
+  origin: starter
+- id: r_workflow
+  text: For engineering owners and transformation champions, propose a concrete workflow
+    or pilot when appropriate for the touch.
+  kind: soft
+  enabled: true
+  origin: starter
+- id: r_sponsor
+  text: For executive sponsors at every fit level, follow the event starter with a
+    business outcome and ask about priorities.
+  kind: soft
+  enabled: true
+  origin: starter

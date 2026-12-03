@@ -1,0 +1,15 @@
+# Sample tracked list. Not the app's live list.
+# The app stores live tracking in runs/.tracked-accounts.json, which is runtime state and is not copied here.
+# The names Meridian Bank and Harbour Systems are the fictional demo cards in agent/static/app.js.
+label: sample
+gap: No live connection to the app's tracked-account file. Say so on every scan that uses this file.
+accounts:
+  - name: DBS
+    domain: dbs.com
+    kind: public company used in the saved demo
+  - name: Meridian Bank
+    domain: meridian.example
+    kind: Fictional demo account
+  - name: Harbour Systems
+    domain: harbour.example
+    kind: Fictional demo account

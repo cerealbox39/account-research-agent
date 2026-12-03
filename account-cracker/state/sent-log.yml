@@ -1,0 +1,3 @@
+# One row per email the Gmail send tool confirmed: account, draft_id, contact_id, step, to, sent_at,
+# gmail_message_id, gmail_thread_id, draft_hash, mode. Never written from model text alone.
+sends: []

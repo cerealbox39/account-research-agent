@@ -1,0 +1,6 @@
+# accounts: Track Accounts media dedupe, per account: delivered_ids.
+# tracked_accounts: every account with a sent email. Per contact thread: Gmail thread id, status
+#   (active | replied | stopped | wrong_person | completed), steps_sent, due dates per step, last_checked.
+#   Written by `python -m lint.send ... --record-sent`. Read by the reply-and-sequence watch routine.
+accounts: {}
+tracked_accounts: {}

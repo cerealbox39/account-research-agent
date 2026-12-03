@@ -1,0 +1,56 @@
+revision: 3
+tone: conversational
+length: short
+language: en
+subject_mode: ai
+days:
+- 0
+- 0
+- 3
+- 7
+instructions: {}
+email_signals: 1
+include_case_studies: true
+depth: tldr
+lead_signal: newest_eligible
+lengths:
+  first_email_min_words: 60
+  first_email_max_words: 79
+  day3_max_words: 70
+  day7_max_words: 60
+  linkedin_message_max_words: 70
+  connection_note_max_chars: 300
+lengths_confirmed: false
+sequence:
+- step: day0_email
+  day: 0
+  channel: email
+  kind: first_email
+  covers: The sourced trigger tied to this role, one recurring piece of work, matched
+    proof (strong fit only) or a pilot task, one question.
+- step: day0_linkedin
+  day: 0
+  channel: linkedin
+  kind: linkedin_note
+  covers: 'Connection note: one account fact and one verified customer result when
+    both fit. Copy-only.'
+- step: day3
+  day: 3
+  channel: email
+  kind: follow_up
+  covers: Same thread. A different problem or customer from Day 0. Close by asking
+    for 15 minutes this week.
+- step: day7
+  day: 7
+  channel: email
+  kind: follow_up
+  covers: Same thread. One short priority or referral question. No proof and no meeting
+    ask.
+sequence_confirmed: false
+send:
+  mode: null
+  mode_asked_on: null
+  channel: gmail
+  linkedin: copy_only
+banned_extra: []
+track: {}

@@ -1,0 +1,10 @@
+# Local draft overrides
+# Checked on 2026-12-02 from landing-design-pilot.
+# config/drafts.local.yml was not in this checkout (it is gitignored runtime state).
+# There is nothing to export. A fresh bot uses knowledge/draft-defaults.yml,
+# plus the code defaults the app merges in when the file omits them:
+#   email_signals: 1
+#   include_case_studies: true
+present: false
+source_checked: config/drafts.local.yml
+note: No local preference file was present. Do not invent overrides.

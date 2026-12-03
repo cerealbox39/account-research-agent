@@ -4,6 +4,7 @@ outbox/
 __pycache__/
 *.pyc
 .venv/
+/account-cracker-venv/
 
 *.egg-info/
 /config/local-keys.yml

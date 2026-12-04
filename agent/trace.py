@@ -90,7 +90,7 @@ def atomic_text(path, text):
 
 
 def read_trace(path):
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         trace = json.load(f)
     # Older writers sorted formatting runs. The saved plain body retains the original order.
     from .draft_format import draft_bodies

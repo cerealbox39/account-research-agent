@@ -1,6 +1,7 @@
 """Exercise the real offline Core through the UI's HTTP boundary."""
 from collections import defaultdict
 from datetime import datetime
+from functools import partial
 from html.parser import HTMLParser
 from pathlib import Path
 import json
@@ -11,7 +12,7 @@ import subprocess
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import approval, core, crm, routing, run, sources
+from agent import approval, config, core, crm, routing, run, sources, trace
 from agent.web import create_app
 
 
@@ -523,6 +524,10 @@ def test_dbs_demo_replays_the_same_account_in_two_clean_workspaces(tmp_path, mon
         monkeypatch.delenv(key, raising=False)
     snapshots = []
     for laptop in ("first", "second"):
+        if laptop == "second":
+            # Exercise the Windows default when a loader omits the file encoding.
+            for module in (config, trace):
+                monkeypatch.setattr(module, "open", partial(open, encoding="cp1252"), raising=False)
         monkeypatch.setattr(run, "ROOT", tmp_path / laptop)
         with TestClient(create_app(offline=True), base_url="http://localhost") as client:
             response = client.post("/api/runs", json={"company": "DBS", "domain": "dbs.com"})

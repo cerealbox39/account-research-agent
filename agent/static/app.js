@@ -957,6 +957,23 @@ function renderResearchTiming(metrics) {
     </details>`;
 }
 
+const exampleGtmRequests = [
+  {company:'Meridian Bank', category:'research', kind:'wrong', section:'Buying centre',
+   text:'The cited announcement names the former CIO.', quote:'The previous CIO still leads the payments programme.'},
+  {company:'Harbour Systems', category:'draft', contact:'Platform lead',
+   text:'Keep the first email under 60 words and lead with the migration.'},
+  {company:'Meridian Bank', category:'bug', section:'Company Overview', status:'approved',
+   text:'The source link in the technology section opens the wrong article.'},
+];
+
+const exampleGtmRuns = [
+  {company:'Meridian Bank', domain:'meridian.example', updated_at:'2026-11-27T06:20:00Z',
+   status:'success', timing:{settled_ms:72000, sections:{company:'ready', contacts:'ready', evidence:'ready'}}},
+  {company:'Harbour Systems', domain:'harbour.example', updated_at:'2026-11-25T07:10:00Z',
+   status:'partial', status_detail:'Research did not find supported findings for Financial.',
+   timing:{settled_ms:94000}},
+];
+
 function renderGtmEngineer() {
   const {runs, requests} = state.gtmDashboard;
   const accounts = new Map();
@@ -975,22 +992,26 @@ function renderGtmEngineer() {
   const statusLabels = {success:'Completed', partial:'Usable with gaps', failed:'Failed', unfinished:'Unfinished'};
   const pending = inbox.filter(item => item.status !== 'approved').length;
   const categoryLabels = {draft:'Draft', research:'Research', bug:'App bug'};
-  const inboxHTML = inbox.map(item => {
-    const run = new URLSearchParams({screen:'feedback', run:item.run_id});
+  const showExamples = !account && !state.gtmLoading && !state.gtmError;
+  const exampleInbox = showExamples && !requests.length;
+  const exampleHistory = showExamples && !runs.length;
+  const inboxHTML = (exampleInbox ? exampleGtmRequests : inbox).map(item => {
     const text = item.text || (item.tags || []).join(', ') || 'Feedback on a saved edit';
     const context = [item.contact, item.kind === 'wrong' ? 'Marked wrong' : label(item.kind), item.section]
       .filter(Boolean).map(escape);
     if (item.timestamp) context.push(`<time datetime="${escape(item.timestamp)}">${escape(timestamp(item.timestamp))}</time>`);
+    const feedback = exampleInbox ? escape(text) :
+      `<a class="gtm-request-link" href="#${escape(new URLSearchParams({screen:'feedback', run:item.run_id}).toString())}">${escape(text)}</a>`;
     const reviewed = item.status === 'approved';
     return `<tr><td><strong>${escape(item.company || item.domain || 'Unnamed account')}</strong>
         ${tag(categoryLabels[item.category] || 'Feedback', {research:'blue', draft:'gtm-draft'}[item.category])}</td>
-      <td><a class="gtm-request-link" href="#${escape(run.toString())}">${escape(text)}</a>
+      <td>${feedback}
         <small>${context.join(' · ')}</small>
         ${item.quote || item.source_url ? `<details class="gtm-evidence"><summary>Evidence</summary>
           ${item.quote ? `<blockquote>${escape(item.quote)}</blockquote>` : ''}${item.source_url ? source(item.source_url) : ''}</details>` : ''}</td>
       <td>${tag(reviewed ? 'Reviewed' : 'Needs review', reviewed ? 'green' : 'amber')}</td></tr>`;
   }).join('');
-  const historyHTML = historyRows.map(row => {
+  const historyHTML = (exampleHistory ? exampleGtmRuns : historyRows).map(row => {
     const demo = row.mode === 'offline';
     const timing = row.timing || {};
     const sections = Object.entries(timing.sections || {});
@@ -1002,14 +1023,14 @@ function renderGtmEngineer() {
     return `<details class="gtm-run"><summary><span class="gtm-run-identity">
         <strong>${escape(row.company || row.domain || 'Unnamed account')}</strong>
         <small>${escape(row.domain || 'Domain unknown')}${row.updated_at ? ` · Updated <time datetime="${escape(row.updated_at)}">${escape(timestamp(row.updated_at))}</time>` : ''}</small></span>
-        ${tag(demo ? 'Demo' : 'Live', demo ? '' : 'green')}<span class="gtm-chevron" aria-hidden="true"></span></summary>
+        ${exampleHistory ? tag('Example') : tag(demo ? 'Demo' : 'Live', demo ? '' : 'green')}<span class="gtm-chevron" aria-hidden="true"></span></summary>
       <div class="gtm-run-body"><dl class="gtm-run-stats">
         <div><dt>Result</dt><dd>${escape(demo ? 'Demo run' : statusLabels[row.status] || 'Unfinished')}</dd></div>
         <div><dt>Missing</dt><dd>${escape(missing)}</dd></div>
         <div><dt>Run time</dt><dd>${Number.isFinite(runtime) ? `${Math.round(runtime / 1000)} s` : '—'}</dd></div></dl>
         ${row.status_detail && !reportedGaps ? `<p class="small">${escape(row.status_detail)}</p>` : ''}
-        ${renderResearchTiming(row.timing)}
-        <button type="button" class="gtm-open-run" data-action="open-run" data-id="${escape(row.run_id)}">Open report ↗</button>
+        ${exampleHistory ? '' : renderResearchTiming(row.timing)}
+        ${exampleHistory ? '' : `<button type="button" class="gtm-open-run" data-action="open-run" data-id="${escape(row.run_id)}">Open report ↗</button>`}
       </div></details>`;
   }).join('');
   return `<section class="gtm-engineer">
@@ -1031,7 +1052,7 @@ function renderGtmEngineer() {
         <p>${pending} need review</p></div>
     </div>
     <div class="detail-card-pair gtm-columns">
-      <section class="panel" aria-busy="${state.gtmLoading}"><div class="panel-head"><h2>Request inbox</h2>${tag(`${pending} new`)}</div>
+      <section class="panel" aria-busy="${state.gtmLoading}"><div class="panel-head"><h2>Request inbox</h2>${exampleInbox ? tag('Examples') : tag(`${pending} new`)}</div>
         <div class="gtm-scroll" role="region" aria-label="Feedback requests" tabindex="0">${inboxHTML ?
           `<div class="gtm-table-wrap"><table class="gtm-requests" aria-label="Request inbox"><thead><tr><th scope="col">Account</th><th scope="col">Feedback</th><th scope="col">Status</th></tr></thead><tbody>${inboxHTML}</tbody></table></div>` :
           `<p class="empty">${state.gtmLoading ? 'Loading feedback…' : 'No feedback requests for this view.'}</p>`}</div></section>

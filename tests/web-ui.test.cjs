@@ -1793,6 +1793,28 @@ test('the shared feedback submission routes each type to its existing backend ac
   ]);
 });
 
+test('GTM Engineer shows fictional rows only in empty, unfiltered panels', () => {
+  const run = browser();
+  const render = () => run('renderGtmEngineer()');
+  const fresh = render();
+  assert.match(fresh, /Request inbox<\/h2>.*Examples/);
+  assert.match(fresh, /The cited announcement names the former CIO/);
+  assert.match(fresh, /harbour\.example/);
+  assert.match(fresh, /0 of 0 finished Live runs completed/);
+  assert.match(fresh, /0 need review/);
+  assert.doesNotMatch(fresh, /data-action="open-run"|href="#screen=feedback/);
+
+  run("state.gtmDashboard.runs.push({run_id:'r1',account:'real',company:'Real account',mode:'live',status:'success'})");
+  assert.match(render(), /former CIO/);
+  assert.doesNotMatch(render(), /harbour\.example/);
+  run("state.gtmAccount='real'");
+  assert.match(render(), /No feedback requests for this view/);
+  run("state.gtmAccount=''; state.gtmDashboard.runs=[]; state.gtmLoading=true");
+  assert.doesNotMatch(render(), /Meridian Bank/);
+  run("state.gtmLoading=false; state.gtmError='Offline'");
+  assert.doesNotMatch(render(), /Meridian Bank/);
+});
+
 test('GTM Engineer filters feedback and calculates success among finished live runs', () => {
   const run = browser();
   run(`state.gtmDashboard={

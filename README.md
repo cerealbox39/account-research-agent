@@ -2,16 +2,6 @@
 
 Research a company, choose a contact, and draft outreach in a local web app. Start with the recorded DBS demo or connect research providers for a fresh Live search.
 
-## Use Account Cracker with Grok Bot
-
-In your personal Grok Bot chat, paste this setup request:
-
-> Clone https://github.com/cerealbox39/account-research-agent on my bot computer. Set it up with a Python virtual environment and the serve extra. Read skills/account-cracker/SKILL.md, save it as my private Account Cracker skill and use it for my account research. Start my onboarding, hand me the preferences form, and check my Gmail and LinkedIn access.
-
-Onboarding offers TL;DR or full reports, research priorities, outreach angle, channels, email length, language, case studies, reply alerts and custom review criteria. Grok supplies the research and writing decisions. The Python tools apply the shared source, sequence, personalization and pre-send checks. Gmail uses Grok Bot's connector. Personal LinkedIn delivery depends on the operations your approved connector supports; the manual route supplies a reviewed note and profile link.
-
-For a local preview, follow the DBS installation commands below and open [Grok Bot setup](http://127.0.0.1:8173/grok/setup) on the same computer. Preview preferences belong to that OS user. The bot reads the profile saved on its own computer. Profile revisions, flagged passages and approved peer drafts persist under `$XDG_STATE_HOME/account-cracker/` (default `~/.local/state/account-cracker/`). Use one personal Grok workspace per rep. [Agent workflow](skills/account-cracker/SKILL.md)
-
 ## Run the DBS demo
 
 On macOS or Linux, install Git and Python 3.10 or later with `venv` and `pip`. On Windows, use a Linux shell in WSL for these commands. The first install needs internet access. The demo then runs offline without provider keys, a database, or a frontend build.

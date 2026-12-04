@@ -97,7 +97,7 @@ def settings_for(drafts=None, *, root=None):
     settings = {"email_signals": 1, "include_case_studies": True, **load_yaml("config/drafts.yml")}
     local = (root or ROOT) / "config" / "drafts.local.yml"
     if local.is_file():
-        settings.update(yaml.safe_load(local.read_text()) or {})
+        settings.update(yaml.safe_load(local.read_text(encoding="utf-8")) or {})
     if drafts:
         if set(drafts) - settings.keys():
             raise ValueError("Unknown draft setting")

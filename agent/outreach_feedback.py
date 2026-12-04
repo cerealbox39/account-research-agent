@@ -15,7 +15,7 @@ def disputed_research(trace):
     items = list(trace.get("feedback", []))
     path = ROOT / "knowledge" / "research-feedback.yml"
     if domain and path.exists():
-        items.extend(row for row in yaml.safe_load(path.read_text()) or []
+        items.extend(row for row in yaml.safe_load(path.read_text(encoding="utf-8")) or []
                      if (row.get("account_domain") or "").lower().removeprefix("www.") == domain)
     ids, excerpts = set(), set()
     for row in items:

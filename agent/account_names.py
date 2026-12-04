@@ -141,7 +141,7 @@ def learned_candidates(root, alias):
     rows = []
     for file in sorted(_directory(root, alias).glob("*.json")):
         try:
-            row = json.loads(file.read_text())
+            row = json.loads(file.read_text(encoding="utf-8"))
             if isinstance(row, dict) and all(row.get(k) for k in ("name", "domain", "display_name", "legal_name_url")):
                 rows.append(row)
         except (ValueError, OSError):
